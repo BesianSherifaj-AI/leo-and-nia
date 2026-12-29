@@ -44,7 +44,7 @@ assert.deepEqual(errors,['rejected'])
 const links=[],listeners=new Map(),timers=new Map(),urls=new Set()
 let timerId=0,urlId=0,observer,allowed=false,confirmations=0
 class Element{
-  constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.attributes={};this.value='';this.naturalWidth=1280;this.naturalHeight=720}
+  constructor(tag){this.tag=tag;this.style={setProperty(){}};this.children=[];this.dataset={};this.attributes={};this.value='';this.naturalWidth=1280;this.naturalHeight=720}
   append(...kids){this.children.push(...kids)}
   replaceChildren(...kids){this.children=kids}
   setAttribute(k,v){this.attributes[k]=String(v);if(k==='hidden')this.hidden=true}
@@ -82,13 +82,13 @@ URL.revokeObjectURL=url=>urls.delete(url)
 globalThis.confirm=()=>{confirmations++;return allowed}
 
 const calls=[],commands=[],opened=[],machines={leo:{state:'on',hidden:false,n:1,fresh:false,internet:true,filter:true,user:'leo'},nia:{state:'on',hidden:false,n:2,user:'nia'}}
-let installed=true,stalled
+let installed=true,stalled,rejectPicture=false
 const json=value=>({ok:true,json:async()=>value})
 globalThis.fetch=async (url,options)=>{
   assert.equal(options.headers['X-Room-Key'],'host-test')
   const data=options.body&&JSON.parse(options.body)
   calls.push({url,data})
-  if(url.endsWith('.jpg?n=1')||url.endsWith('.jpg?n=2'))return {ok:true,blob:async()=>new Blob(['dummy'])}
+  if(url.endsWith('.jpg?n=1')||url.endsWith('.jpg?n=2'))return {ok:!rejectPicture,blob:async()=>new Blob(['dummy'])}
   if(url.includes('.json?fps='))return json({installed,setup:'wsl setup',...machines[url.split('/').at(-1).split('.')[0]]})
   const m=machines[data.pc]
   if(data.op==='hello')return json({ok:true,installed,setup:'wsl setup',startWithEgg:false,pcs:machines,maxFileBytes:64})
@@ -116,6 +116,27 @@ observer.show(leo,true);observer.show(nia,true);await drain()
 assert.equal(count(c=>c.url.includes('.jpg?')),2)
 await cycle(130)
 assert.equal(count(c=>c.url.includes('.jpg?')),2)
+const leoImage=leo.children[0],niaImage=nia.children[0],first=leoImage.src,second=niaImage.src
+machines.leo.epoch=2
+await cycle(130)
+assert.notEqual(leoImage.src,first)
+assert.equal(niaImage.src,second)
+assert.ok(!urls.has(first))
+action('Save Linux picture').click()
+assert.equal(links.at(-1).href,leoImage.src)
+machines.leo.epoch++;rejectPicture=true
+await cycle(130)
+assert.equal(leoImage.hidden,true)
+assert.equal(action('Save Linux picture').disabled,true)
+rejectPicture=false
+await cycle(130)
+assert.equal(leoImage.hidden,false)
+machines.nia.state='off'
+await cycle(130)
+assert.equal(niaImage.hidden,true)
+machines.nia.state='on'
+await cycle(850)
+assert.equal(niaImage.hidden,false)
 const mouse={pointerId:2,button:0,clientX:160,clientY:90,preventDefault(){}}
 leo.onpointerdown(mouse);leo.onpointerup(mouse)
 const event=key=>({key,type:'keydown',preventDefault(){},stopPropagation(){}})
@@ -129,6 +150,7 @@ assert.deepEqual(commands[0],['pcInput','leo','linux'])
 assert.equal(document.activeElement,null)
 await action('Full screen').click()
 assert.ok(document.fullscreenElement?.children.includes(leo))
+assert.equal(document.activeElement,input("Leo's keyboard. Escape releases input."))
 leo.onpointerdown(mouse);await document.exitFullscreen();await drain()
 assert.equal(document.activeElement,null);assert.equal(sent('up').length,2)
 

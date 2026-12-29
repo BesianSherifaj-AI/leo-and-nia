@@ -1,6 +1,7 @@
 import {localize,msg} from './lang.js'
 import {h,text,button,group,row,note,field,cap} from './ui.js'
 import {selectedScreen} from './deskstations.js'
+import {frameKey} from './linuxmonitor.js'
 
 const pcs=['leo','nia'],buttons=['left','middle','right'],emptyList=[],filesPerPage=100
 const powerLabels={on:msg('On'),off:msg('Off'),starting:msg('Starting…'),stopping:msg('Stopping…'),failed:msg('Failed')}
@@ -73,7 +74,7 @@ const toggle=(label,change)=>{
 }
 
 export function computerView(app,key,openEgg){
-  const state=Object.fromEntries(pcs.map(pc=>[pc,{state:'',path:'/drive'}]))
+  const state=Object.fromEntries(pcs.map(pc=>[pc,{state:'',path:'/drive',revision:0}]))
   const headers={'X-Room-Key':key}
   const request=(url,options={})=>fetch(url,{cache:'no-store',...options,headers:{...headers,...options.headers}})
   const api=async (data,signal)=>{
@@ -104,9 +105,10 @@ export function computerView(app,key,openEgg){
 
   function showState(pc,value){
     const data=state[pc]
+    if(['hidden','state','epoch','installed'].some(k=>value[k]!==undefined&&value[k]!==data[k]))data.revision++
     if(value.state)data.state=value.state
     if(value.why!==undefined||value.state&&value.state!=='failed')data.why=value.why||''
-    for(const name of ['installed','fresh','internet','filter','user','hidden','w','h'])if(Object.hasOwn(value,name))data[name]=value[name]
+    for(const name of ['installed','fresh','internet','filter','user','hidden','w','h','epoch'])if(Object.hasOwn(value,name))data[name]=value[name]
     if(data.state!=='on')data.stats=null
     connections[pc]?.state()
     if(pc===selected)sync()
@@ -192,6 +194,7 @@ export function computerView(app,key,openEgg){
       picture.removeAttribute('src')
       if(url)URL.revokeObjectURL(url)
       url=undefined
+      save.disabled=true
     }
 
     function enable(){
@@ -201,30 +204,43 @@ export function computerView(app,key,openEgg){
     }
 
     function disable(){
-      clearTimeout(timer);running?.abort();running=undefined;release()
+      clearTimeout(timer);running?.abort();running=undefined;release();clearPicture()
     }
 
     async function poll(loop){
-      const {signal}=loop,started=performance.now()
+      const started=performance.now(),data=state[pc],revision=data.revision
+      const signal=AbortSignal.any([loop.signal,AbortSignal.timeout(2500)])
       try{
         const response=await request(`/pc/${pc}.json?fps=8`,{signal})
         if(!response.ok)throw Error(msg('Screen unavailable ({status}).',{status:response.status}))
         const meta=await response.json()
-        if(signal.aborted)return
+        if(signal.aborted||revision!==data.revision||data.powerBusy)return
         monitorState(pc,meta)
-        if(meta.state==='on'&&!meta.hidden&&meta.n&&meta.n!==serial){
-          const jpg=await request(`/pc/${pc}.jpg?n=${encodeURIComponent(meta.n)}`,{signal})
-          if(jpg.ok){
-            const blob=await jpg.blob()
-            if(signal.aborted||!blob.size||state[pc].hidden)return
-            const previous=url
-            url=URL.createObjectURL(blob);picture.src=url;picture.hidden=false;empty.hidden=true;serial=meta.n
-            if(previous)URL.revokeObjectURL(previous)
-          }
+        const identity=frameKey(meta),generation=data.revision
+        if(!identity){clearPicture();return}
+        if(identity===serial)return
+        const jpg=await request(`/pc/${pc}.jpg?n=${meta.n}`,{signal})
+        if(!jpg.ok)throw Error(msg('Waiting for the screen…'))
+        const blob=await jpg.blob()
+        if(signal.aborted||data.revision!==generation)return
+        if(!blob.size)throw Error(msg('Screen unavailable.'))
+        const next=URL.createObjectURL(blob)
+        try{
+          // Decode offscreen so a failed or obsolete decode cannot replace a newer frame.
+          const probe=document.createElement('img')
+          probe.src=next
+          await probe.decode?.()
+          if(signal.aborted||data.revision!==generation||data.hidden||data.state!=='on')return
+          if(url)URL.revokeObjectURL(url)
+          url=next;serial=identity;picture.src=url;picture.hidden=false;empty.hidden=true;save.disabled=false
+        }finally{if(url!==next)URL.revokeObjectURL(next)}
+      }catch(e){
+        if(!loop.signal.aborted){clearPicture();text(empty,msg(e.message))}
+      }finally{
+        if(running===loop){
+          if(signal.aborted)clearPicture()
+          timer=setTimeout(()=>poll(loop),Math.max(20,(data.state==='on'?125:800)-(performance.now()-started)))
         }
-      }catch(e){if(!signal.aborted)text(empty,msg(e.message))}
-      finally{
-        if(running===loop)timer=setTimeout(()=>poll(loop),Math.max(20,(state[pc].state==='on'?125:800)-(performance.now()-started)))
       }
     }
 
@@ -257,18 +273,24 @@ export function computerView(app,key,openEgg){
       enqueue({op:'scroll',...at,amount:Math.sign(e.deltaY)*lines})
     },{passive:false})
     frame.onfullscreenchange=()=>{if(document.fullscreenElement!==frame)release()}
+    const save=button(msg('Save Linux picture'),()=>{
+      if(url&&!picture.hidden&&visible&&!state[pc].hidden&&state[pc].state==='on')
+        h('a',{download:pc+'-linux.jpg',href:url}).click()
+    })
+    save.disabled=true
     const full=button(msg('Full screen'),async()=>{
-      try{if(!frame.requestFullscreen)throw Error('Full screen is unavailable in this window.');await frame.requestFullscreen()}
+      choose(pc)
+      try{if(!frame.requestFullscreen)throw Error('Full screen is unavailable in this window.');await frame.requestFullscreen();if(visible&&canInput())focus()}
       catch(e){setNotice(pc,e.message)}
     })
-    screens.append(group(null,h('div.pc-screen-title',null,h('h3',null,cap(pc)),label,full),frame))
-    return {view,show(on){visible=on;if(on)enable();else disable()},stop(){visible=false;disable();clearPicture();if(document.fullscreenElement===frame)leaveFullscreen()},state(){
+    screens.append(group(null,h('div.pc-screen-title',null,h('h3',null,msg('{name} · live Linux monitor',{name:cap(pc)})),label,save,full),frame))
+    return {view,invalidate:clearPicture,show(on){visible=on;if(on)enable();else disable()},stop(){visible=false;disable();if(document.fullscreenElement===frame)leaveFullscreen()},state(){
       const {state:power,why,hidden}=state[pc]
       text(label,powerLabels[power]||msg('Checking…'))
       if(power&&power!=='on')release()
-      if((hidden||power&&power!=='on')&&url)clearPicture()
+      if(url&&(hidden||power!=='on'||state[pc].installed===false||!serial.startsWith((state[pc].epoch??'legacy')+'/')))clearPicture()
       text(empty,why?msg(why):(hidden&&power==='on'?msg('Screen hidden for private input.'):{off:msg('Computer is off.'),starting:msg('Starting…'),stopping:msg('Stopping…'),failed:msg('Computer could not start.')}[power])||msg('Waiting for the screen…'))
-      full.disabled=power!=='on'
+      full.disabled=power!=='on'||!!hidden
     }}
   }
 
@@ -283,6 +305,7 @@ export function computerView(app,key,openEgg){
     app.room.send('program','app','','home',selected)
     openEgg(selected)
   })
+  eggButton.title=msg('Virtual Egg screen, separate from the Linux computer.')
   const sit=button(msg('Sit at desk'),()=>app.room.send('pcSit',selected))
   const privacy=button(msg('Hide screen'),async()=>{
     const pc=selected,hidden=!state[pc].hidden
@@ -369,7 +392,7 @@ export function computerView(app,key,openEgg){
   function sync(){
     if(!session)return
     const data=state[selected],on=data.state==='on',input=selectedScreen(app.room.s,selected)||(data.installed??installed?'linux':'egg')
-    text(power,[powerLabels[data.state]||'',data.user,data.installed===false?msg('{name} Arch Linux is not installed.',{name:cap(selected)}):data.why].filter(Boolean).join(' · '))
+    text(power,[cap(selected),input==='linux'?'Arch Linux':'Egg workspace',powerLabels[data.state]||'',data.user,data.installed===false?msg('{name} Arch Linux is not installed.',{name:cap(selected)}):data.why].filter(Boolean).join(' · '))
     text(message,data.notice||'')
     linuxButton.setAttribute('aria-pressed',String(input==='linux'));eggButton.setAttribute('aria-pressed',String(input==='egg'))
     for(const b of buttonsFor)b.disabled=!!data.powerBusy||['starting','stopping',''].includes(data.state)||(b.value==='start'&&on||b.value==='stop'&&data.state==='off'||b.value==='freeze'&&!on)
@@ -392,6 +415,7 @@ export function computerView(app,key,openEgg){
     if(!session)return null
     const data=state[pc],busy=op==='password'?'passwordBusy':'powerBusy'
     if(data[busy])return null
+    if(busy==='powerBusy'){data.revision++;connections[pc].invalidate()}
     data[busy]=true;setNotice(pc,'');sync()
     try{
       const answer=await api({op,pc,...fields})
@@ -484,9 +508,10 @@ export function computerView(app,key,openEgg){
 
   async function service(current){
     const pc=selected,data=state[pc],signal=current.signal
+    const revision=data.revision
     try{
       const response=await request(`/pc/${pc}.json?fps=0`,{signal})
-      if(response.ok){const meta=await response.json();if(!signal.aborted)monitorState(pc,meta)}
+      if(response.ok){const meta=await response.json();if(!signal.aborted&&revision===data.revision)monitorState(pc,meta)}
     }catch{}
     if(signal.aborted)return
     if(data.state==='on'){

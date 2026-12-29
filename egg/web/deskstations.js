@@ -55,7 +55,7 @@ export function deskScreens(s,desktop,{openApp,meter,changed}){
   }
   async function power(n,pc,valid){
     select(pc,'linux')
-    let facts=(await read(n))?.linux
+    let facts=(await read(n,{valid}))?.linux
     if(!valid()||!current(n,pc))return false
     installed.set(pc,facts?.installed)
     if(facts?.installed===false||facts?.privateScreen&&pc!==n.toLowerCase()){
@@ -70,7 +70,7 @@ export function deskScreens(s,desktop,{openApp,meter,changed}){
     const began=performance.now()
     for(;;){
       if(!valid()||!current(n,pc)||s.pcs[pc].input!=='linux')return false
-      facts=(await read(n))?.linux
+      facts=(await read(n,{valid}))?.linux
       if(!valid()||!current(n,pc))return false
       if(facts?.state==='on')return true
       if(!facts||facts.state==='failed'||performance.now()-began>=30000){
@@ -83,7 +83,7 @@ export function deskScreens(s,desktop,{openApp,meter,changed}){
   }
   async function context(n,{image=false,screen,valid}){
     const pc=seatPC(s.people[n]||{})
-    if(!pc||!desktop.switchInput)return read(n,{image})
+    if(!pc||!desktop.switchInput)return read(n,{image,valid})
     if(!valid()||!current(n,pc))return {}
     if(screen==='linux')await power(n,pc,valid)
     else if(screen==='egg'){
@@ -93,7 +93,7 @@ export function deskScreens(s,desktop,{openApp,meter,changed}){
     if(!valid()||!current(n,pc))return {}
     if(!selectedScreen(s,pc)&&installed.get(pc)!==false){
       select(pc,'linux',false)
-      const result=await read(n,{image})
+      const result=await read(n,{image,valid})
       if(!valid()||!current(n,pc))return {}
       const available=result?.linux?.installed??(result?.linux?.state==='on'?true:undefined)
       installed.set(pc,available)
@@ -105,7 +105,8 @@ export function deskScreens(s,desktop,{openApp,meter,changed}){
       }
     }
     if(s.pcs[pc].input!=='linux'&&!eggDesk(s,pc).desk&&!eggDesk(s,pc).screen)openEgg(n,pc,'home')
-    const result=await read(n,{image})
+    const result=await read(n,{image,valid})
+    if(!valid()||!current(n,pc))return {}
     if(result?.linux){
       if(typeof result.linux.installed==='boolean')installed.set(pc,result.linux.installed)
       else if(installed.has(pc))result.linux.installed=installed.get(pc)
@@ -148,7 +149,7 @@ export function deskScreens(s,desktop,{openApp,meter,changed}){
       rows.push(...desktop.takeRows?.(n)||[])
       if(!result.ok)ok=false
       if(!valid())return false
-      const view=await read(n)
+      const view=await read(n,{valid})
       if(view?.linux?.text)prior.push(view.linux.text)
       return result.ok
     }

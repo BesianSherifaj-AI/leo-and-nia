@@ -114,6 +114,7 @@ globalThis.guiFixtures={
     const button=el('button');before.before(button)
     return {reviewDraft:()=>false,update:noop}
   }},
+  'pixel-controller.js':{createPixelController:()=>({reset:noop,observe:()=>false}),viewerBuffer:noop},
 }
 const hook=registerHooks({load(url,ctx,next){
   const name=url.split('/').at(-1),mock=guiFixtures[name]
@@ -128,6 +129,7 @@ $('command').requestSubmit=submit
 const old=console.error
 console.error=e=>errors.push(e.stack||String(e))
 await import('../web/app.js')
+const {mindState}=await import('../web/mind-picker.js')
 hook.deregister()
 assert.deepEqual(errors,[])
 const {app}=window.egg
@@ -144,6 +146,40 @@ const choose=(i=0)=>{
   return r
 }
 const deferred=()=>Promise.withResolvers()
+
+test('Mind status distinguishes manual, demo and disconnected provider states',()=>{
+  const manual=mindState({provider:'manual',ready:false})
+  assert.equal(manual.mode,'manual')
+  assert.match(manual.title,/Manual mode/)
+  const demo=mindState({provider:'manual',ready:false,demo:true})
+  assert.equal(demo.mode,'demo')
+  assert.match(demo.title,/Demo mode/)
+  const disconnected=mindState({provider:'local',ready:false,detail:'Worker unavailable'})
+  assert.equal(disconnected.mode,'disconnected')
+  assert.match(disconnected.title,/Local · disconnected · Worker unavailable/)
+  assert.match(mindState({provider:'vast',ready:true,label:'Fixture'}).title,/Vast · Fixture/)
+})
+
+test('compact layout keeps the stage and composer usable while the side rail opens or closes',()=>{
+  const css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8')
+  assert.match(css,/@media\(max-width:980px\)[\s\S]*?body:not\(\.clean\) #side\{grid-area:auto;position:fixed/)
+  assert.match(css,/body:not\(\.clean\)\{grid-template-columns:138px minmax\(0,1fr\)\}/)
+  assert.match(css,/body:not\(\.clean\) #side\{[^}]*inset:60px 8px 260px auto/)
+  assert.match(css,/body:not\(\.clean\) #side\.shut\{inset-inline-end:8px;width:64px;grid-template-columns:0 64px\}/)
+  assert.match(css,/body:not\(\.clean\) #side\.shut #tabs\{padding:0;overflow:hidden\}/)
+  assert.match(css,/body:not\(\.clean\) #side\.shut #tabs button\{box-sizing:border-box;width:100%;min-width:0;overflow:hidden\}/)
+  assert.match(css,/@media\(min-width:621px\) and \(max-width:980px\)[\s\S]*?body:not\(\.clean\) #command\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/)
+  assert.match(css,/@media\(max-width:620px\)[\s\S]*?grid-template-columns:138px minmax\(0,1fr\)/)
+  assert.match(css,/body:not\(\.clean\) #command\{display:grid;grid-template-columns:minmax\(64px,1\.1fr\) minmax\(44px,\.8fr\) minmax\(64px,1\.1fr\) minmax\(46px,\.8fr\)/)
+  assert.match(css,/body:not\(\.clean\) #to\{grid-column:1;width:100%;max-width:none;min-width:64px/)
+  assert.match(css,/body:not\(\.clean\) #say-wrap\{grid-column:2\/-1/)
+  assert.match(css,/body:not\(\.clean\) #stage #command #mic\{min-width:44px\}/)
+  assert.match(css,/body:not\(\.clean\) #stage #command #live-mic\{min-width:64px\}/)
+  assert.match(css,/body:not\(\.clean\) #secret\{grid-column:1/)
+  for(const selector of ['#manner','#to','#say-wrap','#secret','#mic','#live-mic','#send'])
+    assert.match(css,new RegExp('body:not\\(\\.clean\\) '+selector.replace(/[.*+?^${}()|[\\]\\]/g,'\\$&')))
+  assert.match(css,/body:not\(\.clean\) #dock\{bottom:174px\}/)
+})
 
 test('manual boot and opening Mind never discover or select a model',async()=>{
   assert.deepEqual(errors,[])

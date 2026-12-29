@@ -368,7 +368,7 @@ html[dir=rtl] body.layout-crew-full #crew{padding-right:42px;padding-left:18px}
 #command #send{min-width:7.8em}
 @container(max-width:740px){#command #send{min-width:74px;font-size:.97em}#command{gap:5px}}
 
-.pc-screen-title{display:flex;align-items:center;gap:8px}
+.pc-screen-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .pc-screen-title span{margin-left:auto;color:var(--soft);font-size:.85em}
 .pc-frame{position:relative;background:#10171e;border-radius:7px;overflow:hidden}
 .pc-screen{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:16/9;touch-action:none;user-select:none;cursor:crosshair}

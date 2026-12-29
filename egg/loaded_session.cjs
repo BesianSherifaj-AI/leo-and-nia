@@ -64,7 +64,7 @@ async function loaded(llm) {
   for (const model of models) {
     const {identifier: ident, modelKey: key, instanceReference: ref, vision} = model;
     const context = lengths.get(model) ?? model.contextLength;
-    if (vision !== true || !validName(ident) || !validName(key) || ident.startsWith('leo-and-nia')
+    if (typeof vision !== 'boolean' || !validName(ident) || !validName(key) || ident.startsWith('leo-and-nia')
         || typeof ref !== 'string' || !ref.trim() || ref.length > 1024
         || !Number.isInteger(context) || context < 2048 || context > 16_777_216) continue;
     if (!specific(model, ref) || ids.get(ident.toLowerCase()) !== 1 || refs.get(ref) !== 1) continue;
@@ -121,14 +121,16 @@ async function run({op, instance, payload}, {LMStudioClient, Chat}, signal) {
   const rows = await loaded(client.llm);
   signal.throwIfAborted();
   if (op === 'list') return rows.map(row => row.handle);
-  check(op === 'generate' && payload.model === instance.ident && instance.vision === true);
+  check(op === 'generate' && payload.model === instance.ident && typeof instance.vision === 'boolean');
   const matches = rows.filter(({handle}) => Object.keys(handle).every(k => handle[k] === instance[k]));
   check(matches.length === 1);
   const {model, handle} = matches[0];
   const opts = options(payload, signal);
   const chat = Chat.empty();
   check(Array.isArray(payload.messages) && payload.messages.length > 0);
-  for (const {role, content, frames} of payload.messages.map(message)) {
+  const messages = payload.messages.map(message);
+  if (!instance.vision) check(messages.every(row => row.frames.length === 0));
+  for (const {role, content, frames} of messages) {
     const images = [];
     for (const raw of frames) {
       signal.throwIfAborted();
@@ -138,13 +140,13 @@ async function run({op, instance, payload}, {LMStudioClient, Chat}, signal) {
   }
   signal.throwIfAborted();
   // listLoaded returns a specific LLM. Never resolve by name after image preparation.
-  check(specific(model, handle.instanceReference) && model.vision === true &&
+  check(specific(model, handle.instanceReference) && model.vision === handle.vision &&
         model.identifier === handle.ident && model.modelKey === handle.key);
   const result = await model.respond(chat, opts);
   signal.throwIfAborted();
   const {modelInfo: info, stats, nonReasoningContent: content} = result;
   check(info.instanceReference === handle.instanceReference && info.identifier === handle.ident &&
-        info.modelKey === handle.key && info.vision === true);
+        info.modelKey === handle.key && info.vision === handle.vision);
   check(info.contextLength === undefined || info.contextLength === handle.context);
   check(!stats.usedDraftModelKey && !result.error && !stats.error);
   // Only a verified structured prediction may fail just this turn. Never

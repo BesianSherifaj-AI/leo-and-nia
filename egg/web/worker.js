@@ -1,3 +1,4 @@
+import {flightRows,refreshPrinterWindows} from './deskglance.js'
 import {phoneBridge} from './phonebridge.js'
 import {production,receiveParts} from './studiowire.js'
 import {modelCommand} from './modeller.js'
@@ -116,7 +117,7 @@ window.boot=async function(key,url){
       recorder.questionStart(id,context.name,kind,context)
       const stageFacts=stage.describe(context.name)
       if(stageFacts)context.where=stageFacts+' '+(context.where||'')
-      if(model.sees&&context.phone&&eyesOpen(s,context.name)){
+      if(context.linux?.input!=='linux'&&model.sees&&context.phone&&eyesOpen(s,context.name)){
         const before=context.image
         phone.crop(context.name,context)
         if(isolated&&before!==context.image){
@@ -240,7 +241,7 @@ window.boot=async function(key,url){
   function closeEyes(){clearTimeout(again);opening.dispose();eyeEvents.abort();dropEyes()}
   const phone=phoneBridge(s,{api,post,eyes,drawing:arg=>picture(paper,arg==='garden'?s.boards.garden.lines:s.lines)})
   const printer=()=>flight(s)
-  const desktop=createLinuxDesktop(s,{api,spend,refund,refusal,headers:assetHeaders,modelRoot:id=>scene?.decor?.wild.models.get(id)?.root,changed:touch,notify(n,text){
+  const desktop=createLinuxDesktop(s,{api,canSee:()=>model.sees,spend,refund,refusal,headers:assetHeaders,modelRoot:id=>scene?.decor?.wild.models.get(id)?.root,changed:touch,notify(n,text){
     live(s,n,text)
     const m=s.minds[n]
     m.news=[...(m.news||[]),{text,at:s.time}].slice(-6)
@@ -348,9 +349,9 @@ window.boot=async function(key,url){
     heavy(out,snap,'madeAssets',s.madeRev,()=>({madeAssets:s.madeAssets||{}}))
     if(leo.gesture||nia.gesture)snap.pcCaps={leo:leo.gesture&&typingKey(s,'leo')?.key,nia:nia.gesture&&typingKey(s,'nia')?.key}
     const workshopOn=nia.desk?.app==='workshop'||nia.screen?.work
-    heavy(out,snap,'pcs',[leo.input,nia.input,leo.gesture?.at,nia.gesture?.at,nia.layout?.x,nia.layout?.z,nia.layout?.blocked,
+    heavy(out,snap,'pcs',[leo.input,leo.screenChosen,nia.input,nia.screenChosen,leo.gesture?.at,nia.gesture?.at,nia.layout?.x,nia.layout?.z,nia.layout?.blocked,
       nia.desk?.rev,nia.screen?.id,nia.screen?.off,nia.monitor?.serial,workshopOn?s.work.rev:''].join('/'),()=>({
-      pcs:{leo:{input:leo.input,gesture:leo.gesture},nia:{input:nia.input,gesture:nia.gesture,layout:nia.layout,desk:nia.desk,
+      pcs:{leo:{input:leo.input,screenChosen:leo.screenChosen,gesture:leo.gesture},nia:{input:nia.input,screenChosen:nia.screenChosen,gesture:nia.gesture,layout:nia.layout,desk:nia.desk,
         work:workshopOn?withDesk(s,'nia',()=>bench.publicWork(s)):undefined,
         monitor:nia.monitor,screen:nia.screen?{...nia.screen,work:undefined}:null}}
     }))
@@ -384,7 +385,7 @@ window.boot=async function(key,url){
     heavy(out,snap,'work',[s.work.rev,s.formRev,s.thingRev,s.screen?.id,s.screen?.off].join('/'),()=>({work:bench.publicWork(s)}))
     snap.deskLoad=asked.size
     heavy(out,snap,'deskPhotos',s.deskPhotos?.at(-1)?.at,()=>({deskPhotos:s.deskPhotos||[]}))
-    if(s.desk?.app==='printer'||nia.desk?.app==='printer')snap.deskQueue=(s.prints||[]).map(p=>({name:p.name,by:p.by,done:p.i,total:p.total}))
+    if(s.desk?.app==='printer'||nia.desk?.app==='printer')snap.deskQueue=flightRows(s)
     heavy(out,snap,'libraryIndex',s.work.rev,()=>({libraryIndex:Object.values(s.work.shelf).map(({name,kind,by,ref})=>({name,kind,by,ref}))}))
     heavy(out,snap,'desk',s.desk?.rev,()=>({desk:s.desk||null}))
     heavy(out,snap,'monitor',s.monitor?.serial,()=>({monitor:s.monitor||null}))
@@ -472,7 +473,11 @@ window.boot=async function(key,url){
   if(isolated){opening.dispose();void wake()}
   const doors={
     studio:opening.studio,
-    pcInput:desktop.switchInput,
+    pcInput(pc,input){
+      desktop.switchInput(pc,input)
+      s.pcs[pc].screenChosen=true
+      touch()
+    },
     pcSit(pc){
       if(!pcNames.includes(pc))throw Error('Choose Leo or Nia.')
       if(s.pcs[pc].layout?.blocked)throw Error('No clear space for that desk and chair in this room.')
@@ -651,6 +656,7 @@ window.boot=async function(key,url){
       stepWorldPace(s,Math.min(elapsed,.25));speech.step(elapsed,dt);express(s,elapsed);follow(s,elapsed)
       // Faster time runs more engine steps. The residents think as fast as the model allows.
       stage.advance(dt)
+      refreshPrinterWindows(s)
       life.step(elapsed);host.step()
     }
     stage.poll(now)

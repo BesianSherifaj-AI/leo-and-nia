@@ -700,7 +700,7 @@ class Computers:
             installed = self.state[pc].get('installed', self.bridge.available)
             hidden = self.hidden[pc]
         self._wake()
-        return {'n': n, 'w': w, 'h': h, 'state': status, 'hidden': hidden,
+        return {'n': n, 'w': w, 'h': h, 'epoch': self.epoch[pc], 'state': status, 'hidden': hidden,
                 'installed': installed, 'setup': SETUP}
 
     def jpeg(self, pc, serial):

@@ -1,3 +1,4 @@
+import {printerState,onBed} from './printer.js'
 import {menu,help,shellDoc} from './deskshell.js'
 import {leaf,parent} from './deskdrive.js'
 import {fileIndex} from './deskedit.js'
@@ -29,7 +30,59 @@ const preview=text=>brief(String(text||'').trim().replace(/\s+/g,' '),65)
 export const games=s=>fileIndex(s).filter(f=>f.graphic).map(f=>f.name)
 export const titles=(s,feeds)=>[...feeds,...(s.deskPhotos||[]),...(s.gallery||[]),...(s.album||[]),...(s.photos||[]),...(s.camera?.photos||[])].map(f=>f.title||f.name).filter(Boolean)
 export const skyNow=s=>s.sky?clockText(s)+' · '+(s.sky.weather||'Weather unavailable')+' · '+airTemperature(s)+' °C. '+skyText(s):'No weather reading.'
-export const jobs=s=>(s.deskQueue||s.prints||(s.printer?[s.printer]:[])).map(f=>(f.name||f.id||'Print')+' '+(f.done??f.i??0)+'/'+(f.total??f.layers??'?')).join(', ')||'No pending jobs.'
+export function flightRows(s){
+  const rows=s.deskQueue??s.prints??(s.printer?[s.printer]:[])
+  return rows.map(({name,id,by,done,i,total,layers,elapsed,seconds,progress})=>{
+    const row={name,id,by,done:done??i,total}
+    // A model flies as one object. Layer progress is separate from object count.
+    if(layers&&seconds>0&&Number.isFinite(elapsed))row.progress=Math.floor(elapsed/seconds*layers)/layers
+    else if(Number.isFinite(progress)&&(s.deskQueue||layers||!total))row.progress=progress
+    return row
+  })
+}
+const jobLabel=f=>(f.name||f.id||'Print')+(Number.isFinite(f.progress)?' '+Math.round(f.progress*100)+'%':
+  Number.isFinite(f.done)?' '+f.done+'/'+(f.total??'?'):'')+(f.by?' by '+f.by:'')
+export function printerDocument(s){
+  let fabrication=s.fabrication??s.printerState
+  if(!fabrication&&(s.grid?.fabricator||onBed(s))){
+    const m=s.grid?.fabricator
+    // The world owns the grid. Older saves may lack spool or queue arrays.
+    fabrication=printerState({people:s.people,grid:{fabricator:{...m,queue:m?.queue??[],spools:m?.spools??[]}}})
+  }
+  if(fabrication?.tray){
+    const {name,id,by,count}=fabrication.tray
+    fabrication={...fabrication,tray:{name,id,by,count}}
+  }
+  return {flights:flightRows(s),fabrication}
+}
+const fabricationLabel=j=>{
+  const pct=Number.isFinite(j.progress)?Math.round(Math.max(0,Math.min(1,j.progress))*100)+'%':null
+  const left=Number.isFinite(j.remaining)?Math.ceil(Math.max(0,j.remaining))+' s left':null
+  return (j.name||j.id||'Print')+(j.by?' by '+j.by:'')+(j.count>1?' ×'+j.count:'')+(j.paused?' paused':'')+(pct?' '+pct:'')+(left?' ('+left+')':'')
+}
+export function printerSummary(s){
+  const {flights:rows,fabrication:state}=printerDocument(s)
+  const flights=rows.map(jobLabel),queue=state?.queue||[],legacy=state?.legacy||null,tray=state?.tray||null
+  const parts=[]
+  if(tray)parts.push('Fabricator tray: '+fabricationLabel(tray)+'.')
+  if(flights.length)parts.push('Flying printer: '+flights.join(', ')+'.')
+  if(legacy)parts.push('Fabricator active: '+fabricationLabel(legacy)+'.')
+  if(queue.length)parts.push('Fabricator queue: '+queue.map(fabricationLabel).join(', ')+'.')
+  if(state&&Number.isFinite(state.reserve))parts.push('Fabricator reserve: '+state.reserve+' units.')
+  return parts.join(' ')||'No pending jobs. Queue: none.'
+}
+export const jobs=printerSummary
+
+// programInfo reads the open window summary even when no new app was opened.
+export function refreshPrinterWindows(s){
+  let summary
+  for(const desk of [s.desk,s.pcs?.nia?.desk]){
+    if(desk?.app!=='printer'||desk.ui?.off)continue
+    summary??=printerSummary(s)
+    desk.summary=summary
+    if(desk.doc)desk.doc.summary=summary
+  }
+}
 
 // Desk replies are also sent to the resident's model. Keep them English there;
 // only the copy already being painted on the host's desk is localized here.
@@ -79,7 +132,7 @@ const commands={
   wiki:'read article · write text · save name · open name · copy · paste',
   model:'Use model steps such as model build. No text command here. A material is mixed in the workshop, help material tells how.',
   workshop:'Use a workshop sheet (new, add, fit, test, save, build) or edit lines on a refused sheet. help lists the parts, help KIND one of them, help material mixes a material.',
-  monitor:'Live readings only.',sky:'Weather view only.',printer:'Queue only. Use the build tools to print.'
+  monitor:'Live readings only.',sky:'Weather view only.',printer:'Jobs and finished tray. Use the build tools to print.'
 }
 export const guide=app=>commands[app]||help[app]
 export const appList='Apps: '+Object.keys(menu).join(', ')+'.'
@@ -163,7 +216,7 @@ export function glance(s,by,p,app,doc,op=''){
       return q.watts+' W. Machines: '+named(q.machines)+'. Radio: '+list(q.radio.map(([k,v])=>k+' = '+v))+'.'
     }
     case 'sky':return skyNow(s)
-    case 'printer':return brief(jobs(s))
+    case 'printer':return printerSummary(s)
     case 'paint':return (doc?.board||'wall')+' · '+(doc?.lines||s.sheets?.wall||s.lines||[]).length+' strokes. Saved: '+named(s.gallery||[])+'.'
     case 'blocks':return 'Block: '+(doc?.type?.name||s.deskWindows?.blocks?.type?.name||'oak')+'. Built: '+named(s.grid?.makes||s.makes||[])+'.'
     case 'music':return 'Open: '+(doc?.title||s.songbook?.drafts?.[by]?.title||s.tune?.title||'none')+'. Saved: '+named(s.songbook?.songs||doc?.songs||[])+'.'

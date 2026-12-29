@@ -30,6 +30,7 @@ import {Vector3} from './vendor/three.module.min.js'
 import {createLayout,createRefreshGate} from './layout.js'
 import {clearMessage,dateMessage,languagePicker,localize,msg,startLanguage} from './lang.js'
 import {navigationMap,rememberPanel} from './panel-nav.js'
+import {createPixelController,viewerBuffer} from './render29/pixel-controller.js'
 
 void startLanguage()
 $('language').append(languagePicker())
@@ -49,6 +50,8 @@ function redraw(){repaint=true}
 const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:({low:'low',high:'cinema'})[prefs.quality]||'high',people,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:{'X-Room-Key':key},hover:e=>{mouse=e}})
 const shown=curtain(building,()=>room?.s,$('stage'))
 const scene=await building
+const pixelController=createPixelController()
+let pixelBase=quality[prefs.quality]||quality.mid
 const director=createDirector(),sound=createSound(key,{music:0})
 // The lips of the realistic bodies follow the voice that is really playing.
 scene.hear(sound.mouth)
@@ -112,7 +115,7 @@ const app={
     catch(e){if(epoch===mindEpoch)toast(e.message)}
     finally{if(epoch===mindEpoch){loading=false;await poll()}}
   },
-  quality(){scene.setQuality(...quality[prefs.quality]||quality.mid)},
+  quality(){pixelBase=quality[prefs.quality]||quality.mid;pixelController.reset();scene.setQuality(...pixelBase);viewerBuffer(scene,pixelBase[0],pixelBase[1],1)},
   volumes(){for(const k of ['voice','piano','effects','music'])sound.set(k,prefs[k]);sound.set('master',$('sound').getAttribute('aria-pressed')==='true'?prefs.master:0)},
   liveMicrophone(on){liveMic.set(on)},
   liveMicDelay(value){liveMic.delay(value)},
@@ -796,6 +799,8 @@ function frame(now){
   animation=requestAnimationFrame(frame)
   const dt=Math.min(.1,(now-last)/1000);last=now
   if(document.hidden)return
+  pixelController.observe(dt*1000,now)
+  if(viewerBuffer(scene,pixelBase[0],pixelBase[1],pixelController.scale))repaint=true
   let s=room.view();if(!s.people)return
   drive(dt)
   if(view==='Walk'&&s.people.You&&!s.people.You.ride&&turn.on){

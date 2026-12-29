@@ -14,7 +14,9 @@ function edge(i,j){
   if(!edgeIds.has(key)){
     const a=3*i,b=3*j
     edgeIds.set(key,edges.length)
-    edges.push({a,b,length:Math.hypot(initial[a]-initial[b],initial[a+1]-initial[b+1],initial[a+2]-initial[b+2])})
+    // Classify once from the undeformed grid, independent of folds and camera.
+    const axis=j-i===1?0:j-i===cols?1:2
+    edges.push({a,b,axis,length:Math.hypot(initial[a]-initial[b],initial[a+1]-initial[b+1],initial[a+2]-initial[b+2])})
   }
   return edgeIds.get(key)
 }
@@ -47,10 +49,22 @@ export function clothTopology(c){
 
 export function newCloth(){
   return {version:1,pos:initial.slice(),prev:initial.slice(),broken:[],rev:0,
-    strength:1,grip:null,carry:0,quiet:0}
+    strength:1,grip:null,carry:0,quiet:0,weave:[1.08,1.08,1.2]}
 }
 const packed=v=>Array.isArray(v)&&v.length===3*count&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<20)
 const validIndex=(i,n)=>Number.isInteger(i)&&i>=0&&i<n
+// Dimensionless failure multipliers [row, column, diagonal]. The diagonal is
+// a mesh proxy for bias stretch, not a measured shear modulus.
+function validWeave(w){
+  const valid=x=>Number.isFinite(x)&&x>=.25&&x<=4
+  return Array.isArray(w)&&w.length===3&&valid(w[0])&&valid(w[1])&&valid(w[2])
+}
+export function setWeave(c,w){
+  if(w!==null&&!validWeave(w))throw new RangeError('Invalid cloth failure multipliers')
+  if(w===null)delete c.weave
+  else c.weave=w.slice()
+  c.quiet=0
+}
 export function restoreCloth(s){
   if(s.practiceRoom)return
   const c=s.clothPanel
@@ -59,6 +73,8 @@ export function restoreCloth(s){
     s.clothPanel=newCloth()
     return
   }
+  // Missing weave is a legacy save: retain its exact original failure behavior.
+  if('weave' in c&&!validWeave(c.weave))delete c.weave
   if(!(c.strength>=.25&&c.strength<=4&&Number.isFinite(c.strength)))c.strength=1
   if(!Number.isSafeInteger(c.rev)||c.rev<0)c.rev=0
   if(!Number.isFinite(c.carry)||c.carry<0||c.carry>=step)c.carry=0
@@ -173,6 +189,7 @@ function integrate(c,contacts,target){
     const t=Math.min(1,.035/(Math.hypot(dx,dy,dz)||1))
     pos[grip]=prev[grip]+t*dx;pos[grip+1]=prev[grip+1]+t*dy;pos[grip+2]=prev[grip+2]+t*dz
   }
+  const weave=c.weave
   let peak=.29*c.strength,tear=-1
   for(let pass=0;pass<5;pass++){
     for(const i of top.used){
@@ -191,7 +208,9 @@ function integrate(c,contacts,target){
       const d=Math.sqrt(dx*dx+dy*dy+dz*dz)
       if(d<1e-8)continue
       const strain=d/length-1
-      if(strain>peak){peak=strain;tear=id}
+      // Rank positive tensile overload by material direction. Compression cannot tear.
+      const load=weave&&strain>0?strain/weave[edges[id].axis]:strain
+      if(load>peak){peak=load;tear=id}
       const m=a>=cols*3&&a!==grip?1:0,n=b>=cols*3&&b!==grip?1:0
       if(!m&&!n)continue
       const k=.68*(d-length)/(d*(m+n))

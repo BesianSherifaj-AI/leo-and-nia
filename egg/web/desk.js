@@ -1,3 +1,4 @@
+import {printerSummary} from './deskglance.js'
 import * as T from './vendor/three.module.min.js'
 import {lamp as pointLamp} from './lamps.js'
 import {loadModel} from './glb.js'
@@ -157,7 +158,7 @@ export function createDesk({holder,keep,pc='leo',assetHeaders,model=deskModel(ke
     // A picture nobody can see stays off the graphics card. Its colour still lights the desk.
     if((seen||!camera||t>=redrawAt||t<redrawAt-2)&&desktop.update(view)){unsent=true;redrawAt=t+2;measure(t)}
     if(unsent&&(seen||!camera)){unsent=false;main.needsUpdate=true}
-    const id=[view.desk?.rev,clock(view),view.screen?.id,view.printer?.done,busy,view.monitor?.error,view.monitor?.out,view.monitor?.running?Math.floor(t*3):0].join('/')
+    const id=[view.desk?.rev,clock(view),view.screen?.id,view.desk?.app==='printer'?printerSummary(view):view.printer?.done,busy,view.monitor?.error,view.monitor?.out,view.monitor?.running?Math.floor(t*3):0].join('/')
     if(id!==sideKey){sideKey=id;portrait(side.image,view);side.needsUpdate=true}
   }
   return {done,update,mean,desktop,dispose(){disposed=true;lease.clear()}}

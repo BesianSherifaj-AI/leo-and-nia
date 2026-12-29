@@ -28,7 +28,7 @@ import files from './apps/files.js'
 import workshop from './apps/workshop.js'
 import {sky,calculator,notes,camera,printer} from './apps/utilities.js'
 import {t,getLanguage} from './lang.js'
-import {localizeDeskglance} from './deskglance.js'
+import {localizeDeskglance,printerDocument,printerSummary} from './deskglance.js'
 import {menu} from './deskshell.js'
 export {drawingKit,colors,openDesk}
 import {openDesk} from './deskstate.js'
@@ -67,7 +67,8 @@ function documentFor(s,d,app,invalidate){
     case 'notes':return doc.notes?doc:{...doc,notes:s.notes2||[]}
     case 'wiki':case 'pictures':return {...doc,images:[...(doc.feeds||[]),...(s.deskPhotos||[]),...(s.gallery||[]),...(s.album||[]),...(s.photos||[]),...(s.camera?.photos||[])],invalidate}
     case 'camera':return {photos:[...(s.deskPhotos||s.photos||s.camera?.photos||doc.photos||[]),...(doc.feeds||[])],invalidate}
-    case 'printer':return {jobs:s.deskQueue||s.prints?.map(p=>({name:p.name,by:p.by,done:p.i,total:p.total}))||(s.printer?[s.printer]:[])}
+    case 'paint':return {...doc,...app.read(s)}
+    case 'printer':return printerDocument(s)
     case 'sky':return {sky:s.sky,clock:clock(s),date:s.sky?dateText(s):''}
     default:return Object.keys(doc).length?doc:app.read?.(s)||doc
   }
@@ -81,7 +82,7 @@ function arrow(g,x,y){
 export function createDesktop(canvas){
   canvas.width=W;canvas.height=1080
   const g=canvas.getContext('2d',{alpha:false}),ui=drawingKit(g),c=colors
-  let key,app,doc,dirty=true,stamp=0,d,b,dock,menu='',query='',choices=[],drag,oldBar,layout,viewport,off=false
+  let key,app,doc,lastStroke,dirty=true,stamp=0,d,b,dock,menu='',query='',choices=[],drag,oldBar,layout,viewport,off=false
   const invalidate=()=>{dirty=true}
   ui.invalidate=invalidate
   const kit=frameKit(g,ui,invalidate)
@@ -97,7 +98,9 @@ export function createDesktop(canvas){
     const q=s.screen,now=clock(s),load=activity(s)
     const part=typing?Math.min(typing.text.length,Math.floor((t-d.at)*typing.rate)):0
     const anim=app.fps&&id==='music'&&(d.doc?.playing||s.tune&&!s.tune.over)?Math.floor(t*Math.min(app.fps,30)):0
-    const frame=id==='paint'?(s.sheets?.wall||s.lines||[]).length:id==='games'?m?.visual??(s.arena?.league?JSON.stringify(s.arena.league.rows):m?.serial):id==='workshop'&&s.work?.screen?.thing?Math.floor(t*8):id==='sky'?now+s.sky?.weather:id==='printer'?s.printer?.done:id==='files'?s.fileIndex?.length+'/'+s.gallery?.length+'/'+s.things?.length:id==='code'?m?.error:app.frame?.(s)
+    const ink=id==='paint'&&(s.sheets?.wall||s.lines)
+    if(ink&&(doc?.lines!==ink||ink.at(-1)!==lastStroke)){dirty=true;lastStroke=ink.at(-1)}
+    const frame=id==='paint'?ink?.length:id==='games'?m?.visual??(s.arena?.league?JSON.stringify(s.arena.league.rows):m?.serial):id==='workshop'&&s.work?.screen?.thing?Math.floor(t*8):id==='sky'?now+s.sky?.weather:id==='printer'?printerSummary(s):id==='files'?s.fileIndex?.length+'/'+s.gallery?.length+'/'+s.things?.length:id==='code'?m?.error:app.frame?.(s)
     const typed=d.input&&t<d.input.until&&!d.input.mouse?d.input.text.slice(0,Math.floor((t-d.input.at)*d.input.rate)).slice(-32):''
     const body=[id,d.rev,q?.id,frame,part,anim,getLanguage(),id==='files'?s.fileIndex?.at(-1)?.at:''].join('/')
     const notice=typed|| (d.ui?.quiet?'':d.notice&&t-d.noticeAt<4?d.notice:q?.text&&t>=q.at&&t-q.at<3.5&&!typing&&q.id===d.screen?String(q.text).split('\n')[0].slice(0,42):'')
@@ -199,7 +202,7 @@ export function portrait(canvas,s){
   }
   g.fillStyle='#111e2b';g.fillRect(0,0,540,960)
   panel(0,0,540,102,'#1c3041',0)
-  text(t('Workspace'),30,65,37,c.ink,{weight:650})
+  text('Egg · '+t('Workspace'),30,65,32,c.ink,{weight:650})
   text(clock(s),506,65,32,c.accent,{align:'right'})
   text(activity(s),32,164,30,c.accent)
   const title=s.desk?.title,appTitle=title&&title===menu[s.desk.app]?t(title):title||q.title||t('Files')
@@ -219,16 +222,19 @@ export function portrait(canvas,s){
     text(s.sky?dateText(s):'',32,407,26,c.muted,{max:460})
   }
   panel(0,720,540,240,'#0a1521',0)
-  text(m?.error?t('ERROR'):s.printer?t('PRINTER'):t('CONSOLE'),30,779,25,m?.error?c.error:c.muted,{weight:700})
-  const message=m?.error||s.printer?.name||s.desk?.summary||m?.out||q.text||t('Ready')
+  const printing=s.desk?.app==='printer'
+  text(printing?t('PRINTER'):m?.error?t('ERROR'):s.printer?t('PRINTER'):t('CONSOLE'),30,779,25,m?.error?c.error:c.muted,{weight:700})
+  const message=printing?printerSummary(s).replace(/\. (?=Fabricator)/g,'.\n'):m?.error||s.printer?.name||s.desk?.summary||m?.out||q.text||t('Ready')
   localizeDeskglance(message).split('\n').slice(0,4).forEach((str,i)=>text(str,30,819+i*35,27,c.accent,{mono:true,max:476}))
 }
 let crop,cropDesk
 export function desktopImage(s){
   if(typeof document==='undefined')return ''
-  crop??=createDesktop(document.createElement('canvas'))
   // The same app and revision can be open on both monitors.
   const pc=activeDesk(s)
+  // Linux pixels travel only through the public resident shot route.
+  if(s.pcs?.[pc]?.input==='linux')return ''
+  crop??=createDesktop(document.createElement('canvas'))
   if(pc!==cropDesk){crop.invalidate();cropDesk=pc}
   crop.update(s)
   const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=576

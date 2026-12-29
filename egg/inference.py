@@ -651,6 +651,26 @@ def _messages(messages):
     return clean
 
 
+def _text_only(messages):
+    """Keep text supplied to the turn and omit every image for a text-only model."""
+    clean = []
+    for msg in messages:
+        content = msg.get("content")
+        if isinstance(content, list):
+            text = []
+            for part in content:
+                if not isinstance(part, dict):
+                    raise ValueError("Unsupported text-only content.")
+                if part.get("type") == "text" and isinstance(part.get("text"), str):
+                    text.append(part["text"])
+                elif part.get("type") != "image_url":
+                    raise ValueError("Unsupported text-only content.")
+            clean.append({**msg, "content": "\n".join(text)})
+        else:
+            clean.append(msg)
+    return clean
+
+
 def _json(message, schema=None, *, cut=False):
     """Read the answer itself, including small-model JSON slips."""
     text = message.get("content") or message.get("reasoning_content") or ""
@@ -783,7 +803,7 @@ def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5,
     if not server or not server.alive():
         raise RuntimeError("Load the local model first.")
     if not server.sees:
-        messages = [{**m, "content": "\n".join(p["text"] for p in m["content"] if p["type"] == "text")} if isinstance(m["content"], list) else m for m in messages]
+        messages = _text_only(messages)
     turn = _turn.get()
     original = schema
     if turn is not None:
@@ -838,6 +858,8 @@ def complete(messages, *, temperature=.65, tokens=2500, timeout=150, rank=9, thi
     server = _server
     if not server or not server.alive():
         raise RuntimeError("Load the local model first.")
+    if not server.sees:
+        messages = _text_only(messages)
     payload = {
         "model": "EGG", "messages": _messages(messages), "max_tokens": max(1, min(2500, int(tokens))),
         "temperature": max(0.0, min(1.5, float(temperature))), "stream": False,

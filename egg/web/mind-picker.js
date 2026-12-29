@@ -20,7 +20,12 @@ function timing({samples,meanModelMs}={}){
 export function mindState(status){
   if(!status)return {title:'Mind status unknown',badge:'Mind unknown'}
   const p=status.provider
-  if(status.ready!==true)return {title:'Offline · Quick orders available',badge:'Mind offline'}
+  if(status.ready!==true){
+    if(status.demo===true)return {title:'Demo mode · Quick orders available',badge:'Mind offline',mode:'demo'}
+    if(p==='manual')return {title:'Manual mode · Quick orders available',badge:'Mind offline',mode:'manual'}
+    if(provider(p))return {title:names[p]+' · disconnected'+(label(status.detail)?' · '+label(status.detail):''),badge:'Mind offline',mode:'disconnected'}
+    return {title:(label(status.detail)||'Offline')+' · Quick orders available',badge:'Mind offline',mode:'offline'}
+  }
   if(!provider(p))return {title:'Mind status unknown',badge:'Mind unknown'}
   const model=label(status.label)||label(status.model)||'Model selected'
   return {active:p,title:names[p]+' · '+model,badge:names[p]+' · '+model,
@@ -152,7 +157,11 @@ export function mindPicker(c,app){
     text(spec,state.facts||'');spec.hidden=!state.facts
     text(latency,timing(status?.latency||{}));latency.hidden=!latency.textContent
     text(detail,switching?(switching.off?'Disconnecting both residents…':'Checking '+names[switching.p]+' before switching…'):!status?'Waiting for room status.':label(status.detail)||
-      (state.active?'The room reports a selection. Check the provider to verify availability.':'Only models already running can be selected.'))
+      (state.active?'The room reports a selection. Check the provider to verify availability.':
+        state.mode==='demo'?'Demo mode is running. Ask needs a connected model; Order remains available.':
+        state.mode==='manual'?'Manual mode is active. Ask needs a connected model; Order remains available.':
+        state.mode==='disconnected'?'The '+names[status.provider]+' provider is selected but disconnected. '+(label(status.detail)||'Check its connection, then reconnect.'):
+        'Only models already running can be selected.'))
     disconnect.disabled=!host()||!!switching?.off||!!status&&!state.active&&!switching&&!request
     text(disconnect,switching?.off?'Disconnecting…':'Disconnect')
     text(help,switching?'Wait for the provider change before sending.':orderHelp(status))

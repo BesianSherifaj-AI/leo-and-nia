@@ -155,6 +155,78 @@ body.clean{grid-template-rows:0 minmax(0,1fr)}body.clean #stage{margin:0;border-
 @media(max-width:1180px){.meter{display:none}#mind{max-width:210px}#tools button span{display:none}#side{grid-template-columns:330px 64px}#side.shut{grid-template-columns:0 64px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
+/* Keep the host controls reachable when the studio is narrower than its desktop layout. */
+@media(max-width:980px){
+  body{grid-template-columns:190px minmax(0,1fr);grid-template-areas:"top top" "crew stage";grid-template-rows:52px minmax(0,1fr)}
+  #side{position:fixed;z-index:12;right:8px;top:60px;bottom:8px;width:min(410px,calc(100vw - 16px));padding:0;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 38px #0009}
+  #side:not(.shut){grid-template-columns:minmax(0,1fr) 64px}
+  #side.shut{width:64px;grid-template-columns:0 64px;border-color:transparent;background:transparent;box-shadow:none}
+  #panel{padding:10px 8px 18px}
+  #stage{margin:0 8px 8px 0}
+  #top{gap:8px;overflow-x:auto;scrollbar-width:none}
+  #top::-webkit-scrollbar{display:none}
+  #mind{max-width:260px}
+  #command{flex-wrap:wrap;max-width:min(720px,calc(100vw - 24px))}
+}
+@media(max-width:620px){
+  body{grid-template-areas:"top top" "crew stage";grid-template-columns:138px minmax(0,1fr);grid-template-rows:56px minmax(0,1fr)}
+  #top{padding-inline:6px;gap:5px}
+  #brand{font-size:15px}
+  #mind{max-width:170px}
+  #crew{width:138px;padding-left:5px}
+  #crew footer{flex-direction:column}
+  #people button{grid-template-columns:26px minmax(0,1fr);gap:0 6px;padding:8px 5px}
+  .face{width:26px;height:26px}
+  #people em{grid-column:2}
+  #stage{margin:0 5px 5px 0}
+  #dock{left:5px;right:5px;bottom:5px;gap:5px}
+  #command{gap:5px;padding:5px}
+  #manner{order:0;width:100%}
+  #manner button{min-height:40px;flex:1;justify-content:center}
+  #to{order:1;max-width:39%}
+  #say-wrap{order:2;flex:1;min-width:120px}
+  #secret{order:3;min-height:40px}
+  #mic,#live-mic,#send{order:4;min-height:40px}
+  #tabs button{min-width:48px;min-height:48px;font-size:10px}
+  button{min-height:38px}
+}
+
+/* The side rail floats over the world on compact screens; keep its grid area
+   out of layout so it cannot manufacture a third, off-screen column. */
+@media(max-width:980px){
+  body:not(.clean){grid-template-columns:138px minmax(0,1fr)}
+  body:not(.clean) #side{grid-area:auto;position:fixed;inset:60px 8px 260px auto;width:min(410px,calc(100vw - 16px));max-height:calc(100dvh - 320px);z-index:12}
+  body:not(.clean) #side.shut{inset-inline-end:8px;width:64px;grid-template-columns:0 64px}
+  body:not(.clean) #side.shut #tabs{padding:0;overflow:hidden}
+  body:not(.clean) #side.shut #tabs button{box-sizing:border-box;width:100%;min-width:0;overflow:hidden}
+  body:not(.clean) #side:not(.shut){grid-template-columns:minmax(0,1fr) 64px}
+}
+@media(min-width:621px) and (max-width:980px){
+  body:not(.clean) #dock{bottom:12px;gap:6px}
+  body:not(.clean) #command{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;width:min(720px,100%);max-width:calc(100vw - 24px);gap:6px}
+  body:not(.clean) #ask-guide,body:not(.clean) #manner{grid-column:1/-1;width:auto}
+  body:not(.clean) #to{grid-column:span 1;width:100%;max-width:none;min-width:0}
+  body:not(.clean) #say-wrap{grid-column:span 3;min-width:0}
+  body:not(.clean) #secret{grid-column:span 2;min-width:0;white-space:nowrap}
+  body:not(.clean) #mic,body:not(.clean) #send{grid-column:span 1;min-width:44px;padding-inline:8px}
+  body:not(.clean) #live-mic{grid-column:span 2;min-width:0;padding-inline:8px;white-space:normal;line-height:1.1}
+}
+@media(max-width:620px){
+  body:not(.clean){grid-template-columns:138px minmax(0,1fr)}
+  body:not(.clean) #stage{min-width:0;margin:0 5px 5px 0}
+  body:not(.clean) #dock{bottom:174px}
+  body:not(.clean) #command{display:grid;grid-template-columns:minmax(64px,1.1fr) minmax(44px,.8fr) minmax(64px,1.1fr) minmax(46px,.8fr);align-items:stretch;width:100%;max-width:none;gap:4px;padding:4px;box-sizing:border-box}
+  body:not(.clean) #ask-guide,body:not(.clean) #manner{grid-column:1/-1;width:auto}
+  body:not(.clean) #to{grid-column:1;width:100%;max-width:none;min-width:64px;box-sizing:border-box}
+  body:not(.clean) #say-wrap{grid-column:2/-1;min-width:0}
+  body:not(.clean) #secret{grid-column:1;min-width:0;white-space:nowrap}
+  body:not(.clean) #mic{grid-column:2;width:100%;min-width:44px;box-sizing:border-box;padding-inline:5px}
+  body:not(.clean) #live-mic{grid-column:3;width:100%;min-width:64px;box-sizing:border-box;padding-inline:5px;white-space:normal;line-height:1.1}
+  body:not(.clean) #send{grid-column:4;width:100%;min-width:46px;box-sizing:border-box;padding-inline:5px}
+  body:not(.clean) #stage #command #mic{min-width:44px}
+  body:not(.clean) #stage #command #live-mic{min-width:64px}
+}
+
 /* The door, the way of speaking and the microphone */
 #door{color:var(--soft)}#door[data-on=true]{color:var(--sun)}
 #manner{flex:none;background:none;padding:0}#manner button{padding:4px 8px}#manner button[aria-pressed=true]{background:var(--lift);color:var(--sun)}

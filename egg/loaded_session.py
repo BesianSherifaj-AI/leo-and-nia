@@ -156,8 +156,14 @@ def list_loaded(timeout=6):
 
 def generate(instance, payload, timeout, cancelled):
     """Return a single final choice. Egg validates it against the full decision schema."""
-    if (not isinstance(instance, Instance) or instance.vision is not True
+    if (not isinstance(instance, Instance) or type(instance.vision) is not bool
             or not instance.instanceReference or payload.get("model") != instance.ident):
         raise ValueError("Invalid local selection.")
+    if not instance.vision and any(
+            isinstance(message, dict) and isinstance(message.get("content"), list)
+            and any(isinstance(part, dict) and part.get("type") == "image_url"
+                    for part in message["content"])
+            for message in payload.get("messages", [])):
+        raise ValueError("Text-only model received an eye frame.")
     return _exchange({"op": "generate", "instance": asdict(instance), "payload": payload},
                      timeout, cancelled)

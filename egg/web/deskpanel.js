@@ -119,9 +119,9 @@ export function computerPanel(c,room,editor,open,pc='leo'){
     const a=h('a',{download:'desktop.png',href:URL.createObjectURL(blob)})
     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
   })
-  return group(msg('Live desktop'),canvas,
+  return group(msg('{name} · Egg workspace',{name:pc==='nia'?'Nia':'Leo'}),canvas,
     row(button(msg('Play'),play,'main'),button(msg('Stop'),()=>send('program','stop')),button(msg('Full screen'),()=>canvas.requestFullscreen().then(()=>canvas.focus()).catch(e=>text(note,e.message)))),
-    row(button(msg('Open'),()=>source()?open(source(),read().screen.title):text(note,msg('No source on screen.'))),button(msg('Copy code'),copy),button(msg('Save picture'),save)),
+    row(button(msg('Open'),()=>source()?open(source(),read().screen.title):text(note,msg('No source on screen.'))),button(msg('Copy code'),copy),button(msg('Save Egg picture'),save)),
     row(pick,button(msg('Show'),()=>send('program','app','',pick.value)),button(msg('Power on'),()=>send('program','app','power on','home'))),hints,body,
     row(button(msg('Send action'),submit,'main'),button(msg('Edit current'),()=>{body.value='write '+(desktop.app==='code'?source():read().desk?.doc?.text||'');body.focus()})),
     row(recipient,upload,button(msg('Give file'),()=>handoff(upload.files[0]))),

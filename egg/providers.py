@@ -216,7 +216,7 @@ def local_models():
     return [Model("local", m.key, m.ident, m.label, m.slots, m.context, m.vision, m)
             for m in rows if type(m.slots) is int and m.slots > 0
             and type(m.context) is int and m.context // m.slots >= 2048
-            and m.vision is True and isinstance(m.instanceReference, str) and m.instanceReference.strip()]
+            and type(m.vision) is bool and isinstance(m.instanceReference, str) and m.instanceReference.strip()]
 
 
 def short_choice(schema):
@@ -566,7 +566,7 @@ class Router:
         if "turnError" in data:
             require(local_decision and set(data) == {"turnError", "instance"}
                     and data["instance"] == asdict(server.choice.profile)
-                    and data["instance"]["vision"] is True
+                    and data["instance"]["vision"] is server.choice.vision
                     and type(data["instance"]["context"]) is int
                     and data["turnError"] in ("limit", "invalid"))
         else:

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import {connect} from '../web/remote.js'
+import {createPixelController,viewerBuffer} from '../web/render29/pixel-controller.js'
 
 async function socketFixture(run){
   const sockets=[],timers=new Map()
@@ -84,24 +85,37 @@ test('terminal close cancels watchdog, retry and stale socket handlers',()=>sock
   assert.equal(a.onmessage,null)
 }))
 
-test('a slate still prepares the covered world and stops drawing once visible',()=>{
+test('a slate still prepares the covered world and stops drawing once visible',t=>{
   const live=readFileSync(new URL('../web/live.js',import.meta.url),'utf8')
   const start=live.indexOf('function frame(now){')
   const end=live.indexOf('\nanimation=requestAnimationFrame(frame)',start)
   assert.ok(start>=0&&end>start)
-  const calls=[],source={people:{}},scene={picture:{loading:true},render(...args){calls.push(args)}}
+  const calls=[],resizes=[],canvas={clientWidth:800,clientHeight:450,width:800,height:450}
+  const oldWindow=globalThis.window
+  globalThis.window={devicePixelRatio:1}
+  t.after(()=>{if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow})
+  const source={people:{}},scene={picture:{loading:true,gl:{domElement:canvas},resize(width,height,ratio){
+    resizes.push(ratio);canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio)
+  }},render(...args){calls.push(args)}}
+  const pixelController=createPixelController({floor:.5,down:.8,targetMs:10})
   const context={
     requestAnimationFrame(){},fps:60,last:0,room:{view:()=>source},
     buffer:{update(){},active:false},program:{screen:'break'},mutedProgram:true,
-    $:()=>({hidden:true}),arenaCast:{hide(){}},scene
+    $:()=>({hidden:true}),arenaCast:{hide(){}},scene,pixelController,viewerBuffer,
+    tiers:{high:[1.5,2_600_000],medium:[1,2_100_000],low:[1,950_000]},tier:'medium'
   }
   const frame=runInNewContext(live.slice(start,end).trim()+'\nframe',context)
   frame(17)
   assert.equal(calls.length,1)
   assert.equal(calls[0][0],source)
+  assert.equal(resizes[0],1)
   scene.picture.loading=false
   frame(34)
   assert.equal(calls.length,1)
+  for(let now=51;now<=170;now+=17)frame(now)
+  assert.equal(calls.length,1)
+  assert.ok(pixelController.scale<1)
+  assert.ok(resizes.some(ratio=>ratio<1))
 })
 
 test('pause edits and engine changes never replay the previous pose',()=>socketFixture(async f=>{

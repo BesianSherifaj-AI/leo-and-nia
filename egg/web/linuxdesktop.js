@@ -1,3 +1,4 @@
+import {eyesOpen} from './senses.js'
 import {gesture} from './deskgesture.js'
 import {veil} from './mind.js'
 
@@ -70,15 +71,17 @@ export function stepResult(line){
 }
 
 // A seat owns a batch. A running shell job belongs to the resident even after standing up.
-export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=2000,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms)),headers,modelRoot,spend,refund,refusal}){
+export function createLinuxDesktop(s,{api,canSee=()=>true,changed=()=>{},notify=()=>{},pollMs=2000,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms)),headers,modelRoot,spend,refund,refusal}){
   const active=new Map(),receipts=new Map(),done=new Map(),seen=new Map(),questions=new Map(),jobs=new Set()
-  const poses=new Map()
+  const poses=new Map(),inputRevision=new Map()
   let closed=false
   const send=(pc,step)=>api('resident-pc',{...step,pc})
   const current=(n,p,pc,anchor)=>!closed&&s.people[n]===p&&seat(s,p)===pc&&p.seatAnchor===anchor
   function switchInput(pc,input){
     if(!machines.includes(pc)||!['egg','linux'].includes(input))fail('Unknown computer or monitor input.')
     if(!closed&&s.pcs[pc].input!==input){
+      inputRevision.set(pc,(inputRevision.get(pc)||0)+1)
+      for(const [n,row] of seen)if(row.pc===pc)seen.delete(n)
       s.pcs[pc].input=input
       changed()
     }
@@ -136,15 +139,18 @@ export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=20
     for(const pc of poses.keys())clearPose(pc)
     jobs.clear();receipts.clear();seen.clear();questions.clear()
   }
-  async function context(n,{image=false}={}){
+  async function context(n,{image=false,valid:allowed=()=>true}={}){
     const p=s.people[n],pc=seat(s,p),anchor=p?.seatAnchor
-    if(closed||!machines.includes(pc))return {}
+    if(closed||!machines.includes(pc)||!allowed())return {}
     const stamp={},input=s.pcs[pc].input,guest=n.toLowerCase()!==pc,owner=s.minds[n]
+    const revision=inputRevision.get(pc)
     questions.set(n,stamp)
-    const valid=()=>questions.get(n)===stamp&&s.minds[n]===owner&&current(n,p,pc,anchor)&&s.pcs[pc].input===input
+    const valid=()=>allowed()&&inputRevision.get(pc)===revision&&questions.get(n)===stamp&&s.minds[n]===owner&&current(n,p,pc,anchor)&&s.pcs[pc].input===input
+    const visible=()=>image&&canSee(n)&&eyesOpen(s,n)
     const pending=receipts.get(n)
     const linux={pc,input,text:pending?.pc===pc?pending.text:''}
     const result={linux}
+    let observed
     try{
       if(input==='linux'){
         const r=await send(pc,{op:'context',guest})
@@ -154,24 +160,27 @@ export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=20
         if(r.why)linux.text=[linux.text,text(r.why)].filter(Boolean).join('\n')
         if(!guest&&r.password)linux.password=r.password
         if(!guest&&r.hasPassword)linux.hasPassword=true
+        if(r.hidden||r.state!=='on')seen.delete(n)
         if(r.hidden)linux.privateScreen=true
         if(guest&&r.hidden)fail('The owner has a private screen.')
-        if(image&&!r.hidden&&r.state==='on'){
+        if(visible()&&!r.hidden&&r.installed!==false&&r.state==='on'){
           const prior=seen.get(n)
-          const last=prior?.pc===pc?prior.n:undefined
+          const last=prior?.pc===pc&&prior.anchor===anchor&&prior.epoch===r.epoch?prior.n:undefined
           const shot=await send(pc,{op:'shot',n:last,width:1024,quality:82,guest,publicOnly:true})
           if(!valid())return {}
           if(!shot.ok)fail(shot.why||'Screen capture unavailable.')
-          if(shot.hidden){linux.privateScreen=true;fail('The owner has a private screen.')}
+          if(shot.hidden){seen.delete(n);linux.privateScreen=true;fail('The owner has a private screen.')}
           if(shot.changed===false||last!=null&&shot.n===last)linux.unchanged=true
           else if(shot.image){
             result.image=shot.image
-            seen.set(n,{pc,n:shot.n})
+            observed={pc,n:shot.n,anchor,epoch:r.epoch}
           }else fail('Screen capture unavailable.')
         }
       }
     }catch(e){linux.text=[linux.text,text(e.message)].filter(Boolean).join('\n')}
     if(!valid())return {}
+    if(observed&&visible())seen.set(n,observed)
+    else if(observed)delete result.image
     if(receipts.get(n)===pending)receipts.delete(n)
     questions.delete(n)
     return result

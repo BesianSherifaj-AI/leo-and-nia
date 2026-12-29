@@ -19,6 +19,7 @@ import {protectedAreas,fov} from './framing.js'
 import {createSound} from './sound.js'
 import {nowPlaying} from './stagebeat.js'
 import {Vector3} from './vendor/three.module.min.js'
+import {createPixelController,viewerBuffer} from './render29/pixel-controller.js'
 import {clearMessage,isMessage,localize,msg,startLanguage} from './lang.js'
 
 void startLanguage()
@@ -45,6 +46,7 @@ curtain(building,()=>room.s,document.body,fps).then(()=>{measureAfter=performanc
 const scene=await building
 if(q.get('follow'))scene.track(q.get('follow'))
 scene.setQuality(...tiers[tier])
+const pixelController=createPixelController({targetMs:1000/Math.min(fps,60)})
 const director=createDirector({aspect:viewport,canBlur:()=>['high','cinema'].includes(scene.picture.info().quality),style:q.get('style'),focus:q.get('focus')!=='off'})
 const sound=createSound(viewer,{voice:amount('voice',1),piano:amount('piano',.75),effects:amount('effects',.6),music:amount('music',.18)})
 scene.hear(sound.mouth)
@@ -241,8 +243,14 @@ addEventListener('pagehide',stopPageRecorder,{once:true})
 let lastCast,last=performance.now(),frames=0,since=last,animation
 function frame(now){
   animation=requestAnimationFrame(frame)
-  if(now-last<1000/fps-3)return
-  const dt=Math.min(.1,(now-last)/1000);last=now
+  const interval=1000/fps
+  frame.deadline??=last
+  if(now<frame.deadline+interval)return
+  frame.deadline+=interval
+  if(now-frame.deadline>1000/60)frame.deadline=now
+  const elapsed=now-last,dt=Math.min(.1,elapsed/1000);last=now
+  pixelController.observe(elapsed,now)
+  viewerBuffer(scene,tiers[tier][0],tiers[tier][1],pixelController.scale)
   const source=room.view()
   if(!source.people)return
   const played=buffer.update(source,now,program)
