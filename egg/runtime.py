@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import queue
 import secrets
+import socket
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -25,9 +26,38 @@ CHROME = next((p for p in (Path(os.environ.get(k, "")) / "Google/Chrome/Applicat
 PATIENCE = 90
 
 FLAGS = ["--disable-background-networking", "--disable-sync", "--no-first-run", "--disable-default-apps",
-         "--disable-component-update", "--no-proxy-server", "--disable-features=OptimizationHints",
+         "--disable-component-update", "--disable-features=OptimizationHints",
          "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--use-angle=d3d11",
-         "--disk-cache-size=1", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"]
+         "--disk-cache-size=1"]
+
+
+def engine_flags(blocked, http_port, ws_port):
+    # Cover startup, background requests and redirects outside Playwright routing.
+    # Reserve the proxy port without listening for the entire Chrome lifetime.
+    # SOCKS5 leaves destination name resolution to the (absent) proxy.
+    if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+        blocked.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    blocked.bind(("127.0.0.1", 0))
+    port = blocked.getsockname()[1]
+    return FLAGS + [f"--proxy-server=socks5://127.0.0.1:{port}",
+                    f"--proxy-bypass-list=<-loopback>;127.0.0.1:{http_port};127.0.0.1:{ws_port}"]
+
+
+def restrict_engine(context, origin, ws_url):
+    def request(route):
+        if route.request.url.startswith(origin + "/"):
+            route.continue_()
+        else:
+            route.abort()
+
+    def websocket(route):
+        if route.url in (ws_url, ws_url + "/"):
+            route.connect_to_server()
+        else:
+            route.close(code=4003, reason="Only the room socket is allowed")
+
+    context.route("**/*", request)
+    context.route_web_socket("**/*", websocket)
 
 
 class Window:
@@ -196,14 +226,14 @@ class Runtime:
                 except ConnectionClosed:
                     pass
 
-    def browser(self, pw):
+    def browser(self, pw, flags):
         """Chrome keeps the finished graphics programs of the engine in a profile of its own, so only the very
         first start has to build them. If that profile is in use or broken, a fresh one does the same job slowly."""
         for profile in (self.room.data / "engine", ""):
             try:
                 return pw.chromium.launch_persistent_context(
                     str(profile), executable_path=str(CHROME), headless=True, service_workers="block",
-                    viewport={"width": 512, "height": 360}, args=FLAGS)
+                    viewport={"width": 512, "height": 360}, args=flags)
             except Exception as exc:
                 if not profile:
                     raise
@@ -216,10 +246,11 @@ class Runtime:
             try:
                 if not CHROME.is_file():
                     raise FileNotFoundError("Google Chrome is not installed")
-                with sync_playwright() as pw:
-                    context = self.browser(pw)
+                with socket.socket() as blocked, sync_playwright() as pw:
+                    flags = engine_flags(blocked, self.room.server_port, self.ws.socket.getsockname()[1])
+                    context = self.browser(pw, flags)
                     try:
-                        context.route("**/*", lambda r: r.continue_() if r.request.url.startswith(self.room.origin + "/") else r.abort())
+                        restrict_engine(context, self.room.origin, self.url)
                         page = context.pages[0] if context.pages else context.new_page()
                         page.on("pageerror", lambda e: print("Worker:", str(e)[:300], flush=True))
                         page.on("console", lambda m: print("Engine:", m.text[:300], flush=True)
