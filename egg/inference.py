@@ -845,10 +845,9 @@ def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5,
         return _json(choice["message"], schema, cut=True)
     if turn is not None:
         from providers import checked_decision
-        result = checked_decision(choice["message"], schema)
-        if schema is not original and not repair._fits(result, original):
-            raise RuntimeError("Decision outside the offered actions.")
-        return result
+        if turn.kind == "choose" and server.choice.provider == "vast":
+            return checked_decision(choice["message"], original, choice_decoder=schema)
+        return checked_decision(choice["message"], schema)
     return _json(choice["message"], schema)
 
 

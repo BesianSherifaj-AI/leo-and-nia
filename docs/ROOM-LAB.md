@@ -6,7 +6,7 @@ This checkout contains the enlarged Egg with its own port and save folder. The d
 
 ## Play on Windows
 
-Double-click **Leo & Nia** on the desktop. The controller checks GPU space, loads the models and opens the room in Chrome after the first successful save. It uses the default browser if Chrome is unavailable. The simulation runs locally and needs no cloud instance. Starting the controller is the only step that loads the models.
+Double-click **Leo & Nia Awareness** on the desktop. The controller checks GPU space, loads the models and opens the room in Chrome after the first successful save. It uses the default browser if Chrome is unavailable. The simulation runs locally and needs no cloud instance. Starting the controller is the only step that loads the models.
 
 * Each resident has a Qwen3.5 2B vision and movement instance with four prediction slots. A shared Qwen3.5 9B instance uses two slots for evidence selection and dialogue. Each request carries its own resident's context. The server checks the returning model identifier.
 * Use **Offload** beside **Lab**, or **Save & offload** in the taskbar controller. Closing the controller also requests a save and offload. Closing a browser tab or pausing the world leaves the controller running. Use **Open room** to return.
@@ -27,7 +27,7 @@ From the repository root in PowerShell, prepare the Python environment.
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m playwright install chromium
-.\Install-Desktop.ps1
+.\Install-Desktop.ps1 -Awareness
 ```
 
 The installer only creates the shortcut. To use the hybrid controller directly, run `.\.venv\Scripts\pythonw.exe -B -X utf8 Start-Awareness.py --desktop`. For an offline check of routing and shutdown with simulated model responses run `.\.venv\Scripts\python.exe -B room/tests/desktop_offline.py`.

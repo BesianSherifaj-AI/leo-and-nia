@@ -39,7 +39,11 @@ class Rejected(RuntimeError):
     pass
 
 
-class LocalDecisionError(RuntimeError):
+class DecisionError(RuntimeError):
+    """A verified response contained no applicable decision."""
+
+
+class LocalDecisionError(DecisionError):
     """A verified prediction ended without a usable decision. Never retry."""
 
 
@@ -151,13 +155,12 @@ def reasoning_tag(text):
                      r"|\[\s*/?\s*(?:analysis|reasoning|think)\b", text, re.I)
 
 
-def checked_choice(result, *, local_decision=False):
+def checked_choice(result, *, local_decision=False, remote_decision=False):
     """Return a new envelope with only final answer text. Never forward reasoning."""
     choice = primary(result)
     message = choice and choice.get("message")
-    if (result.get("error") or not choice or choice.get("finish_reason") != "stop"
-            or not isinstance(message, dict) or message.get("role", "assistant") != "assistant"
-            or not isinstance(message.get("content"), str) or not message["content"].strip()):
+    if (result.get("error") or not choice or not isinstance(message, dict)
+            or message.get("role", "assistant") != "assistant"):
         raise Rejected("No usable cloud answer.")
     check_flags(message)
     usage = result.get("usage") or {}
@@ -165,7 +168,16 @@ def checked_choice(result, *, local_decision=False):
     if not isinstance(usage, dict) or any(
             type(usage.get(k, 0)) is not int or not 0 <= usage.get(k, 0) <= PADDED_CONTEXT for k in counts):
         raise Rejected("Invalid cloud usage.")
-    if reasoning_tag(message["content"]):
+    content = message.get("content")
+    if remote_decision and choice.get("finish_reason") == "length":
+        raise DecisionError("limit")
+    if choice.get("finish_reason") != "stop":
+        raise Rejected("No usable cloud answer.")
+    if remote_decision and (content is None or isinstance(content, str) and not content.strip()):
+        raise DecisionError("empty")
+    if not isinstance(content, str) or not content.strip():
+        raise Rejected("No usable cloud answer.")
+    if reasoning_tag(content):
         if local_decision:
             raise LocalDecisionError("invalid")
         raise Rejected("No usable cloud answer.")
@@ -173,16 +185,46 @@ def checked_choice(result, *, local_decision=False):
                 usage={k: usage[k] for k in counts if k in usage})
 
 
-def checked_decision(message, schema=None, *, cut=False):
+def checked_decision(message, schema=None, *, cut=False, choice_decoder=None):
     """Reject ambiguous, incomplete or malformed JSON before Egg's permissive repair."""
     try:
         raw = strict_json(message["content"])
-        if (cut or not isinstance(raw, dict) or reasoning_tag(json.dumps(raw, ensure_ascii=False))
-                or schema is not None and not repair._fits(raw, schema)):
+        if cut or not isinstance(raw, dict) or reasoning_tag(json.dumps(raw, ensure_ascii=False)):
+            raise ValueError
+        if choice_decoder is not None:
+            if "activity" in raw:
+                # Unpack only the exact advertised shape. Never overwrite a
+                # sibling or discard an unrecognised field.
+                branch = next((b for b in choice_decoder["anyOf"] if "activity" in b["required"]), None)
+                if not branch or not isinstance(raw["activity"], dict) or not raw.keys() <= branch["properties"].keys():
+                    raise ValueError
+                activity = raw.pop("activity")
+                if not repair._fits(activity, branch["properties"]["activity"]) or activity.keys() & raw.keys():
+                    raise ValueError
+                if "targetIndex" in activity:
+                    # One-based position in this activity's own displayed list.
+                    matches = [r["properties"]["target"]["enum"] for r in schema["anyOf"]
+                               if "do" in r["required"] and "target" in r["properties"]
+                               and activity["do"] in r["properties"]["do"]["enum"]]
+                    index = activity.pop("targetIndex")
+                    if len(matches) != 1 or not 1 <= index <= len(matches[0]):
+                        raise ValueError
+                    activity["target"] = matches[0][index - 1]
+                raw.update(activity)
+            if (not raw or ("wait" in raw and not raw["wait"].strip())
+                    or "do" in raw and ("wish" in raw or "accept" in raw)
+                    or "wish" in raw and (not raw["wish"] or "screen" in raw)):
+                raise ValueError
+        if schema is not None and not repair._fits(raw, schema):
             raise ValueError
     except (KeyError, TypeError, ValueError, RecursionError, OverflowError):
         raise Rejected("Expected one complete cloud decision.") from None
-    return repair.read(raw, schema) if schema is not None else raw
+    if schema is None:
+        return raw
+    result = repair.read(raw, schema)
+    if choice_decoder is not None and (result.problem or result.cut or result != raw):
+        raise Rejected("Expected one complete cloud decision.")
+    return result
 
 
 def require(ok):
@@ -220,21 +262,72 @@ def local_models():
 
 
 def short_choice(schema):
-    """Offer only complete, native choices within the supervisor's decoder budget."""
-    if len(json.dumps(inf._wire(schema))) <= 4096:
-        return schema
+    """Keep each native activity and its dependent fields in one alternative."""
+    def obj(required, props):
+        return dict(type="object", properties=props, required=required, additionalProperties=False)
+
     options = []
-    for key in ("wait", "social", "iris", "say", "focus"):
-        for branch in schema.get("anyOf", []):
-            fields = branch.get("properties", {})
-            if key in fields and set(branch.get("required", [])) <= {key}:
-                option = dict(type="object", properties={key: fields[key]},
-                              required=[key], additionalProperties=False)
-                if len(json.dumps(dict(type="object", anyOf=[*options, option]))) <= 4096:
-                    options.append(option)
-                break
+    for branch in schema.get("anyOf", []):
+        required = branch["required"]
+        fields = branch["properties"]
+        props = {k: fields[k] for k in (*required, *fields)}
+        if "do" in required:
+            props.pop("wish", None)
+            props.pop("accept", None)
+        elif "wish" in required:
+            props.pop("do", None)
+            props.pop("screen", None)
+            props["wish"] = dict(props["wish"], enum=[v for v in props["wish"]["enum"] if v])
+        options.append(obj(required, props))
     require(options)
-    return dict(type="object", anyOf=options)
+    wire = dict(type="object", anyOf=options)
+
+    def fits():
+        return len(json.dumps(wire)) <= 4096
+
+    # The full original schema remains authoritative for every nested control.
+    for key in ("together", "think", "focus", "timed"):
+        if fits():
+            return wire
+        for row in options:
+            props = row["properties"]
+            if key in props:
+                props[key] = {"type": props[key].get("type", "object")}
+    if fits():
+        return wire
+
+    # Factor common optional fields once, outside a closed activity union.
+    actions = [row for row in options if "do" in row["required"]]
+    if actions:
+        common = {k: v for k, v in actions[0]["properties"].items()
+                  if k not in ("do", "target", "screen", "minutes")
+                  and all(r["properties"].get(k) == v for r in actions)}
+        for row in actions:
+            for k in common:
+                del row["properties"][k]
+        outer = obj(["activity"], {"activity": {"anyOf": actions}, **common})
+        wire["anyOf"] = [outer] + [r for r in options if "do" not in r["required"]]
+    if not fits():
+        # Keep string lengths in the authoritative schema when wishes
+        # would otherwise crowd out exact target enums.
+        for row in wire["anyOf"]:
+            for k, rule in row["properties"].items():
+                if "maxLength" in rule:
+                    row["properties"][k] = {"type": "string"}
+    # A large world can have hundreds of targets. Bind a bounded
+    # position to its own activity instead of allowing arbitrary text.
+    for row in sorted(actions, key=lambda r: len(json.dumps(r["properties"].get("target"))), reverse=True):
+        if fits():
+            return wire
+        if "target" in row["properties"]:
+            props = row["properties"]
+            index = dict(type="integer", minimum=1, maximum=len(props["target"]["enum"]))
+            if len(json.dumps(index)) + 5 < len(json.dumps(props["target"])):
+                del props["target"]
+                props["targetIndex"] = index
+    if not fits():
+        raise DecisionError("invalid")
+    return wire
 
 
 class Supervision:
@@ -276,6 +369,7 @@ class Turn(inf.WorkerTurn):
         self.stopped = threading.Event()
         self.sock = None
         self.eye_stamp = None
+        self.choice_sent = False
 
     def take_eye_stamp(self, context):
         if "_eyeCapturedAt" not in context:
@@ -343,7 +437,7 @@ class Borrowed(inf._Studio):
         require(len(raw) <= 24_000_000)
         try:
             return self.router.send(self, turn, body, raw, timeout)
-        except (Superseded, LocalDecisionError):
+        except (Superseded, DecisionError):
             raise
         except Exception:
             with inf._control:
@@ -371,12 +465,22 @@ class Router:
         if turn.server.choice.provider == "vast":
             tokens = min(192, tokens)
             if turn.kind == "choose":
+                # Resident's legacy correction pass would reuse the same
+                # picture and spend another reservation on a failed choice.
+                if turn.choice_sent:
+                    raise DecisionError("invalid")
                 rule = short_choice(schema)
             # Correct Egg's local-only identity before the exact-byte transfer check.
             head = messages[0]
             if head["role"] == "system" and isinstance(head["content"], str):
                 text = head["content"].replace("with a language model on your host's PC.",
                                                "with a supervised language model on Vast.", 1)
+                if turn.kind == "choose":
+                    import mind
+                    activity = rule["anyOf"][0]["properties"].get("activity")
+                    text = mind.choice_guide(text, nested=bool(activity))
+                    if activity and any("targetIndex" in b["properties"] for b in activity["anyOf"]):
+                        text += " Where offered, targetIndex counts from 1 in that activity’s target list."
                 messages = [{**head, "content": text}, *messages[1:]]
         elif turn.kind == "choose":
             tokens = 512
@@ -542,13 +646,13 @@ class Router:
                     require(server.choice in rows)
                     self.vast.verify(conn.sock)
                     inf._require_current()
-                    lease.reserve()
-                    self.route(provider)
-                    inf._require_current()
                     # Unwind the supervisor normally. An exception inside tracked()
                     # revokes the entire lease, even when only one frame expired.
                     expired = turn.eye_expired()
                     if not expired:
+                        lease.reserve()
+                        self.route(provider)
+                        inf._require_current()
                         remaining = deadline - time.monotonic()
                         require(remaining > 0 and server.alive())
                         conn.sock.settimeout(remaining)
@@ -556,12 +660,16 @@ class Router:
                         inf._require_current()
                         expired = turn.eye_expired()
                     if not expired:
+                        turn.choice_sent = turn.kind == "choose"
                         conn.request("POST", CHAT, raw, {"Content-Type": "application/json"})
                         res = conn.getresponse()
                         require(res.status == 200)
                         data = read_json(res)
             if expired:
                 raise Superseded
+        self.route(provider)
+        inf._require_current()
+        require(time.monotonic() < deadline)
         local_decision = provider == "local" and "response_format" in body
         if "turnError" in data:
             require(local_decision and set(data) == {"turnError", "instance"}
@@ -571,10 +679,15 @@ class Router:
                     and data["turnError"] in ("limit", "invalid"))
         else:
             require(data["model"] == server.ident and len(data["choices"]) == 1)
-            answer = checked_choice(data, local_decision=local_decision)
-        self.route(provider)
-        inf._require_current()
-        require(time.monotonic() < deadline)
+            remote = provider == "vast" and "response_format" in body
+            try:
+                answer = checked_choice(data, local_decision=local_decision, remote_decision=remote)
+            except Rejected:
+                # Only final-answer rejection, after transport, lease and
+                # identity verification, is recoverable on this connection.
+                if remote:
+                    raise DecisionError("invalid") from None
+                raise
         if "turnError" in data:
             raise LocalDecisionError(data["turnError"])
         return answer
@@ -596,23 +709,28 @@ class Router:
             turn.kind = kind
             # Bound autonomous attempts even when the room clock runs fast.
             # A conversation or the other resident can still proceed immediately.
-            local_choose = (kind == "choose" and turn.server.choice.provider == "local"
-                            and isinstance(turn.name, str))
-            paused = local_choose and time.monotonic() < self.choose_pause.get(turn.name, 0)
+            autonomous = kind == "choose" and isinstance(turn.name, str)
+            paused = autonomous and (
+                time.monotonic() < self.choose_pause.get(turn.name, 0)
+                or any(t.kind == "choose" and t.name == turn.name for t in self.turns))
             self.turns.add(turn)
         try:
             expired = rejected = False
             try:
                 turn.take_eye_stamp(context)
                 if paused:
-                    raise LocalDecisionError("paused")
+                    raise DecisionError("paused")
                 result = ["thought", number, decide(str(kind), context), None]
             except Exception as exc:
                 expired = isinstance(exc, Superseded)
-                rejected = isinstance(exc, (LocalDecisionError, Rejected))
+                rejected = isinstance(exc, (DecisionError, Rejected)) or turn.choice_sent
                 reason = "No decision was applied."
-                if rejected and turn.server.choice.provider == "local":
+                if expired:
+                    reason = "Eye picture expired before inference."
+                elif isinstance(exc, (DecisionError, Rejected)):
                     reason = "Incomplete model decision." if exc.args == ("limit",) else "Invalid model decision."
+                    if exc.args == ("empty",):
+                        reason = "Empty model decision."
                     if paused:
                         reason = "Autonomous decision paused."
                 result = ["thought", number, None, reason]
@@ -623,7 +741,7 @@ class Router:
                         turn.cancel()
                     else:
                         self.route(turn.server.choice.provider)
-                        if local_choose and rejected and not paused:
+                        if autonomous and rejected and not paused:
                             self.choose_pause[turn.name] = time.monotonic() + 5
                     conn.send(json.dumps(result, allow_nan=False))
         finally:

@@ -258,3 +258,35 @@ test('manual Ask stays offline and a manual order survives route selection',t=>
     assert.deepEqual(s.people.Leo.queue,queue)
     assert.equal(questions().length,0)
   }))
+
+test('Vast queues before each autonomous look and refreshes the second clock',t=>
+  fixture(t,status(1,'vast'),async rig=>{
+    const {input,tick,s,questions,origin}=rig
+    await input('detach')
+    await tick(80)
+    s.settings.auto=true
+    for(const m of Object.values(s.minds))m.initiative=true
+    await tick(90)
+    assert.deepEqual(questions().map(q=>q[1]),['choose'])
+    const [id,,first]=questions()[0]
+    await tick(360)
+    assert.equal(questions().length,1)
+    await input('thought',id,{mode:'help',text:'eyes'})
+    await tick(3)
+    assert.equal(questions().length,2)
+    const [secondId,kind,second]=questions()[1]
+    assert.equal(kind,'choose')
+    assert.deepEqual([first.name,second.name].sort(),['Leo','Nia'])
+    assert.notEqual(first.clock,second.clock)
+    assert.ok(second._eyeCapturedAt-first._eyeCapturedAt>2000)
+    assert.ok(origin+rig.ms-second._eyeCapturedAt<2000)
+    for(const c of [first,second]){
+      assert.ok(decode(c.image).includes(c.name))
+      assert.ok(!decode(c.image).includes(c.peer+'-'))
+    }
+    await input('model',status(2,'manual'))
+    await input('thought',secondId,{say:'late reply'})
+    await tick(10)
+    assert.equal(questions().length,2)
+    assert.doesNotMatch(JSON.stringify(s),/late reply/)
+  }))

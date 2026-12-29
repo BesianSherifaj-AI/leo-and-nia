@@ -413,16 +413,22 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
   }
   // Internal summaries cannot write speech, move the body or edit attention.
   const ask=async(n,kind,data)=>pcs.clean(n,await brain(kind,{...facts(n),...data}))
+  // Vast has one supervised request lane. Queue the work before reading
+  // the clock, composing private context or taking a resident's picture.
+  let remoteTail=Promise.resolve()
   function background(n,key,job,use,fallback){
     if(thinking[n])return
     const stamp=epoch[n],own=thinking[n]={key,at:s.time,realAt:Date.now()}
     changed()
     const current=()=>stamp===epoch[n]&&thinking[n]===own&&s.minds[n]
-    ;(async()=>{
+    const run=async()=>{
+      if(!current())return
       try{const r=await job();if(current()){s.minds[n].error='';delete s.minds[n].notice;use(r)}}
       catch(e){if(current()){const message=pcs.clean(n,e.message);s.minds[n].error=key==='togetherReply'?'Joint invitation answer unavailable.':message;fallback(message===e.message?e:Error(message))}}
       finally{if(thinking[n]===own)delete thinking[n];changed()}
-    })()
+    }
+    if(model()?.provider==='vast')remoteTail=remoteTail.then(run,run)
+    else void run()
   }
   const thoughtNotices=new Map()
   function archiveThought(n,item){
@@ -549,6 +555,7 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
       }
       if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
       if(!ready())return postponed
+      t.prepare?.()
       const att=attention(s,n,true),help=thread?.help,prior=previous.get(n)
       const before=events.since(n,prior),{mode}=motionSettings(s)
       started=events.mark(n)
@@ -1055,12 +1062,20 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
     if(goal)return start(n,goal)
     if(!thread&&(s.time<(rest[n]||0)||!s.settings.auto||!s.minds[n].initiative))return
     if(demo())return start(n,autopilot(n))
-    const m=s.minds[n],can=possible(s,n).filter(k=>named[k]),old=m.tasks.filter(q=>ripe(q)&&!q.secret&&(!q.from||q.voluntary&&q.state)).slice(-3),open_=s.grid.makes.filter(q=>q.open&&!q.printed&&(q.name||q.idea)).slice(-3)
-    // Full hands stop some work. Putting the thing down is a choice like any other.
-    const p=s.people[n],full=[p.held,p.heldLeft].filter(Boolean),putDown=full.length?'put down '+full.map(id=>itemName(s,id)).join(' and '):''
-    const options=[...can.map(k=>named[k]),...(putDown?[putDown]:[]),...old.map(q=>'go on with: '+q.text),...open_.filter(q=>can.includes('site')&&!old.some(o=>o.state?.make===q.id)).map(q=>'go on building “'+(q.name||q.idea)+'”')]
-    const taken=['music','draw','hoops','computer','cook','stargaze'].filter(k=>!can.includes(k)&&users(n,k).length).map(k=>named[k]+' ('+users(n,k).join(', ')+')'),list=wishes(n)
-    const data={options,taken:taken.join(', ')+(s.locked?(taken.length?'; ':'')+'the door of the Egg is locked, nobody can go '+(zone(s.people[n])==='in'?'out':'in'):''),wishes:list.map((r,i)=>(i+1)+'. '+(r.user||'A viewer')+' wishes: '+named[r.kind]+(r.idea?', '+r.idea:'')),wishIds:list.map((r,i)=>i+1),wishKinds:list.map(r=>r.kind)}
+    const m=s.minds[n],data={}
+    let can,old,open_,putDown,options,list
+    function prepare(){
+      can=possible(s,n).filter(k=>named[k])
+      old=m.tasks.filter(q=>ripe(q)&&!q.secret&&(!q.from||q.voluntary&&q.state)).slice(-3)
+      open_=s.grid.makes.filter(q=>q.open&&!q.printed&&(q.name||q.idea)).slice(-3)
+      // Full hands stop some work. Putting the thing down is a choice like any other.
+      const p=s.people[n],full=[p.held,p.heldLeft].filter(Boolean)
+      putDown=full.length?'put down '+full.map(id=>itemName(s,id)).join(' and '):''
+      options=[...can.map(k=>named[k]),...(putDown?[putDown]:[]),...old.map(q=>'go on with: '+q.text),...open_.filter(q=>can.includes('site')&&!old.some(o=>o.state?.make===q.id)).map(q=>'go on building “'+(q.name||q.idea)+'”')]
+      const taken=['music','draw','hoops','computer','cook','stargaze'].filter(k=>!can.includes(k)&&users(n,k).length).map(k=>named[k]+' ('+users(n,k).join(', ')+')')
+      list=wishes(n)
+      Object.assign(data,{options,taken:taken.join(', ')+(s.locked?(taken.length?'; ':'')+'the door of the Egg is locked, nobody can go '+(zone(s.people[n])==='in'?'out':'in'):''),wishes:list.map((r,i)=>(i+1)+'. '+(r.user||'A viewer')+' wishes: '+named[r.kind]+(r.idea?', '+r.idea:'')),wishIds:list.map((r,i)=>i+1),wishKinds:list.map(r=>r.kind)})
+    }
     offer(n,'choose',data,r=>{
       const wish=r.wish&&list[r.wish-1]
       if(wish&&(!s.requests.includes(wish)||wish.status!=='waiting'))throw Error('The wish is no longer available.')
@@ -1082,7 +1097,7 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
       if(catalog[kind].duo)return pair(n,goal)
       start(n,goal)
       if(args.with&&m.doing&&shared.has(kind))invite(n,args.with,kind,idea)
-    },{thread,original:{},valid:()=>!m.doing&&!m.pair&&!m.tasks.some(q=>q.must&&!q.manual&&ripe(q)&&(!q.goal||q.state||!clash(n,q.goal.kind,q.goal.idea)))})
+    },{thread,prepare,original:{},valid:()=>!m.doing&&!m.pair&&!m.tasks.some(q=>q.must&&!q.manual&&ripe(q)&&(!q.goal||q.state||!clash(n,q.goal.kind,q.goal.idea)))})
   }
   // What goes on inside stays with them. The words are theirs.
   function inner(n,r){
@@ -1612,6 +1627,7 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
   // The worker calls this before publishing a new isolated route. Invalidate
   // even unsent work, including a readback waiting for the old camera.
   function modelLost(){
+    remoteTail=Promise.resolve()
     memory.clear();events.reset();previous.clear()
     deepThoughts.cancelAll('The model changed during this decision.')
     const connected=model()?.ready

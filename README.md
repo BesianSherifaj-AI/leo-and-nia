@@ -2,7 +2,7 @@
 
 Leo and Nia live in a glass and oak house called the Egg. They can talk, draw, cook, make music, write programs, play outside or sit and watch the day go by. You can join them, ask for something, or look through their eyes.
 
-Both residents start in the house. You can add more in **Resident**. They share a language model on your PC. More residents mean a longer wait between decisions if all the model slots are busy.
+Both residents start in the house. You can add more in **Resident**. They share the model selected in Mind. More residents mean a longer wait between decisions if all the model slots are busy.
 
 With a model running, the residents choose what to make and how to change it. They can inspect the result, try again, stop or leave a piece unfinished. The separate demo uses prepared examples.
 
@@ -12,7 +12,7 @@ With a model running, the residents choose what to make and how to change it. Th
 
 ![A cottage Leo built with a local model when asked for one: oak walls, a window, a step at the door and a pointed roof. The blocks are placed in a test scene as Leo left them](docs/images/house.jpg)
 
-It runs on one Windows PC with a local language model. There is a studio for you and a separate stream view for OBS, and viewers can ask for things in chat.
+The world runs on your Windows PC. You can choose an already running local model or use a separately supervised cloud session. There is a studio for you and a separate stream view for OBS, and viewers can ask for things in chat.
 
 ## Start
 
@@ -29,9 +29,11 @@ It runs on one Windows PC with a local language model. There is a studio for you
    py -3.11 -X utf8 egg/listen_fetch.py
    ```
 
-2. Double-click **`Start Leo and Nia.cmd`** to start fresh. Each launch gets an empty folder under `egg/data/playtests/`. Paintings, memories, chats, saves and player settings stay in that local, Git-ignored folder. Earlier worlds remain on disk. Only this shortcut starts fresh automatically.
+2. Double-click **`Start Leo and Nia.cmd`** to start fresh. Each launch gets an empty folder under `egg/data/playtests/`. Paintings, memories, chats, saves and player settings stay in that local, Git-ignored folder. Earlier worlds remain on disk.
 
-The studio needs Google Chrome. It starts in manual mode with no cloud connection or model loaded by the shortcut. For local chat, choose an already running [LM Studio](https://lmstudio.ai) model in **Mind → Local**. Use `--model none` for the scripted demo.
+For a desktop shortcut, run `.\Install-Desktop.ps1` from the application folder in PowerShell. **Leo & Nia** opens the same launcher. To replace an old SIM-Cloud shortcut, use `.\Install-Desktop.ps1 -MigrateSimCloud`. It checks the original target and saves a backup. The separate [Awareness room](docs/ROOM-LAB.md) has its own shortcut.
+
+The studio needs Google Chrome. It starts in manual mode with no cloud connection or model loaded by the shortcut. For local chat, choose an already running [LM Studio](https://lmstudio.ai) model in **Mind → Local**. For cloud play, open the supervised Egg session and choose **Mind → Vast**. The standard shortcut carries no cloud authorization. Use `--model none` for the scripted demo.
 
 To resume a trusted world, pass its folder explicitly, for example `"Start Leo and Nia.cmd" --data "egg\data"` in Command Prompt. Direct `py -3.11 egg/server.py` still uses `egg/data`. If another session is running, use `"Start Leo and Nia.cmd" --port 18961` for a separate fresh world.
 

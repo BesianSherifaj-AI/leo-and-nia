@@ -30,6 +30,20 @@ SMALL_MOVEMENT = "Steps run in order. go uses names, walk metres forward/right, 
 THINK = 'For a longer thought use think with question and picture: none, eyes, board, easel, phone, screen, photo:NAME, drawing:NAME or model:NAME.'
 
 
+def choice_guide(text, *, nested=False):
+    """Keep the controls, without repeated help examples in short decisions."""
+    start = ("Use activity containing do and its optional target or computer screen. "
+             "Put minutes inside activity for nothing. Keep with, idea, say and other fields outside. "
+             if nested else "Use do for a listed activity with only its own target and screen only for computer. ")
+    return (text.replace(MOVEMENT, MOVEMENT.split(" Use wait help")[0])
+            .replace(CUES, CUES.split(" Use wait")[0])
+            .replace(ability_look.MENU, ability_look.MENU.replace(' or "help eyes"', ''))
+            + "\nChoose one brief JSON object within 192 tokens. " + start
+            + "Alternatively use wait for a control, or another offered decision. Omit unused fields. "
+              "Speech and gestures are optional. Controls work directly. Request instructions "
+              "only if you need details. Topics include eyes and expression.")
+
+
 def _person(c):
     persona = _line(c.get("persona"), 400)
     return f"You are {c['name']}." + (" " + persona if persona else "")
