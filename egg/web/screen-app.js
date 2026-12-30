@@ -324,6 +324,11 @@ const handlers={
   'view.reset':loaded(()=>{scene.resetCamera();look('Orbit');return true}),
   follow:loaded(d=>{follow(d.who);return true}),
   goto:loaded(d=>{goTo(d.x,d.z,d.far,d.y);return true}),
+  landmark:loaded(({x,z,far})=>{const result=scene.goToLandmark(x,z,far);if(result!=='busy'){look('Orbit');refresh()}return result}),
+  'frame.body':loaded(({who})=>{
+    if(who===null){if(view==='Test')look('Orbit');return true}
+    const result=scene.frameBody(who);if(result===true||result==='blocked')look('Test');return result
+  }),
   arm:loaded(d=>{arm(d.tool);return true}),
   disarm:loaded(()=>{disarm();return true}),
   picture:loaded(({key,value})=>{
@@ -437,7 +442,7 @@ function refresh(){
   if(!ready())return
   const s=gate.s,host=gate.h,n=target()
   if(who&&!own(s.minds,who)){who=null;scene.select(null)}
-  if(!['Orbit','Live','Top','Scope','Stage','Arena','Walk'].includes(view)&&!own(s.minds,view))look('Orbit')
+  if(!['Orbit','Live','Top','Scope','Stage','Arena','Walk','Test'].includes(view)&&!own(s.minds,view))look('Orbit')
   inside(s,!!host.inside);crew(s)
   for(const b of $('cams').children)press(b,b.value==='follow'?view==='Orbit'&&!!n&&scene.following===n:b.value==='eyes'?!!n&&view===n:b.value===view&&!(view==='Orbit'&&scene.following))
   for(const b of $('tools').children)press(b,b.value==='walk'?host.inside:b.value===tool.kind||b.value==='move'&&tool.kind==='carry'||b.value==='build'&&['stamp','form'].includes(tool.kind))
@@ -551,7 +556,7 @@ function frame(now){
   if(!prefs.tags&&s.show)s={...s,show:{...s.show,names:false}}
   if(view==='Stage'){if(s.stage?.active)scene.setShot(stageShot(s,aspect));else look('Orbit')}
   if(view==='Arena'){const shot=arenaShot(s,Vector3);if(shot)scene.setShot(shot);else look('Orbit')}
-  const lens=view==='Stage'||view==='Arena'?'Live':lensOf(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,director.subject)
+  const lens=view==='Stage'||view==='Arena'||view==='Test'?'Live':lensOf(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,director.subject)
   sound.update(s)
   // The same rest rule as today's page: only a still picture is not drawn again.
   const asleep=!!scene.asleep,covered=!!scene.picture?.loading

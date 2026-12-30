@@ -153,6 +153,22 @@ test('the Director moves the camera, tags, volume and quality, and only known pr
   assert.deepEqual(await ask(page,other,'view',{name:'Nia'}),{ok:true,why:''});assert.equal(globalThis.egg.app.view,'Nia');assert.deepEqual(await ask(page,other,'view',{name:'Arena'}),{ok:false,why:'nostage'})
   await ask(page,other,'follow',{who:'Leo'});assert.equal(page.scene.following,'Leo');await ask(page,other,'follow',{who:null});assert.equal(page.scene.following,null)
   await ask(page,other,'goto',{x:5,z:6,far:7,y:0});assert.deepEqual(page.log.scene.filter(c=>c[0]==='lookAt').at(-1),['lookAt',5,6,7,0])
+  page.scene.goToLandmark=(...args)=>{page.log.scene.push(['goToLandmark',...args]);return 'blocked'}
+  assert.deepEqual(await ask(page,other,'landmark',{x:20,z:-11,far:12}),{ok:true,why:'blocked'})
+  assert.deepEqual(page.log.scene.find(c=>c[0]==='goToLandmark'),['goToLandmark',20,-11,12])
+  assert.equal(globalThis.egg.app.view,'Orbit');assert.ok(!page.visible().includes('No clear angle found'))
+  page.scene.frameBody=who=>{page.log.scene.push(['frameBody',who]);return who==='Leo'?true:'blocked'}
+  for(const who of ['Leo','Nia']){
+    assert.deepEqual(await ask(page,other,'frame.body',{who}),{ok:true,why:who==='Leo'?'':'blocked'})
+    assert.deepEqual(page.log.scene.filter(c=>c[0]==='frameBody').at(-1),['frameBody',who])
+    assert.equal(globalThis.egg.app.view,'Test')
+  }
+  page.draw(250)
+  assert.equal(page.log.scene.findLast(c=>c[0]==='render')?.[2],'Live')
+  assert.deepEqual(await ask(page,other,'frame.body',{who:null}),{ok:true,why:''})
+  assert.equal(globalThis.egg.app.view,'Orbit')
+  await ask(page,other,'view',{name:'Top'})
+  await ask(page,other,'frame.body',{who:null});assert.equal(globalThis.egg.app.view,'Top')
   await ask(page,other,'volume',{key:'voice',value:.5});await ask(page,other,'tags',{on:false});await ask(page,other,'picture',{key:'quality',value:'high'})
   assert.deepEqual(JSON.parse(localStorage.getItem('egg')),{quality:'high',master:.3,liveMicDelay:4000,voice:.5,tags:false})
   other.link.tell('select',{who:'Nia'});await flush();assert.ok(page.$('card').hidden);assert.ok(!page.log.scene.some(c=>c[0]==='select'&&c[1]==='Nia'));page.key('KeyF');assert.equal(page.scene.following,'Nia');other.link.close()
@@ -234,8 +250,8 @@ test('a private monitor never asks for or draws its hidden frame',async t=>{
 
 test('the line has only its fixed names and handlers',()=>{
   const link=read('screen-link.js'),app=read('screen-app.js'),dirs=link.match(/const dirs=\{([^}]+)\}/)[1].match(/(?:'[^']+'|[\w.]+):/g).map(x=>x.slice(0,-1).replace(/^'|'$/g,'')),handlers=app.match(/const handlers=\{([\s\S]*?)\n\}/)[1].match(/^  ([\w.'-]+)(?=\s*[:(])/gm).map(x=>x.trim().replace(/:.*$/,'').replace(/^'|'$/g,''))
-  assert.deepEqual(dirs,['hello','bye','bye.newer','brush','view','view.reset','follow','goto','arm','disarm','picture','tags','volume','clean','select','did','state','open','talk'])
-  assert.deepEqual(handlers,['hello','select','brush','view','view.reset','follow','goto','arm','disarm','picture','tags','volume','clean'])
+  assert.deepEqual(dirs,['hello','bye','bye.newer','brush','view','view.reset','follow','goto','landmark','frame.body','arm','disarm','picture','tags','volume','clean','select','did','state','open','talk'])
+  assert.deepEqual(handlers,['hello','select','brush','view','view.reset','follow','goto','landmark','frame.body','arm','disarm','picture','tags','volume','clean'])
   assert.equal([...app.matchAll(/\bgoBack\b/g)].length,2)
 })
 

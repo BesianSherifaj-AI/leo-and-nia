@@ -438,6 +438,6 @@ gl_FragColor=vec4(c,1.);
     dome.visible=outside.visible
   }
   function dispose(){furniture.dispose();updateInstruments.dispose();wild.dispose();grove.dispose();valleyLand.dispose();for(const m of [valley,valleyShine,live,ghost,bits,boards,...marks])m?.dispose()}
-  return {parts,room,outside,fx,wild,furniture,heavens,placeMaps:valleyLand.maps,animate,view,dispose,burst,get busy(){return true},
+  return {parts,room,outside,fx,wild,furniture,heavens,grove,placeMaps:valleyLand.maps,animate,view,dispose,burst,get busy(){return true},
     built:()=>updateInstruments.ready()&&wild.ready()&&[...wild.models.values()].every(o=>!o.root.visible||typeof o.ready!=='function'||o.ready())}
 }

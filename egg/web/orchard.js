@@ -411,7 +411,19 @@ export function createOrchard({parent,keep,quality='high'}){
     for(const resource of resources)resource.dispose()
     resources.clear()
   }
+  // A new angle can see trees culled from the previous camera's instanced batches.
+  function shotTrees(felled,at,reach){
+    const meshes=[],hidden=new Set(felled)
+    for(const site of list){
+      if(hidden.has(site.id)||site.sphere.center.distanceTo(at)>reach+site.sphere.radius)continue
+      for(const batch of byKind[site.kind][1].pair){
+        const m=new T.Mesh(batch.geometry,batch.material)
+        m.matrixWorld.copy(site.matrix).premultiply(group.matrixWorld);meshes.push(m)
+      }
+    }
+    return meshes
+  }
   keep?.({dispose})
   update([])
-  return {update,dispose}
+  return {update,dispose,group,shotTrees}
 }

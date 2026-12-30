@@ -229,6 +229,11 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
       eye_l.getWorldPosition(at)
       return at.lerp(eye_r.getWorldPosition(at.clone()),.5)
     },
+    shotPoints(name){
+      const o=all.get(name);if(!o?.real)return null
+      const points=['head','spine_03','pelvis','hand_l','hand_r'].map(k=>o.body.bones[k])
+      return points.every(Boolean)?points.map(b=>b.getWorldPosition(b.position.clone())):null
+    },
     update(name,p,avatar,{on,waiting,t,dt,alive,s,mouth}){
       let o=all.get(name)
       // The scene asks for a body some frames after it draws the resident.

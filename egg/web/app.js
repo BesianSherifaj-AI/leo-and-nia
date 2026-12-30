@@ -126,6 +126,17 @@ const app={
   bring(n){const p=room.s.people.You,at=room.h.inside?{x:p.x+Math.sin(p.yaw)*1.4,z:p.z-Math.cos(p.yaw)*1.4,y:p.y}:{x:scene.focus.x,z:scene.focus.z};room.send('resident','teleport',n,at)},
   look,follow(n){look('Orbit');scene.track(scene.following===n?null:n);cams()},
   goTo(x,z,far=11,y=0){look('Orbit');scene.lookAt(x,z,far,y);cams()},
+  goToLandmark(x,z,far){
+    const result=scene.goToLandmark(x,z,far)
+    if(result==='busy')return toast(msg('The world is still loading.'))
+    look('Orbit');if(result==='blocked')toast(msg('No clear angle found. Using the usual view.'));cams()
+  },
+  frameBody(name){
+    const result=scene.frameBody(name)
+    if(result==='busy')return toast(msg('The world is still loading.'))
+    if(result==='nothing')return toast(msg('That resident is not in view.'))
+    look('Test');if(result==='blocked')toast(msg('No clear angle found. Using the usual view.'))
+  },
   join:joinBox,
   async load(arg){
     if(mindMode!=='legacy'||!status||loading||!room.live)return

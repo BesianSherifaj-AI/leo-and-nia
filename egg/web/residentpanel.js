@@ -31,8 +31,13 @@ export function residentInspector(app,root,base){
     d.onclose=()=>d.remove();document.body.append(d);d.showModal()
   })
   detail.disabled=true
-  let test=null,refreshExtra=()=>{},dressing,presets,active=false
-  function clearPreview(){test=null;if(app.view==='Test')app.look('Orbit')}
+  let test=null,refreshExtra=()=>{},dressing,presets,active=false,framed=false
+  function clearPreview(){
+    test=null
+    if(framed&&app.clearBodyFrame)app.clearBodyFrame()
+    else if(!app.clearBodyFrame&&app.view==='Test')app.look('Orbit')
+    framed=false
+  }
   async function capture(){
     if(refresh.disabled||!room.s.people[n])return
     refresh.disabled=true;text(status,msg('Reading the current view…'))
@@ -70,8 +75,9 @@ export function residentInspector(app,root,base){
       fields.append(h('label.field.range',null,h('span',null,face?faceMuscles[k].plain:k.replace(/([A-Z])/g,' $1'),val),range))
     }
     const camera=()=>{
-      const p=person(),y=(face?1.58:1.02)*(room.s.cast[n]?.look?.size||1)+p.y-(p.crouch||0)
-      app.scene.setShot({pos:{x:p.x+Math.sin(p.yaw)*(face?.85:4),y,z:p.z-Math.cos(p.yaw)*(face?.85:4)},target:{x:p.x,y,z:p.z},fov:face?30:36})
+      if(!face){framed=true;return app.frameBody(n)}
+      const p=person(),y=1.58*(room.s.cast[n]?.look?.size||1)+p.y-(p.crouch||0)
+      app.scene.setShot({pos:{x:p.x+Math.sin(p.yaw)*.85,y,z:p.z-Math.cos(p.yaw)*.85},target:{x:p.x,y,z:p.z},fov:30})
       app.look('Test')
     }
     return group(face?'Face muscles':'Joint tests',note(msg('Local preview only. Leaving this section clears the test.')),row(button('Frame '+(face?'face':'body'),camera),button(msg('Reset'),reset)),face&&field(msg('Side'),side),fields)

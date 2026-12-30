@@ -675,6 +675,25 @@ test('10. Closed Stage rejects camera and tool requests but every panel and room
   assert.deepEqual(unreachable,[],'Listed panels missing from both tabs and All tools')
 })
 
+test('Director landmark and body buttons send camera requests and keep blocked-shot feedback local',async()=>{
+  const blocked={ok:true,why:'blocked'},p=await openDirector({answers:{landmark:blocked,'frame.body':blocked}}),panel=p.$('panel')
+  tab(p,'world')
+  press(button(panel,'Quarry'))
+  await p.tick()
+  assert.deepEqual(p.wire.at(-1).message.data,{x:20,z:-11,far:12})
+  assert.equal(p.wire.at(-1).message.type,'landmark')
+  assert.match(panel.textContent,/No clear angle found/)
+  tab(p,'person')
+  press(button(panel,'Body'))
+  press(button(panel,'Frame body'))
+  await p.tick()
+  assert.equal(p.wire.at(-1).message.type,'frame.body')
+  assert.deepEqual(p.wire.at(-1).message.data,{who:'Leo'})
+  assert.match(panel.textContent,/No clear angle found/)
+  press(button(panel,'Now'))
+  assert.deepEqual(p.wire.at(-1).message.data,{who:null})
+})
+
 test('11. Typed text stays off the Stage link across panel edits, sends and tool changes',async()=>{
   const p=await openDirector(),word='QuartzFinch',{$,app}=p
   const plant=root=>{
