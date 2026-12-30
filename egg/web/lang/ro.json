@@ -2076,5 +2076,17 @@
   "Redo block edit": "Refă modificarea blocului",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "Lipsește sau este incomplet: {missing}. Rulează {command} și repornește Egg.",
   "{name}'s own hair keeps its shape. The colour applies.": "Coafura proprie a lui {name} își păstrează forma. Culoarea se aplică.",
-  "{note}. {hint}": "{note}. {hint}"
+  "{note}. {hint}": "{note}. {hint}",
+  "Drawing surface": "Suprafață de desen",
+  "Easel": "Șevalet",
+  "Table": "Masă",
+  "Pen tablet": "Tabletă grafică",
+  "Background": "Fundal",
+  "Main": "Principal",
+  "Details": "Detalii",
+  "Guide": "Ghidaj",
+  "On the {surfaces}.": "Pe {surfaces}.",
+  "Look at it goes to the {surface}.": "Urmărește cum desenul trece pe {surface}.",
+  "Brush opacity": "Opacitatea pensulei",
+  "Layer": "Strat"
 }

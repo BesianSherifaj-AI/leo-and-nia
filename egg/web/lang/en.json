@@ -2074,5 +2074,17 @@
   "Redo block edit": "Redo block edit",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "Missing or incomplete: {missing}. Run {command} and restart Egg.",
   "{name}'s own hair keeps its shape. The colour applies.": "{name}'s own hair keeps its shape. The colour applies.",
-  "{note}. {hint}": "{note}. {hint}"
+  "{note}. {hint}": "{note}. {hint}",
+  "Drawing surface": "Drawing surface",
+  "Easel": "Easel",
+  "Table": "Table",
+  "Pen tablet": "Pen tablet",
+  "Background": "Background",
+  "Main": "Main",
+  "Details": "Details",
+  "Guide": "Guide",
+  "On the {surfaces}.": "On the {surfaces}.",
+  "Look at it goes to the {surface}.": "Look at it goes to the {surface}.",
+  "Brush opacity": "Brush opacity",
+  "Layer": "Layer"
 }

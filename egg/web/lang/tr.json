@@ -2074,5 +2074,17 @@
   "Redo block edit": "Blok düzenlemesini yinele",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "Eksik veya tamamlanmamış: {missing}. {command} komutunu çalıştırıp Egg'i yeniden başlatın.",
   "{name}'s own hair keeps its shape. The colour applies.": "{name} karakterinin kendi saç modeli biçimini korur. Renk uygulanır.",
-  "{note}. {hint}": "{note}. {hint}"
+  "{note}. {hint}": "{note}. {hint}",
+  "Drawing surface": "Çizim yüzeyi",
+  "Easel": "Şövale",
+  "Table": "Masa",
+  "Pen tablet": "Grafik tablet",
+  "Background": "Arka plan",
+  "Main": "Ana",
+  "Details": "Ayrıntılar",
+  "Guide": "Kılavuz",
+  "On the {surfaces}.": "{surfaces} üzerinde.",
+  "Look at it goes to the {surface}.": "Çizimin {surface} yüzeyine geçişini izle.",
+  "Brush opacity": "Fırça opaklığı",
+  "Layer": "Katman"
 }

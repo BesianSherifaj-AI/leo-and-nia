@@ -2076,5 +2076,17 @@
   "Redo block edit": "Refazer edição de bloco",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "Em falta ou incompleto: {missing}. Execute {command} e reinicie o Egg.",
   "{name}'s own hair keeps its shape. The colour applies.": "O cabelo original de {name} mantém a forma. A cor é aplicada.",
-  "{note}. {hint}": "{note}. {hint}"
+  "{note}. {hint}": "{note}. {hint}",
+  "Drawing surface": "Superfície de desenho",
+  "Easel": "Cavalete",
+  "Table": "Mesa",
+  "Pen tablet": "Mesa digitalizadora",
+  "Background": "Fundo",
+  "Main": "Principal",
+  "Details": "Detalhes",
+  "Guide": "Guia",
+  "On the {surfaces}.": "Em {surfaces}.",
+  "Look at it goes to the {surface}.": "Veja o desenho passar para {surface}.",
+  "Brush opacity": "Opacidade do pincel",
+  "Layer": "Camada"
 }

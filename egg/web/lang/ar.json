@@ -2082,5 +2082,17 @@
   "Redo block edit": "إعادة تعديل الكتل",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "ناقص أو غير مكتمل: {missing}. نفّذ {command} وأعد تشغيل Egg.",
   "{name}'s own hair keeps its shape. The colour applies.": "يحتفظ شعر {name} الأصلي بتسريحته. يُطبّق اللون.",
-  "{note}. {hint}": "{note}. {hint}"
+  "{note}. {hint}": "{note}. {hint}",
+  "Drawing surface": "سطح الرسم",
+  "Easel": "حامل الرسم",
+  "Table": "طاولة",
+  "Pen tablet": "لوح رسم بالقلم",
+  "Background": "الخلفية",
+  "Main": "الرئيسية",
+  "Details": "التفاصيل",
+  "Guide": "إرشادات",
+  "On the {surfaces}.": "على {surfaces}.",
+  "Look at it goes to the {surface}.": "شاهد انتقال الرسم إلى {surface}.",
+  "Brush opacity": "عتامة الفرشاة",
+  "Layer": "طبقة"
 }

@@ -2072,5 +2072,17 @@
   "Redo block edit": "Ulangi perubahan balok",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "Belum ada atau belum lengkap: {missing}. Jalankan {command} lalu mulai ulang Egg.",
   "{name}'s own hair keeps its shape. The colour applies.": "Bentuk rambut asli {name} tetap sama. Warnanya tetap bisa diubah.",
-  "{note}. {hint}": "{note}. {hint}"
+  "{note}. {hint}": "{note}. {hint}",
+  "Drawing surface": "Permukaan gambar",
+  "Easel": "Penyangga kanvas",
+  "Table": "Meja",
+  "Pen tablet": "Tablet grafis",
+  "Background": "Latar",
+  "Main": "Utama",
+  "Details": "Detail",
+  "Guide": "Panduan",
+  "On the {surfaces}.": "Di {surfaces}.",
+  "Look at it goes to the {surface}.": "Lihat gambar berpindah ke {surface}.",
+  "Brush opacity": "Opasitas kuas",
+  "Layer": "Lapisan"
 }

@@ -2072,5 +2072,17 @@
   "Redo block edit": "블록 편집 다시 실행",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "누락되었거나 완료되지 않음: {missing}. {command}를 실행하고 Egg를 다시 시작하세요.",
   "{name}'s own hair keeps its shape. The colour applies.": "{name}의 기존 머리 모양은 그대로 유지됩니다. 색상은 적용됩니다.",
-  "{note}. {hint}": "{note}. {hint}"
+  "{note}. {hint}": "{note}. {hint}",
+  "Drawing surface": "그릴 곳",
+  "Easel": "이젤",
+  "Table": "테이블",
+  "Pen tablet": "펜 태블릿",
+  "Background": "배경",
+  "Main": "주 레이어",
+  "Details": "세부",
+  "Guide": "가이드",
+  "On the {surfaces}.": "{surfaces}에 표시됩니다.",
+  "Look at it goes to the {surface}.": "그림이 {surface}에 옮겨지는 모습을 보세요.",
+  "Brush opacity": "브러시 불투명도",
+  "Layer": "레이어"
 }

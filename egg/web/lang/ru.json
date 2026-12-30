@@ -2078,5 +2078,17 @@
   "Redo block edit": "Повторить изменение блоков",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "Отсутствуют или установлены не полностью: {missing}. Выполните {command} и перезапустите Egg.",
   "{name}'s own hair keeps its shape. The colour applies.": "Причёска персонажа {name} сохраняет форму. Цвет применяется.",
-  "{note}. {hint}": "{note}. {hint}"
+  "{note}. {hint}": "{note}. {hint}",
+  "Drawing surface": "Поверхность для рисования",
+  "Easel": "Мольберт",
+  "Table": "Стол",
+  "Pen tablet": "Графический планшет",
+  "Background": "Фон",
+  "Main": "Основной",
+  "Details": "Детали",
+  "Guide": "Направляющие",
+  "On the {surfaces}.": "На поверхности {surfaces}.",
+  "Look at it goes to the {surface}.": "Проследите за переносом рисунка на поверхность {surface}.",
+  "Brush opacity": "Непрозрачность кисти",
+  "Layer": "Слой"
 }

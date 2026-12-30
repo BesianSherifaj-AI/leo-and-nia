@@ -2074,5 +2074,17 @@
   "Redo block edit": "ब्लॉक का संपादन फिर करें",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "गायब या अधूरा: {missing}. {command} चलाएँ और Egg फिर शुरू करें.",
   "{name}'s own hair keeps its shape. The colour applies.": "{name} के असली बालों का आकार वैसा ही रहता है. रंग बदल जाता है.",
-  "{note}. {hint}": "{note}. {hint}"
+  "{note}. {hint}": "{note}. {hint}",
+  "Drawing surface": "चित्र बनाने की सतह",
+  "Easel": "चित्रफलक स्टैंड",
+  "Table": "मेज़",
+  "Pen tablet": "पेन टैबलेट",
+  "Background": "बैकग्राउंड",
+  "Main": "मुख्य",
+  "Details": "विवरण",
+  "Guide": "मार्गदर्शक",
+  "On the {surfaces}.": "{surfaces} पर.",
+  "Look at it goes to the {surface}.": "चित्र को {surface} पर जाते हुए देखें.",
+  "Brush opacity": "ब्रश की अपारदर्शिता",
+  "Layer": "परत"
 }

@@ -2074,5 +2074,17 @@
   "Redo block edit": "Επανάληψη αλλαγής κύβου",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "Λείπουν ή είναι ελλιπή: {missing}. Εκτελέστε {command} και επανεκκινήστε το Egg.",
   "{name}'s own hair keeps its shape. The colour applies.": "Τα μαλλιά του χαρακτήρα {name} διατηρούν το σχήμα τους. Το χρώμα εφαρμόζεται κανονικά.",
-  "{note}. {hint}": "{note}. {hint}"
+  "{note}. {hint}": "{note}. {hint}",
+  "Drawing surface": "Επιφάνεια σχεδίασης",
+  "Easel": "Καβαλέτο",
+  "Table": "Τραπέζι",
+  "Pen tablet": "Ταμπλέτα σχεδίασης",
+  "Background": "Φόντο",
+  "Main": "Κύρια",
+  "Details": "Λεπτομέρειες",
+  "Guide": "Οδηγός",
+  "On the {surfaces}.": "Πάνω σε {surfaces}.",
+  "Look at it goes to the {surface}.": "Δείτε τη μεταφορά του σχεδίου στην επιφάνεια {surface}.",
+  "Brush opacity": "Αδιαφάνεια πινέλου",
+  "Layer": "Στρώση"
 }

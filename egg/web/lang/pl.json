@@ -2078,5 +2078,17 @@
   "Redo block edit": "Ponów zmianę bloku",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "Brakujące lub niekompletne elementy: {missing}. Uruchom {command}, a potem uruchom ponownie The Egg.",
   "{name}'s own hair keeps its shape. The colour applies.": "Oryginalna fryzura postaci {name} zachowa swój kształt. Kolor się zmieni.",
-  "{note}. {hint}": "{note}. {hint}"
+  "{note}. {hint}": "{note}. {hint}",
+  "Drawing surface": "Powierzchnia do rysowania",
+  "Easel": "Sztaluga",
+  "Table": "Stół",
+  "Pen tablet": "Tablet graficzny",
+  "Background": "Tło",
+  "Main": "Główna",
+  "Details": "Szczegóły",
+  "Guide": "Prowadnice",
+  "On the {surfaces}.": "Na powierzchni {surfaces}.",
+  "Look at it goes to the {surface}.": "Zobacz przenoszenie rysunku na powierzchnię {surface}.",
+  "Brush opacity": "Krycie pędzla",
+  "Layer": "Warstwa"
 }

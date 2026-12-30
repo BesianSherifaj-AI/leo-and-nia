@@ -2074,5 +2074,17 @@
   "Redo block edit": "Blockänderung wiederholen",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "Fehlt oder ist unvollständig: {missing}. Führe {command} aus und starte Egg neu.",
   "{name}'s own hair keeps its shape. The colour applies.": "Die eigenen Haare von {name} behalten ihre Form. Die Farbe wird übernommen.",
-  "{note}. {hint}": "{note}. {hint}"
+  "{note}. {hint}": "{note}. {hint}",
+  "Drawing surface": "Zeichenfläche",
+  "Easel": "Staffelei",
+  "Table": "Tisch",
+  "Pen tablet": "Grafiktablett",
+  "Background": "Hintergrund",
+  "Main": "Hauptebene",
+  "Details": "Details",
+  "Guide": "Hilfsebene",
+  "On the {surfaces}.": "Auf {surfaces}.",
+  "Look at it goes to the {surface}.": "Schau dir den Wechsel zu {surface} an.",
+  "Brush opacity": "Pinseldeckkraft",
+  "Layer": "Ebene"
 }

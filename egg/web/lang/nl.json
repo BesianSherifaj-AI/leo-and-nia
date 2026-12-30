@@ -2074,5 +2074,17 @@
   "Redo block edit": "Blokbewerking opnieuw uitvoeren",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "Ontbreekt of is onvolledig: {missing}. Voer {command} uit en start The Egg opnieuw.",
   "{name}'s own hair keeps its shape. The colour applies.": "Het oorspronkelijke kapsel van {name} behoudt zijn vorm. De kleur wordt toegepast.",
-  "{note}. {hint}": "{note}. {hint}"
+  "{note}. {hint}": "{note}. {hint}",
+  "Drawing surface": "Tekenoppervlak",
+  "Easel": "Schildersezel",
+  "Table": "Tafel",
+  "Pen tablet": "Tekentablet",
+  "Background": "Achtergrond",
+  "Main": "Hoofdlaag",
+  "Details": "Details",
+  "Guide": "Hulplaag",
+  "On the {surfaces}.": "Op {surfaces}.",
+  "Look at it goes to the {surface}.": "Kijk hoe de tekening naar {surface} gaat.",
+  "Brush opacity": "Penseeldekking",
+  "Layer": "Laag"
 }

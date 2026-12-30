@@ -2072,5 +2072,17 @@
   "Redo block edit": "Làm lại chỉnh sửa khối",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "Thiếu hoặc chưa hoàn tất: {missing}. Chạy {command} rồi khởi động lại Egg.",
   "{name}'s own hair keeps its shape. The colour applies.": "Tóc sẵn có của {name} giữ nguyên kiểu. Màu mới vẫn được áp dụng.",
-  "{note}. {hint}": "{note}. {hint}"
+  "{note}. {hint}": "{note}. {hint}",
+  "Drawing surface": "Bề mặt vẽ",
+  "Easel": "Giá vẽ",
+  "Table": "Bàn",
+  "Pen tablet": "Bảng vẽ điện tử",
+  "Background": "Nền",
+  "Main": "Chính",
+  "Details": "Chi tiết",
+  "Guide": "Đường căn chỉnh",
+  "On the {surfaces}.": "Trên {surfaces}.",
+  "Look at it goes to the {surface}.": "Hãy xem hình vẽ chuyển sang {surface}.",
+  "Brush opacity": "Độ mờ của cọ",
+  "Layer": "Lớp"
 }

@@ -139,21 +139,20 @@ test('the real Boards panel lets the owner choose each layer and sends the selec
     refresh(){refreshers.forEach(f=>f())}}
   document.body.append(...createPanels(app).make.boards({...controls(refreshers),onClose(){}}))
   app.refresh()
-  const labels=document.querySelectorAll('label')
-  const opacity=labels.find(n=>n.textContent.startsWith('Brush opacity'))
+  const opacity=document.querySelector('label.brush-opacity')
   assert.ok(opacity)
   const input=opacity.querySelector('input')
   const paper=document.querySelector('canvas.paper')
   const buttons=document.querySelectorAll('button')
-  for(const [label,value] of [['Background',29],['Main',72],['Details',53],['Guide',100]]){
-    const layer=buttons.find(n=>n.textContent===label)
-    assert.ok(layer,label)
+  for(const [id,value] of [['background',29],['main',72],['details',53],['guide',100]]){
+    const layer=buttons.find(n=>n.value===id)
+    assert.ok(layer,id)
     layer.click();app.refresh()
     input.value=String(value);input.oninput()
     paper.onpointerdown({clientX:400,clientY:300,pointerId:1})
     paper.onpointerup({pointerId:1})
     assert.equal(sent.at(-1)[4].opacity,value/100)
-    assert.equal(sent.at(-1)[4].layer,label.toLowerCase())
+    assert.equal(sent.at(-1)[4].layer,id)
     assert.equal(layer.getAttribute('aria-pressed'),'true')
   }
 })

@@ -2072,5 +2072,17 @@
   "Redo block edit": "重做方块编辑",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "缺失或不完整: {missing}。请运行 {command}，然后重启 Egg。",
   "{name}'s own hair keeps its shape. The colour applies.": "{name} 原有的发型保持不变，发色会更新。",
-  "{note}. {hint}": "{note}。{hint}"
+  "{note}. {hint}": "{note}。{hint}",
+  "Drawing surface": "绘图位置",
+  "Easel": "画架",
+  "Table": "工作台",
+  "Pen tablet": "数位板",
+  "Background": "背景",
+  "Main": "主体",
+  "Details": "细节",
+  "Guide": "辅助线",
+  "On the {surfaces}.": "在{surfaces}上.",
+  "Look at it goes to the {surface}.": "看看画是怎么移到{surface}上的.",
+  "Brush opacity": "画笔不透明度",
+  "Layer": "图层"
 }

@@ -2074,5 +2074,17 @@
   "Redo block edit": "Ribëj ndryshimin e bllokut",
   "Missing or incomplete: {missing}. Run {command} and restart Egg.": "Mungon ose është e paplotë: {missing}. Ekzekutoni {command} dhe rinisni The Egg.",
   "{name}'s own hair keeps its shape. The colour applies.": "Flokët e {name} ruajnë formën. Ngjyra zbatohet.",
-  "{note}. {hint}": "{note}. {hint}"
+  "{note}. {hint}": "{note}. {hint}",
+  "Drawing surface": "Sipërfaqja e vizatimit",
+  "Easel": "Kavaletë",
+  "Table": "Tavolinë",
+  "Pen tablet": "Tablet grafik",
+  "Background": "Sfondi",
+  "Main": "Kryesore",
+  "Details": "Hollësitë",
+  "Guide": "Udhëzues",
+  "On the {surfaces}.": "Në {surfaces}.",
+  "Look at it goes to the {surface}.": "Shikoni si kalon vizatimi te {surface}.",
+  "Brush opacity": "Patejdukshmëria e penelit",
+  "Layer": "Shtresa"
 }
