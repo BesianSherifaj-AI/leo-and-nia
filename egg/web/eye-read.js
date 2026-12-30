@@ -2,13 +2,21 @@
 // page then also waits for everything that was queued behind it, such as the next view with a new shader.
 // So this one is fetched only when nothing was drawn behind it. The world keeps running until then.
 const work=({render,programs,memory})=>[render.frame,render.calls,programs?.length,memory.textures,memory.geometries].join()
-export async function readTarget(gl,target,bytes,{wait=()=>new Promise(r=>setTimeout(r,4)),again=40}={}){
+export function countNonBlack(bytes){
+  let count=0
+  for(let i=0;i<bytes.length;i+=4)if(bytes[i]||bytes[i+1]||bytes[i+2])count++
+  return count
+}
+export async function readTarget(gl,target,bytes,{wait=()=>new Promise(r=>setTimeout(r,4)),again=40,stats}={}){
   const c=gl.getContext(),{width,height}=target,lost=()=>Error('Eye frame unavailable')
+  const finish=()=>{if(stats)stats.nonBlack=countNonBlack(bytes);return bytes}
   if(!gl.properties?.get(target)?.__webglFramebuffer||typeof c.fenceSync!=='function'){
+    if(stats)stats.path='three-async'
     await gl.readRenderTargetPixelsAsync(target,0,0,width,height,bytes)
     if(c.isContextLost())throw lost()
-    return bytes
+    return finish()
   }
+  if(stats)stats.path='gpu-fence'
   // Order the copy now, before anything else can draw into the same target.
   const before=gl.getRenderTarget(),buffer=c.createBuffer()
   try{
@@ -33,7 +41,7 @@ export async function readTarget(gl,target,bytes,{wait=()=>new Promise(r=>setTim
       if(round<again&&work(gl.info)!==seen)continue
       c.bindBuffer(c.PIXEL_PACK_BUFFER,buffer)
       try{c.getBufferSubData(c.PIXEL_PACK_BUFFER,0,bytes)}finally{c.bindBuffer(c.PIXEL_PACK_BUFFER,null)}
-      return bytes
+      return finish()
     }
   }finally{c.deleteBuffer(buffer)}
 }

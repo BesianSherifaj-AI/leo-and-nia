@@ -36,8 +36,9 @@ export function eyeSheet(camera,request,draw){
       camera.updateMatrixWorld()
       const tile=draw(camera,i),x=i%2*(w+gap),y=Math.floor(i/2)*(h+band)+band
       const title=around?['Ahead','Right','Behind','Left'][i]:i?'Centre detail':'Wide view'
-      const paste=pixels=>{
-        if(!scope)ctx.fillText(source?source+'  /  '+title:title,x+10,y-6)
+      const paste=tile=>{
+        const pixels=tile?.pixels??tile,label=tile?.warning?'Wide view: read failed':title
+        if(!scope)ctx.fillText(source?source+'  /  '+label:label,x+10,y-6)
         if(!pixels?.byteLength){ctx.drawImage(pixels,x,y);return}
         const image=ctx.createImageData(w,h),stride=w*4
         for(let row=0;row<h;row++){
@@ -65,6 +66,9 @@ export function eyeSheet(camera,request,draw){
         reader.readAsDataURL(blob)
       },'image/jpeg',.94)
     }))
+  }catch(error){
+    for(const job of jobs)job.catch(()=>{})
+    throw error
   }finally{
     camera.position.copy(origin);camera.rotation.copy(rotation)
     camera.fov=fov;camera.near=near
@@ -72,17 +76,38 @@ export function eyeSheet(camera,request,draw){
   }
 }
 
-// Queue all projections before returning control to the simulation. A fence
-// per panel lets the GPU finish without a blocking readPixels in the worker.
-export function captureField(gl,scene,picture,camera,request,frame,keep){
-  const target=frame,{width,height}=target
-  const result=eyeSheet(camera,{...request,width,height},(cam,i)=>{
-    picture.render(scene,cam,i?0:1/60,target)
-    const bytes=new Uint8Array(width*height*4)
-    return readTarget(gl,target,bytes)
-  })
-  if(!request.frameInfo)return result
-  return Promise.resolve(result).then(image=>frameImage(image,request.frameInfo,request.frameSize))
+// Queue the draws before returning to the simulation. Keep the original wide
+// render until its centre read can confirm whether the wide read needs retrying.
+export async function captureField(gl,scene,picture,camera,request,frame){
+  const {width,height}=frame,tiles=[],pending=[]
+  const wide=request.view!=='around'&&request.view!=='telescope'?frame.clone():null
+  let warning=null
+  const read=(target,tile)=>{
+    const stats={path:null,nonBlack:null}
+    tile.reads.push(stats)
+    return readTarget(gl,target,new Uint8Array(width*height*4),{stats})
+  }
+  try{
+    let image=await eyeSheet(camera,{...request,width,height},(cam,i)=>{
+      const target=i===0&&wide?wide:frame
+      const tile={reads:[]}
+      tiles.push(tile)
+      picture.render(scene,cam,i?0:1/60,target)
+      const pixels=pending[i]=read(target,tile)
+      if(!wide||i)return pixels
+      return pixels.then(async first=>{
+        if(tile.reads[0].nonBlack!==0)return first
+        await pending[1]
+        if(!(tiles[1]?.reads[0]?.nonBlack>0))return first
+        const retry=await read(wide,tile).catch(()=>null)
+        if(tile.reads[1].nonBlack>0)return retry
+        warning='Wide view read failed after one retry.'
+        return {pixels:retry??first,warning}
+      })
+    })
+    if(request.frameInfo)image=await frameImage(image,request.frameInfo,request.frameSize)
+    return {image,tiles,warning}
+  }finally{wide?.dispose()}
 }
 const round=x=>Math.round(x*100)/100
 const xyz=p=>({x:round(p.x),y:round(p.y),z:round(p.z)})

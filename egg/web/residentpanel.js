@@ -42,11 +42,17 @@ export function residentInspector(app,root,base){
   function clearPreview(){test=null;if(app.view==='Test')app.look('Orbit')}
   async function capture(){
     if(refresh.disabled||!room.s.people[n])return
+    if(!app.scene.captureResult){text(status,msg('Open Studio to take a fresh look.'));return}
+    status.title=''
     refresh.disabled=true;text(status,msg('Reading the current view…'))
     try{
       const t=room.s.time
-      sheet.src=await app.scene.capture(room.s,n,null,{view:'closer'})
-      sheet.hidden=false;detail.disabled=false;text(status,'Captured at '+Math.round(t)+' s of world time. Refresh for a new view.')
+      const result=await app.scene.captureResult(room.s,n,null,{view:'closer'})
+      sheet.src=result.image
+      status.title=result.tiles.map(({reads},i)=>(i?'Centre detail':'Wide view')+' — '+
+        reads.map(({path,nonBlack})=>path+': '+(nonBlack===null?'unavailable':nonBlack+' non-black pixels')).join(' / ')).join('\n')
+      sheet.hidden=false;detail.disabled=false;text(status,'Captured at '+Math.round(t)+' s of world time. '+(result.warning?
+        msg('Wide view read failed after one retry. Centre detail is available.'):'Refresh for a new view.'))
     }catch{ text(status,msg('The eye view could not be drawn. Try light graphics in Settings.')) }
     finally{refresh.disabled=false}
   }

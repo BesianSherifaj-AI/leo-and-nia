@@ -21,7 +21,7 @@ import {createCabinet} from './garmentCabinet.js';
 import {fitting} from './garmentState.js'
 import {gazeAngles} from './express.js';
 import {captureField,verticalField} from './sight.js';
-import {readTarget} from './eye-read.js';
+import {countNonBlack,readTarget} from './eye-read.js';
 import {eyeSize,eyeLayout,eyeInfo,paintEyeFrame,zoomFov} from './eyeframe.js'
 import {buildHouse} from './conservatory.js';
 import {finishProps} from './house-details.js';
@@ -701,7 +701,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       if(dressing.get(name)===job)dressing.delete(name);
     });
   }};
-  const bodies=practiceOnly?null:options.people?.(bodyScene,picture.prepare,options.studioBodies&&options.quality!=='low'?options.assetHeaders:null)??createBodies(bodyScene,{prepare:picture.prepare,quality:options.eyes||options.quality==='low'?'low':'high'});
+  const bodies=practiceOnly?null:options.people?.(bodyScene,picture.prepare,options.studioBodies&&options.quality!=='low'?options.assetHeaders:null)??createBodies(bodyScene,{prepare:picture.prepare,quality:options.eyes||options.quality==='low'?'low':'high',studioHeaders:()=>options.eyes?options.assetHeaders:null});
   let arriving=!!options.people
   yield
   let heard=options.mouth;
@@ -1323,7 +1323,11 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     },aspect)
   }
   // With `later` the picture comes as a promise. Without it the page waits for the card in this step.
-  function capture(s,name,scope,tags,later){
+  function capture(...args){
+    const result=captureResult(...args)
+    return result?.then?result.then(q=>q?.image):result?.image
+  }
+  function captureResult(s,name,scope,tags,later){
     const momentRequest=tags?.view==='moment',phoneRequest=!!scope?.phone,size=eyeSize(s.settings?.eyes)
     const surface=momentRequest||phoneRequest?null:eyeSurface(size),layout=surface?.layout
     const aspect=momentRequest||phoneRequest?512/360:layout.view.w/layout.view.h
@@ -1337,10 +1341,11 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
         momentAt=now
         picture.render(scene,camera,elapsed,frame)
         const bytes=new Uint8Array(512*360*4)
-        return readTarget(gl,frame,bytes).then(()=>{
+        const stats={}
+        return readTarget(gl,frame,bytes,{stats}).then(()=>{
           for(let y=0;y<360;y++)pixels.data.set(bytes.subarray(y*2048,(y+1)*2048),(359-y)*2048)
           ctx.putImageData(pixels,0,0)
-          return out.toDataURL('image/jpeg',.88)
+          return {image:out.toDataURL('image/jpeg',.88),tiles:[{reads:[stats]}]}
         })
       }
       if(scope?.phone){
@@ -1349,7 +1354,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
         if(gl.getContext().isContextLost())throw Error('Eye frame unavailable')
         for(let y=0;y<360;y++)pixels.data.set(buffer.subarray(y*2048,(y+1)*2048),(359-y)*2048)
         ctx.putImageData(pixels,0,0)
-        return out.toDataURL('image/jpeg',.83)
+        return {image:out.toDataURL('image/jpeg',.83),tiles:[{reads:[{path:'sync',nonBlack:countNonBlack(buffer)}]}]}
       }
       if(!phoneRequest&&tags?.view&&(!scope||tags.view==='telescope')){
         const request={...tags,zoom:1,width:layout.view.w,height:layout.view.h,frameInfo:eyeInfo(s,name),frameSize:size}
@@ -1359,20 +1364,21 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
           first=false
           return picture.render(...args)
         }}:picture
-        return captureField(gl,scene,panels,camera,request,surface.target,keep)
+        return captureField(gl,scene,panels,camera,request,surface.target)
       }
       picture.render(scene,camera,1/60,surface.target)
       const bytes=new Uint8Array(layout.view.w*layout.view.h*4)
-      const info=eyeInfo(s,name)
+      const info=eyeInfo(s,name),stats={}
       const finish=()=>{
         if(gl.getContext().isContextLost())throw Error('Eye frame unavailable')
         eyePixels(surface,bytes)
         if(scope){surface.viewContext.fillStyle='#000';surface.viewContext.beginPath();surface.viewContext.rect(0,0,layout.view.w,layout.view.h);surface.viewContext.arc(layout.view.w/2,layout.view.h/2,layout.view.h/2-2,0,TAU,true);surface.viewContext.fill('evenodd')}
         paintEyeFrame(surface.context,surface.canvas,info,size)
-        return surface.image.toDataURL('image/jpeg',.88)
+        return {image:surface.image.toDataURL('image/jpeg',.88),tiles:[{reads:[stats]}]}
       }
-      if(later)return readTarget(gl,surface.target,bytes).then(finish)
+      if(later)return readTarget(gl,surface.target,bytes,{stats}).then(finish)
       gl.readRenderTargetPixels(surface.target,0,0,layout.view.w,layout.view.h,bytes)
+      stats.path='sync';stats.nonBlack=countNonBlack(bytes)
       return finish()
     },aspect)
   }
@@ -1478,12 +1484,12 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     for(const r of resources)r.dispose();
     disposeMaterials();picture.dispose();
   }
-  return {render,capture,focusEyes,ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
+  return {render,capture,captureResult,focusEyes,ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
     prepareEyes:gather,sleep:screen.sleep,syncViewport,get asleep(){return screen.asleep},
     built:()=>arena.ready()&&stageView.ready()&&decor?.built()!==false,
     prepareStage:()=>stageView.prime(picture.prepare),
     // Everybody who should have a real body has put it on.
-    dressed:s=>!bodies||!lifelike(s)||Object.keys(people).every(n=>s.people[n]?.away||bodies.ready(n)),
+    dressed:s=>!bodies||!lifelike(s)||Object.keys(people).every(n=>s.people[n]?.away||bodies.ready(n,options.eyes)),
     setQuality(ratio,pixels,shadow,surface){
       if(typeof ratio==='string')picture.setQuality(ratio);
       else{

@@ -225,7 +225,7 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
     o.real=real;o.on=avatar;o.hidden=hidden;avatar.root.traverse(m=>m.layers.set(real||hidden?1:0));o.body&&(o.body.root.visible=real)
   }
   return {wear,drop,report,canShow,
-    ready:name=>!!all.get(name)?.real,
+    ready:(name,complete=false)=>!!all.get(name)?.real&&(!complete||!all.get(name).detail),
     eyes(name,at){
       const o=all.get(name);if(!o?.real)return false
       const {eye_l,eye_r}=o.body.bones
@@ -278,7 +278,7 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
     // After the camera is placed: who is in the picture, how much detail, and never one's own head in front of one's eyes.
     view(name,avatar,camera,{head,many}){
       const o=all.get(name);if(!o?.real)return
-      o.body.root.visible=avatar.root.visible;o.body.setHead?.(head)
+      o.body.root.visible=avatar.root.visible;o.body.setHead?.(head,camera)
       const range=camera.position.distanceTo(o.body.root.position)
       o.distant=many>8&&range>6.5
       o.body.setDetail(many>8||range>8?'far':many>4||range>3.6?'mid':'near')

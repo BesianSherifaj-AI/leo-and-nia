@@ -118,16 +118,12 @@ export function inspect(body,scene,skin,parts,version='v3'){
 
 // Keep render visibility separate from pose ownership. Links are removed on
 // teardown, including when game disposal happens during source propagation.
-export function mount(body,scene,update,release){
+export function mount(body,scene,update,release,hideHead){
   const {model,root}=body
   const oldHead=body.setHead,oldDispose=body.dispose,oldUpdate=model.updateMatrixWorld
   const visible=model.visible
   check(visible&&!scene.parent,'source visibility')
-  let alive=true,head=true
-  function show(){
-    model.visible=visible&&!head
-    scene.visible=head
-  }
+  let alive=true
   function close(reason,defer=false){
     if(!alive)return
     alive=false
@@ -141,22 +137,21 @@ export function mount(body,scene,update,release){
     if(defer)queueMicrotask(cleanup);else cleanup()
   }
   function destroy(...args){try{close('disposed')}finally{return oldDispose.apply(this,args)}}
-  function setHead(enabled){
+  function setHead(enabled,camera){
     oldHead.call(this,enabled)
-    head=Boolean(enabled)
-    if(alive)show()
+    hideHead(enabled?null:camera)
   }
   function propagate(...args){
     oldUpdate.apply(this,args)
     if(!alive)return
     try{
-      check(scene.parent===root&&model.parent===root&&model.visible!==scene.visible&&scene.visible===head,'visibility')
-      update(head)
+      check(scene.parent===root&&model.parent===root&&!model.visible&&scene.visible,'visibility')
+      update()
     }catch{close('pose or mesh invalid',true)}
   }
   root.add(scene)
   body.dispose=destroy;body.setHead=setHead;model.updateMatrixWorld=propagate
-  show()
+  model.visible=false;scene.visible=true
   return close
 }
 
@@ -275,13 +270,49 @@ export function guard(scene,meshes,flex){
   return ()=>refs.every(test=>test())
 }
 
-function counter(body,state,scene,meshes,driver,flex){
-  let seen=0,frame=-1,cam
+// Put the hands and neck first in the shared skin index. Only the eye camera
+// draws this shorter range, so shadows and other cameras keep the full mesh.
+function bodyIndex({geometry:g,skeleton},head){
+  const {skinIndex:j,skinWeight:w}=g.attributes,index=g.index.array
+  const bone=skeleton.bones.indexOf(head),own=new Uint8Array(w.count)
+  for(let v=0;v<w.count;v++){
+    let weight=0
+    for(let k=0;k<4;k++)if(j.getComponent(v,k)===bone)weight+=w.getComponent(v,k)
+    own[v]=weight>=.5
+  }
+  const sorted=new index.constructor(index.length)
+  let body=0,face=index.length
+  for(let i=0;i<index.length;i+=3){
+    const a=index[i],b=index[i+1],c=index[i+2]
+    if(own[a]&&own[b]&&own[c]){
+      face-=3;sorted[face]=a;sorted[face+1]=b;sorted[face+2]=c
+    }else{sorted[body++]=a;sorted[body++]=b;sorted[body++]=c}
+  }
+  check(body===face&&body>0&&face<index.length,'head and hand coverage')
+  // Preserve the original face triangle order as well as the order of the hands.
+  for(let a=body,b=index.length-3;a<b;a+=3,b-=3)for(let k=0;k<3;k++){
+    const save=sorted[a+k];sorted[a+k]=sorted[b+k];sorted[b+k]=save
+  }
+  index.set(sorted);g.index.needsUpdate=true
+  return body
+}
+
+function counter(body,state,scene,meshes,driver,flex,hands){
+  let seen=0,frame=-1,cam,ownEye,masked,count
   const ready=guard(scene,meshes,flex)
+  const restore=()=>{if(masked){masked.count=count;masked=null}}
   for(const [i,m] of meshes.entries()){
     let calls
-    m.onBeforeRender=renderer=>{calls=renderer.info.render.calls}
+    m.onBeforeRender=(renderer,world,camera)=>{
+      restore()
+      calls=renderer.info.render.calls
+      if(i&&camera===ownEye&&body.root.parent===world){
+        masked=m.geometry.drawRange;count=masked.count
+        masked.count=Math.min(count,i===1?hands:0)
+      }
+    }
     m.onAfterRender=(renderer,world,camera)=>{
+      if(masked){restore();return}
       const r=renderer.info.render
       if(!Number.isSafeInteger(calls)||!(r.calls>calls)||!Number.isSafeInteger(r.frame)||
          !active(m)||body.model.visible||!ready()||body.root.parent!==world||
@@ -296,7 +327,7 @@ function counter(body,state,scene,meshes,driver,flex){
       state.draws++
     }
   }
-  return {ready}
+  return {ready,hideHead:camera=>{restore();ownEye=camera}}
 }
 
 export async function exportHash(raw,expected){
@@ -339,6 +370,7 @@ export async function attach(body,prepare,spec,signal,headers){
     stage='coverage or bind'
     const fit=inspect(body,scene,skin,spec.parts,spec.version)
     driver=poseDriver(body,scene,skin,fit)
+    const hands=bodyIndex(fit.meshes[1],driver.target.Head)
     stage='GPU preparation'
     check(!signal.aborted,'expired')
     await prepare(scene)
@@ -346,7 +378,7 @@ export async function attach(body,prepare,spec,signal,headers){
     state.prepared=true
     state.fit={scale:fit.scale,floor:fit.floor,triangles:fit.counts}
     flex=studioFlex(fit.meshes[0],driver.target)
-    const draw=counter(body,state,scene,fit.meshes,driver,flex)
+    const draw=counter(body,state,scene,fit.meshes,driver,flex,hands)
     stage='initial pose'
     body.root.updateMatrixWorld(true)
     // First probe must have the same world frame as later parented samples.
@@ -355,11 +387,10 @@ export async function attach(body,prepare,spec,signal,headers){
     body.root.add(scene)
     try{state.mm=driver.sync();flex.sync()}finally{scene.removeFromParent()}
     check(draw.ready(),'mesh')
-    record.close=mount(body,scene,head=>{
+    record.close=mount(body,scene,()=>{
       check(draw.ready(),'outfit unavailable')
-      state.mm=driver.sync();flex.sync(head)
-      state.status=head?'attached':'original first person'
-    },release)
+      state.mm=driver.sync();flex.sync()
+    },release,draw.hideHead)
     state.status='attached'
   }catch{release(stage);if(!signal.aborted)console.warn('Using the standard rig for '+id+' ('+stage+')')}
 }
