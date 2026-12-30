@@ -104,7 +104,7 @@ export function createGate({link,tool=()=>null,shown,redraw,on={},connectTo=conn
   try{key=location.hash.slice(1)||sessionStorage.getItem('studio')||''}catch{}
   try{if(key)sessionStorage.setItem('studio',key);history.replaceState(null,'',location.pathname)}catch{}
   const filter=createFilter()
-  let word='waiting',lastAt=0,lastKind='',quitSent=false,dot=false,dotAt=0,saveFailed=false,damaged=false
+  let word='waiting',lastAt=0,lastKind='',driveAt=0,quitSent=false,dot=false,dotAt=0,saveFailed=false,damaged=false
   const call=(name,...args)=>{try{on[name]?.(...args)}catch(e){console.warn(name)}}
   const setWord=w=>{word=words.includes(w)?w:'waiting';if(word!=='live')quitSent=false;if(word==='live')damaged=false;call('word',word)}
   // Shared storage holds only fixed signals, never a server string.
@@ -130,7 +130,12 @@ export function createGate({link,tool=()=>null,shown,redraw,on={},connectTo=conn
       if(quitSent){if(text===quitFailure){quitSent=false;call('quitFailed')}}
       else if(mine())call('failed')
     },
-    note(text){keep('note',text);if(lastKind==='block'&&mine()&&blockHistoryNotice(text))call('blockResult',text);else if(text==='Stop first.'&&lastKind==='car'&&mine())call('stopFirst')},
+    note(text){
+      keep('note',text)
+      if(lastKind==='block'&&mine()&&blockHistoryNotice(text))call('blockResult',text)
+      else if(text==='Stop first.'&&lastKind==='car'&&mine())call('stopFirst')
+      else if(text==='This ride is off.'&&driveAt&&Date.now()-driveAt<=1500)call('driveOff')
+    },
     closed(){setWord('closed');call('closed')},
     state:setWord
   })
@@ -151,6 +156,7 @@ export function createGate({link,tool=()=>null,shown,redraw,on={},connectTo=conn
       if(!kinds.includes(kind)||!valid(kind,args,tool?.())){console.warn('Not for the Stage: '+(kinds.includes(kind)?kind:'unknown'));return false}
       if(!room.live)return false
       if(!steady.includes(kind)){lastAt=Date.now();lastKind=kind}
+      if(kind==='keys'&&(args[0].length||args[1]?.some(Boolean)))driveAt=Date.now()
       if(kind==='quit')quitSent=true
       return room.send(kind,...args)
     },

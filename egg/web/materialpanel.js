@@ -121,7 +121,7 @@ export function materialPanel(app,id='oak'){
   document.body.append(dialog)
   const $=sel=>dialog.querySelector(sel),field=k=>$('[name="'+k+'"]')
   const option=(k,id,name=id)=>field(k).add(new Option(name,id))
-  const view=preview($('canvas'),app.scene.picture,status=>localize($('output[role]'),msg(confirmed&&status==='Preview only'?'Saved to the shared library':status)))
+  const view=preview($('canvas'),app.scene.picture,status=>{if(!workshopStatus)localize($('output[role]'),msg(status))})
   for(const key of [...Object.keys(s.materials||{}),...catalogueIds]){
     const d=lookup(key,s)
     if(d)option('base',key,d.name+' · '+(d.by||d.group))
@@ -161,7 +161,7 @@ export function materialPanel(app,id='oak'){
     const extra=JSON.parse(field('extra').value||'{}')
     extra.drawing=draft.drawing=rows.map(row=>row.join(''))
     field('extra').value=JSON.stringify(extra)
-    paintGrid(extra.drawing);schedule()
+    paintGrid(extra.drawing);revise()
   }
   tile.onpointerdown=e=>{if(e.pointerId!=null)tile.setPointerCapture(e.pointerId);mark(e)}
   tile.onpointermove=e=>{if(tile.hasPointerCapture(e.pointerId))mark(e)}
@@ -171,9 +171,9 @@ export function materialPanel(app,id='oak'){
     const extra=JSON.parse(field('extra').value||'{}')
     delete extra.drawing
     field('extra').value=Object.keys(extra).length?JSON.stringify(extra):''
-    schedule()
+    revise()
   }
-  let frame=0,draft,pending,confirmed=false,revision=s.materialRev
+  let frame=0,draft,pending,workshopStatus=false,revision=s.materialRev
   dialog.sync=()=>{
     s=app.room.s
     if(!pending||revision===s.materialRev)return
@@ -182,7 +182,7 @@ export function materialPanel(app,id='oak'){
     if(d?.by!=='You')return
     if(!Array.from(field('base').options).some(o=>o.value===d.id))option('base',d.id,d.name+' · You')
     field('base').value=d.id
-    pending=null;confirmed=true
+    pending=null;localize($('output[role]'),msg('Saved to the shared library'))
     load()
   }
   function draw(){
@@ -205,6 +205,7 @@ export function materialPanel(app,id='oak'){
     $('[data-sample]').disabled=!draft
   }
   function schedule(){if(!frame&&dialog.open)frame=requestAnimationFrame(draw)}
+  function revise(){workshopStatus=false;view.cancel();schedule()}
   function load(previewSpec){
     const d=previewSpec?.texture?previewSpec:lookup(field('base').value,s)
     field('name').value=d.by==='You'?d.name:''
@@ -226,8 +227,9 @@ export function materialPanel(app,id='oak'){
     if(!draft)return
     const cmd=action==='give'?{action,name:field('base').value,to:field('to').value}:{...draft,action}
     if(action==='save')pending=cmd.name=field('name').value
-    app.room.send('material',cmd);dialog.sync()
+    workshopStatus=true
     localize($('output[role]'),msg('Sent to the workshop'))
+    app.room.send('material',cmd);dialog.sync()
   }
   $('[data-tap]').onclick=()=>app.room.send('material',{action:'tap',name:field('base').value})
   for(const a of ['sample','save','give'])$('[data-'+a+']').onclick=()=>send(a)
@@ -236,7 +238,7 @@ export function materialPanel(app,id='oak'){
     if(block){app.brush.block=block;app.brush.data=0;app.arm({kind:'build'});dialog.close()}
   }
   field('base').onchange=load
-  dialog.oninput=()=>{confirmed=false;schedule()}
+  dialog.oninput=revise
   dialog.onkeydown=e=>e.stopPropagation()
   $('[data-close]').onclick=()=>dialog.close()
   dialog.onclose=()=>{cancelAnimationFrame(frame);view.dispose();dialog.remove()}

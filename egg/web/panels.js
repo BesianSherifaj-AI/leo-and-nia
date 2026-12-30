@@ -346,7 +346,7 @@ export function createPanels(app){
 
   // ---------- Gadgets and loose things ----------
   make.things=c=>{
-    const cards=h('div.cards',null,Object.entries(gadgets).map(([k,g])=>{const b=button('',()=>app.arm({kind:'spawn',name:k}));b.append(g.name,h('small',null,cap(g.what)));c.bind(()=>ariaPress(b,app.tool.kind==='spawn'&&app.tool.name===k));return b}))
+    const cards=h('div.cards',null,Object.entries(gadgets).map(([k,g])=>{const b=button('',()=>app.arm({kind:'spawn',name:k}));b.append(g.name,h('small',null,k==='fountain'?msg(g.what):cap(g.what)));c.bind(()=>ariaPress(b,app.tool.kind==='spawn'&&app.tool.name===k));return b}))
     const who=h('select',{'aria-label':msg('Inventor')}),idea=h('input',{placeholder:msg('A flying lamp, a robot dog, a catapult…'),maxLength:160,'aria-label':msg('Idea')}),wish=h('form.row',null,idea,h('button.main',null,msg('Invent')));let names=''
     c.bind(()=>{if(names!==crew().join()){names=crew().join();who.replaceChildren(...crew().map(n=>h('option',{value:n},n)))}})
     wish.onsubmit=e=>{e.preventDefault();if(who.value)return submitOrder(idea,'direct',who.value,'invent',idea.value)}

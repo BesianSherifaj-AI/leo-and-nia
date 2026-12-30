@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {createWorld,tick,enqueue} from '../web/engine.js'
 import {god} from '../web/god.js'
 import {compile,surroundings,scene} from '../web/agent.js'
+import {gadgets} from '../web/kits.js'
 const setup=()=>{const s=createWorld();s.people.You.away=true;s.garden[0]={seed:'carrot',grown:.2,water:.1};const f=god(s,{}).thing('spawn','fountain',{x:8.4,z:4});return {s,f}}
 const run=(s,n,ops)=>{const before=s.minds[n].results||0;enqueue(s,n,ops);for(let i=0;i<2700;i++){tick(s,1/30);if((s.minds[n].results||0)>before&&!s.people[n].action&&!s.people[n].queue.length)return s.minds[n].result}throw Error('action timed out')}
 test('fountain actions water and drink, with off state enforced',()=>{
@@ -31,12 +32,27 @@ test('only nearby running fountains offer actions, even when the resident owns o
     assert.deepEqual(choices(),[[],[]])
     f.on=true
     for(const options of choices())assert.deepEqual(options,['drink from fountain '+f.id,'water bed 1 from fountain '+f.id])
-    Object.assign(p,{x:-60,z:60});assert.deepEqual(choices(),[[],[]])
-    for(const what of ['drink','water bed 1']){
-      const job=compile(s,n,{do:'use',what:what+' from fountain '+f.id})
-      const result=job.ops.length?run(s,n,job.ops).result:job.result
-      assert.match(result,/too far/i)
-    }
+    Object.assign(p,{x:0,z:25});assert.deepEqual(choices(),[[],[]])
     f.on=false;assert.deepEqual(choices(),[[],[]])
+  }
+})
+test('F2 the Things description explains drinking and garden watering',()=>{
+  assert.match(gadgets.fountain.what,/drink.*water the garden/i)
+})
+test('F2 explicit drinking walks from the Egg to a distant fountain while watering stays local to the garden',()=>{
+  for(const n of ['Leo','Nia']){
+    const {s,f}=setup(),p=s.people[n]
+    Object.assign(f,{x:0,z:20,on:true})
+    assert.ok(!surroundings(s,n).usable.includes('drink from fountain '+f.id))
+    const cmd=what=>compile(s,n,{do:'use',what:what+' from fountain '+f.id})
+    const drink=cmd('drink')
+    assert.ok(drink.ops.length,drink.result)
+    const r=run(s,n,drink.ops);assert.ok(r.ok,r.result);assert.match(r.result,/drank/i)
+    assert.ok(Math.hypot(p.x-f.x,p.z-f.z)<3)
+    assert.match(cmd('water bed 1').result,/too far from the garden/i)
+    Object.assign(f,{x:8.4,z:4})
+    const water=cmd('water bed 1')
+    assert.ok(water.ops.length,water.result)
+    const watered=run(s,n,water.ops);assert.ok(watered.ok,watered.result);assert.ok(s.garden[0].water>.99)
   }
 })

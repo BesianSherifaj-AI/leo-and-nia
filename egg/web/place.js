@@ -12,8 +12,18 @@ const slots=['held','heldLeft','belt','pocket','ride']
 function history(s,who){
   if(!histories.has(s))histories.set(s,new Map())
   const h=histories.get(s)
-  if(!h.has(who))h.set(who,{past:[],future:[]})
+  if(!h.has(who))h.set(who,{past:[],future:[],order:0})
   return h.get(who)
+}
+function remember(h,entry){
+  entry.order=++h.order
+  h.past.push(entry)
+  if(h.past.length+h.future.length<=200)return
+  let oldest=h.past,index=0
+  for(const list of [h.past,h.future])for(const [i,step] of list.entries()){
+    if(step.order<oldest[index].order){oldest=list;index=i}
+  }
+  oldest.splice(index,1)
 }
 export function canEdit(s,who,id){
   if(!who)return reply(false,'Choose an editor.')
@@ -129,14 +139,18 @@ function apply(s,who,rows,reverse=false){
 }
 function commit(s,who,rows,label){
   const a=apply(s,who,rows)
-  if(a.ok){const h=history(s,who);rows.label=label;h.past.push(rows);h.future=h.future.filter(entry=>entry.draft)}
+  if(a.ok){const h=history(s,who);rows.label=label;h.future=h.future.filter(entry=>entry.draft);remember(h,rows)}
   return a
 }
-export function recordDraft(s,who,editor,before,after,label,client){
+export function recordDraft(s,who,editor,before,after,label,client,field,edit){
   if(typeof editor!=='string'||!editor||!before||!after||typeof before!=='object'||typeof after!=='object')return reply(false,'Invalid draft change.')
   if(identical(before,after))return reply(true,'Draft unchanged.')
-  const h=history(s,who);h.past.push({draft:true,editor,client,before:clone(before),after:clone(after),label})
+  const h=history(s,who),last=h.past.at(-1)
   h.future=h.future.filter(entry=>!entry.draft||entry.editor!==editor||entry.client!==client)
+  if(field&&Number.isSafeInteger(edit)&&last?.draft&&last.editor===editor&&last.client===client&&last.field===field&&last.edit===edit&&identical(last.after,before)){
+    if(identical(last.before,after))h.past.pop()
+    else last.after=clone(after)
+  }else remember(h,{draft:true,editor,client,before:clone(before),after:clone(after),label,field,edit})
   return reply(true,'Draft changed.')
 }
 export function closeDraft(s,who,editor,client){
@@ -249,5 +263,5 @@ export function addStroke(s,who,forms){
 export function rememberBuild(s,who,make){
   const rows=(s.forms||[]).filter(f=>f.make===make).map(f=>({id:f.id,from:null,to:clone(read(s,f.id))}))
   if(!rows.length)return
-  const h=history(s,who);rows.make=make;h.past.push(rows);h.future=h.future.filter(entry=>entry.draft)
+  const h=history(s,who);rows.make=make;h.future=h.future.filter(entry=>entry.draft);remember(h,rows)
 }

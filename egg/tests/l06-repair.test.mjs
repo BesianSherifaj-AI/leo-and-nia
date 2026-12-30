@@ -7,13 +7,15 @@ import {god} from '../web/god.js'
 import {place,canPlace,dig,put} from '../web/grid.js'
 import {lockArea} from '../web/locks.js'
 import {placeCommand} from '../web/plans.js'
-import {furnitureHit,carrySpot} from '../web/item-placement.js'
+import * as placement from '../web/item-placement.js'
+const {furnitureHit,carrySpot}=placement
 import {solids,surfaces} from '../web/places.js'
 import {blockReplayShortcut} from '../web/block-history.js'
 import {createGate} from '../web/screen-gate.js'
 import {realWorker,wire} from './screen-rig.mjs'
 import {createFittings} from '../web/joinery.js'
-import {Group,Raycaster,Vector3} from '../web/vendor/three.module.min.js'
+import * as T from '../web/vendor/three.module.min.js'
+const {Group,Raycaster,Vector3}=T
 
 const source=file=>readFileSync(new URL('../web/'+file,import.meta.url),'utf8')
 const world=()=>{const s=createWorld();for(const p of Object.values(s.people))p.away=true;return s}
@@ -138,14 +140,22 @@ test('M5 stamp undo after reload explains the session boundary and keeps the bui
   assert.deepEqual(state(restored),before)
 })
 test('H4 the actual Egg tabletop ray keeps its support through the New screen command',async()=>{
-  const {table}=createFittings({scene:new Group(),make:{keep:v=>v,contact(){}}})
-  table.updateMatrixWorld(true)
-  const hit=new Raycaster(new Vector3(3.1,2,1.22),new Vector3(0,-1,0)).intersectObject(table,true)[0]
-  const s=world(),support=furnitureHit(s,hit.point,hit.face.normal,'table'),w=wire()
-  assert.ok(support)
+  const scene=new Group(),{table}=createFittings({scene,make:{keep:v=>v,contact(){}}})
+  scene.updateMatrixWorld(true)
+  const s=world(),w=wire(),ray=new Raycaster(new Vector3(3.1,2,1.22),new Vector3(0,-1,0))
+  const web=source('scene.js'),pick=web.slice(web.indexOf('  function pick(e){'),web.indexOf("  listen('contextmenu'"))
+  const groundHit=()=>({kind:'ground',point:new Vector3(3.1,0,1.22),next:[6,0,2],far:2})
+  const {shadeMat,ringMat,ghostMat,samples}=Object.create(null)
+  const fixture={T,scene,ray,groundHit,shadeMat,ringMat,ghostMat,samples,people:{},objects:{},
+    lastCam:{},aim:()=>({}),relief:{during:(...args)=>args.at(-1)()},displayedOwner:null,displayedVariant:null,
+    latest:s,furnitureRoots:new Map([[table,'table']]),stepWalking:false,stepActive:false,reachable:hit=>hit,...placement}
+  const choose=Function(...Object.keys(fixture),pick+'\nreturn step=>{stepWalking=stepActive=step;return pick({})}')(...Object.values(fixture))
+  const hit=choose(false)
+  assert.equal(hit.kind,'scenery');assert.deepEqual(hit.support,{x:3.1,y:.78,z:1.22})
+  assert.deepEqual(choose(true).support,hit.support)
   const gate=createGate({link:{open:true},connectTo:w.connectTo,watch:()=>()=>{}})
   await Promise.resolve()
-  assert.ok(gate.send('item','apple',carrySpot({support},null)))
+  assert.ok(gate.send('item','apple',carrySpot(hit,null)))
   god(s,{}).item(...w.sent[0].slice(1))
   assert.equal(restingSurface(s,'apple'),'table');assert.ok(Math.abs(s.items.apple.y-.822)<.001)
   const restored=upgrade(structuredClone(s))
@@ -192,4 +202,105 @@ test('M4 switched-off gadgets clear old drive goals and stay off under stale rid
   assert.equal(t.goalSpeed,0);assert.equal(t.keys,false)
   t.goalSpeed=4;tick(s,.2);assert.equal(t.v,0);assert.deepEqual([t.x,t.z],[x,z]);assert.equal(t.on,false)
   assert.match(host.thing('use',t.id),/on/);tick(s,.2);assert.equal(t.v,0)
+})
+test('F1 the Buildings X and block replay restore or remove the cells and row together',()=>{
+  const {s,host,row}=building(),before=state(s)
+  host.block('make',row.id);assert.deepEqual(state(s),[{},[]])
+  host.block('undo');assert.deepEqual(state(s),before)
+  host.block('redo');assert.deepEqual(state(s),[{},[]])
+  host.block('undo');host.block('undo');assert.deepEqual(state(s),[{},[]])
+  host.block('redo');assert.deepEqual(state(s),before)
+})
+test('F1 a stale machine entry leaves earlier block steps reachable',()=>{
+  for(const [name,x,z] of [['piston gate',3,2],['fireworks',5,1]]){
+    const s=world(),host=god(s,{})
+    host.block('place',[60,0,40],'wood')
+    const row=host.stamp(name,{x:20,z:20})
+    host.block('press',[row.x+x,0,row.z+z]);for(let i=0;i<150;i++)tick(s,1/30)
+    const before=state(s)
+    assert.throws(()=>host.block('undo'),/changed since/)
+    assert.deepEqual(state(s),before)
+    host.block('undo')
+    assert.equal(s.grid.cells['60,0,40'],undefined)
+    assert.deepEqual(s.grid.makes,[row])
+  }
+})
+test('F1 Undo after taking down an extended piston gate gives back the whole machine',()=>{
+  const s=world(),host=god(s,{}),row=host.stamp('piston gate',{x:20,z:20})
+  host.block('press',[row.x+3,0,row.z+2]);for(let i=0;i<150;i++)tick(s,1/30)
+  const before=state(s);assert.ok(Object.values(s.grid.cells).some(c=>c[0]==='head'))
+  host.block('make',row.id);host.block('undo')
+  assert.deepEqual(state(s),before)
+})
+test('F1 the worker sends one plain note for an invalidated stamp',t=>realWorker(t,async r=>{
+  await r.input('attach')
+  for(const p of Object.values(r.s.people))p.away=true
+  await r.input('block','place',[60,0,40],'wood')
+  await r.input('stamp','lamp and lever',{x:20,z:20})
+  await r.input('block','clear')
+  await r.input('block','undo')
+  await r.input('block','undo')
+  assert.equal(r.packetsFor('host').filter(p=>p.note==='This step can no longer be undone.').length,1)
+  await r.input('block','undo')
+  assert.equal(r.s.grid.cells['60,0,40'],undefined)
+}))
+test('F6 the worker reports each fresh drive input once while a ride stays off',t=>realWorker(t,async r=>{
+  await r.input('attach')
+  const ride=god(r.s,{}).thing('spawn','car',{x:20,z:20})
+  Object.assign(r.s.people.You,{away:false,ride:ride.id,x:ride.x,z:ride.z})
+  Object.assign(ride,{rider:'You',on:true})
+  await r.input('thing','use',ride.id)
+  const notes=()=>r.packetsFor('host').filter(p=>p.note==='This ride is off.').length
+  for(let i=0;i<2;i++){await r.input('keys',['KeyW']);await r.tick(2)}
+  assert.equal(notes(),1)
+  await r.input('keys',['KeyW','ArrowLeft']);await r.tick(1)
+  assert.equal(notes(),2)
+  await r.input('keys',[],[0,0]);await r.input('keys',[],[0,1]);await r.tick(1)
+  await r.input('keys',[],[0,1]);await r.tick(1)
+  assert.equal(notes(),3)
+  await r.input('keys',[]);await r.input('keys',['ShiftLeft']);await r.tick(1)
+  assert.equal(notes(),3);assert.equal(ride.on,false);assert.equal(ride.v,0)
+}))
+test('F6 New screen shows only the fixed ride note after its own input',async()=>{
+  const w=wire(),shown=[],gate=createGate({link:{open:true},connectTo:w.connectTo,watch:()=>()=>{},on:{driveOff:()=>shown.push('off')}})
+  await Promise.resolve()
+  w.deliver({note:'This ride is off.'})
+  assert.ok(gate.send('keys',['KeyW']))
+  w.deliver({note:'Private ride name is off.'});w.deliver({note:'This ride is off.'})
+  assert.deepEqual(shown,['off']);gate.dispose()
+})
+test('F3 a refused editor command and its hint are visible outside the folded plans',()=>{
+  const code=source('worldeditor.js'),shown=[],result={editor:'a',request:'a:1',ok:false,text:'That object is locked',hint:'Unlock it first.'}
+  const receive=Function('s','editor','show','msg',
+    'let lastResult,pending="";'+code.slice(code.indexOf('    const result=s.editorResult'),code.indexOf("    show('arena',s.arenaSite")))
+  receive({editorResult:result},'a',(...args)=>shown.push(args),(_,v)=>v.note+'. '+v.hint)
+  assert.ok(code.indexOf('id="history-result"')<code.indexOf('Plans & construction'))
+  assert.deepEqual(shown.find(([id])=>id==='history-result'),['history-result','That object is locked. Unlock it first.'])
+})
+test('F4 the Director keys and Studio commands replay the asking editor’s draft',()=>{
+  const s=world(),editor='one',call=cmd=>placeCommand(s,'You',cmd)
+  const app={editorReplay:op=>call({op,editor})},bare=[]
+  const room={live:true,send:(kind,cmd)=>bare.push([kind,call(cmd)])}
+  const code=source('control-app.js')
+  const keys=Function('app','room','blockReplayShortcut','document',
+    'let current="editor",lastPressed;'+code.slice(code.indexOf('function keys(event)'),code.indexOf('  if(event.altKey',code.indexOf('function keys(event)')))+'}\nreturn keys')(app,room,blockReplayShortcut,{querySelector:()=>null})
+  const palette=source('studiopanel.js').split('\n').find(line=>line.includes("msg('Undo world edit')"))
+  const director=source('inspectorpanel.js').split('\n').find(line=>line.includes("msg('Undo world edit')"))
+  const commands={},directorCommands={}
+  Function('app','room','show','msg','add',palette)(app,room,()=>{},v=>v,(name,_,run)=>{commands[name]=run})
+  Function('app','show','msg','actions','row','button','root','return ['+director)(app,()=>{},v=>v,
+    {editorHistory:true},()=>{},(name,run)=>{directorCommands[name]=run},null)
+  const last={source:'wall'}
+  for(const [undo,redo] of [
+    [()=>keys({code:'KeyZ',ctrlKey:true,preventDefault(){}}),()=>keys({code:'KeyY',ctrlKey:true,preventDefault(){}})],
+    [commands['Undo world edit'],commands['Redo world edit']],
+    [directorCommands['Undo world edit'],directorCommands['Redo world edit']]
+  ]){
+    assert.ok(call({op:'draft',editor,before:{source:''},after:last,label:'wall'}).ok)
+    let result
+    app.editorReplay=op=>{result=call({op,editor})}
+    undo();assert.deepEqual(result?.draft,{source:''})
+    redo();assert.deepEqual(result?.draft,last)
+  }
+  assert.deepEqual(bare,[])
 })
