@@ -12,6 +12,7 @@ import {createQuick} from './quickturn.js'
 import {enqueue,halt,setWalkHold,say as post} from './engine.js'
 import {catalog,boardFor,possible,begin,finishDoing,next,pauseProgress,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar,noteSteps,drawSurfaceText,sleeping,drawingIntent,drawingStatus} from './agenda.js'
 import {freeDrawingRoom,fitDrawingOps,resumedDrawing} from './board.js'
+import {advanceWorkSession,sessionLimit,renewWorkSession} from './work-session.js'
 import {settle as settleJob,compile,scene,surroundings,doingText,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,whereText,label as itemName,candidates} from './agent.js'
 import {attention,applyAttention,interrupts} from './attention.js'
 import {createEvents} from './thoughtEvents.js'
@@ -1775,7 +1776,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function step(elapsed){
     stepBand(s)
     // The worker passes real, unpaused seconds. Offline simulations supply only world time.
-    voiceTime+=elapsed??Math.max(0,s.time-lastTime)/pace(s)
+    const realSeconds=elapsed??Math.max(0,s.time-lastTime)/pace(s)
+    voiceTime+=realSeconds
     lastTime=s.time
     if(!demo())for(const n of crew()){
       const m=s.minds[n]
@@ -1797,7 +1799,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       events.reset();previous.clear()
     }
     world();pollStep();answer();utter()
-    if(!demo()&&!ready())return
+    for(const n of residents)advanceWorkSession(s.minds[n].doing,realSeconds)
+    if(!demo()&&!ready()){for(const n of residents)pauseSession(n);return}
     for(const n of crew()){
       quick.watch(n)
       const m=s.minds[n],p=s.people[n]
@@ -1858,6 +1861,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       }
       // Something came in between, a handshake for example. The interrupted step is done again.
       if(m.aside&&!p.action&&!p.queue.length){m.aside=false;if(m.doing?.sent!==undefined)m.doing.sent=m.results||0}
+      if(pauseSession(n))continue
       const receiving=m.doing?.kind==='draw'&&m.doing.ops?.length||m.doing?.kind==='music'&&m.doing.musicJob
       if(m.doing?.pending&&!receiving||m.doing?.revisit?.due>s.time||demo()&&m.doing?.mine)continue
       // An order that pauses before its next try holds back free work, never work for the host.
@@ -2130,6 +2134,13 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     for(let a=s.minds[n].doing;a;a=a.under)a.pending=false
   }
   const longer=['draw','build','site','computer','invent','music','hoops','garden','football','task']
+  function pauseSession(n){
+    // Stop at a motor boundary so an accepted stroke or a completed step stays accepted.
+    if(s.people[n].action||!sessionLimit(s.minds[n]))return false
+    const row=suspend(n)
+    if(row){row.manual=true;row.result='session limit'}
+    changed();return true
+  }
   // Put the current work aside. Long work is kept and can go on later.
   function suspend(n,forget){
     const m=s.minds[n],a=m.doing
@@ -2148,7 +2159,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     for(let b=state;b;b=b.under){b.sent=undefined;b.fails=0;if(b.kind==='draw'){b.owned=false;b.wish=b.board||b.wish}}
     if(row){row.status='paused';row.state=state;row.left=s.time}
     else if(a.ask&&demo())again(n,a)
-    else addRow(n,{text:catalog[state.kind].label.toLowerCase()+(state.title||state.idea?' “'+(state.title||state.idea)+'”':''),status:'paused',state,left:s.time,secret:root(state).secret})
+    else return addRow(n,{text:catalog[state.kind].label.toLowerCase()+(state.title||state.idea?' “'+(state.title||state.idea)+'”':''),status:'paused',state,left:s.time,secret:root(state).secret})
+    return row
   }
   // Two model stops earn one fresh action plan, never another hearing loop.
   // Reuse the panel path without renewing the host's original priority.
@@ -2189,6 +2201,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       // Keep the order's own evidence, skipping actions of whoever interrupted it.
       if(row.saw){row.saw.seen=m.results||0;delete row.saw.last}
       const a=row.state;delete row.state
+      if(row.result==='session limit'){renewWorkSession(a);delete row.result}
       for(let b=a;b;b=b.under){
         const elapsed=s.time-(row.left??s.time)
         b.at+=elapsed;if(b.since!=null)b.since+=elapsed;delete b.here
@@ -2623,12 +2636,14 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   function asked(n,resuming,thread){
     const m=s.minds[n],p=s.people[n]
-    if(!resuming)m.asks=m.asks.filter(q=>s.people[q.from]&&(q.text||s.time-q.at<16))
+    const waitingAtTray=q=>s.people[q.from]?.action?.penAccess?.wait?.id===q.trayWait
+    if(!resuming)m.asks=m.asks.filter(q=>s.people[q.from]&&(q.trayWait?waitingAtTray(q):q.text||s.time-q.at<16))
     const q=resuming||m.asks[0]
     if(!q||p.asleep||thinking[n]&&thinking[n].key!=='choose')return
     const valid=()=>{
       const giver=s.people[q.from],sender=s.minds[q.from]
       if(!sender||!giver||q.pair&&sender.pair?.id!==q.pair)return false
+      if(q.trayWait&&!waitingAtTray(q))return false
       if(q.talk){
         const room=roomFor(s,q.from)
         if(room?.id!==q.talk||room.then||room.leaving||room.members.length>=6||room.members.includes(n)||!present(s,n,room))return false

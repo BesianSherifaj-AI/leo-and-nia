@@ -1,0 +1,152 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createWorld,enqueue,obstacleAt,tick} from '../web/engine.js'
+import {boardSpots} from '../web/places.js'
+import {itemHeight} from '../web/item-spec.js'
+import {rig,mind} from './life-rig.js'
+
+const dt=1/60
+function fixture(who,id,s=createWorld()){
+  const p=s.people[who],b=s.items[id]
+  s.open=true
+  for(const [n,q] of Object.entries(s.people))q.away=n!==who
+  Object.assign(p,{x:b.x,z:b.z+1.35,yaw:0})
+  if(id==='pen3'){
+    const {yaw}=boardSpots[1]
+    Object.assign(p,{x:b.x-1.35*Math.sin(yaw),z:b.z+1.35*Math.cos(yaw),yaw})
+  }
+  for(const m of Object.values(s.minds))m.asks=[]
+  s.minds[who].map[id]={x:b.x,y:b.y,z:b.z,at:s.time}
+  return {s,p,b}
+}
+function run(s,who,steps,sample=()=>{}){
+  const p=s.people[who]
+  enqueue(s,who,steps)
+  for(let i=0;i<60*36&&(p.action||p.queue.length);i++){tick(s,dt);sample(p)}
+  assert.ok(!p.action&&!p.queue.length,'action did not finish')
+  return s.minds[who].result
+}
+
+test('each resident reaches each tray pen from the stance chosen by approach',t=>{
+  const failures=[]
+  for(const who of ['Leo','Nia'])for(const id of ['pen','pen2','pen3']){
+    const {s,p,b}=fixture(who,id)
+    const approach=run(s,who,id==='pen3'?[{op:'go',to:id,near:1.3},{op:'approach',target:id,board:'garden'}]:[{op:'approach',target:id}])
+    let gap=Infinity,limit
+    const stance=[p.x,p.z].map(v=>v.toFixed(3)).join(', ')
+    const take=run(s,who,[{op:'take',target:id}],p=>{
+      if(p.action?.contactAt!=null&&!p.held){
+        gap=Math.min(gap,Math.hypot(p.hand.x-b.x,p.hand.y-b.y,p.hand.z-b.z))
+        limit=p.motor.right.clipped
+      }
+    })
+    t.diagnostic(who+' '+id+' at ('+stance+'): '+(gap*100).toFixed(2)+' cm, '+(limit||'clear')+'; '+take.result)
+    if(!approach.ok||!take.ok||p.held!==id||gap>.015)failures.push([who,id,approach.result,take.result])
+  }
+  assert.deepEqual(failures,[])
+})
+
+test('a pen pickup attempts a different free stance when the obvious one is occupied',()=>{
+  const who='Nia',id='pen2',{s,p,b}=fixture(who,id),peer=s.people.Leo
+  Object.assign(peer,{away:false,x:b.x+.52,z:-3.40,yaw:0})
+  Object.assign(p,{x:b.x-.7,z:-2.7})
+  let closest=Infinity
+  const result=run(s,who,[{op:'approach',target:id},{op:'take',target:id}],p=>{
+    closest=Math.min(closest,Math.hypot(p.x-peer.x,p.z-peer.z))
+  })
+  assert.ok(closest>=.58-1e-6)
+  assert.equal(result.ok,true,result.result)
+  assert.equal(p.held,id)
+})
+
+test('a solved-arm shortfall retries at up to three distinct stances before a take fails',t=>{
+  for(const who of ['Leo','Nia'])for(const tilt of [12,25]){
+    const id='pen2',{s,p,b}=fixture(who,id)
+    Object.assign(p,{x:b.x,z:b.z+.81,joints:{torsoPitch:tilt}})
+    s.cast[who].look={...s.cast[who].look,height:1.95}
+    const attempts=new Map()
+    const result=run(s,who,[{op:'take',target:id}],p=>{
+      if(p.action?.contactAt!=null&&!p.held){
+        const stance=[p.x,p.z].map(v=>v.toFixed(3)).join(', ')
+        const gap=Math.hypot(p.hand.x-b.x,p.hand.y-b.y,p.hand.z-b.z)
+        attempts.set(stance,Math.min(attempts.get(stance)??Infinity,gap))
+      }
+    })
+    t.diagnostic(who+' '+tilt+'°: '+[...attempts].map(([spot,gap])=>spot+' = '+(gap*100).toFixed(2)+' cm').join(' / ')+'; '+result.result)
+    assert.ok(attempts.size>1&&attempts.size<=4)
+    const gaps=[...attempts.values()]
+    assert.ok(gaps[0]>.015)
+    if(tilt===12){
+      assert.equal(result.ok,true,result.result)
+      assert.equal(p.held,id)
+      assert.ok(gaps.at(-1)<=.015)
+    }else{
+      assert.equal(attempts.size,4)
+      assert.equal(result.ok,false)
+      assert.equal(p.held,null)
+      assert.match(result.result,/Right hand stopped [\d.]+ cm short of pen2: arm at full reach/)
+    }
+  }
+})
+
+test('an occupied tray sends a bounded request and leaves the peer in control',()=>{
+  const who='Nia',id='pen2',{s,p,b}=fixture(who,id),peer=s.people.Leo
+  b.z=-4.12;s.minds[who].map[id].z=b.z
+  Object.assign(peer,{away:false,x:b.x,z:-3.44,yaw:0})
+  let asked=0
+  const result=run(s,who,[{op:'approach',target:id},{op:'take',target:id}],p=>{
+    asked=Math.max(asked,s.minds.Leo.asks.length)
+    assert.notEqual(p.held,id)
+    assert.equal(peer.z,-3.44)
+    assert.notEqual(obstacleAt(s,who,p.x,p.z,p.y),'Leo')
+  })
+  assert.equal(asked,1)
+  assert.equal(result.ok,false)
+  assert.match(result.result,/Leo.*pen2/)
+})
+
+test('a loose pen can be approached again away from a tray',()=>{
+  const who='Leo',id='pen2',{s,p,b}=fixture(who,id)
+  Object.assign(b,{x:0,z:-1.5,y:itemHeight(id,b)})
+  Object.assign(p,{x:0,z:-.61})
+  let retried=false
+  const result=run(s,who,[{op:'take',target:id}],p=>{retried||=!!p.action?.penShortfall})
+  assert.ok(retried)
+  assert.equal(result.ok,true,result.result)
+  assert.equal(p.held,id)
+})
+
+test('a blocked pickup retries when the other resident chooses to clear the way',()=>{
+  const who='Nia',id='pen2',{s,p,b}=fixture(who,id),peer=s.people.Leo
+  b.z=-4.12;s.minds[who].map[id].z=b.z
+  Object.assign(peer,{away:false,x:b.x,z:-3.44,yaw:0})
+  let moved=false
+  const result=run(s,who,[{op:'approach',target:id},{op:'take',target:id}],p=>{
+    if(!moved&&s.minds.Leo.asks.length){
+      moved=true
+      enqueue(s,'Leo',[{op:'sidestep',target:'',amount:1.4}])
+    }
+    assert.ok(Math.hypot(p.x-peer.x,p.z-peer.z)>=.58-1e-6)
+  })
+  assert.ok(moved)
+  assert.equal(result.ok,true,result.result+'; Leo: '+s.minds.Leo.result?.result)
+  assert.equal(p.held,id)
+})
+
+test('the blocking resident can decline through the existing peer request path',async()=>{
+  const reply=mind({asked:{answer:'no',say:''}}),{s,run}=rig({brain:reply.brain})
+  const who='Nia',id='pen2',{p,b}=fixture(who,id,s),peer=s.people.Leo
+  for(const m of Object.values(s.minds))m.initiative=false
+  b.z=-4.12;s.minds[who].map[id].z=b.z
+  Object.assign(peer,{away:false,x:b.x,z:-3.44,yaw:0})
+  enqueue(s,who,[{op:'approach',target:id},{op:'take',target:id}])
+  await run(8)
+  const asks=reply.asked.filter(([kind])=>kind==='asked')
+  assert.equal(asks.length,1)
+  assert.equal(asks[0][1].name,'Leo')
+  assert.equal(asks[0][1].from,'Nia')
+  assert.match(asks[0][1].text,/step aside/)
+  assert.equal(peer.z,-3.44)
+  assert.equal(p.held,null)
+  assert.match(s.minds.Nia.result.result,/Blocked by Leo.*pen2/)
+})

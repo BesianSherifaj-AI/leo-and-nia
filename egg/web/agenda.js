@@ -2,7 +2,7 @@ import {isMachine} from './circuits.js'
 // What a resident is busy with. Each activity is a small reactive policy: when
 // the body is idle it looks at the measured world and proposes the next moves.
 // Nothing here teleports an object or marks work as done without the engine.
-import {owner,kindOf} from './engine.js'
+import {owner,kindOf,penTray} from './engine.js'
 import {plot,stations,worldLandmarks,boardSpots,seeds,moods,emotes} from './places.js'
 import {settle as settleJob,openPolicies} from './agent.js'
 import {refused} from './workFeedback.js'
@@ -217,7 +217,12 @@ function hold(s,n,id,a){
   const who=owner(s,id)
   if(who===n)return [{op:'retrieve',target:p.belt===id?'belt':'pocket'}]
   if(who||s.items[id].hidden)return 'wait'
-  return outdoors(s.items[id])?[{op:'go',to:id,near:.7},{op:'take',target:id,hand:'right'}]:[{op:'approach',target:id},{op:'take',target:id,hand:'right'}]
+  const item=s.items[id],take={op:'take',target:id,hand:'right'}
+  if(!outdoors(item))return [{op:'approach',target:id},take]
+  const tray=penTray(s,id,item)
+  if(!tray)return [{op:'go',to:id,near:.7},take]
+  const approach={op:'approach',target:id,board:tray.id}
+  return dist(p,item)>1.3?[{op:'go',to:id,near:1.3},approach,take]:[approach,take]
 }
 const atBoard=(p,id='wall')=>{const b=boardSpots.find(b=>b.id===id),c=Math.cos(b.yaw),q=Math.sin(b.yaw),x=(p.x-b.x)*c+(p.z-b.z)*q,z=-(p.x-b.x)*q+(p.z-b.z)*c;return z>0&&z<.95&&Math.abs(x)<2.3}
 const sheet=(s,a)=>a.board&&a.board!=='wall'?s.boards[a.board]:s
@@ -1068,7 +1073,6 @@ export function next(s,n){
   const resultSoFar=readback(s,n)
   if(resultSoFar)return resultSoFar
   if(a.with&&doing(s,a.with)?.with!==n&&!(a.guest&&roomFor(s,n)))return {fail:'The other one left'}
-  if(a.mine&&!['rest','nap'].includes(a.kind)&&!a.endless&&s.time-a.at>1500){a.at=s.time;return {pause:'Session time limit reached. The work is unfinished.'}}
   if(!a.mine&&s.time-a.at>(a.kind==='build'?900:420))return {fail:'It took too long'}
   if(!a.mine&&!Object.hasOwn(policies,a.kind))return {fail:'This activity needs a language model.'}
   const result=a.mine?selected(s,n,a):policies[a.kind](s,n,a)

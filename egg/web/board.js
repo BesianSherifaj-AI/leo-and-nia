@@ -1,4 +1,5 @@
 import {chairUser} from './deskstations.js'
+import {markWorkProgress} from './work-session.js'
 // The 0.129 m felt edge of the eraser is vertical on the board. The arm must
 // traverse these rows. The caller commits a clear only after the last contact.
 export function wipePath(lines){
@@ -286,6 +287,7 @@ export function sampleDrawing(s,n,p,a,page,actual,dt,end,beginInk){
   let i=page.lines.findLastIndex(l=>l[7]?.id===a.paintId)
   if(i===-1&&a.put)return fail('The drawing was lifted from the board during the stroke.')
   if(i===-1){if(page.lines.length>=6000)return fail('The sheet is full.');i=page.lines.length;a.put=true}
+  if(done||trace.some((v,j)=>v!==page.lines[i]?.[7]?.trace?.[j]))markWorkProgress(s,n)
   page.lines[i]=line
   dirty.set(page.lines,Math.min(dirty.get(page.lines)??i,i))
   if(f.desk&&!a.opened&&!chairUser(s,'leo',n)){
