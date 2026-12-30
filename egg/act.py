@@ -732,7 +732,7 @@ def request(kind, c):
         stream = c.get("streamOrder")
         kinds = ["order", "cannot", "talk", *(["stop"] if order and busy else [])] if order or stream else ["yes", "no", "talk"]
         text = (("kind order acts. kind cannot explains a real obstacle. " if order else
-                 "For this viewer’s wish from the stream, kind order acts if you choose. kind cannot declines or explains an obstacle. " if stream else
+                 "For this viewer’s wish from the stream, the owner’s setting requires the act. kind order acts. kind cannot explains a real obstacle. " if stream else
                  "This is an Ask. kind yes acts with steps if you choose, no refuses. ") +
                 "kind talk is conversation. Optional reply precedes steps. A say step speaks later. "
                 "task names the work. Starts immediately unless outer when is after. Omit timing for immediate steps. "
@@ -742,14 +742,15 @@ def request(kind, c):
         fields = dict(kind=one(kinds), task=words(260), when=one(["now", "after"]), steps=some(steps_schema(c), 0, 6), finished={"type": "boolean"}, remember=words(120), forget=words(120))
         return menu(c) + phone + ability_drive.menu(c), text + ability_phone.screen(c), fields, dict(temperature=.35 if order else .7, tokens=1280)
     if kind == "act":
+        stream = c.get("streamOrder")
         text = ("Task: " + _text(c, "task", 900) +
-                "\nsteps is what your body does now, up to 5, [] is nothing. then keep going for another decision with results, finished if complete, " +
-                ("cannot for an obstacle, " if order else "") + "stop to leave unfinished." +
+                "\nsteps is what your body does now, up to 5, [] is nothing. then keep going for another decision with results, finished if complete" +
+                (", cannot for an obstacle" if order or stream else "") + ("." if stream else ", stop to leave unfinished.") +
                 " Words in say move nothing. Check each part against results. finished closes after successful steps, "
                 "or [] if results already show completion. If no duration was requested you choose when a performance is complete. "
                 "A body step can hold up to six poses. You can request another turn after seeing how these went.\n" + _activities(c))
         fields = dict(think=words(150), steps=some(steps_schema(c), 0, 5),
-                      then=one(["keep going", "finished", "stop"] + (["cannot"] if order else [])))
+                      then=one(["keep going", "finished"] + ([] if stream else ["stop"]) + (["cannot"] if order or stream else [])))
         if _needs_receipt(c):
             evidence = _observations(c)
             text += "\nNo successful step recorded. Words alone cannot finish physical work."
@@ -786,9 +787,9 @@ def request(kind, c):
         answers = ["yes, now", "no"]
         if not (c.get("greeting") or c.get("offer") or c.get("talk")) and (not c.get("pair") or c.get("orderActive")):
             answers.insert(1, "yes, after this")
-        if c.get("orderActive"):
-            answers.remove("yes, now")
         text = tidy(c.get("from"), 20) + " offers or asks: " + (_text(c, "greeting", 30) or _text(c, "text", 240))
+        if c.get("orderActive"):
+            text += " You can agree now. Work and interruptions must wait until after the owner’s order."
         fields = dict(answer=one(answers))
         if c.get("talk") and "yes, now" in answers:
             fields["cutIn"] = {"type": "boolean"}

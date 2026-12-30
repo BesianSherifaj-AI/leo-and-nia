@@ -51,6 +51,21 @@ class StageTest(unittest.TestCase):
         self.assertNotIn("automatic", manual)
         self.assertFalse(self.stage.status()["queue"])
 
+    def test_automatic_ask_can_pass_an_order_waiting_for_the_owner(self):
+        self.cmd("set", auto=True)
+        self.cmd("mode", kind="wave", mode="order")
+        order = self.add("Alice", "!leo wave")
+        ask = self.add("Ben", "!leo spin")
+        self.assertEqual(self.stage.status()["waiting"], "Order wishes wait for Send to Orders.")
+        self.assertEqual(self.feed()["delivery"]["id"], ask)
+        self.feed(ack=ask)
+        self.now += 31
+        self.assertIsNone(self.feed()["delivery"])
+        self.assertEqual(self.stage.status()["waiting"], "Order wishes wait for Send to Orders.")
+        self.cmd("order", id=order)
+        self.assertEqual((delivery := self.feed()["delivery"])["id"], order)
+        self.assertEqual(delivery["mode"], "order")
+
     def test_loopback_bridge_reconnect_two_hundred_viewers_and_studio(self):
         with ThreadingHTTPServer(("127.0.0.1", 0), server.Handler) as room:
             room.stage, room.audience = self.stage, self.audience

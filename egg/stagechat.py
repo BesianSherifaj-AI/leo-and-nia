@@ -220,15 +220,17 @@ class StageChat:
         if self.current:
             return self.current if self.delivered is None else None
         if self.settings["enabled"] and not self.hold and not self.poll:
-            row = next((r for r in self.queue if not r["held"]), None)
-            if not row:
-                return None
-            switch = "autoOrders" if self.modes[row["kind"]] == "order" else "auto"
-            if self.settings[switch]:
-                return row
+            for row in self.queue:
+                switch = "autoOrders" if self.modes[row["kind"]] == "order" else "auto"
+                if not row["held"] and self.settings[switch]:
+                    return row
         return None
 
     def _waiting(self, now):
+        if not self.current and self.settings["enabled"] and not self.hold and not self.poll and not self.settings["autoOrders"]:
+            head = next((r for r in self.queue if not r["held"]), None)
+            if head and self.modes[head["kind"]] == "order":
+                return "Order wishes wait for Send to Orders."
         row = self._candidate()
         if not row:
             return ""

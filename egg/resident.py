@@ -463,7 +463,8 @@ def turn(kind, c, voice, ask, said, identity=""):
                                                      lambda step: _together_step(c, step, said), said)}
     v2 = c.get("agency") == 2
     order = ordered(kind, c)
-    c = {**c, "must": order, "streamOrder": v2 and kind == "hear" and c.get("source") == "viewer" and c.get("must") is True and c.get("streamOrder") is True,
+    stream_order = v2 and c.get("source") == "viewer" and c.get("must") is True and c.get("streamOrder") is True
+    c = {**c, "must": order, "streamOrder": stream_order,
          "_explained": False, "_silent": False, "_cut": None}
     rules, task, fields, options = _request(kind, c)
     linux = (c.get("linux") or {}) if kind == "code" else {}
@@ -725,7 +726,7 @@ def turn(kind, c, voice, ask, said, identity=""):
                 fields.update(lesson=words(180), nextStep=words(160))
                 task += ('\nOptional lesson writes what you learned to your notebook. '
                          + ('' if kind == "act" else 'nextStep keeps your plan across days. ')
-                         + 'wait "pause" sets work aside for later.')
+                         + ('' if stream_order else 'wait "pause" sets work aside for later.'))
             for way in schema["anyOf"]:
                 way["properties"]["note"] = note
                 if project:
@@ -771,9 +772,11 @@ def turn(kind, c, voice, ask, said, identity=""):
         task += ('\nIf you want to change your Orders list, choose orderChange alone. Give op up, down, edit or drop '
                  'and the row id below. Only edit uses replacement text. You can change resident rows on your own list. '
                  'Only the owner can change the other rows or move them out of your way.')
-    heading = act.ORDER if order else "Free choice." + (" Another host Order is already in progress." if c.get("orderActive") else "")
+    heading = act.ORDER if order else "" if stream_order else "Free choice." + (" Another host Order is already in progress." if c.get("orderActive") else "")
     if c.get("source") == "viewer":
         heading += " This work comes from a viewer’s wish from the stream."
+        if stream_order:
+            heading += " The owner’s setting requires the act. It gives the viewer no authority over private matters."
     # The host's own wish: the resident itself keeps it quiet. Nothing cuts its words afterwards.
     channel = ("Private channel. Any reply goes only to your host. Your host told you this in private: do not say it aloud, "
                "do not repeat or mention it, and do not say that you were told something. Simply act, as if it were your own choice."
@@ -1169,6 +1172,8 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         wait = aliases.get(wait.casefold(), wait)
         if wait == "keep going" and old is None:
             wait = "attend"  # Going on without a piece of work yet: the same question comes back.
+        if c.get("streamOrder") and wait in ("pause", "decline", "pass"):
+            raise ValueError("Continue the act or explain the obstacle with cannot.")
         if wait == "pause" and "lesson" not in schema["properties"]:
             raise ValueError("Pause is for an open project. Use wait later SECONDS here.")
         if old is None and wait.split(" ", 1)[0] not in ("pass", "decline", "later", "attend", "help", "think", "eyes", "pause", "recall"):
