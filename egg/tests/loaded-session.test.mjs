@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+
+const require = createRequire(import.meta.url);
+const {run} = require('../loaded_session.cjs');
+const handle = {key: 'model-key', ident: 'model-id', instanceReference: 'ref-1', vision: false, context: 8192};
+const payload = structured => ({model: handle.ident, stream: false, max_tokens: 64, temperature: 0,
+  messages: [{role: 'user', content: 'question'}], ...(structured ? {response_format: {
+    type: 'json_schema', json_schema: {schema: {type: 'object'}}}} : {})});
+class Chat {
+  static empty() { return new Chat(); }
+  append(row) { this.rows ??= []; this.rows.push(row); }
+}
+function sdk({models, respond} = {}) {
+  const model = {identifier: handle.ident, modelKey: handle.key, instanceReference: handle.instanceReference,
+    vision: handle.vision, contextLength: handle.context,
+    specifier: {type: 'instanceReference', instanceReference: handle.instanceReference},
+    respond: respond ?? (async () => ({modelInfo: info(), stats: stats(), nonReasoningContent: 'hello'}))};
+  return {LMStudioClient: class { constructor() { this.llm = {listLoaded: async () => models ?? [model]};
+    this.files = {prepareImageBase64: async () => ({})}; } }, Chat};
+}
+const info = updates => ({instanceReference: handle.instanceReference, identifier: handle.ident,
+  modelKey: handle.key, vision: handle.vision, contextLength: handle.context, ...updates});
+const stats = updates => ({stopReason: 'eosFound', predictedTokensCount: 3, promptTokensCount: 4, ...updates});
+const signal = {throwIfAborted() {}};
+const generate = (sdkValue, structured = false) => run({op: 'generate', instance: handle, payload: payload(structured)}, sdkValue, signal);
+
+test('limits are turn errors for free text and structured answers, without partial text', async () => {
+  for (const stopReason of ['maxPredictedTokensReached', 'contextLengthReached']) {
+    for (const structured of [false, true]) {
+      const reply = await generate(sdk({respond: async () => ({modelInfo: info(), stats: stats({stopReason}),
+        nonReasoningContent: 'partial secret text'})}), structured);
+      assert.deepEqual(reply, {instance: handle, turnError: 'limit'});
+      assert.equal(JSON.stringify(reply).includes('partial secret text'), false);
+    }
+  }
+});
+
+test('blank answers are empty errors, malformed structured JSON is invalid', async () => {
+  for (const structured of [false, true]) {
+    assert.deepEqual(await generate(sdk({respond: async () => ({modelInfo: info(), stats: stats(), nonReasoningContent: '  \n'})}), structured),
+      {instance: handle, turnError: 'empty'});
+  }
+  assert.deepEqual(await generate(sdk({respond: async () => ({modelInfo: info(), stats: stats(), nonReasoningContent: '{bad'})}), true),
+    {instance: handle, turnError: 'invalid'});
+});
+
+test('normal free text and structured replies are returned', async () => {
+  for (const [structured, content] of [[false, 'hello'], [true, '{"ok":true}']]) {
+    const reply = await generate(sdk({respond: async () => ({modelInfo: info(), stats: stats(), nonReasoningContent: content})}), structured);
+    assert.equal(reply.model, handle.ident);
+    assert.equal(reply.choices[0].message.content, content);
+  }
+});
+
+test('missing modelInfo context length is accepted for free text and structured replies', async () => {
+  for (const [structured, content] of [[false, 'hello'], [true, '{"ok":true}']]) {
+    const reply = await generate(sdk({respond: async () => ({modelInfo: info({contextLength: undefined}),
+      stats: stats(), nonReasoningContent: content})}), structured);
+    assert.equal(reply.model, handle.ident);
+    assert.equal(reply.choices[0].message.content, content);
+  }
+});
+
+test('model identity changes return changed before prediction and before answer errors', async () => {
+  let called = false;
+  const absent = sdk({models: []});
+  assert.deepEqual(await generate(absent), {turnError: 'changed'});
+  const changedRefModel = {identifier: handle.ident, modelKey: handle.key, instanceReference: 'other', vision: false,
+    contextLength: handle.context, specifier: {type: 'instanceReference', instanceReference: 'other'},
+    respond: async () => { called = true; }};
+  assert.deepEqual(await generate(sdk({models: [changedRefModel]})), {turnError: 'changed'});
+  assert.equal(called, false);
+  let checks = 0;
+  const drifting = {identifier: handle.ident, modelKey: handle.key, instanceReference: handle.instanceReference,
+    vision: handle.vision, contextLength: handle.context,
+    get specifier() { checks++; return {type: 'instanceReference', instanceReference: checks <= 1 ? handle.instanceReference : 'other'}; },
+    respond: async () => { called = true; }};
+  called = false;
+  assert.deepEqual(await generate(sdk({models: [drifting]})), {turnError: 'changed'});
+  assert.equal(called, false);
+  for (const [field, value] of [['instanceReference', 'other'], ['identifier', 'other'], ['modelKey', 'other'],
+    ['vision', true], ['contextLength', 4096]]) {
+    const reply = await generate(sdk({respond: async () => ({modelInfo: info({[field]: value}),
+      stats: stats({stopReason: 'maxPredictedTokensReached'}), nonReasoningContent: 'partial'})}));
+    assert.deepEqual(reply, {turnError: 'changed'}, field);
+  }
+  for (const updates of [{usedDraftModelKey: 'draft'}, {stopReason: 'modelUnloaded'}]) {
+    assert.deepEqual(await generate(sdk({respond: async () => ({modelInfo: info(), stats: stats(updates), nonReasoningContent: 'partial'})})),
+      {turnError: 'changed'});
+  }
+});
+
+test('SDK errors, unknown stops, and missing model identity throw', async () => {
+  for (const result of [
+    {modelInfo: info(), error: 'bad', stats: stats(), nonReasoningContent: 'hi'},
+    {modelInfo: info(), stats: stats({stopReason: 'unknown'}), nonReasoningContent: 'hi'},
+    {stats: stats({stopReason: 'modelUnloaded'}), nonReasoningContent: 'hi'},
+  ]) await assert.rejects(generate(sdk({respond: async () => result})));
+});

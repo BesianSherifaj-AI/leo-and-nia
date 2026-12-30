@@ -29,13 +29,15 @@ The world runs on your Windows PC. You can choose an already running local model
    py -3.11 -X utf8 egg/listen_fetch.py
    ```
 
-2. Double-click **`Start Leo and Nia.cmd`** to start fresh. Each launch gets an empty folder under `egg/data/playtests/`. Paintings, memories, chats, saves and player settings stay in that local, Git-ignored folder. Earlier worlds remain on disk.
+2. Double-click **`Start Leo and Nia.cmd`** to start fresh. Each launch gets an empty folder under `egg/data/playtests/`. Paintings, memories, chats and saves stay with their world; player settings stay in `egg/data/settings`. Both are local, Git-ignored folders. Earlier worlds remain on disk.
 
 For a desktop shortcut, run `.\Install-Desktop.ps1` from the application folder in PowerShell. **Leo & Nia** opens the same launcher. To replace an old SIM-Cloud shortcut, use `.\Install-Desktop.ps1 -MigrateSimCloud`. It checks the original target and saves a backup. The separate [Awareness room](docs/ROOM-LAB.md) has its own shortcut.
 
 The studio needs Google Chrome. It starts in manual mode with no cloud connection or model loaded by the shortcut. For local chat, choose an already running [LM Studio](https://lmstudio.ai) model in **Mind → Local**. For cloud play, open the supervised Egg session and choose **Mind → Vast**. The standard shortcut carries no cloud authorization. Use `--model none` for the scripted demo.
 
-To resume a trusted world, pass its folder explicitly, for example `"Start Leo and Nia.cmd" --data "egg\data"` in Command Prompt. Direct `py -3.11 egg/server.py` still uses `egg/data`. If another session is running, use `"Start Leo and Nia.cmd" --port 18961` for a separate fresh world.
+The launcher opens the last world you selected. Choose **`Start a new world.cmd`** or `--world fresh` to make a separate world and leave old ones as they are. Put `{"start": "fresh"}` in `egg/data/settings/start.json` to make a new world at every start. The scripted demo gets its own world. The last five safe copies per world lie in `egg/data/copies`; start from the newest good copy with `--world copy`.
+
+To resume one explicit world, pass its folder, for example `"Start Leo and Nia.cmd" --data "egg\data"`. Direct `py -3.11 egg/server.py` still uses `egg/data`. For a second game beside the first, use `"Start Leo and Nia.cmd" --world fresh --port 18961`; it keeps its own window folder.
 
 The pictures of the drawing, the blocks, the Moon and the eyes still show an older version.
 

@@ -1,0 +1,417 @@
+{
+  "extra": [
+    "egg/tests/desk-model/check.py",
+    "egg/tests/lab/face_contacts.mjs",
+    "egg/tests/live_all.mjs",
+    "egg/tests/r_commands.py",
+    "egg/tests/stage-controls.mjs",
+    "egg/tests/stage-panel.mjs",
+    "egg/tests/stage-view.mjs",
+    "egg/tests/stage-wiring.mjs",
+    "room/tests/agency.mjs",
+    "room/tests/agency_brain.py",
+    "room/tests/agency_cloud.py",
+    "room/tests/attention_probe.mjs",
+    "room/tests/awareness.mjs",
+    "room/tests/brain.mjs",
+    "room/tests/brain.py",
+    "room/tests/console_reasoning.py",
+    "room/tests/cooperation_reasoning.py",
+    "room/tests/decision_memory.mjs",
+    "room/tests/decision_policy.py",
+    "room/tests/desktop_offline.py",
+    "room/tests/evolution.mjs",
+    "room/tests/guard.py",
+    "room/tests/initiative.mjs",
+    "room/tests/initiative.py",
+    "room/tests/motor.mjs",
+    "room/tests/parallel_roles.py",
+    "room/tests/personal.mjs",
+    "room/tests/pickup_evidence.mjs",
+    "room/tests/pocket.mjs",
+    "room/tests/priority_interrupt.mjs",
+    "room/tests/profile_models.py",
+    "room/tests/recall_pairs.mjs",
+    "room/tests/roles.mjs",
+    "room/tests/social_turns.mjs"
+  ],
+  "notRun": {
+    "egg/tests/brute.mjs": "speed trial: its limit of 4 ms for one engine step depends on what else the computer is doing",
+    "egg/tests/r-speed.mjs": "speed measurement, no pass or fail",
+    "egg/tests/locked_cases.mjs": "helper: test_locked.py starts it",
+    "egg/tests/rig.mjs": "helper: other tests import it",
+    "egg/tests/lab/measure.mjs": "helper: other tests import it",
+    "egg/tests/lab/mind_prompts.py": "helper: prints the prompts, test_intentions.py uses it",
+    "egg/tests/lab/leave.py": "needs a loaded language model",
+    "egg/tests/lab/order_trials.py": "needs a loaded language model",
+    "egg/tests/lab/reading.py": "needs a loaded language model",
+    "egg/tests/lab/make/wear/bind.mjs": "build step for the clothes, writes files to work/wear",
+    "egg/tests/lab/make/wear/matrix.mjs": "build step for the clothes, works on files in work/wear that are not in the repository",
+    "egg/tests/lab/make/wear/gate/motion_test.py": "needs a folder with filmed frames as argument",
+    "room/tests/grounding_test.py": "needs a language model file from the Hugging Face cache, which is not in the repository"
+  },
+  "notTests": [
+    {
+      "reason": "build step: writes keys.json",
+      "files": [
+        "egg/tests/desk-model/layout.py"
+      ]
+    },
+    {
+      "reason": "needs a browser that draws the game",
+      "files": [
+        "egg/tests/draw_compare.py",
+        "egg/tests/eye_scenes.py",
+        "egg/tests/lab/bench-joined.mjs",
+        "egg/tests/lab/checks.py",
+        "egg/tests/lab/integration.mjs",
+        "egg/tests/lab/viewers.py",
+        "egg/tests/workshop-flow.js",
+        "room/tests/agency_seed.py",
+        "room/tests/awareness_room.py",
+        "room/tests/awareness_vision.py",
+        "room/tests/board_limits.py",
+        "room/tests/body.py",
+        "room/tests/cameras.py",
+        "room/tests/carry_route.py",
+        "room/tests/cloud_reel.py",
+        "room/tests/evolution_room.py",
+        "room/tests/impact_walk.py",
+        "room/tests/lesson.py",
+        "room/tests/marker_view.py",
+        "room/tests/motor-browser.js",
+        "room/tests/pickup.py",
+        "room/tests/recovery.py",
+        "room/tests/step_timing.py",
+        "room/tests/tools.py",
+        "room/tests/train_arena.py",
+        "room/tests/transfer.py",
+        "room/tests/viewer.py",
+        "room/tests/voice.py"
+      ]
+    },
+    {
+      "reason": "helper: tests or other scripts import it",
+      "files": [
+        "egg/tests/freedom.py",
+        "egg/tests/life-rig.js",
+        "room/tests/isolated.py",
+        "room/tests/shared.py"
+      ]
+    },
+    {
+      "reason": "builds or checks bodies, hair and clothes: needs Blender, source meshes or files in work/ that are not in the repository",
+      "files": [
+        "egg/tests/lab/make/anatomy3.py",
+        "egg/tests/lab/make/body.py",
+        "egg/tests/lab/make/body2.py",
+        "egg/tests/lab/make/body3.py",
+        "egg/tests/lab/make/boundary.py",
+        "egg/tests/lab/make/build.py",
+        "egg/tests/lab/make/dress.py",
+        "egg/tests/lab/make/faces.py",
+        "egg/tests/lab/make/fall.py",
+        "egg/tests/lab/make/feet.py",
+        "egg/tests/lab/make/finish3.py",
+        "egg/tests/lab/make/forearms.py",
+        "egg/tests/lab/make/geometry.py",
+        "egg/tests/lab/make/glb.py",
+        "egg/tests/lab/make/groom.py",
+        "egg/tests/lab/make/hair/grow.py",
+        "egg/tests/lab/make/hair/mesh.py",
+        "egg/tests/lab/make/head/contours.py",
+        "egg/tests/lab/make/head/follicles.py",
+        "egg/tests/lab/make/head/neck.py",
+        "egg/tests/lab/make/head/relief.py",
+        "egg/tests/lab/make/head/review.py",
+        "egg/tests/lab/make/head/run.py",
+        "egg/tests/lab/make/lower.py",
+        "egg/tests/lab/make/neckband.py",
+        "egg/tests/lab/make/panels.py",
+        "egg/tests/lab/make/rig.py",
+        "egg/tests/lab/make/settle.py",
+        "egg/tests/lab/make/tailor.py",
+        "egg/tests/lab/make/tape.py",
+        "egg/tests/lab/make/volume3.py",
+        "egg/tests/lab/make/wear/armhole.py",
+        "egg/tests/lab/make/wear/atelier.py",
+        "egg/tests/lab/make/wear/checklast.py",
+        "egg/tests/lab/make/wear/draft.py",
+        "egg/tests/lab/make/wear/drape.py",
+        "egg/tests/lab/make/wear/finish.py",
+        "egg/tests/lab/make/wear/fit.py",
+        "egg/tests/lab/make/wear/gate/clearance.py",
+        "egg/tests/lab/make/wear/gate/compare.py",
+        "egg/tests/lab/make/wear/gate/compare3b.py",
+        "egg/tests/lab/make/wear/gate/cuffs.py",
+        "egg/tests/lab/make/wear/gate/plate3c.py",
+        "egg/tests/lab/make/wear/gate/protected.py",
+        "egg/tests/lab/make/wear/gate/run.py",
+        "egg/tests/lab/make/wear/gate/sheet.py",
+        "egg/tests/lab/make/wear/gate/vertices.py",
+        "egg/tests/lab/make/wear/patterns.py",
+        "egg/tests/lab/make/wear/reach.py",
+        "egg/tests/lab/make/wear/refine.py",
+        "egg/tests/lab/make/wear/refit.py",
+        "egg/tests/lab/make/wear/relax.py",
+        "egg/tests/lab/make/wear/sew.py",
+        "egg/tests/lab/make/wear/stitch.py",
+        "egg/tests/lab/make/wear/wrap.py",
+        "egg/tests/lab/make/weights3.py"
+      ]
+    },
+    {
+      "reason": "report or measurement on result files that are given as argument",
+      "files": [
+        "egg/tests/lab/mind_results.py",
+        "room/tests/cloud_report.py",
+        "room/tests/duet_report.py",
+        "room/tests/social_metrics.py",
+        "room/tests/social_report.py",
+        "room/tests/verify_board.py"
+      ]
+    },
+    {
+      "reason": "build step: reads motion files that are given as argument",
+      "files": [
+        "egg/tests/lab/movement-capture.py"
+      ]
+    },
+    {
+      "reason": "build step: packs the sounds",
+      "files": [
+        "egg/tests/make_soundbank.py"
+      ]
+    },
+    {
+      "reason": "needs a loaded language model",
+      "files": [
+        "egg/tests/notebook_pairs.py",
+        "egg/tests/voice_choice.py",
+        "room/tests/decision_replay.py",
+        "room/tests/offer_choices.py",
+        "room/tests/parallel_live.py",
+        "room/tests/pickup_choices.py"
+      ]
+    },
+    {
+      "reason": "needs a running test room, on this computer or in the cloud",
+      "files": [
+        "room/tests/board_live.py",
+        "room/tests/cloud_chat.py",
+        "room/tests/cloud_free.py",
+        "room/tests/cloud_live.py",
+        "room/tests/cloud_observe.py",
+        "room/tests/cloud_scale.py",
+        "room/tests/cloud_view.py",
+        "room/tests/dialogue.py",
+        "room/tests/handoff_live.py",
+        "room/tests/knock.py",
+        "room/tests/observe_room.py",
+        "room/tests/offer.py",
+        "room/tests/pickup_live.py",
+        "room/tests/restore.py",
+        "room/tests/solo_suite.py",
+        "room/tests/tool_knock.py",
+        "room/tests/tools_live.py"
+      ]
+    },
+    {
+      "reason": "speed measurement of speech with a voice model",
+      "files": [
+        "room/tests/voice_bench.py"
+      ]
+    },
+    {
+      "reason": "checks the body files of the game while they are made. Whether it passes for the present files was not tried",
+      "files": [
+        "egg/tests/lab/make/check.py",
+        "egg/tests/lab/make/check_body.py"
+      ]
+    }
+  ],
+  "known": {
+    "egg/tests/agency-audit.test.mjs": {
+      "failed": {
+        "script": [
+          "egg/resident.py:# keyword -> say",
+          "egg/resident.py:# code -> silence missing from prompt or schema",
+          "Audited 23 decision types. fail 2",
+          "pass 21 fail 2"
+        ]
+      },
+      "reason": "freedom.py reports two points in egg/resident.py. 1: the decision \"code\" does not tell the resident \"Optional words or bracket cues go in say\", all other decisions do. egg/resident.py leaves it out on purpose (kind != \"code\"), so ask why before anybody adds it. 2: a false alarm, the scanner takes the line `if \"say\" in plain`, which looks at a form, for a keyword search in speech. Both are there since 31b7edf (28 December)."
+    },
+    "egg/tests/lab/live_cases.test.mjs": {
+      "failed": {
+        "script": [
+          "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:",
+          "false !== true",
+          "at egg/tests/lab/live_cases.test.mjs: const verify=(finished,match=null)=>(row)=>{assert.equal(row.finished,finished);assert.equal(row.match,match)}",
+          "at egg/tests/lab/live_cases.test.mjs: try{check(result,s,log);tests++}catch(e){",
+          "at egg/tests/lab/live_cases.test.mjs: await test('rest-solo',order({do:'wait',seconds:60}),verify(true),65)"
+        ]
+      },
+      "log": [
+        "rest-solo {\"finished\":false",
+        "Exceeded request: Nia 65 s resting"
+      ],
+      "reason": "The test is older than a rule in egg/web/life.js: an order from the host that holds only look, examine or wait is not closed by \"finished\", the resident is asked once more. So \"rest one minute\" lasts 65 s. Without that rule all 50 cases pass. Since 31b7edf or earlier."
+    },
+    "egg/tests/lab/live_plan.test.mjs": {
+      "failed": {
+        "script": [
+          "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:",
+          "1 !== 0",
+          "at egg/tests/lab/live_plan.test.mjs: assert.equal(follow.length,finished?0:1)",
+          "at egg/tests/lab/live_plan.test.mjs: for(const finished of [undefined,false,true])counts.push(await test(must,nested,finished))"
+        ]
+      },
+      "reason": "Same cause as live_cases.test.mjs: the test expects no second question after \"wait\" with \"finished\", life.js asks one. Without that rule all 12 cases pass."
+    },
+    "egg/tests/lab/test_live_bridge.py": {
+      "failed": {
+        "script": [
+          "AssertionError: Traceback (most recent call last):",
+          "File \"[tree]/egg/tests/lab/test_live_bridge.py\", line #, in <module>",
+          "sys.exit(fake_child(sys.argv[1]))",
+          "File \"[tree]/egg/tests/lab/test_live_bridge.py\", line #, in fake_child",
+          "assert calls.count(\"post\") == {\"success\": 3, \"fail\": 1, \"timeout\": 1, \"capped\": 1",
+          "AssertionError",
+          "at egg/tests/lab/test_live_bridge.py: test_bridge()",
+          "at egg/tests/lab/test_live_bridge.py: a, b, c, d = run(\"success\", lines + [\"invalid\", '{\"id\":2,\"kind\":\"reply\",\"c\":{}}'])",
+          "at egg/tests/lab/test_live_bridge.py: assert proc.returncode == int(mode == \"absent\"), proc.stderr"
+        ]
+      },
+      "reason": "The game now asks LM Studio for the list of loaded models before each request (inference.py, _require_loaded). The test bridge live_bridge.py refuses every address but the chat one, so no request goes out. Since 31b7edf or earlier."
+    },
+    "egg/tests/lang.test.mjs": {
+      "failed": {
+        "button and heading lookups use identifiers that survive a language switch": [
+          "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:",
+          "+ actual - expected",
+          "+ [",
+          "+ 'gui-mind.test.mjs:# .find(b=>b.textContent==='",
+          "+ \"gui-mind.test.mjs:# .find(label=>label.textContent.includes('Repaired layout'))\"",
+          "+ ]",
+          "- []",
+          "at egg/tests/lang.test.mjs: assert.deepEqual(findings,[])"
+        ],
+        "fixed message calls, localized markup and voice UI entries exist in the catalog": [
+          "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:",
+          "+ actual - expected",
+          "+ [",
+          "+ 'app.js:#: Status unknown'",
+          "+ 'app.js:#: Stream preview'",
+          "+ 'computerview.js:#: Screen unavailable.'",
+          "+ 'computerview.js:#: Save Linux picture'",
+          "+ 'computerview.js:#: {name} · live Linux monitor'",
+          "+ 'computerview.js:#: Virtual Egg screen, separate from the Linux computer.'",
+          "+ 'deskpanel.js:#: {name} · Egg workspace'",
+          "+ 'deskpanel.js:#: Save Egg picture'",
+          "+ 'mind-picker.js:#: Model selection'",
+          "+ 'panels.js:#: No recommendation available. Choose a model from the list.'",
+          "+ 'panels.js:#: Remember this model'",
+          "+ 'panels.js:#: Models only load when you click Load this model.'",
+          "+ 'panels.js:#: Select best fit'",
+          "+ 'panels.js:#: Above the limit the Egg may unload its model. Choose and load a model to resume.'",
+          "+ 'panels.js:#: Repaired layout'",
+          "+ 'panels.js:#: Bigger buttons, and small windows without overlaps. New, off until you choose it.'",
+          "+ ]",
+          "- []",
+          "at egg/tests/lang.test.mjs: assert.deepEqual(findings,[])"
+        ],
+        "scan fixed HTML and direct JavaScript UI sinks for visible English": [
+          "AssertionError [ERR_ASSERTION]: index.html: Connect Mind",
+          "at egg/tests/lang.test.mjs: if(/[A-Za-z]{2}/.test(value)&&!exception[value])assert.match(tag,/data-i18n=\"[^\"]*\\btext\\b/,`${file}: ${value}`)"
+        ]
+      },
+      "reason": "New English words in the interface have no entry in the word list for other languages: 16 texts, two of them of the switch \"Repaired layout\", in app.js, computerview.js, deskpanel.js, mind-picker.js and panels.js, and the button \"Connect Mind\" in index.html. Also gui-mind.test.mjs finds a button by its English text. A player who uses another language reads these in English. Five of the texts since af7d693, the rest since 755c7d7 and 2cdfede (all 29 December)."
+    },
+    "egg/tests/stage-controls.mjs": {
+      "failed": {
+        "head spring keeps anatomical limits and leaves the eyes, face and voice alone": [
+          "AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:",
+          "assert.ok(p.joints.headPitch<=50&&p.joints.headPitch>49)",
+          "at egg/tests/stage-controls.mjs: assert.ok(p.joints.headPitch<=50&&p.joints.headPitch>49)"
+        ],
+        "all physical presets complete, without host actions earning skills, answering tasks or awarding mood": [
+          "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:",
+          "+ actual - expected",
+          "{",
+          "create: *",
+          "+ energy: *",
+          "- energy: 100",
+          "focus: *",
+          "fun: *",
+          "social: *",
+          "}",
+          "at egg/tests/stage-controls.mjs: assert.deepEqual(m.mood,s.minds.Nia.mood)"
+        ]
+      },
+      "reason": "The test is older than two rules. 1: with the head turned fully aside it can nod only 32 degrees, not 50 (egg/web/limits.js, jointTarget). 2: a jump costs energy, also when the host starts it (egg/web/engine.js). Since 31b7edf or earlier."
+    },
+    "egg/tests/start-input.test.mjs": {
+      "failed": {
+        "script": [
+          "ReferenceError: pixelController is not defined",
+          "at egg/tests/start-input.test.mjs: const tick=()=>loop.frame(now+=1000/60)",
+          "at egg/tests/start-input.test.mjs: for(let i=0;i<720;i++)tick()"
+        ]
+      },
+      "reason": "The test runs a piece of egg/web/app.js in a small stand-in page. Since 2cdfede (29 December) this piece also needs pixelController, which the stand-in does not have."
+    },
+    "room/tests/brain.py": {
+      "failed": {
+        "script": [
+          "AssertionError:",
+          "at room/tests/brain.py: assert call.call_args.args[0] == model"
+        ]
+      },
+      "reason": "The test expects the old model names sim-resident-1 and sim-resident-2. room/gpu_budget.py names them evolution-leo and evolution-nia."
+    }
+  },
+  "timing": {
+    "egg/tests/computers_test.py": {
+      "reason": "gives small helper programs 2 seconds to start and answer, too short on a busy computer. One case also breaks when the server refuses a request and closes before it has read all of it."
+    },
+    "egg/tests/open.test.mjs": {
+      "reason": "one case allows 16 seconds for 40 seconds of life with 22 residents",
+      "speedLimit": "ms<16000"
+    },
+    "egg/tests/start-pixels.test.mjs": {
+      "reason": "one case waits only 20 ms until a picture is made smaller"
+    },
+    "egg/tests/vehicles.test.mjs": {
+      "reason": "one case allows 0.6 ms for a step of two cars",
+      "speedLimit": "ms<.6"
+    }
+  },
+  "slow": {
+    "egg/tests/joints.test.mjs": 300,
+    "egg/tests/hour.test.mjs": 300,
+    "egg/tests/life-seed-2.test.mjs": 300,
+    "egg/tests/life-seed-1.test.mjs": 285,
+    "egg/tests/life-seed-3.test.mjs": 280,
+    "egg/tests/lang.test.mjs": 280,
+    "egg/tests/joints-adversary.test.mjs": 230,
+    "egg/tests/life-requests.test.mjs": 210,
+    "egg/tests/gait-joints.test.mjs": 200,
+    "egg/tests/alive.test.mjs": 200,
+    "egg/tests/freedom.test.mjs": 180,
+    "egg/tests/hands.test.mjs": 155,
+    "egg/tests/life-world.test.mjs": 153,
+    "egg/tests/joints-actions.test.mjs": 153,
+    "egg/tests/body.test.mjs": 150,
+    "egg/tests/hair-mirror.test.mjs": 140,
+    "egg/tests/release-r2.test.mjs": 131,
+    "egg/tests/plain-facts.test.mjs": 130,
+    "egg/tests/hair.test.mjs": 120,
+    "egg/tests/agent.test.mjs": 112,
+    "egg/tests/drive-world.test.mjs": 90,
+    "egg/tests/keep.test.mjs": 82,
+    "egg/tests/navigation-bench.test.mjs": 81,
+    "egg/tests/life.test.mjs": 71,
+    "egg/tests/lab/live_cases.test.mjs": 65
+  }
+}

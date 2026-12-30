@@ -80,4 +80,5 @@ aside .avatar{background:#ded9ec;color:#514567;flex:none}
 @media(max-width:365px){aside{padding:12px 10px;gap:7px}aside button{padding:9px 11px}aside .avatar{display:none}}
 @media(max-height:540px){header{padding:9px 18px}h1{font-size:21px}nav{padding-bottom:7px}.top{padding:5px 18px}footer{padding:7px 12px}}
 @media(max-width:365px){header{padding:15px}h1{font-size:23px}.all{padding:9px;font-size:12px}.top{padding:9px 11px;gap:6px}.portrait{width:34px;height:34px}.all{max-width:76px;line-height:1.15}.sub{font-size:11px}.log{padding:12px}footer{padding:10px}.action{width:26px}}
+:host-context([data-gui="2"]) :is(button,select,input){min-width:32px;min-height:32px}
 `

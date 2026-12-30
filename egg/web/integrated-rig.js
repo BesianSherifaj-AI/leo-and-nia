@@ -401,7 +401,7 @@ export function createScopeStance(who,root){
         // Adjusting at the eyepiece starts from a foot that already stands back.
         if(!o.swing){o.swing={x:o.x,z:o.z,u:o.u,t:0,last:scope&&(p.action.on!=null||o.u===1),first:scope&&!body.steps};if(scope)body.steps++}
         o.swing.t=Math.min(1,o.swing.t+dt/0.15)
-        const k=smooth(o.swing.t);if(o.swing.last)o.back=stanceAt(rows,p.action.alt||0)[0]*size
+        const k=smooth(o.swing.t);if(o.swing.last&&p.action)o.back=stanceAt(rows,p.action.alt||0)[0]*size
         const to=o.swing.last?o.back:body.far&&scope?stanceAt(rows,p.action.alt||0)[0]*size:-size*((o.swing.first?early:0)+stanceAt(rows,p.action?.alt??20)[5])
         // The way in goes around the tripod and turns. A foot that would end across the body then, lands on its own side.
         let ax=0,az=0

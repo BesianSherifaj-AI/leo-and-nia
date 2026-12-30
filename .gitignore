@@ -8,9 +8,13 @@
 !/Install-Desktop.ps1
 !/LeoNia.ico
 !/Start Leo and Nia.cmd
+!/Start a new world.cmd
 !/docs/
 !/room/
 !/egg/
+!/tools/
+/tools/*
+!/tools/test-all/
 
 # The live Egg. Its save, chats, backups and stream key stay in egg/data.
 /egg/*

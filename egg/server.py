@@ -39,6 +39,7 @@ from guard import Guard
 from runtime import CHROME, Runtime
 from safety import allowed, speech, tidy
 from voice import Voice
+from worlds import check, main_window, remember_world, running
 
 HOST = "127.0.0.1"
 WEB = ROOT / "web"
@@ -55,6 +56,8 @@ class SaveConflict(ValueError):
 class Room(ThreadingHTTPServer):
     allow_reuse_address = False
     daemon_threads = True
+    settings = None  # The lasting settings folder. None or the world's own folder: nothing is shared.
+    _remembered = False
 
     def handle_error(self, request, client_address):
         # A window that closes in the middle of an answer is not a fault of the Egg.
@@ -67,9 +70,11 @@ class Room(ThreadingHTTPServer):
         TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address
 
-    def __init__(self, port, data, vram, ram, *, routed=True, supervision=None):
+    def __init__(self, port, data, vram, ram, *, routed=True, supervision=None, settings=None):
         self.data = Path(data).resolve()
         self.data.mkdir(parents=True, exist_ok=True)
+        self.settings = Path(settings).resolve() if settings else self.data
+        self.settings.mkdir(parents=True, exist_ok=True)
         self.blackbox = Recorder(self.data)
         self.save_file = self.data / "egg.json"
         self.archive = memory_archive.Archive(self.data / "archive")
@@ -96,28 +101,43 @@ class Room(ThreadingHTTPServer):
 
     # The stream address stays the same between runs, so OBS needs one setup only.
     def _stream_key(self):
-        path = self.data / "stream.json"
+        path = self.settings / "stream.json"
+        existing = None
         try:
-            key = json.loads(path.read_text(encoding="utf-8"))["view"]
-            if re.fullmatch(r"[\w-]{20,60}", key):
-                return key
-        except (OSError, ValueError, KeyError, TypeError):
+            existing = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
             pass
+        for kept in self._kept("stream.json"):
+            key = kept.get("view")
+            if isinstance(key, str) and re.fullmatch(r"[\w-]{20,60}", key):
+                if not isinstance(existing, dict) or existing.get("view") != key:
+                    path.write_text(json.dumps({"view": key}), encoding="utf-8")
+                return key
         key = secrets.token_urlsafe(24)
         path.write_text(json.dumps({"view": key}), encoding="utf-8")
         return key
 
     def _limits(self):
-        try:
-            kept = json.loads((self.data / "limits.json").read_text(encoding="utf-8"))
-            return {k: float(kept[k]) for k in ("vram", "ram") if 1 <= float(kept[k]) <= 256}
-        except (OSError, ValueError, KeyError, TypeError):
-            return {}
+        for kept in self._kept("limits.json"):
+            try:
+                return {k: float(kept[k]) for k in ("vram", "ram") if 1 <= float(kept[k]) <= 256}
+            except (ValueError, KeyError, TypeError):
+                pass
+        return {}
+
+    def _kept(self, name):
+        for folder in dict.fromkeys((self.settings, self.data)):
+            try:
+                value = json.loads((folder / name).read_text(encoding="utf-8"))
+                if isinstance(value, dict):
+                    yield value
+            except (OSError, ValueError, TypeError):
+                pass
 
     def limit(self, vram, ram):
         """The host decides how much memory the show may use."""
         self.guard.vram, self.guard.ram = max(2.0, min(128.0, float(vram))), max(4.0, min(256.0, float(ram)))
-        (self.data / "limits.json").write_text(json.dumps({"vram": self.guard.vram, "ram": self.guard.ram}), encoding="utf-8")
+        (self.settings / "limits.json").write_text(json.dumps({"vram": self.guard.vram, "ram": self.guard.ram}), encoding="utf-8")
         self.guard.sample()
         return self.status()
 
@@ -224,12 +244,17 @@ class Room(ThreadingHTTPServer):
                         raise
                     time.sleep(.1)
             self.revision += 1
+            self.remember()
             return {"revision": self.revision}
 
-
-def check(state):
-    if not isinstance(state, dict) or state.get("version") != 1 or not all(k in state for k in ("people", "items", "minds", "session", "chat")):
-        raise ValueError("Invalid snapshot")
+    def remember(self):
+        if self.settings is None or self.settings == self.data or self._remembered:
+            return
+        self._remembered = True
+        try:
+            remember_world(self.settings, self.data)
+        except Exception as exc:
+            print("The last world could not be remembered (" + type(exc).__name__ + "): " + str(exc), flush=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -508,11 +533,12 @@ HOST_API = {"status": lambda room, d: room.status(), "blackbox-view": blackbox_v
             "listen": None, "listen-live": None, "listening": lambda room, d: listen.warm(d.get("live") is True), "pin": pin_model, "limits": lambda room, d: room.limit(d["vram"], d["ram"])}
 
 
-def open_window(url, data):
-    """A clean app window. The profile lives with the save, apart from normal browsing."""
+def open_window(url, folder):
+    """Open the studio with its lasting window profile."""
     if CHROME.is_file():
         try:
-            return subprocess.Popen([str(CHROME), "--app=" + url, "--user-data-dir=" + str(data / "window"), "--no-first-run", "--disable-sync",
+            return subprocess.Popen([str(CHROME), "--app=" + url, "--user-data-dir=" + str(folder / "window"), "--no-first-run", "--disable-sync",
+                              "--disk-cache-size=1", "--hide-crash-restore-bubble",
                               "--window-size=1500,940", "--disable-features=Translate,CalculateNativeWinOcclusion"],
                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
@@ -524,7 +550,8 @@ def open_window(url, data):
 def main():
     parser = argparse.ArgumentParser(description="Leo & Nia, live in the Egg.")
     parser.add_argument("--port", type=int, default=18960)
-    parser.add_argument("--data", default=str(ROOT / "data"), help="folder for the save, backups and window profile")
+    parser.add_argument("--data", default=str(ROOT / "data"), help="folder for the save and backups")
+    parser.add_argument("--settings", default=None, help="lasting folder for window settings, never for a world")
     parser.add_argument("--legacy-mind", action="store_true",
                         help="Use the original local loader and pin controls instead of loaded instances.")
     parser.add_argument("--model", default="manual", help='Choose a loaded model in Mind. "none" explicitly runs the scripted demo.')
@@ -533,32 +560,62 @@ def main():
     parser.add_argument("--no-window", action="store_true", help="do not open the studio window")
     args = parser.parse_args()
     data = Path(args.data).resolve()
+    settings = Path(args.settings).resolve() if args.settings else data
     session = data / "session.json"
+
+    def reopen():
+        saved = json.loads(session.read_text(encoding="utf-8"))
+        url = saved["studio"]
+        print("The Egg is already running. Opening its studio.", flush=True)
+        if not args.no_window:
+            open_window(url, Path(saved.get("window", settings)))
+
+    if running(data) == args.port:
+        try:
+            reopen()
+            return 0
+        except (OSError, ValueError, KeyError) as exc:
+            print("The running studio could not be opened: " + str(exc), flush=True)
+            return 1
     try:
         routed = not args.legacy_mind and args.model != "none"
-        room = Room(args.port, data, args.vram, args.ram, routed=routed)
+        room = Room(args.port, data, args.vram, args.ram, routed=routed, settings=settings)
     except OSError:
         # Already running: show the existing studio instead of starting a second world.
-        try:
-            url = json.loads(session.read_text(encoding="utf-8"))["studio"]
-            print("The Egg is already running. Opening its studio.")
-            open_window(url, data)
-            return 0
-        except (OSError, ValueError, KeyError):
-            print(f"Port {args.port} is in use by another program. Try --port 18961.")
-            return 1
+        if running(data) == args.port:
+            try:
+                reopen()
+                return 0
+            except (OSError, ValueError, KeyError):
+                pass
+        print(f"Port {args.port} is in use by another program. Try --port 18961.")
+        return 1
     room.demo = args.model == "none"
+    demo = args.model == "none"
+    window_lock = None
+    if settings != data:
+        window_lock = main_window(settings, data)
+        windows = settings if window_lock else data
+    else:
+        windows = settings
+    beside = settings != data and window_lock is None
+    if demo or beside:
+        room._remembered = True  # Demo and beside worlds never become the last world.
+    elif room.save_file.is_file():
+        room.remember()
+    if demo and not room.save_file.is_file():
+        (data / "demo.txt").write_text("This world was made by the scripted demo.", encoding="utf-8")
     if args.legacy_mind:
         inference.enable_legacy()
     if args.model not in ("manual", "none"):
         print("Startup model selection ignored. Choose a model in Mind.", flush=True)
-    session.write_text(json.dumps({"studio": room.studio_url}), encoding="utf-8")
+    session.write_text(json.dumps({"studio": room.studio_url, "window": str(windows)}), encoding="utf-8")
     threading.Thread(target=room.serve_forever, daemon=True).start()
     room.runtime.start()
     room.guard.start()
     print("Leo & Nia are awake.\n\n  Studio (for you)      opens in its own window\n  Stream view (for OBS) " + room.live_url +
           f"\n\n  Budget: {args.vram:g} GB total GPU memory, {args.ram:g} GB app memory. Everything stays on this PC.\n  You can close the studio while the show runs. Start again to reopen it.\n  Press Ctrl+C here to save and stop.\n", flush=True)
-    window = None if args.no_window else open_window(room.studio_url, data)
+    window = None if args.no_window else open_window(room.studio_url, windows)
 
     try:
         while not room.done.wait(.5):
@@ -572,7 +629,7 @@ def main():
         room.close_all()
         if window and window.poll() is None:  # Only the window opened above.
             try:
-                window.wait(2.5)
+                window.wait(15)  # A window killed while it still writes can lose all lasting settings.
             except subprocess.TimeoutExpired:
                 window.terminate()
         session.unlink(missing_ok=True)

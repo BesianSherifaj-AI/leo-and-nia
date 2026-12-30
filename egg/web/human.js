@@ -18,6 +18,14 @@ import {prepareRig,createRigWear,createRigSettle,createScopeStance,rigShape,face
 
 const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=36
 let tones
+// Metres round the pelvis and round the head bone, for a person of this file's own height.
+// Three measures a skinned mesh once in its first pose, so the balls are set by hand and follow the bones.
+// Longest reach measured: 1.32 and 0.29.
+const rigBounds={body:1.5,head:.5}
+// Brows, eyes, lashes, stubble and fine hair are about a quarter of the triangles of a shadow redraw.
+// false leaves them out of the shadows; it brightens the outer corner of a shaded eye a little, so it stays true until the host has seen the pictures.
+const fineShadows=true
+const fineStrands=/^(?:Leo|Nia)_(?:brow|eye|lash|stubble|hair_fine)/
 const skins=new Set(['head','neck','arms','skin','nails','collarskin','legs','shoulders'])
 const hair=new Set(['hairshort','hairlong','hair','lash','brow'])
 const headParts=new Set([...hair,'head','eye','eyel','eyer','iris','pupil','teeth','tongue'])
@@ -865,6 +873,7 @@ export function fitStature(model,fit){
 
 export async function loadHuman(who,look={},options={}){
   const {quality='high',from=base,integrated=false}=options,release=[]
+  const castFineShadows=options.fineShadows??fineShadows
   const url=String(from).replace(/\/?$/,'/')+who+'.glb?v='+revision
   const bodyURL=String(from).replace(/\/?$/,'/')+'body-'+who+'.glb?v='+revision
   const rigURL=String(from).replace(/\/?$/,'/')+'rig/'+who+'.glb?v='+revision
@@ -977,6 +986,7 @@ export async function loadHuman(who,look={},options={}){
       }
     }catch(e){console.warn('Using the original skin material',e)}
   }
+  const balls=[]
   model.traverse(o=>{
     if(!o.isSkinnedMesh||owned.has(o))return
     const mid=o.name.startsWith('Mid_')
@@ -1008,9 +1018,18 @@ export async function loadHuman(who,look={},options={}){
     const s=o.skeleton,shared=skeletons.get(s.bones[0])
     if(shared&&shared.boneInverses===s.boneInverses)o.skeleton=shared
     else skeletons.set(s.bones[0],s)
+    const isHead=o.userData.headPart===true
     o.castShadow=o.receiveShadow=true;o.frustumCulled=false
+    if(rig){
+      if(!castFineShadows&&fineStrands.test(o.name))o.castShadow=false
+      const bone=bones[isHead?'head':'pelvis']
+      if(bone){
+        o.boundingSphere=new T.Sphere();o.frustumCulled=true
+        balls.push({o,bone,metres:rigBounds[isHead?'head':'body']})
+      }
+    }
     meshes.push(o)
-    parts.push({o,far,mid,role,isHead:o.userData.headPart===true||headParts.has(role)||o.name==='Head'||o.parent.name==='Head'})
+    parts.push({o,far,mid,role,isHead:isHead||headParts.has(role)||o.name==='Head'||o.parent.name==='Head'})
     if(!far&&isFacial(role)&&o.morphTargetDictionary)faces.push(o)
   })
   for(const o of unused)o.removeFromParent()
@@ -1058,7 +1077,7 @@ export async function loadHuman(who,look={},options={}){
   // At distance the viewer can reuse an identical idle palette. A parent
   // transform invalidates it too, even on frames with no simulation tick.
   let reuse=false
-  const lastWorld=new T.Matrix4()
+  const lastWorld=new T.Matrix4(),sphereInverse=new T.Matrix4()
   model.updateMatrixWorld=function(force){
     if(reuse&&detail==='far'&&root.matrixWorld.equals(lastWorld))return
     reuse=false
@@ -1071,6 +1090,12 @@ export async function loadHuman(who,look={},options={}){
     if(near)for(const fold of foldsByLevel)fold.update()
     if(near&&hem?.parent?.visible)hem.userData.fit?.()
     if(near)pressure?.()
+    const scale=root.matrixWorld.getMaxScaleOnAxis()
+    for(const {o,bone,metres} of balls){
+      sphereInverse.copy(o.matrixWorld).invert()
+      o.boundingSphere.center.setFromMatrixPosition(bone.matrixWorld).applyMatrix4(sphereInverse)
+      o.boundingSphere.radius=metres*scale/o.matrixWorld.getMaxScaleOnAxis()
+    }
   }
   if(bones.head){
     const axis=up.clone().transformDirection(bones.head.matrixWorld.clone().invert())

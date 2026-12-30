@@ -16,6 +16,7 @@ import repair
 HOST = "127.0.0.1"
 VAST = 21239
 MANUAL = "Manual controls. Select a loaded model in Mind."
+SELECTED = "Selected. Checked before every request."
 UNAVAILABLE = {"local": "No verified loaded LM Studio instance. Check the local server.",
                "vast": "No approved, live Vast session with the expected vision model."}
 
@@ -45,6 +46,21 @@ class DecisionError(RuntimeError):
 
 class LocalDecisionError(DecisionError):
     """A verified prediction ended without a usable decision. Never retry."""
+
+
+class ModelChanged(RuntimeError):
+    """The selected instance is gone or is not the one the host chose."""
+
+
+FAILURES = {
+    "limit": ("Incomplete model decision.", "The answer reached its length limit and was cut off. Nothing of it was used.",
+              "reached its length limit and was cut off"),
+    "empty": ("Empty model decision.", "The model gave an empty answer.", "was empty"),
+    "invalid": ("Invalid model decision.", "The model's answer could not be used.", "could not be used"),
+    "timeout": ("The model took too long.", "The model took too long.", "took too long"),
+    "crash": ("The model program stopped during this turn.", "The model program stopped during this turn.",
+              "was lost, because the model program stopped"),
+}
 
 
 def strict_json(data):
@@ -169,12 +185,14 @@ def checked_choice(result, *, local_decision=False, remote_decision=False):
             type(usage.get(k, 0)) is not int or not 0 <= usage.get(k, 0) <= PADDED_CONTEXT for k in counts):
         raise Rejected("Invalid cloud usage.")
     content = message.get("content")
-    if remote_decision and choice.get("finish_reason") == "length":
-        raise DecisionError("limit")
+    failure = LocalDecisionError if local_decision else DecisionError
+    recoverable = local_decision or remote_decision
+    if recoverable and choice.get("finish_reason") == "length":
+        raise failure("limit")
     if choice.get("finish_reason") != "stop":
         raise Rejected("No usable cloud answer.")
-    if remote_decision and (content is None or isinstance(content, str) and not content.strip()):
-        raise DecisionError("empty")
+    if recoverable and (content is None or isinstance(content, str) and not content.strip()):
+        raise failure("empty")
     if not isinstance(content, str) or not content.strip():
         raise Rejected("No usable cloud answer.")
     if reasoning_tag(content):
@@ -482,9 +500,15 @@ class Borrowed(inf._Studio):
             return self.router.send(self, turn, body, raw, timeout)
         except (Superseded, DecisionError):
             raise
+        except ModelChanged:
+            with inf._control:
+                if self.alive():
+                    self.router.disconnect(self.room, "The chosen model was unloaded or changed. Manual controls. Choose a model in Mind.")
+            raise RuntimeError("Model request stopped.") from None
         except Exception:
             with inf._control:
-                if self.alive() and not turn.cancelled:
+                if (self.alive() and not turn.cancelled and
+                        (self.choice.provider == "vast" or not turn.stopped.is_set())):
                     self.router.disconnect(self.room, "Model unavailable or response rejected. Manual controls.")
             raise RuntimeError("Model request stopped.") from None
 
@@ -498,6 +522,7 @@ class Router:
         self.generation = 0
         self.attempt = None
         self.detail = MANUAL
+        self.detail_name = None
         self.offers, self.refreshes, self.turns = {}, {}, set()
         self.choose_pause = {}
 
@@ -657,7 +682,8 @@ class Router:
                 raise ValueError("Selection expired. Refresh Mind.")
             self.disconnect(None)
             server = inf._server = Borrowed(self, room, choice)
-            self.detail = "Selected. Checked before every request."
+            self.detail = SELECTED
+            self.detail_name = None
             room.notify_model()
             if provider == "vast":
                 threading.Thread(target=self.monitor, args=(server,), daemon=True).start()
@@ -687,6 +713,7 @@ class Router:
                 turn.cancel()
             inf.stop()
             self.detail = detail
+            self.detail_name = None
             if room is not None:
                 room.notify_model()
 
@@ -752,7 +779,12 @@ class Router:
         if provider == "local":
             import loaded_session
             turn.check_eye()
-            data = loaded_session.generate(server.choice.profile, body, timeout, turn.stopped)
+            try:
+                data = loaded_session.generate(server.choice.profile, body, timeout, turn.stopped)
+            except TimeoutError:
+                raise LocalDecisionError("timeout") from None
+            except loaded_session.HelperFailed:
+                raise LocalDecisionError("crash") from None
         else:
             lease = self.vast.session
             turn.check_eye()
@@ -760,19 +792,28 @@ class Router:
                 data = self._vast_exchange(server, turn, body, raw, timeout, deadline)
             if data is Superseded:
                 raise Superseded
+        if provider == "local" and (data == {"turnError": "changed"} or
+                                     data.get("model", server.ident) != server.ident):
+            raise ModelChanged("The selected instance is gone or is not the one the host chose.")
         self.route(provider)
         inf._require_current()
-        require(time.monotonic() < deadline)
-        local_decision = provider == "local" and "response_format" in body
+        if provider == "vast":
+            require(time.monotonic() < deadline)
+        local_decision = provider == "local"
         if "turnError" in data:
             require(local_decision and set(data) == {"turnError", "instance"}
                     and data["instance"] == asdict(server.choice.profile)
                     and data["instance"]["vision"] is server.choice.vision
                     and type(data["instance"]["context"]) is int
-                    and data["turnError"] in ("limit", "invalid"))
+                    and data["turnError"] in ("limit", "invalid", "empty"))
+            if time.monotonic() >= deadline:
+                raise LocalDecisionError("timeout")
         else:
-            require(data["model"] == server.ident and len(data["choices"]) == 1)
-            remote = provider == "vast" and "response_format" in body
+            require(data["model"] == server.ident)
+            if provider == "local" and time.monotonic() >= deadline:
+                raise LocalDecisionError("timeout")
+            require(len(data["choices"]) == 1)
+            remote = provider == "vast"
             try:
                 answer = checked_choice(data, local_decision=local_decision, remote_decision=remote)
             except Rejected:
@@ -809,6 +850,7 @@ class Router:
             self.turns.add(turn)
         try:
             expired = rejected = False
+            failed = None
             try:
                 turn.take_eye_stamp(context)
                 if paused:
@@ -821,11 +863,13 @@ class Router:
                 if expired:
                     reason = "Eye picture expired before inference."
                 elif isinstance(exc, (DecisionError, Rejected)):
-                    reason = "Incomplete model decision." if exc.args == ("limit",) else "Invalid model decision."
-                    if exc.args == ("empty",):
-                        reason = "Empty model decision."
+                    if not paused:
+                        failed = exc.args[0] if exc.args and exc.args[0] in FAILURES else "invalid"
+                    reason = FAILURES[failed or "invalid"][kind == "deepthink"]
                     if paused:
                         reason = "Autonomous decision paused."
+                elif isinstance(exc, TimeoutError):
+                    reason = "The model took too long."
                 result = ["thought", number, None, reason]
             with inf._control:
                 if not turn.cancelled and turn.server is inf._server and generation == self.generation:
@@ -836,6 +880,15 @@ class Router:
                         self.route(turn.server.choice.provider)
                         if autonomous and rejected and not paused:
                             self.choose_pause[turn.name] = time.monotonic() + 5
+                        if failed:
+                            name = turn.name if isinstance(turn.name, str) else "A resident"
+                            name += "'s"
+                            word = "longer thought" if kind == "deepthink" else "answer"
+                            self.detail = f"{name} {word} {FAILURES[failed][2]}. Only this turn failed. The model stays selected."
+                            self.detail_name = turn.name
+                        elif result[2] is not None and turn.name == self.detail_name:
+                            self.detail = SELECTED
+                            self.detail_name = None
                     conn.send(json.dumps(result, allow_nan=False))
         finally:
             with inf._control:

@@ -38,9 +38,10 @@ const box=(kind,k,v)=>{try{return v===undefined?kind.getItem(k):kind.setItem(k,v
 // The key arrives in the address fragment, which browsers never send anywhere.
 const key=location.hash.slice(1)||box(sessionStorage,'studio')||''
 box(sessionStorage,'studio',key);history.replaceState(null,'','/')
-const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true,liveMic:false,liveMicDelay:3000}
+const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true,liveMic:false,liveMicDelay:3000,guiRepair:false}
 try{Object.assign(prefs,JSON.parse(box(localStorage,'egg')||'{}'))}catch{}
-prefs.liveMic=prefs.liveMic===true
+prefs.liveMic=false // The microphone opens only by a click in this window, even if an old setting says true.
+if(prefs.guiRepair===true)document.documentElement.dataset.gui='2'
 
 let mindMode='pending',status=null,view='Orbit',loading=false,room,toastTimer
 const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),4200)}
@@ -63,7 +64,8 @@ const app={
   get room(){return room},
   eggPc:'leo',pickEggPc(pc,switchInput=true){app.eggPc=pc;if(switchInput)room.send('pcInput',pc,'egg');show('code')},
   scene,get view(){return view},
-  keep(){box(localStorage,'egg',JSON.stringify(prefs))},
+  keep(){box(localStorage,'egg',JSON.stringify({...prefs,liveMic:undefined}))},
+  layoutRepair(){if(prefs.guiRepair===true)document.documentElement.dataset.gui='2';else document.documentElement.removeAttribute('data-gui');app.keep();layout.apply(false)},
   async copyStream(options={}){
     if(!status?.liveUrl)return toast(msg('The stream link is not ready yet.'))
     const url=new URL(status.liveUrl,location.origin)

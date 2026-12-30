@@ -1213,6 +1213,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   }
   // Render directly into isolated framebuffers. The display never enters their image.
   const frame=keep(new T.WebGLRenderTarget(512,360,{samples:0,colorSpace:T.SRGBColorSpace}));
+  let momentAt
   const buffer=new Uint8Array(512*360*4),out=document.createElement('canvas');
   out.width=512;out.height=360;
   const ctx=out.getContext('2d'),pixels=ctx.createImageData(512,360);
@@ -1311,7 +1312,9 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     const aspect=momentRequest||phoneRequest?512/360:layout.view.w/layout.view.h
     return behind(s,name,scope,tags,(camera,turn)=>{
       if(tags?.view==='moment'){
-        picture.render(scene,camera,1/60,frame)
+        const now=performance.now(),elapsed=momentAt===undefined?30:(now-momentAt)/1000
+        momentAt=now
+        picture.render(scene,camera,elapsed,frame)
         const bytes=new Uint8Array(512*360*4)
         return gl.readRenderTargetPixelsAsync(frame,0,0,512,360,bytes).then(()=>{
           if(gl.getContext().isContextLost())throw Error('Eye frame unavailable')

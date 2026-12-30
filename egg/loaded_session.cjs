@@ -123,7 +123,7 @@ async function run({op, instance, payload}, {LMStudioClient, Chat}, signal) {
   if (op === 'list') return rows.map(row => row.handle);
   check(op === 'generate' && payload.model === instance.ident && typeof instance.vision === 'boolean');
   const matches = rows.filter(({handle}) => Object.keys(handle).every(k => handle[k] === instance[k]));
-  check(matches.length === 1);
+  if (matches.length !== 1) return {turnError: 'changed'};
   const {model, handle} = matches[0];
   const opts = options(payload, signal);
   const chat = Chat.empty();
@@ -140,22 +140,24 @@ async function run({op, instance, payload}, {LMStudioClient, Chat}, signal) {
   }
   signal.throwIfAborted();
   // listLoaded returns a specific LLM. Never resolve by name after image preparation.
-  check(specific(model, handle.instanceReference) && model.vision === handle.vision &&
-        model.identifier === handle.ident && model.modelKey === handle.key);
+  if (!(specific(model, handle.instanceReference) && model.vision === handle.vision &&
+        model.identifier === handle.ident && model.modelKey === handle.key)) return {turnError: 'changed'};
   const result = await model.respond(chat, opts);
   signal.throwIfAborted();
   const {modelInfo: info, stats, nonReasoningContent: content} = result;
-  check(info.instanceReference === handle.instanceReference && info.identifier === handle.ident &&
-        info.modelKey === handle.key && info.vision === handle.vision);
-  check(info.contextLength === undefined || info.contextLength === handle.context);
-  check(!stats.usedDraftModelKey && !result.error && !stats.error);
-  // Only a verified structured prediction may fail just this turn. Never
-  // return partial text, reasoning, SDK diagnostics or an unknown stop.
-  if (opts.structured && ['maxPredictedTokensReached', 'contextLengthReached'].includes(stats.stopReason)) {
+  check(info);
+  if (info.instanceReference !== handle.instanceReference || info.identifier !== handle.ident ||
+      info.modelKey !== handle.key || info.vision !== handle.vision ||
+      info.contextLength !== undefined && info.contextLength !== handle.context ||
+      stats.usedDraftModelKey || stats.stopReason === 'modelUnloaded') return {turnError: 'changed'};
+  check(!result.error && !stats.error);
+  // Only a verified prediction may fail just this turn. Never return partial text.
+  if (['maxPredictedTokensReached', 'contextLengthReached'].includes(stats.stopReason)) {
     return {instance: handle, turnError: 'limit'};
   }
   check(['eosFound', 'stopStringFound'].includes(stats.stopReason));
   check(typeof content === 'string' && Buffer.byteLength(content) <= MAX_OUTPUT);
+  if (!content.trim()) return {instance: handle, turnError: 'empty'};
   if (opts.structured) {
     let value;
     try { value = JSON.parse(content); }
@@ -163,7 +165,7 @@ async function run({op, instance, payload}, {LMStudioClient, Chat}, signal) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
       return {instance: handle, turnError: 'invalid'};
     }
-  } else check(content.trim());
+  }
   // Keep the original string for Egg's strict duplicate-key and full schema checks.
   return {model: handle.ident, choices: [{finish_reason: 'stop', message: {role: 'assistant', content}}],
     usage: {completion_tokens: stats.predictedTokensCount, prompt_tokens: stats.promptTokensCount}};
@@ -201,4 +203,4 @@ function main(loadSdk) {
 }
 
 if (require.main === module) main(sdk);
-module.exports = {main};
+module.exports = {main, run};

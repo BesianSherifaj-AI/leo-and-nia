@@ -3,6 +3,7 @@
 import {eyesOpen,sightLine} from './senses.js'
 import {eyeInfo,frameImage} from './eyeframe.js'
 import {clockStamp} from './clock.js'
+import {worldSpeed} from './pace.js'
 const prefix='data:image/jpeg;base64,',counts=[4,6,9,12,20,40]
 const jpeg=image=>typeof image==='string'&&image.startsWith(prefix)&&image.length>prefix.length&&image.length<=2000000
 const visual=o=>o.mode==='both'||o.mode==='sheet'
@@ -229,43 +230,17 @@ export function createEyeMemory(s,eyes,{now=()=>performance.now(),stitch=stitchE
   return {tick,keep,has,view,clear,stats}
 }
 
-// Motion changes the sampling clock only. Never attach actions, poses,
-// object identities or a description of the exchange to a picture.
-function activity(s,n,r,ms){
-  const p=r.person
-  const moved=Math.hypot(p.x-r.x,p.z-r.z)>.01||Math.abs(p.yaw-r.yaw)>.015||Math.abs(p.pitch-r.pitch)>.015
-  if(moved||p.walk||p.air||p.action&&!['idle','rest'].includes(p.action.op))r.moving=ms+350
-  if(p.speaking||p.gesture?.right||p.gesture?.left||
-     ['give','handover','throw','catch','clap','kick'].includes(p.action?.op))r.fast=ms+350
-  if(ms<r.check)return
-  r.check=ms+100
-  r.x=p.x;r.z=p.z;r.yaw=p.yaw;r.pitch=p.pitch
-  let lens
-  for(const k in s.people){
-    const q=s.people[k]
-    if(q===p||q.away||q.asleep||!(Math.hypot(p.x-q.x,p.z-q.z)<6))continue
-    const fast=q.speaking||q.gesture?.right||q.gesture?.left
-    if(!fast&&!q.walk&&!q.air)continue
-    lens??=sightLine(s,n)
-    if(!lens.sees({x:q.x,y:(q.y||0)+1.3,z:q.z},k))continue
-    if(fast)r.fast=ms+350
-    else r.moving=ms+350
-  }
-  if(ms<r.fast)return
-  for(const id in s.items){
-    const item=s.items[id]
-    if(item.hidden||Math.hypot(item.x-p.x,item.z-p.z)>6)continue
-    const speed=Math.hypot(item.vx||0,item.vy||0,item.vz||0)
-    if(speed<.15)continue
-    lens??=sightLine(s,n)
-    if(!lens.sees(item))continue
-    if(speed>1.5){r.fast=ms+350;break}
-    r.moving=ms+350
-  }
+function gesture(p){
+  const a=p.action
+  if(!a)return false
+  return a.op==='emote'&&a.target==='clap'&&a.t>=.22&&a.t<=.42||
+    a.op==='throw'&&a.t>=.36||
+    a.op==='give'&&a.extending&&a.t-(a.extendAt||0)>=.35
 }
 
 export function createPrivateEyeMemory(s,eyes,{now=()=>performance.now(),stitch=stitchEyes}={}){
-  const windowSeconds=2,maxFrames=20
+  // Four views, readback and stitching fit in two seconds; two residents stay under 260/min.
+  const windowSeconds=2,period=465,maxFrames=20
   const rings=new Map()
   let chars=0,captures=0,cost=0,errors=0,lastStart=-Infinity
   function pop(r){chars-=r.rows.shift().image.length}
@@ -279,7 +254,7 @@ export function createPrivateEyeMemory(s,eyes,{now=()=>performance.now(),stitch=
     rings.delete(n)
   }
   const eligible=n=>!s.paused&&eyesOpen(s,n)
-  const fresh=(f,ms)=>ms>=f.ms&&ms-f.ms<windowSeconds*1000&&s.time>=f.at&&s.time-f.at<windowSeconds
+  const fresh=(f,ms)=>ms>=f.ms&&ms-f.ms<windowSeconds*1000&&s.time>=f.at&&s.time-f.at<windowSeconds*Math.max(1,f.speed,worldSpeed(s))
   function current(n,ms=now()){
     const r=rings.get(n)
     if(!r)return
@@ -294,12 +269,12 @@ export function createPrivateEyeMemory(s,eyes,{now=()=>performance.now(),stitch=
     let r=current(n,ms)
     if(!r&&eligible(n)){
       r={person:s.people[n],mind:s.minds[n],session:s.session,mode:motionSettings(s).mode,
-        time:s.time,clock:ms,rows:[],check:0,moving:0,fast:0,last:-Infinity}
+        time:s.time,clock:ms,rows:[],looks:new WeakMap(),extra:-Infinity}
       rings.set(n,r)
     }
     return r
   }
-  function mark(ms){return {ms,capturedAt:Date.now(),at:s.time,stamp:s.sky?clockStamp(s,1):null}}
+  function mark(ms){return {ms,capturedAt:Date.now(),at:s.time,speed:worldSpeed(s),stamp:s.sky?clockStamp(s,1):null}}
   // Also guard an ordinary foreground look across asynchronous material
   // preparation. A clear invalidates the handle even if the eyes reopen.
   function guard(n){
@@ -323,9 +298,27 @@ export function createPrivateEyeMemory(s,eyes,{now=()=>performance.now(),stitch=
     if(jpeg(image)){const f=mark(now());append(ring(n,f.ms),f,image)}
   }
   function has(n){return !!current(n)?.rows.length}
+  function clearGestures(n,r){
+    let line
+    const found=[]
+    const watcher=s.people[n]
+    for(const [name,p] of Object.entries(s.people||{})){
+      const distance=Math.hypot(p.x-watcher.x,p.z-watcher.z)
+      if(p===watcher||p.away||p.asleep||!Number.isFinite(distance)||distance>6||!gesture(p))continue
+      const a=p.action
+      let look=r.looks.get(a)
+      if(look===undefined){
+        line??=sightLine(s,n)
+        look=line.sees({x:p.x,y:(p.y||0)+1.3,z:p.z},name)?'seen':'hidden'
+        r.looks.set(a,look)
+      }
+      if(look==='seen')found.push(a)
+    }
+    return found
+  }
   // One launch per worker step, one outstanding readback per resident.
   // Carry fractional tick error forward, but never replay missed samples.
-  function tick(names,moving,fast){
+  function tick(names){
     if(!eyes||!names.length||s.paused){clear();return}
     if(!visual(motionSettings(s))){
       for(const n of rings.keys())current(n)
@@ -338,27 +331,23 @@ export function createPrivateEyeMemory(s,eyes,{now=()=>performance.now(),stitch=
     for(const n of names){
       const r=ring(n,ms)
       if(!r)continue
-      activity(s,n,r,ms)
-      if(moving?.has(n))r.moving=ms+350
-      if(fast?.has(n))r.fast=ms+350
-      const period=r.fast>ms?100:r.moving>ms?200:500
       const phase=period*awake.indexOf(n)/awake.length
       if(r.due===undefined)r.due=ms+phase
-      else if(r.period!==period){
-        const due=Number.isFinite(r.last)?r.last+period:ms+phase
-        r.due=period<r.period?Math.min(r.due,due):due
-      }
-      r.period=period
-      if(r.pending||ms<r.due||ms<r.retry)continue
-      if(!next||r.due<next.r.due)next={n,r}
+      if(r.pending||ms<r.retry)continue
+      const actions=clearGestures(n,r),timed=actions.length>0&&ms>=r.extra
+      if(!timed&&ms<r.due)continue
+      if(!next||timed&&!next.timed||timed===next.timed&&r.due<next.r.due)next={n,r,timed,actions}
     }
     if(!next||ms-lastStart<Math.min(30,100/awake.length))return
-    const {n,r}=next,f=mark(ms)
-    r.pending=f;r.last=lastStart=ms
-    r.due=Math.max(r.due+r.period,ms+r.period*.8)
+    const {n,r,actions}=next,f=mark(ms)
+    for(const a of actions)r.looks.set(a,'shot')
+    r.pending=f;lastStart=ms
+    if(ms<r.due){r.extra=ms+1000;r.due=ms+period}
+    else r.due=Math.max(r.due+period,ms+period*.8)
     function finish(image){
       if(current(n)!==r||r.pending!==f)return
       r.pending=null
+      if(image===undefined)return
       if(!jpeg(image)){
         while(r.rows.length)pop(r)
         errors++;r.retry=now()+1000;return
@@ -385,7 +374,8 @@ export function createPrivateEyeMemory(s,eyes,{now=()=>performance.now(),stitch=
     const last=rows.at(-1),valid=()=>current(n)===r&&r.rows.includes(last)
     const latest=()=>valid()?{image:last.image,capturedAt:last.capturedAt,...(last.stamp?{legend:'Eye view at '+last.stamp+'.'}:{})}:{}
     if(typeof document==='undefined'&&stitch===stitchEyes)return latest()
-    const selected=selectEyes(rows,4,false)
+    // The oldest row can expire while the sheet is stitched, leaving one picture instead of four.
+    const selected=rows.slice(-4)
     let result=latest()
     try{
       if(selected.length>1)result=await stitch(selected,{...o,tiles:4})

@@ -22,6 +22,7 @@ export function daylight(y,overcast,inside){
   const exposure=lerp(1.48,lerp(.77,.98,inside),day)*(1+.11*overcast)
   return {day,warm,strength,exposure}
 }
+export function adaptExposure(from,to,dt){return lerp(from??to,to,1-Math.exp(-clamp(dt||1/60,.001,30)*(to>from?.62:1.12)))}
 
 // A small blocker search estimates separation in light space. Widen only the
 // penumbra, leaving contact points sharp. Stable Poisson taps stay on the light grid.
@@ -387,16 +388,17 @@ export function createLight(gl){
     // Capture and viewer pages both have coverage samples, including low.
     const {s={},focus,practice=false,lens=false}=sceneState
     const sky=practice?{hour:10}:s.sky||{hour:10}
-    dt=clamp(dt||1/60,.001,.12)
+    const fullDt=clamp(dt||1/60,.001,30)
+    dt=Math.min(fullDt,.12)
     const wet=({rain:1,snow:.78,cloudy:.62})[sky.weather]||0
-    cloud=lerp(cloud??wet,wet,1-Math.exp(-dt*1.4))
+    cloud=lerp(cloud??wet,wet,1-Math.exp(-fullDt*1.4))
     const cam=camera.position
     const inside=room&&!practice?1-smooth(Math.hypot(cam.x,cam.z,Math.max(0,cam.y-3)*1.45),5.9,8.7):0
     direction(sky,dir)
     const y=dir.y,{day,warm,strength,exposure:ev}=daylight(y,cloud,inside)
     dark.value=1-day
     const desired=practice?.89:ev
-    exposure=lerp(exposure??desired,desired,1-Math.exp(-dt*(desired>exposure?.62:1.12)))
+    exposure=adaptExposure(exposure,desired,fullDt)
     if(skyMesh?.material.uniforms?.sunDir)skyMesh.material.uniforms.sunDir.value.copy(dir)
     if(dir.y<-.02){
       if(sky.moon?.alt>0)direction({sun:sky.moon},dir)

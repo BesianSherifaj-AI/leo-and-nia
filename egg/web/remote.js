@@ -171,7 +171,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw}
     try{
       const response=await fetch('/api/connect',{method:'POST',headers:{'X-Room-Key':key,'Content-Type':'application/json'},body:'{}',signal:opening.signal})
       if(stop)return
-      if(response.status===403){state?.('denied');wait=6000;throw Error('denied')}
+      if(response.status===403){wait=6000;return retry('denied')}
       const {url,role,trouble}=await response.json()
       if(stop)return
       c.role=role
@@ -180,12 +180,12 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw}
       socket=new WebSocket(url)
       socket.onopen=()=>{c.connection++;socket.send(key);until=performance.now()+25000;wait=700}
       socket.onmessage=e=>receive(JSON.parse(e.data))
-      socket.onclose=retry
+      socket.onclose=()=>retry()
     }catch{retry()}
   }
-  function retry(){
+  function retry(reason='waiting'){
     if(stop)return
-    c.live=false;state?.('waiting')
+    c.live=false;state?.(reason)
     retryTimer=setTimeout(open,wait);wait=Math.min(8000,wait*1.6)
   }
   const watch=setInterval(()=>{if(socket?.readyState===1&&performance.now()>until){until=performance.now()+20000;socket.close()}},2000)

@@ -36,7 +36,7 @@ header,.bar,label,summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap
 button,select,input,textarea{font:inherit;color:inherit;border:1px solid #496064;border-radius:6px;background:#233638;padding:6px 9px;min-width:0;max-width:100%}
 button,select,summary{cursor:pointer}button:hover,button:focus,button[aria-pressed=true]{background:#32585a;border-color:#7ad4c3}
 button.main{color:#0c2727;background:#91e3c8;border-color:#91e3c8;font-weight:650}button.warn{color:#ffbea6}button:disabled{opacity:.47;cursor:default}
-input[type=number]{width:69px}input[type=text]{width:128px}label,small,p{color:#b3cacc}p{margin:0}summary{padding:5px 0;font-weight:600;color:#e2eeee}summary:before{content:'▸';color:#87d6ba}details[open]>summary:before{content:'▾'}
+input[type=number]{width:69px}input[type=text]{width:128px}label,small,p{color:#b3cacc}p{margin:0}summary{padding:5px 0;font-weight:600;color:#e2eeee}summary:before{content:'▸';color:#87d6ba}:host-context([data-gui="2"]) :is(summary,label){min-height:32px}details[open]>summary:before{content:'▾'}
 details{border-top:1px solid #34474a;padding-top:4px}details .bar{margin-top:10px}strong{letter-spacing:.02em;font-weight:600}.bar strong{color:#99c3bf;font-size:13px;min-width:84px}
 canvas{display:block;width:100%;height:clamp(265px,38vh,530px);background:#101b1e;border-radius:6px;touch-action:none;cursor:crosshair;outline-offset:2px}
 textarea{width:100%;font:13px/1.55 ui-monospace,monospace;min-height:100px;resize:vertical;background:#0d191b;tab-size:2}
@@ -206,7 +206,7 @@ export function mountEditor(root,{read,send}){
         g.save();g.setLineDash([4,4]);g.beginPath();g.arc(...c,arenaClear*zoom,0,2*Math.PI);g.stroke()
         const gate=courtPoint(t,0,arenaRadius)
         g.fillStyle='#fff1b5';g.beginPath();g.arc(...screen([gate.x,gate.z]),4,0,2*Math.PI);g.fill()
-        g.fillText(t('Arena'),c[0]+6,c[1]-6);g.restore()
+        g.fillText(String(msg('Arena')),c[0]+6,c[1]-6);g.restore()
       }
       if(!plan)paths.push([p,t])
     }

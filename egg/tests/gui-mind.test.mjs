@@ -181,6 +181,105 @@ test('compact layout keeps the stage and composer usable while the side rail ope
   assert.match(css,/body:not\(\.clean\) #dock\{bottom:174px\}/)
 })
 
+test('optional GUI repair stylesheet is gated and contains the compact layout facts',()=>{
+  const css=readFileSync(new URL('../web/gui-repair.css',import.meta.url),'utf8')
+  assert.match(css,/^\/\*[\s\S]*?\*\/\n\/\*[\s\S]*?\*\/\n:root\[data-gui="2"\]\{/)
+  assert.equal(app.prefs.guiRepair,false)
+  assert.equal(root.getAttribute('data-gui'),null)
+  app.prefs.guiRepair=true;app.layoutRepair()
+  assert.equal(root.dataset.gui,'2')
+  app.prefs.guiRepair=false;app.layoutRepair()
+  assert.equal(root.hasAttribute('data-gui'),false)
+  tab('settings').click()
+  const repair=[...$('panel').querySelectorAll('.switch')].find(label=>label.textContent.includes('Repaired layout'))
+  assert.ok(repair)
+  repair.firstElementChild.checked=true;repair.firstElementChild.onchange()
+  assert.equal(root.dataset.gui,'2')
+  repair.firstElementChild.checked=false;repair.firstElementChild.onchange()
+  assert.equal(root.hasAttribute('data-gui'),false)
+  assert.equal((css.match(/@media\(max-width:980px\)/g)||[]).length,1)
+  assert.match(css,/body\.layout-side-normal #side\{grid-area:stage\}/)
+  assert.match(css,/\.layout-edge \.resize-grip\{display:none\}/)
+  assert.match(css,/@media\(max-width:720px\)[\s\S]*?#command\{grid-template-rows:38px 38px 38px\}/)
+  assert.match(css,/--cmd:92px/)
+  assert.match(css,/--cmd:136px/)
+  assert.match(css,/--tray:calc\(var\(--cmd\) \+ var\(--shelf\) \+ var\(--ask-space\)\)/)
+  assert.match(css,/&:root body\.layout-crew-normal #crew\{padding-inline:9px 41px\}/)
+  assert.match(css,/&:root body\.layout-side-normal #panel\{padding-inline:41px 5px\}/)
+  assert.match(css,/body #stage #command #send\{[^}]*min-width:0;max-width:none;width:100%;justify-self:stretch;padding-inline:6px;white-space:nowrap\}/)
+  assert.match(css,/body\.clean :is\(#crew,#side,#top,#tools,#command,#cams\)\{display:none!important\}/)
+  assert.match(css,/body:is\(\.clean,\.layout-empty\) #stage #world\{height:100%!important\}/)
+  assert.match(css,/body #stage #ask-guide\{position:absolute;inset:auto 0 100% 0;[^}]*justify-content:space-between/)
+})
+
+test('the open side panel leaves the step-in buttons free',()=>{
+  const css=readFileSync(new URL('../web/gui-repair.css',import.meta.url),'utf8')
+  const rules=[...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([,selector,declarations])=>({selector:selector.trim(),declarations}))
+  const sides=rules.filter(({selector,declarations})=>selector==='&:root body #side'&&/margin:[^;]*var\(--tray\)/.test(declarations))
+  assert.equal(sides.length,2)
+  assert.ok(sides.every(({declarations})=>/var\(--step\)/.test(declarations)))
+  assert.match(css,/body\{--step:0px\}[\s\S]*?body:has\(#body:not\(\[hidden\]\)\)\{--step:104px\}/)
+  assert.match(css,/body #stage:not\(:has\(>\.stage-grips\)\) #body:not\(\[hidden\]\)\{[^}]*height:var\(--step\)/)
+  assert.ok(css.indexOf('body:has(#stage>.stage-grips){--step:0px}')>css.indexOf('body:has(#body:not([hidden])){--step:104px}'))
+  assert.match(css,/body #stage #body button\{[^}]*white-space:normal/)
+  assert.match(css,/body\{--cmd:136px\}[\s\S]*?body:has\(#body:not\(\[hidden\]\)\)\{--step:116px\}[\s\S]*?body:has\(#stage>\.stage-grips\)\{--step:0px\}/)
+  assert.ok(css.lastIndexOf('body:has(#stage>.stage-grips){--step:0px}')>css.lastIndexOf('body:has(#body:not([hidden])){--step:116px}'))
+  assert.match(css,/body #top #toolbarStop\{min-width:32px\}/)
+})
+
+test('camera buttons, eye label and hint follow the reading direction beside the panel',()=>{
+  const css=readFileSync(new URL('../web/gui-repair.css',import.meta.url),'utf8')
+  const rules=[...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([,selector,declarations])=>({selector:selector.trim(),declarations}))
+  const targets=['#cams','.eye-toggle','.eye-details','#hint']
+  const sideRules=rules.filter(({selector})=>selector.includes('layout-side-normal')&&targets.some(target=>selector.includes(target)))
+  assert.ok(sideRules.length>=4)
+  assert.ok(sideRules.every(({declarations})=>!/(?:^|;)\s*(?:left|right)\s*:/.test(declarations)))
+  for(const target of targets)assert.ok(sideRules.some(({selector,declarations})=>selector.includes(target)&&/inset-inline:8px auto/.test(declarations)),`${target} uses the reading direction`)
+  const edgeLayouts=['layout-side-normal','layout-side-full','layout-crew-normal','layout-crew-full']
+  const edgeRules=rules.filter(({selector})=>(selector.includes('.layout-edge.side')||selector.includes('.layout-edge.crew'))&&edgeLayouts.some(layout=>selector.includes(layout)))
+  assert.ok(edgeRules.every(({declarations})=>!/(?:^|;)\s*margin\s*:\s*[^;\s]+\s+[^;\s]+\s+[^;\s]+\s+[^;\s]+(?:\s*;|$)/.test(declarations)))
+  assert.ok(rules.some(({selector,declarations})=>selector==='body.layout-side-normal #stage:has(#hud:not([hidden]) .eye-toggle[aria-expanded=true]) #hint'&&/visibility:hidden/.test(declarations)))
+  assert.ok(rules.some(({selector,declarations})=>selector==='body #stage #ask-note'&&/white-space:normal/.test(declarations)))
+})
+
+test('All tools prints no null word',()=>{
+  tab('more').click()
+  const nodes=[],walk=node=>{for(const child of node.childNodes){if(child.nodeType===3)nodes.push(child);walk(child)}}
+  walk($('panel'))
+  assert.ok(nodes.every(node=>node.data!=='null'))
+  assert.ok($('panel').querySelector('.catalog').querySelectorAll('button').length>=5)
+})
+
+test('world editor arena label uses the imported message function',()=>{
+  const source=readFileSync(new URL('../web/worldeditor.js',import.meta.url),'utf8')
+  assert.match(source,/fillText\(String\(msg\('Arena'\)\)/)
+  assert.doesNotMatch(source,/for\(const t of[\s\S]{0,120}?\bt\(['"]Arena/)
+})
+
+test('a refused remote key keeps the denied help state until a later retry',async()=>{
+  const original={fetch:globalThis.fetch,WebSocket:globalThis.WebSocket,setTimeout:globalThis.setTimeout,clearTimeout:globalThis.clearTimeout,setInterval:globalThis.setInterval,clearInterval:globalThis.clearInterval}
+  const states=[],timeouts=[],sockets=[];let calls=0
+  globalThis.fetch=async()=>{calls++;if(calls===1)return {status:403};if(calls===2)throw Error('offline');return {status:200,json:async()=>({url:'mock'})}}
+  globalThis.setTimeout=(fn,ms)=>{timeouts.push({fn,ms});return timeouts.length}
+  globalThis.clearTimeout=()=>{}
+  globalThis.setInterval=()=>1;globalThis.clearInterval=()=>{}
+  globalThis.WebSocket=class{constructor(){this.readyState=0;sockets.push(this)}send(){}close(){this.readyState=3}}
+  try{
+    const {connect}=await import('../web/remote.js?denied')
+    const c=connect('fixture',{state:value=>states.push(value)})
+    await new Promise(setImmediate)
+    assert.deepEqual(states,['denied'])
+    assert.equal(timeouts[0].ms,6000)
+    timeouts.shift().fn();await new Promise(setImmediate)
+    assert.deepEqual(states,['denied','waiting'])
+    timeouts.shift().fn();await new Promise(setImmediate)
+    const socket=sockets[0];socket.onmessage({data:JSON.stringify({full:true,engineId:1,snap:{time:1}})})
+    assert.equal(states.at(-1),'live')
+    socket.onclose();assert.equal(states.at(-1),'waiting')
+    c.dispose()
+  }finally{Object.assign(globalThis,{fetch:original.fetch,WebSocket:original.WebSocket,setTimeout:original.setTimeout,clearTimeout:original.clearTimeout,setInterval:original.setInterval,clearInterval:original.clearInterval})}
+})
+
 test('manual boot and opening Mind never discover or select a model',async()=>{
   assert.deepEqual(errors,[])
   assert.equal(app.mindMode,'providers')

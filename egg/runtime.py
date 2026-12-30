@@ -288,9 +288,11 @@ class Runtime:
                     pass
 
     def browser(self, pw, flags):
-        """Chrome keeps the finished graphics programs of the engine in a profile of its own, so only the very
-        first start has to build them. If that profile is in use or broken, a fresh one does the same job slowly."""
-        for profile in (self.room.data / "engine", ""):
+        """Keep the engine graphics programs in lasting settings, with a fresh profile as fallback."""
+        folder = getattr(self.room, "settings", None)
+        if not isinstance(folder, Path):
+            folder = self.room.data
+        for profile in (folder / "engine", ""):
             try:
                 return pw.chromium.launch_persistent_context(
                     str(profile), executable_path=str(CHROME), headless=True, service_workers="block",

@@ -1,0 +1,178 @@
+/* Optional studio repairs. Enable with prefs.guiRepair to set data-gui="2". */
+/* The owner can switch this stylesheet on or off in This window settings. */
+:root[data-gui="2"]{
+  body #top button,body #top summary,body #crew button,body #crew summary,body #stage button,body #stage summary,body #side button,body #side summary,body #menu button,body #menu summary,body .layout-edge button,body dialog button,body dialog summary{min-height:32px}
+  body #top #pace button{min-width:32px;min-height:32px}
+  body #top #door{min-width:32px}
+  body #top #toolbarStop{min-width:32px}
+  body #panel .icon,body dialog .icon{min-inline-size:32px;min-height:32px;display:inline-grid;place-items:center}
+  body #panel input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),body #panel select,body #panel textarea,body #command input,body #command select,body #command textarea,body dialog input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),body dialog select,body dialog textarea{min-height:32px}
+  body #panel:is([data-id=build],[data-id=boards]) .chips>button:empty{box-sizing:border-box;width:32px!important;height:32px!important;min-width:32px;min-height:32px;padding:0;flex:0 0 32px}
+  body #panel .switch{min-height:32px;align-items:center}
+  body #panel .switch:has(small){min-height:32px}
+  &:root body #side .recorder-mark{min-height:0}
+  body #panel button[data-garment-id]{min-height:auto}
+  body #panel[data-id=stage] button{overflow-wrap:normal;word-break:normal;padding-inline:4px;font-size:12px}
+  body #panel .stats{grid-template-columns:repeat(auto-fit,minmax(74px,1fr))}
+  body #health button{min-height:32px;justify-self:start;text-align:left}
+  body .layout-edge{box-sizing:border-box;padding:2px;justify-items:center;width:38px}
+  body .layout-edge button{width:32px;height:32px;min-width:32px;flex:none}
+  body .layout-edge .resize-grip{width:32px;height:40px}
+  body .layout-edge .resize-grip::before{left:13px}
+  body #top #help{min-width:32px}
+  body dialog button{min-width:32px}
+  input[type=range]{height:32px}
+  input[type=color]{width:32px;height:32px;min-width:32px;min-height:32px}
+  body #people .mood{white-space:normal;overflow:visible;text-overflow:clip;text-wrap:balance;font-size:.86em}
+  #panel .rows li:has(>input){flex-wrap:wrap}
+  #panel .rows li:has(>input)>div,#panel .rows li:has(>input)>input{flex:1 1 100%}
+  #panel .rows li:has(>input)>button{flex:1 1 auto}
+  #panel.settings-full{grid-template-rows:auto auto auto}
+  #panel.settings-full>h2{grid-column:1/-1;grid-row:1}
+  #panel.settings-full>.settings-head{grid-column:1/-1;grid-row:2;background:var(--bg)}
+  #panel.settings-full>.settings-sections,#panel.settings-full>.section-list{grid-column:1;grid-row:3}
+  #panel.settings-full>.settings-grid{grid-column:2;grid-row:3;align-items:start;display:block;columns:320px 3;column-gap:12px}
+  #panel.settings-full .settings-grid>.group{scroll-margin-top:110px;break-inside:avoid;margin-bottom:12px}
+  @media(max-width:720px){
+    #panel.settings-full{grid-template-columns:minmax(0,1fr)}
+    #panel.settings-full>.settings-sections,#panel.settings-full>.section-list{grid-column:1;grid-row:3;position:static;display:flex;flex-wrap:wrap;max-height:none;overflow:visible}
+    #panel.settings-full>.settings-grid{grid-column:1;grid-row:4;display:block;columns:1}
+  }
+  body.layout-empty #top>*{flex-shrink:0}
+  body.layout-empty #top{overflow-x:auto;scrollbar-width:thin}
+  @media(min-width:981px){
+    &:root body.layout-crew-normal #crew{padding-inline:9px 41px}
+    &:root body.layout-side-normal #panel{padding-inline:41px 5px}
+    &:root body.layout-crew-full #crew,&:root body.layout-side-full #panel{padding-inline-start:44px}
+    &:root body.layout-crew-normal .layout-edge.crew{inset-inline:calc(var(--layout-crew) - 39px) auto}
+    &:root body.layout-side-normal .layout-edge.side{inset-inline:auto calc(var(--layout-side) - 40px)}
+    &:root body.layout-crew-closed .layout-edge.crew{inset-inline:2px auto}
+    &:root body.layout-side-closed .layout-edge.side{inset-inline:auto 2px}
+    &:root body.layout-side-full .layout-edge.side{inset-inline:2px auto}
+    &:root body.layout-crew-full .layout-edge.crew{inset-inline:2px auto}
+  }
+  @media(max-width:980px){
+    /* The H key hides everything; closed panels leave the whole window to the world. */
+    body.clean :is(#crew,#side,#top,#tools,#command,#cams){display:none!important}
+    body:is(.clean,.layout-empty) #stage #world{height:100%!important}
+    body.clean #stage{margin:0!important}
+    body.clean #stage :is(#hud,#tube){bottom:0!important}
+    body.clean #stage #dock{bottom:12px!important}
+    body:is(.clean,.layout-empty) #stage #cross{top:50%!important}
+    body:not(.clean):not(.layout-empty){grid-template-columns:190px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"top top" "crew stage"}
+    body:not(.clean):not(.layout-empty).layout-crew-closed{grid-template-columns:0 minmax(0,1fr)}
+    body #top{grid-area:top;flex-wrap:wrap;max-height:25vh;overflow:auto}
+    body #language{min-width:84px}
+    &:root body #side{grid-area:stage;position:relative;inset:auto;z-index:12;justify-self:end;width:min(410px,calc(100% - 16px));height:auto;min-height:0;max-height:none;align-self:stretch;margin:8px 8px calc(var(--tray) + var(--step) + 8px);background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 38px #0009;padding:40px 0 0;grid-template-columns:minmax(0,1fr) 68px}
+    body.layout-side-normal #side{grid-area:stage}
+    body.layout-side-full #side,body.layout-crew-full #side{position:relative;inset:auto;grid-area:2/1/-1/-1;width:auto;margin:0;z-index:12}
+    body.layout-crew-full #crew{position:relative;inset:auto;grid-area:2/1/-1/-1;width:auto;padding:44px 8px 8px;background:var(--bg);overflow:auto}
+    body.layout-side-full #crew,body.layout-crew-full #stage{display:none}
+    body #panel{padding:2px 8px 18px}
+    body.layout-crew-normal #crew{width:190px;padding:44px 8px 8px}
+    body:not(.clean):not(.layout-empty) #stage{grid-area:stage;min-height:0;margin:0}
+    body .layout-edge{position:fixed;inset-block:50% auto;inset-inline:0 auto;transform:translateY(-50%);display:flex;flex-direction:column;width:38px;z-index:13}
+    body .layout-edge .resize-grip{display:none}
+    &:root body.layout-side-closed .layout-edge.side{inset-inline:auto 2px}
+    &:root body.layout-crew-closed .layout-edge.crew{inset-inline:2px auto}
+    body.layout-side-normal .layout-edge.side,body.layout-side-full .layout-edge.side{position:relative;inset:auto;transform:none;grid-area:stage;justify-self:end;align-self:start;margin:0;margin-block-start:11px;margin-inline-end:12px;flex-direction:row;width:auto;background:none;border:0;box-shadow:none;padding:0}
+    body.layout-crew-normal .layout-edge.crew,body.layout-crew-full .layout-edge.crew{position:relative;inset:auto;transform:none;grid-area:crew;justify-self:end;align-self:start;margin:0;margin-block-start:5px;margin-inline-end:6px;flex-direction:row;width:auto;background:none;border:0;box-shadow:none;padding:0}
+    body{--cmd:92px;--shelf:48px;--ask-space:0px;--tray:calc(var(--cmd) + var(--shelf) + var(--ask-space))}
+    body{--step:0px}
+    body:has(#body:not([hidden])){--step:104px}
+    body:has(#stage>.stage-grips){--step:0px}
+    body #stage:not(:has(>.stage-grips)) #body:not([hidden]){box-sizing:border-box;height:var(--step);width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:3px;padding:4px}
+    body #stage #body button{min-width:0;min-height:32px;height:auto;justify-content:center;padding:2px 4px;font-size:12px;line-height:1.15;text-align:center;white-space:normal;overflow-wrap:anywhere;word-break:normal}
+    body:has(#ask-guide:not([hidden])){--ask-space:40px}
+    body #stage:has(#ask-guide:not([hidden])){--ask-space:40px;--tray:calc(var(--cmd) + var(--shelf) + var(--ask-space))}
+    body #stage:has(#ask-guide:not([hidden]))>:is(#world,#hud,#tube,#cross,#dock,#command){--ask-space:40px;--tray:calc(var(--cmd) + var(--shelf) + var(--ask-space))}
+    body #stage #world{height:calc(100% - var(--tray))}
+    body #stage :is(#hud,#tube){bottom:var(--tray)}
+    body #stage #cross{top:calc(50% - var(--tray)/2)}
+    body #stage #dock{left:0;right:0;bottom:calc(var(--cmd) + var(--ask-space));margin-bottom:0;gap:0}
+    body #stage #tools{height:var(--shelf);width:100%;flex-wrap:nowrap;gap:3px}
+    body #stage #tools button{height:100%;min-height:32px;flex:1 1 0;justify-content:center;padding-inline:3px}
+    body #stage #tools button span,body #stage #tools kbd{display:none}
+    body #stage #ask-guide{position:absolute;inset:auto 0 100% 0;height:var(--ask-space);width:auto;box-sizing:border-box;justify-content:space-between;margin:0}
+    body #stage #ask-note{min-width:0;white-space:normal}
+    body #stage #command{position:absolute;inset:auto 0 0;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:38px 38px;gap:6px;padding:5px;width:100%;max-width:none;align-items:stretch;margin:0}
+    body #stage #command>*{grid-row:auto;max-height:38px;min-height:0;min-width:0;max-width:none;word-break:normal;overflow-wrap:normal;white-space:nowrap;font-size:13px}
+    body #stage #command #manner{grid-area:1/1/2/5;width:100%;justify-self:stretch;display:flex;min-width:0}
+    body #stage #command #manner button{min-width:0;flex:1;justify-content:center;padding-inline:6px;white-space:nowrap;overflow-wrap:normal;word-break:normal}
+    body #stage #command #to{grid-area:1/5/2/10;width:100%;justify-self:stretch;min-width:0;max-width:none}
+    body #stage #command #secret{grid-area:1/10/2/13;min-width:0;width:100%;justify-self:stretch;white-space:nowrap;text-align:center}
+    body #stage #command #say-wrap{grid-area:2/1/3/6;min-width:0}
+    body #stage #command #mic{grid-area:2/6/3/7;min-width:0;padding-inline:3px}
+    body #stage #command #live-mic{grid-area:2/7/3/10;min-width:0;padding-inline:3px}
+    body #stage #command #send{grid-area:2/10/3/13;min-width:0;max-width:none;width:100%;justify-self:stretch;padding-inline:6px;white-space:nowrap}
+    body #stage #cams{left:50%;transform:translateX(-50%);max-width:calc(100% - 16px);flex-wrap:wrap}
+    body #toast{max-width:min(560px,92vw)}
+    body.layout-empty{grid-template-rows:0 minmax(0,1fr);grid-template-columns:0 minmax(0,1fr) 0}
+    body.layout-empty #stage{grid-area:2/2/3/3}
+    body.layout-empty #top{flex-wrap:nowrap;max-height:none}
+    body.layout-empty #layouts{white-space:nowrap;padding-inline:8px;min-width:max-content;max-width:none;overflow:visible;flex:none}
+    body.layout-empty #world{height:100%}
+    body.layout-empty #hud,body.layout-empty #tube{bottom:var(--tray)}
+    body.layout-empty #command,body.layout-empty #dock{z-index:2}
+    body.layout-side-normal #stage #cams{inset-inline:8px auto;transform:none;max-width:calc(100% - min(410px,100% - 16px) - 24px);flex-wrap:wrap}
+    body #side{grid-template-columns:minmax(0,1fr) 68px}
+    body #tabs button{font-size:11px;padding-inline:0;overflow-wrap:normal;word-break:normal;hyphens:none}
+    body #tabs .nav-group-label{font-size:8.5px;letter-spacing:0;text-overflow:clip}
+    body.layout-crew-full .layout-edge.crew{grid-area:2/1/-1/-1;align-self:start}
+    body.layout-side-normal .layout-edge.crew{display:flex}
+    body.layout-side-normal #stage #hud .eye-toggle{top:132px;inset-inline:8px auto;padding-inline:7px;gap:5px;font-size:12px;max-width:calc(100% - min(410px,100% - 16px) - 24px);white-space:normal;line-height:1.1;text-align:start}
+    body.layout-side-normal #stage #hud .eye-toggle span:first-of-type{display:none}
+    body.layout-side-normal #stage #hud .eye-details{top:176px;inset-inline:8px auto;max-width:calc(100% - min(410px,100% - 16px) - 24px)}
+    body.layout-side-normal #stage #hint{inset-inline:8px auto;transform:none;top:176px;max-width:calc(100% - min(410px,100% - 16px) - 24px)}
+    body.layout-side-normal #stage:has(#hud:not([hidden]) .eye-toggle[aria-expanded=true]) #hint{visibility:hidden}
+  }
+  @media(max-width:720px){
+    body:not(.clean):not(.layout-empty){grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"top" "crew" "stage"}
+    body:not(.clean):not(.layout-empty).layout-crew-closed{grid-template-rows:auto 0 minmax(0,1fr)}
+    body #crew{grid-area:crew;width:100%;max-height:214px;overflow:auto;display:flex;flex-direction:column;padding:4px 8px}
+    body #crew header{padding-inline-end:80px}
+    body #health:has(.missing-model){display:none}
+    body #guide,body #meters,body #people .gaze{display:none!important}
+    body #people{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));overflow:auto;flex:none}
+    body #people .face{width:32px;height:32px}
+    body #people button{grid-template-columns:32px minmax(0,1fr) auto;padding:3px 5px;gap:0 5px}
+    body #people b,body #people small{grid-column:2/4;white-space:nowrap}
+    body #people .mood,body #people em{display:none}
+    body #crew footer{flex-direction:row;padding:3px 0 0}
+    body #crew footer button{flex:1;min-height:32px;white-space:nowrap}
+    &:root body #side{grid-row:2/4;grid-column:1;width:calc(100% - 8px);margin:8px 4px calc(var(--tray) + var(--step) + 8px)}
+    body.layout-side-normal #side{grid-row:2/4;grid-column:1}
+    &:root body.layout-side-full #side{grid-area:2/1/-1/-1;width:auto;margin:0}
+    body.layout-crew-normal #crew{width:100%;padding:4px 8px}
+    body.layout-crew-normal .layout-edge.crew,body.layout-crew-full .layout-edge.crew{grid-area:crew}
+    body.layout-side-normal .layout-edge.side,body.layout-side-full .layout-edge.side{grid-area:2/1/-1/-1;margin:0;margin-block-start:11px;margin-inline-end:8px}
+    body.layout-side-normal #crew,body.layout-side-normal #cams,body.layout-side-normal #hud,body.layout-side-normal #hint{visibility:hidden}
+    body.layout-side-normal .layout-edge.crew{display:none}
+    body{--cmd:136px}
+    body:has(#body:not([hidden])){--step:116px}
+    body:has(#stage>.stage-grips){--step:0px}
+    body #stage #body button{font-size:11px;line-height:1.1;padding:1px 2px}
+    body #stage #command{grid-template-rows:38px 38px 38px}
+    body #stage #command #manner{grid-area:1/1/2/5}
+    body #stage #command #to{grid-area:1/5/2/10}
+    body #stage #command #secret{grid-area:1/10/2/13}
+    body #stage #command #say-wrap{grid-area:2/1/3/13}
+    body #stage #command #mic{grid-area:3/1/4/3;min-width:0}
+    body #stage #command #live-mic{grid-area:3/3/4/8}
+    body #stage #command #send{grid-area:3/8/4/13}
+    body.layout-side-normal #stage #cams{inset-inline:8px auto;transform:none;max-width:calc(100% - min(410px,100% - 16px) - 24px);flex-direction:column}
+    body.layout-crew-full #crew{max-height:none;height:100%;grid-area:2/1/-1/-1}
+    body.layout-crew-full .layout-edge.crew{grid-area:2/1/-1/-1}
+  }
+  @media(min-width:721px) and (max-width:980px) and (max-height:560px){
+    body:has(#body:not([hidden])){--step:52px}
+    body:has(#stage>.stage-grips){--step:0px}
+    body #stage:not(:has(>.stage-grips)) #body:not([hidden]){grid-template-columns:repeat(8,minmax(0,1fr))}
+    body #stage #body button{font-size:11px;padding:0 2px}
+    body.layout-side-normal #stage #cams{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+    body.layout-side-normal #stage #cams button{flex:none}
+    body.layout-side-normal #stage #hud .eye-toggle{top:58px}
+    body.layout-side-normal #stage #hud .eye-details{top:96px}
+    body.layout-side-normal #stage #hint{top:58px}
+  }
+}

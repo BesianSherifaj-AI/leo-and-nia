@@ -19,6 +19,10 @@ _HELPER = Path(__file__).resolve().with_suffix(".cjs")
 _LIMIT = 512_000
 
 
+class HelperFailed(RuntimeError):
+    """The local helper failed during this request."""
+
+
 @dataclass(frozen=True)
 class Instance:
     key: str
@@ -126,8 +130,14 @@ def _exchange(request, timeout, cancelled=None):
             worker.start()
             while not done.wait(min(.025, remaining())):
                 pass
-            if not reply or len(reply) > _LIMIT or proc.wait(timeout=remaining()) != 0:
-                raise RuntimeError("Local SDK request failed.")
+            if not reply or len(reply) > _LIMIT:
+                raise HelperFailed("Local SDK request failed.")
+            try:
+                code = proc.wait(timeout=remaining())
+            except subprocess.TimeoutExpired:
+                raise TimeoutError("Local SDK deadline expired.") from None
+            if code != 0:
+                raise HelperFailed("Local SDK request failed.")
         finally:
             if proc.poll() is None:
                 if sent.is_set():
@@ -141,7 +151,10 @@ def _exchange(request, timeout, cancelled=None):
             if worker.ident is not None:
                 worker.join()
     remaining()
-    result = json.loads(reply)
+    try:
+        result = json.loads(reply)
+    except (ValueError, RecursionError):
+        raise HelperFailed("Local SDK request failed.") from None
     remaining()
     return result
 

@@ -13,6 +13,8 @@ export async function initPhysics(s){
   if(physics(s))return physics(s)
   const world=new R.World({x:0,y:-gravity,z:0}),bodies=new Map(),saved=new Map(),before=new Set(),after=new Set()
   world.timestep=dt
+  // Skip the body and collider walk unless this world has soft bodies.
+  const mapNewSoftBodies=world.mapNewSoftBodies;world.mapNewSoftBodies=function(){if(this.softBodies.len())return mapNewSoftBodies.call(this)}
   const state=s.physics??={},poses=state.bodies??={}
   const listen=set=>fn=>{set.add(fn);return ()=>set.delete(fn)}
   function body(id,o={}){

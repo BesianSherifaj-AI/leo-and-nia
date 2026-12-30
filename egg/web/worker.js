@@ -247,8 +247,9 @@ window.boot=async function(key,url){
     m.news=[...(m.news||[]),{text,at:s.time}].slice(-6)
   }})
   const ready=()=>model.ready&&!paused&&!quitting&&!conflict&&socket.readyState===1&&(awake||eyesUnavailable(s)||!model.sees)
-  // The isolated camera runs before provider selection, even with no viewer.
+  // The private camera needs no viewer. It draws only while a model with sight is connected.
   function sampleEyes(n){
+    if(!model?.sees)return undefined
     if(!awake||!scene)return null
     return capture(scene,n,undefined,{view:'moment'})
   }

@@ -135,7 +135,7 @@ export function extendPanels(base,app,actions){
     const draw=()=>{
       const range=gridRange(catalog.length,root.scrollTop,root.clientHeight,104,2,3),id=range.start+'/'+range.end+'/'+catalog.length
       if(id===drawn)return;drawn=id
-      root.replaceChildren(...[range.before?h('div.virtual-space',{style:{height:range.before+'px','grid-column':'1/-1'}}):null,...catalog.slice(range.start,range.end).map(([id,label,pic,sub])=>button([glyph(pic),h('span',null,localeMessage(label),h('small',null,localeMessage(sub)))],()=>id==='materials'||id==='phone'?actions[id]():show(id),'',{value:id,title:localeMessage(sub)})),range.after?h('div.virtual-space',{style:{height:range.after+'px','grid-column':'1/-1'}}):null])
+      root.replaceChildren(...[range.before?h('div.virtual-space',{style:{height:range.before+'px','grid-column':'1/-1'}}):null,...catalog.slice(range.start,range.end).map(([id,label,pic,sub])=>button([glyph(pic),h('span',null,localeMessage(label),h('small',null,localeMessage(sub)))],()=>id==='materials'||id==='phone'?actions[id]():show(id),'',{value:id,title:localeMessage(sub)})),range.after?h('div.virtual-space',{style:{height:range.after+'px','grid-column':'1/-1'}}):null].filter(Boolean))
     }
     root.onscroll=draw;c.bind(draw);return [h('h2',null,localeMessage('All tools')),root]
   }

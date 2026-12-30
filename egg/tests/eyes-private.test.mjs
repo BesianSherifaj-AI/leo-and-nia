@@ -14,19 +14,25 @@ function setup({capture,stitch=async rows=>({image:rows.map(r=>r.image)})}={}){
   const tick=(ms,world=ms/1000)=>{clock=ms;s.time=world;mem.tick(names)}
   return {s,calls,mem,tick,clock:ms=>{clock=ms}}
 }
-for(const [hz,props] of [[2,{}],[5,{walk:1}],[10,{speaking:true}]]){
-  test(hz+' Hz per awake resident, staggered across a 15 ms worker loop',async()=>{
+let baseline
+for(const [label,props] of [['still',{}],['walking',{walk:1}],['speaking',{speaking:true}]]){
+  test(label+' residents share the 465 ms cadence, staggered across a 15 ms worker loop',async()=>{
     const {s,calls,mem,tick}=setup()
     for(const p of Object.values(s.people))Object.assign(p,props)
     for(let ms=0;ms<4000;ms+=15)tick(ms)
+    const counts=names.map(n=>calls.filter(row=>row[1]===n).length)
+    assert.ok(counts.every(count=>Math.abs(count-Math.ceil(4000/465))<=1))
+    assert.ok(Math.abs(counts[0]-counts[1])<=1)
+    if(baseline)assert.deepEqual(counts,baseline)
+    else baseline=counts
     for(const n of names){
       const own=calls.filter(row=>row[1]===n)
-      assert.equal(own.length,hz*4)
       const {image}=await mem.recent(n)
       assert.equal(image.length,4)
-      assert.equal(image.at(-1),jpeg(n+own.at(-1)[0]))
-      assert.ok(image.every(frame=>own.some(([ms])=>ms>1990&&frame===jpeg(n+ms))))
+      assert.deepEqual(image,own.slice(-4).map(([ms])=>jpeg(n+ms)))
     }
+    assert.ok(calls.some(([ms,n])=>n==='Leo'&&ms===0))
+    assert.ok(calls.some(([ms,n])=>n==='Nia'&&ms>0&&ms<300))
     assert.ok(calls.slice(1).every(([ms],i)=>ms-calls[i][0]>=30))
     assert.ok(mem.stats().frames<=40)
     assert.doesNotMatch(JSON.stringify(s),/base64/)
@@ -84,11 +90,11 @@ test('slow readback stamped at start, failed capture discards previous image',as
   mem.keep('Leo',jpeg('old'));tick(2100);tick(2200)
   assert.equal(mem.has('Leo'),false)
 })
-test('mixed rates stay independent, a missed interval never creates a catch-up burst',()=>{
+test('residents stay independent, a missed interval never creates a catch-up burst',()=>{
   const {s,tick,calls}=setup()
   s.people.Leo.action={op:'handover'}
   for(let ms=0;ms<2000;ms+=15)tick(ms)
-  assert.equal(calls.filter(([,n])=>n==='Leo').length,20)
+  assert.equal(calls.filter(([,n])=>n==='Leo').length,5)
   assert.equal(calls.filter(([,n])=>n==='Nia').length,4)
   const before=calls.length
   for(let ms=5000;ms<5080;ms+=15)tick(ms)
