@@ -1,7 +1,7 @@
 import {fitSpeechBubble,placeSpeechBubble} from './speech-frame.js'
 import {furnitureHit} from './item-placement.js'
 import {eyePoint} from './motion/eyes.js'
-import {stepAim,stepCamera,stepReach,stepSolids,useStepCamera} from './step-camera.js'
+import {stepAim,stepBodyVisible,stepCamera,stepObstacleCache,stepReach,useStepCamera} from './step-camera.js'
 import {solidAt} from './grid.js'
 import {copyShot,easeFollow} from './camera.js'
 import {createPhones} from './phoneview.js'
@@ -746,9 +746,9 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     },after);
     debut.set(name,job);
   }
-  const renderedBodies=new WeakSet(),bodyScene={add(root){
+  const stepPeople=new WeakSet(),bodyScene={add(root){
     const name=root.userData.name;
-    scene.add(root);renderedBodies.add(root);
+    stepPeople.add(root);scene.add(root);
     const job=picture.prepare(root);
     dressing.set(name,job);
     job.catch(e=>console.warn('Body preparation:',e.message)).finally(()=>{
@@ -772,6 +772,12 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       if(worn[name]===key)continue;
       if(!validLook(look)){drawingError('Look '+name,Error('invalid appearance'));look=looks[name]||looks.You}
       people[name]?.drop();people[name]=makeAvatar(name,look);worn[name]=key;
+      const avatar=people[name];stepPeople.add(avatar.root);stepPeople.add(avatar.shadow)
+      if(name==='You'&&options.studioBodies){
+        Promise.all([picture.prepare(avatar.head),picture.prepare(avatar.throat)]).then(()=>{
+          avatar.stepHeadReady=true;invalidate()
+        },e=>console.warn('Player head preparation:',e.message))
+      }
       clearTimeout(debut.get(name));debut.delete(name);
       if(real&&options.people)bodies.wear(name,look)
       else if(real)dressLater(name,look);else bodies?.drop(name);
@@ -1176,7 +1182,23 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   const focus=vec(),before=vec(),walkEye=vec(),stepFeet=vec(),stepMotion={};
   const stepTerrain=(x,y,z)=>!!latest&&solidAt(latest,x,y,z)
   const stepInstances=o=>!!o.userData.thingIds||o.count<=28&&o.castShadow&&o.frustumCulled;
-  let stepInside=false,stepActive=false,stepObjects=[];
+  let stepInside=false,stepWalking=false,stepActive=false,stepObjects=[],stepCache,stepPractice,stepStage;
+  const stepExcluded=new WeakSet([decor?.fx,decor?.heavens?.root,buildGrid,...props.map(([,p])=>p.shade)].filter(Boolean))
+  const stepEgg=new Set(egg)
+  function stepObstacles(practice,stage){
+    if(!stepCache)stepCache=stepObstacleCache(scene,o=>!o.isSkinnedMesh&&!o.userData.sky&&o.material!==shadeMat&&o.material!==ringMat&&o.material!==ghostMat&&(!o.isInstancedMesh||stepInstances(o)),
+      o=>stepExcluded.has(o)||stepPeople.has(o)||o===studio&&!stepPractice||stepPractice&&stepEgg.has(o)||o.name==='Terrace stage'&&!stepStage);
+    if(practice!==stepPractice||stage!==stepStage){stepPractice=practice;stepStage=stage;stepCache.invalidate()}
+    for(const [id,{g}] of props){
+      const excluded=!g.visible||heldBy.get(id)==='You';
+      if(excluded!==stepExcluded.has(g)){
+        if(excluded)stepExcluded.add(g);else stepExcluded.delete(g)
+        stepCache.invalidate()
+      }
+      if(!excluded)g.updateWorldMatrix(true,true)
+    }
+    return stepCache.get()
+  }
   const countCrowd=sceneCrowdCounter(options.exactCrowd===true)
   function view(s,chosen,aspect,capture=false,dt=0,aimEye){
     const practice=practiceOnly||!!s.practiceRoom,free=chosen==='Live',top=chosen==='Top',scoped=chosen==='Scope'&&!!s.scope;
@@ -1187,7 +1209,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     const who=chosen==='Walk'?'You':chosen,own=s.people[who]&&!s.people[who].away;
     const stepping=useStepCamera(chosen,capture,thirdPerson&&stepInside,s.people.You);
     let showStepBody=false;
-    if(!capture){stepActive=stepping;if(!stepping){stepMotion.length=undefined;stepObjects=[]}}
+    if(!capture){stepWalking=useStepCamera(chosen,false,stepInside,s.people.You);stepActive=false;if(!stepping)stepMotion.length=undefined}
     const orbit=!top&&!own||free;
     const main=s.people.Leo||Object.values(s.people)[0];
     if(follow&&!capture&&s.people[follow]&&!s.people[follow].away){
@@ -1228,14 +1250,9 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       cam.rotation.set(clamp(pitch+(capture?0:eyePitch),-1.55,1.55),-yaw-(capture?0:eyeYaw),0,'YXZ');
       if(chosen==='Walk'&&!capture)walkEye.copy(cam.position);
       if(stepping){
-        const absent=new Set([practice?null:studio,decor?.fx,decor?.heavens?.root,buildGrid]);
-        for(const {root,shadow} of Object.values(people)){absent.add(root);absent.add(shadow)}
-        if(practice)for(const o of egg)absent.add(o)
-        for(const [id,{g,shade}] of props){absent.add(shade);if(!g.visible||heldBy.get(id)==='You')absent.add(g)}
-        scene.updateMatrixWorld(true);
-        stepObjects=stepSolids(scene,o=>!o.isSkinnedMesh&&(!o.isInstancedMesh||stepInstances(o))&&!o.userData.sky&&o.material!==shadeMat&&o.material!==ringMat&&o.material!==ghostMat,
-          o=>absent.has(o)||renderedBodies.has(o)||o.name==='Terrace stage'&&!s.stage?.active);
+        stepObjects=stepObstacles(practice,!!s.stage?.active);
         showStepBody=stepCamera(cam,walkEye,stepObjects,{feet:stepFeet.set(p.x,p.y,p.z),bodyScale:people.You?.size,motion:stepMotion,dt,solid:stepTerrain})
+        stepActive=showStepBody;
       }
     }
     if(scoped)focus.set(5.6+Math.sin(s.scope.az*RAD)*25,0,-.75-Math.cos(s.scope.az*RAD)*25);else if(free)focus.copy(shot.target);else if(orbit)focus.copy(target);else if(top)focus.set(cam.position.x,0,cam.position.z);else focus.set(s.people[who].x,0,s.people[who].z);
@@ -1267,15 +1284,16 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     }
     if(decor)decor.fx.visible=!practice;
     const entries=Object.entries(people),crowd=countCrowd(cam,entries)
-    for(const [name,{head,root,tag,throat,shadow}] of entries){
+    for(const [name,{head,root,tag,throat,shadow,stepHeadReady}] of entries){
       const p=s.people[name];
       if(!p||p.away||(practice&&name!=='Leo'))continue;
       const forward=(p.x-target.x)*Math.sin(azimuth)+(p.z-target.z)*Math.cos(azimuth);
       const tangent=(p.x-target.x)*Math.cos(azimuth)-(p.z-target.z)*Math.sin(azimuth);
       const blocks=operatorOrbit&&follow!==name&&name==='You'&&forward>1.8&&Math.abs(tangent)<1.2&&elevation<.55&&distance<10.5;
       // Nobody fills the whole picture when they stand right in front of your nose.
-      root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62)&&!(stepping&&name==='You'&&!showStepBody);head.visible=throat.visible=orbit||top||who!==name||capture==='device'||showStepBody;
-      bodies?.view(name,people[name],cam,{head:head.visible,many:crowd});arena.head(name,head.visible&&root.visible);
+      const stepBody=name==='You'&&stepBodyVisible(showStepBody,stepHeadReady===true||bodies?.ready(name));
+      root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62)&&!(stepping&&name==='You'&&!stepBody);head.visible=throat.visible=orbit||top||who!==name||capture==='device'||stepBody;
+      bodies?.view(name,people[name],cam,{head:head.visible,many:crowd,stepBody});arena.head(name,head.visible&&root.visible);
       if(blocks)shadow.visible=false;
       tag.visible=!practice&&!capture&&(top||orbit)&&!blocks&&s.show?.names!==false&&!(free&&(options.tags===false||shot.kind==='Valley'||shot.kind==='Stage'));
       if(chosenName===name&&!capture&&(top||orbit)&&!free){chosenRing.visible=true;chosenRing.position.set(p.x,p.y+.025,p.z)}
@@ -1479,7 +1497,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     }finally{
       eye.near=near
       gl.setRenderTarget(before);
-      const display=stepActive&&latest||s;if(display!==s)sync(display);
+      const display=stepWalking&&latest||s;if(display!==s)sync(display);
       lastCam=view(display,mode,width/height||1);
       invalidate();
     }
@@ -1569,11 +1587,11 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   window.addEventListener('resize',invalidate,{signal:input.signal});
   function aim(e){
     const bounds=canvas.getBoundingClientRect();
-    if(stepActive)stepAim(ray,lastCam);
+    if(stepWalking)stepAim(ray,lastCam);
     else ray.setFromCamera(at2.set((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2),lastCam);
     return bounds;
   }
-  const reachable=hit=>!stepActive||hit&&stepReach(walkEye,hit.point,stepObjects,stepTerrain)?hit:null;
+  const reachable=hit=>!stepActive||hit&&stepReach(walkEye,hit.point,stepObjects,stepTerrain,ray.ray)?hit:null;
   // The block cell or the spot on the ground under the mouse. Cheap enough for every movement.
   function beneath(e){
     if(!lastCam||!decor)return null;
@@ -1599,7 +1617,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     for(const [name,avatar] of Object.entries(people))if(avatar.root.visible&&bodies?.ready(name)){
       avatar.update(latest.people[name],heard?.(name));avatar.root.updateMatrixWorld(true);
     }
-    scene.traverseVisible(m=>{if(stepActive){for(let q=m;q;q=q.parent)if(q===people.You?.root)return}if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&(!m.isInstancedMesh||m.userData.thingIds||stepActive&&stepInstances(m)))&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
+    scene.traverseVisible(m=>{if(stepWalking){for(let q=m;q;q=q.parent)if(q===people.You?.root)return}if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&(!m.isInstancedMesh||m.userData.thingIds||stepActive&&stepInstances(m)))&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
     const first=relief.during(displayedOwner,lastCam,displayedVariant,()=>ray.intersectObjects(candidates,false)[0]);
     const chip=samples?.pick(ray);
     if(chip&&chip.distance<=(first?.distance??Infinity)+.001&&chip.distance<(under?.far??Infinity))return reachable(chip);
@@ -1609,13 +1627,13 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       if(data.thing||data.thingIds)return reachable({kind:'thing',id:data.thing||data.thingIds[first.instanceId],point:first.point,next:under?.next});
       for(const [id,{g}] of Object.entries(objects)){let q=o;while(q&&q!==g)q=q.parent;if(q)return reachable({kind:'item',id,point:first.point,next:under?.next})}
       if(data.board)return reachable({kind:'board',id:data.board,uv:first.uv,point:first.point});
-      if(stepActive&&first.point.y>.12)return reachable({kind:'scenery',point:first.point});
-      if(stepActive&&under&&first.distance<under.far-.02)return null;
-      if(under?.kind==='ground'&&first.point.y>.12){
+      if((stepWalking||under?.kind==='ground')&&first.point.y>.12){
         let fixture=o;while(fixture&&!furnitureRoots.has(fixture))fixture=fixture.parent;
         const normal=first.face?.normal?.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(o.matrixWorld)),support=fixture&&furnitureHit(latest,first.point,normal,furnitureRoots.get(fixture));
-        return {kind:'scenery',point:under.point,next:under.next,...(support?{support}:{})};
+        if(stepWalking&&(stepActive||support||!under))return reachable({kind:'scenery',point:first.point,next:under?.next,...(support?{support}:{})});
+        if(under?.kind==='ground')return {kind:'scenery',point:under.point,next:under.next,...(support?{support}:{})};
       }
+      if(stepActive&&under&&first.distance<under.far-.02)return null;
     }
     if(stepActive)return reachable(under);
     // Seen from far above, an entire person can be smaller than a fingertip.
@@ -1670,6 +1688,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     debut.clear()
     for(const g of holders)g.removeEventListener('childadded',mounted);
     for(const root of yards)root.removeEventListener('childadded',yardAdded)
+    stepCache?.dispose();
     samples?.dispose();
     probe?.dispose();decor?.dispose();stageView.dispose();cabinet?.dispose();
     phones.dispose();relief.dispose();bodies?.dispose();animals?.dispose();
@@ -1677,7 +1696,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     for(const r of resources)r.dispose();
     disposeMaterials();picture.dispose();
   }
-  return {render,capture,captureResult,focusEyes,stepCamera(on){thirdPerson=!!on;invalidate()},ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,frameBody,decor,track,lookAt,goToLandmark,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
+  return {render,capture,captureResult,focusEyes,stepCamera(on){thirdPerson=!!on;invalidate()},get stepThirdPerson(){return stepActive},ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,frameBody,decor,track,lookAt,goToLandmark,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
     prepareEyes:gather,sleep:screen.sleep,syncViewport,get asleep(){return screen.asleep},
     built:()=>arena.ready()&&stageView.ready()&&decor?.built()!==false,
     prepareStage:()=>stageView.prime(picture.prepare),

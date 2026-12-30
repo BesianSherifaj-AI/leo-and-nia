@@ -131,6 +131,7 @@ export function canShow(name,look={}){
   if(!approved(name,look))unsupported.unshift('body '+look.body)
   return {integrated:true,ok:!unsupported.length,unsupported}
 }
+export const bodyDetail=(range,many,stepBody)=>stepBody?'near':many>8||range>8?'far':many>4||range>3.6?'mid':'near'
 export function createBodies(scene,{quality='high',prepare,parallelWear=false,studioHeaders}={}){
   const all=new Map()
   function drop(name){
@@ -281,12 +282,12 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
       o.soft.update(auxiliary,q,info);o.body.update(auxiliary,q,info)
     },
     // After the camera is placed: who is in the picture, how much detail, and never one's own head in front of one's eyes.
-    view(name,avatar,camera,{head,many}){
+    view(name,avatar,camera,{head,many,stepBody}){
       const o=all.get(name);if(!o?.real)return
       o.body.root.visible=avatar.root.visible;o.body.setHead?.(head,camera)
       const range=camera.position.distanceTo(o.body.root.position)
       o.distant=many>8&&range>6.5
-      o.body.setDetail(many>8||range>8?'far':many>4||range>3.6?'mid':'near')
+      o.body.setDetail(bodyDetail(range,many,stepBody))
     },
     hide(name){const o=all.get(name);if(o?.body)o.body.root.visible=false},
     dispose(){for(const n of [...all.keys()])drop(n)}}

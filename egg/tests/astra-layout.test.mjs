@@ -107,7 +107,7 @@ async function loadStudio(){
   }
   const room={live:true,role:'host',connection:1,s:{minds,people:{Leo:{},Nia:{}},sky:{hour:2}},h:{settings:{},minds,chat:[],session:'fixture'},
     send(...args){if(!this.live)return false;sent.push(args);return true},api}
-  const scene={ready:new Promise(noop),hear:noop,select:noop,setQuality:noop,track(n){this.following=n},resetCamera(){this.following=null;this.resets=(this.resets||0)+1},syncViewport:()=>({width:1200,height:800}),picture:{info:()=>({pictures:0}),choose:()=>({ok:true})}}
+  const scene={ready:new Promise(noop),hear:noop,select:noop,setQuality:noop,track(n){this.following=n},resetCamera(){this.following=null;this.resets=(this.resets||0)+1},syncViewport:()=>({width:1200,height:800}),picture:{info:()=>({pictures:0}),choose:()=>({ok:true})},stepThirdPerson:false,stepCamera(on){this.stepRequested=on}}
   let callbacks
   globalThis.guiFixtures={
     'remote.js':{between:noop,connect:(_,c)=>{callbacks=c;return room}},
@@ -143,7 +143,7 @@ async function loadStudio(){
   const group=$('panel').querySelector('h3[data-en-label="This window"]').parentElement
   const repair=group.querySelectorAll('.switch').at(-1).firstElementChild
   const host=data=>{Object.assign(room.h,data);callbacks.change('host',data)}
-  return {root,body,$,app,repair,tab,listeners,room,sent,voice,tick,host}
+  return {root,body,$,app,repair,tab,listeners,room,sent,voice,tick,host,scene}
 }
 beforeEach(async()=>{
   stored=JSON.stringify({crew:true,side:true,toured:true})
@@ -444,7 +444,8 @@ test('Studio gets the fast seat event before the panel refresh and keeps its own
   assert.equal(local.get('egg-step-camera-studio'),'true')
   assert.equal(local.get('egg-step-camera-screen'),'false')
   const second=await loadStudio()
-  assert.equal(second.$('body').querySelectorAll('button').at(-1).textContent,'Third person (N)')
+  assert.equal(second.scene.stepRequested,true)
+  assert.equal(second.$('body').querySelectorAll('button').at(-1).textContent,'First person (N)')
 })
 
 test('narrow Studio keeps Directing open after every camera change and can return to building tools',()=>{
