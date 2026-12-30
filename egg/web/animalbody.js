@@ -1,5 +1,5 @@
 const colors={hen:0xe5cf9c,cock:0xb86a36,dog:0x9a6844,cat:0xc6b6a0,bird:0x426b52,fish:0x7fabb6,
-  beetle:0x537b43,worm:0x8d685d,butterfly:0xd4a651,eye:0x171915}
+  beetle:0x537b43,worm:0x8d685d,butterfly:0xd4a651,eye:0x171915,fishFin:0x97bdc5}
 const size={hen:.42,cock:.45,dog:.58,cat:.4,bird:.28,fish:.31,beetle:.09,worm:.1,butterfly:.12}
 const fillPatches=g=>{
   const p=g.attributes.position,c=new Float32Array(p.count*3)
@@ -27,10 +27,16 @@ export function createAnimalBodies(scene,THREE){
   const bodies=mesh(body,60),heads=mesh(head,60),legs=mesh(legGeo,240),eyes=mesh(eyeGeo,120),tails=mesh(tailGeo,60),beaks=mesh(beakGeo,60)
   const batches=[bodies,heads,legs,eyes,tails,beaks],nearby=[]
   const dummy=new T.Object3D(),color=new T.Color()
-  function put(m,index,a,x,y,z,sx,sy,sz,rot=0,rotX=0){
+  function put(m,index,a,x,y,z,sx,sy,sz,rot=0,rotX=0,pivot=0){
     const yaw=a.yaw||0,c=Math.cos(yaw),s=Math.sin(yaw)
     dummy.position.set(a.x+x*c+z*s,(a.y||0)+y,a.z-x*s+z*c)
-    dummy.rotation.set(rotX,yaw+rot,0);dummy.scale.set(sx,sy,sz);dummy.updateMatrix();m.setMatrixAt(index,dummy.matrix)
+    dummy.rotation.set(rotX,yaw+rot,0,rotX?'YXZ':'XYZ');dummy.scale.set(sx,sy,sz);dummy.updateMatrix()
+    if(pivot){
+      // Keep the cone tip attached as the fan swings around fish up.
+      const v=dummy.matrix.elements
+      v[12]-=v[4]*pivot;v[13]-=v[5]*pivot;v[14]-=v[6]*pivot
+    }
+    m.setMatrixAt(index,dummy.matrix)
   }
   function tint(m,index,kind){m.setColorAt(index,color.setHex(colors[kind]||0xa0a0a0))}
   function update(data,time=0,camera=null,hidden=false){
@@ -49,19 +55,31 @@ export function createAnimalBodies(scene,THREE){
     let e=0,l=0
     for(let i=0;i<nearby.length;i++){
       const a=nearby[i],k=a.kind||'bird',u=size[k]||.3
-      const moving=(a.walk||0)>.01,phase=time*6+(a.phase||i)*1.9,bodyY=k==='fish'?.18:k==='butterfly'?.45:.8*u
-      const sx=u*(k==='fish'?.68:k==='dog'?1.5:1),sy=u*(k==='fish'?.48:.72),sz=u*(k==='fish'?1.75:k==='bird'||k==='hen'||k==='cock'?1.2:1.35)
-      put(bodies,i,a,0,bodyY,0,sx,sy,sz);tint(bodies,i,k)
-      const headZ=k==='fish'?u*.9:u*.63
-      put(heads,i,a,0,bodyY+u*(k==='fish'?.08:.42),headZ,u*(k==='fish'?.39:.43),u*(k==='fish'?.34:.42),u*(k==='fish'?.4:.43),a.headYaw||0);tint(heads,i,k)
-      put(tails,i,a,0,bodyY,u*(k==='fish'?-1.75:-.79),u*(k==='fish'?.56:.27),u*(k==='fish'?.42:.48),u*(k==='fish'?.15:.27),Math.sin(phase*.35)*.16,k==='fish'?Math.PI/2:0);tint(tails,i,k)
-      const beakKind=['hen','cock','bird'].includes(k)
-      put(beaks,i,a,0,bodyY+u*(k==='fish'?.43:.4),k==='fish'?u*.06:beakKind?u*1.02:0,k==='fish'?u*.19:beakKind?u*.22:0,k==='fish'?u*.27:beakKind?u*.3:0,k==='fish'?u*.12:beakKind?u*.25:0);tint(beaks,i,k)
-      for(let side=-1;side<=1;side+=2){
-        const blink=Math.abs((time+(a.phase||i)*.53)%3.9-3.79)<.08?.02:.065
-        put(eyes,e,a,side*u*(k==='fish'?.14:.22),bodyY+u*(k==='fish'?.19:.48),u*(k==='fish'?1.14:.94),blink,blink,blink);tint(eyes,e,'eye');e++
+      const moving=(a.walk||0)>.01,phase=time*6+(a.phase||i)*1.9
+      const blink=Math.abs((time+(a.phase||i)*.53)%3.9-3.79)<.08?.02:.065
+      if(k==='fish'){
+        // The simulation keeps its original height for behavior; only the mesh dives.
+        const bob=Math.max(.13,Math.min(.23,a.y??.18))-.18,bodyY=-.26+.45*bob-(a.y||0)
+        put(bodies,i,a,0,bodyY,0,u*.68,u*.48,u*1.75);tint(bodies,i,k)
+        put(heads,i,a,0,bodyY+u*.06,u*1.61,u*.43,u*.38,u*.5);tint(heads,i,k)
+        put(tails,i,a,0,bodyY,u*-1.66,u*1.24,u*1.76,u*2.7,Math.sin(phase*.35)*.42,Math.PI/2,.18);tint(tails,i,'fishFin')
+        put(beaks,i,a,0,bodyY+u*.5,u*.06,u*.29,u*1.25,u*.80);tint(beaks,i,'fishFin')
+        for(let side=-1;side<=1;side+=2){
+          put(eyes,e,a,side*u*.34,bodyY+u*.27,u*1.83,blink*.5,blink*.5,blink*.5);tint(eyes,e,'eye');e++
+        }
+        continue
       }
-      const count=k==='fish'||k==='butterfly'||k==='worm'?0:k==='dog'||k==='cat'?4:2
+      const bodyY=k==='butterfly'?.45:.8*u
+      const sx=u*(k==='dog'?1.5:1),sy=u*.72,sz=u*(k==='bird'||k==='hen'||k==='cock'?1.2:1.35)
+      put(bodies,i,a,0,bodyY,0,sx,sy,sz);tint(bodies,i,k)
+      put(heads,i,a,0,bodyY+u*.42,u*.63,u*.43,u*.42,u*.43,a.headYaw||0);tint(heads,i,k)
+      put(tails,i,a,0,bodyY,u*-.79,u*.27,u*.48,u*.27,Math.sin(phase*.35)*.16);tint(tails,i,k)
+      const beakKind=['hen','cock','bird'].includes(k)
+      put(beaks,i,a,0,bodyY+u*.4,beakKind?u*1.02:0,beakKind?u*.22:0,beakKind?u*.3:0,beakKind?u*.25:0);tint(beaks,i,k)
+      for(let side=-1;side<=1;side+=2){
+        put(eyes,e,a,side*u*.22,bodyY+u*.48,u*.94,blink,blink,blink);tint(eyes,e,'eye');e++
+      }
+      const count=k==='butterfly'||k==='worm'?0:k==='dog'||k==='cat'?4:2
       for(let j=0;j<count;j++){
         const side=j%2?1:-1,row=j<2?1:-1,step=moving?Math.sin(phase+j*Math.PI)*u*.19:0
         put(legs,l,a,side*u*.37,.25*u+step,row*u*.35,u*.13,u*.3,u*.13);tint(legs,l,k);l++

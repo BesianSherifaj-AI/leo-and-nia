@@ -6,6 +6,16 @@ const {sin,cos}=Math
 const segments=152
 export const shore=a=>pond.r+.131*sin(3*a)+.109*sin(7*a-.3)+.06*sin(13*a+.3)+.047*cos(23*a)+.027*sin(47*a)
 
+export function pondOpening(){
+  const points=[]
+  // Overlap the shallow bank ring so the terrain and basin meet all around the pond.
+  for(let i=0;i<segments;i++){
+    const a=i*tau/segments,d=shore(a)-.09
+    points.push(new T.Vector2(pond.x+d*cos(a),-pond.z-d*sin(a)))
+  }
+  return new T.Path(points)
+}
+
 function reeds(b,x,z,h,cattail){
   const {rand:r}=b
   const leaf=[[.132,.211,.038],[.198,.289,.077],[.237,.264,.051],[.157,.193,.023],[.295,.239,.07]]
@@ -78,16 +88,18 @@ export function pondBank(){
   let last
   for(const [gap,y,colour] of [[.48,-.057,[.19,.159,.072]],[.28,-.016,[.18,.143,.076]],
     [.19,.034,[.146,.106,.053]],[.06,.028,[.082,.054,.026]],[-.08,-.002,[.069,.047,.019]],
-    [-.38,-.008,[.213,.166,.078]],[-.89,-.008,[.124,.133,.054]],[-1.51,-.011,[.082,.091,.041]]]){
+    [-.38,-.54,[.213,.166,.078]],[-.89,-.57,[.124,.133,.054]],[-1.51,-.59,[.082,.091,.041]]]){
     const row=[]
     for(let i=0;i<=segments;i++){
-      const a=i*tau/segments,d=shore(a)+gap
+      const a=i%segments*tau/segments,d=gap===-.38?Math.max(pond.r-.62,shore(a)+gap):shore(a)+gap
       row.push(b.point(d*cos(a),y+(gap>0?.026:.003)*sin(a*29)+.005*cos(a*61),d*sin(a),
         colour,.65+.61*r(),3,0,0,-2))
     }
     if(last)b.bridge(last,row)
     last=row
   }
+  const bed=b.point(0,-.61,0,[.082,.091,.041],1,3,0,0,-2)
+  for(let i=0;i<segments;i++)b.indices.push(last[i],bed,last[i+1])
   // Discontinuous skerries separated by bare mud and sedge.
   for(const center of [.17,.91,1.52,2.44,3.32,3.67,4.81,5.57]){
     for(let i=0;i<7;i++){
@@ -174,14 +186,14 @@ export function createPond(site,make,finish){
   const force={value:1}
   mat.onBeforeCompile=s=>{
     Object.assign(s.uniforms,{waveTime:finish.time,waves:{value:waves},force})
-    s.vertexShader='varying vec3 lake;\n'+s.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\n lake=vec3(position.xz,uv.x);')
-    s.fragmentShader='varying vec3 lake; uniform sampler2D waves; uniform float waveTime,force;\n'+s.fragmentShader
+    s.vertexShader='varying vec4 lake;\n'+s.vertexShader.replace('#include <begin_vertex>',
+      `#include <begin_vertex>\n lake=vec4(position.xz,uv.x,step(distance(modelMatrix[3].xz,vec2(${pond.x.toFixed(3)},${pond.z.toFixed(3)})),.1));`)
+    s.fragmentShader='varying vec4 lake; uniform sampler2D waves; uniform float waveTime,force;\n'+s.fragmentShader
       .replace('#include <map_fragment>',`
         vec2 p=lake.xy;
         float deep=smoothstep(.03,1.51,lake.z);
         diffuseColor.rgb=mix(vec3(.066,.125,.053),vec3(.014,.047,.028),deep);
-        diffuseColor.a=mix(.116,.974,smoothstep(.01,1.22,lake.z));
+        diffuseColor.a=mix(.116,mix(.974,.66,lake.w),smoothstep(.01,1.22,lake.z));
       `)
       .replace('#include <normal_fragment_maps>',`
         vec2 advection=vec2(-.022,.008)*waveTime;
