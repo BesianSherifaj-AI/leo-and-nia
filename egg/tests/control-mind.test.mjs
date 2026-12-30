@@ -1680,3 +1680,19 @@ test('Director opens Graphics from Settings and sends picture choices through th
   assert.deepEqual(p.wire.findLast(w=>w.message.type==='picture')?.message.data,{key:'detail',value:3})
   tab(p,'settings')
 })
+
+test('Mind distinguishes old thoughts and private model status',async()=>{
+  const p=await openDirector()
+  resident(p,'Leo','Mind')
+  Object.assign(p.room.h.minds.Leo,{thought:'An old thought',thoughtAt:Date.now()-3000,modelState:'waiting'})
+  p.callbacks.change('host',{minds:p.room.h.minds})
+  await p.tick()
+  const inner=p.$('panel').querySelectorAll('.group').find(g=>says(g.querySelector('h3'),'Inner life'))
+  assert.match(inner.textContent,/updated \d+ seconds ago/)
+  assert.match(inner.textContent,/waiting for a turn/i)
+  p.room.h.minds.Leo.modelState='thinking'
+  p.callbacks.change('host',{minds:p.room.h.minds})
+  await p.tick()
+  assert.match(inner.textContent,/thinking now/i)
+  assert.ok(!JSON.stringify(p.wire).includes('An old thought'))
+})

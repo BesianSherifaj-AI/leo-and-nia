@@ -117,6 +117,7 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
       job.paid=paid.cost
       if(cancelled(job))throw Error(job.reason||'Longer thought cancelled.')
       if(now()>=deadline)throw Error('Longer thought reached its '+job.seconds+' second limit.')
+      job.generating=true;changed()
       const raw=await bounded(send(name,job.request,image,Math.max(0,deadline-now())),job,deadline+3000)
       if(cancelled(job))throw Error(job.reason||'Longer thought cancelled.')
       const answer=sentence(raw)
@@ -152,5 +153,5 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
     if(job){job.stopped=true;job.reason=reason;if(job.paid){refund(s,name,job.paid);job.paid=0}job.cancel?.(reason);clearTimer(job)}
     changed()
   }
-  return {submit,cancel,cancelAll:reason=>{for(const name of new Set([...active.keys(),...queues.keys()]))cancel(name,reason)},active:name=>active.has(name),queued:name=>queues.get(name)?.length||0}
+  return {submit,cancel,cancelAll:reason=>{for(const name of new Set([...active.keys(),...queues.keys()]))cancel(name,reason)},active:name=>active.has(name),queued:name=>queues.get(name)?.length||0,state:name=>active.get(name)?.generating?'thinking':active.has(name)||queues.get(name)?.length?'waiting':'idle'}
 }

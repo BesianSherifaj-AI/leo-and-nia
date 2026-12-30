@@ -21,7 +21,7 @@ export const help={
   model:'Use the mouse and the buttons, or write code for your own 3D objects.',
   printer:'Live print queue. Send designs using the build tools.',
   paint:'Draw with the pointer. Use the palette and brush controls.',
-  music:'Use the score and playback controls.',
+  music:'Type play or stop here, or use Play and Stop inside the Music screen. Pause is not available.',
   workshop:'Use the workshop sheet to edit mechanical designs.',
   blocks:'Browse the block library and building plans.',
   messages:'send Name message · open again to refresh the inbox',

@@ -641,7 +641,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       m.longThoughts=[...(m.longThoughts||[]),item].slice(-6)
       const text='Your longer thought about "'+item.question+'": '+item.answer
       queueThought(n,text)
-      if(s.settings.thoughts){m.thought=text;live(s,n,text,1500)}
+      if(s.settings.thoughts){m.thought=text;m.thoughtAt=Date.now();live(s,n,text,1500)}
     },
     failed:(n,request,error)=>queueThought(n,'Your longer thought'+(request.question?' about "'+request.question+'"':'')+' could not finish: '+error),changed})
   const thoughtRecall=n=>{
@@ -1390,7 +1390,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // What goes on inside stays with them. The words are theirs.
   function inner(n,r){
     const m=s.minds[n]
-    if(typeof r.thought==='string'&&r.thought!==m.thought){m.thought=r.thought;if(r.thought)live(s,n,'You thought: '+r.thought)}
+    if(typeof r.thought==='string'&&r.thought!==m.thought){m.thought=r.thought;m.thoughtAt=Date.now();if(r.thought)live(s,n,'You thought: '+r.thought)}
     if(typeof r.feeling==='string'&&r.feeling!==m.feeling){m.feeling=r.feeling;delete m.hostFeeling;if(r.feeling)live(s,n,'You felt '+r.feeling+'.')}
     if(r.goal!==undefined&&r.goal!==m.goal){if(r.goal)live(s,n,(m.goal?'Your new goal: ':'You set yourself a goal: ')+r.goal);m.goal=r.goal}
   }
@@ -2891,6 +2891,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function clearEyes(n){if(sampleEyes)memory.clear(n)}
   return {step,reset:resetLife,modelLost,pause,hasOrders:()=>!!s.timedOrders?.length||crew().some(n=>s.minds[n].orders.some(q=>q.must)||s.minds[n].pending.some(hostOrder)),clearEyes,request,drop,approve(id){const r=s.requests.find(q=>q.id===id);if(r)r.status='waiting';changed()},vote,openPoll,thank,cancel,direct,tell,facts,
     thinking:n=>thinking[n]&&!thinking[n].queued?thinking[n].key||(s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null):s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null,
+    modelState:n=>thinking[n]&&!thinking[n].queued||deepThoughts.state(n)==='thinking'?'thinking':thinking[n]||deepThoughts.state(n)==='waiting'?'waiting':'idle',
     orderList(n){return (s.minds[n]?.orders||[]).filter(q=>q.must).map(q=>({id:q.id,given:q.given,text:q.text,from:'You',must:true,secret:q.secret,status:'waiting',state:thinking[n]?.item===q.id&&!thinking[n]?.queued?'thinking':'waiting',at:q.at,...((q.state==='waiting'||parked(n,q))&&q.why?{result:q.why}:{})}))},
     label(n){const a=s.minds[n].doing;return thinking[n]?.key==='hear'?'Listening to you':a?a.kind==='task'?(a.secret?'Busy for you':a.idea||'Busy'):catalog[a.kind].label:thinking[n]?.key==='choose'?'Deciding what to do':s.people[n].action&&!['idle','rest'].includes(s.people[n].action.op)?({go:'On the way',follow:'Following',circle:'Walking in circles',ride:'Riding',greet:'Greeting',kick:'Kicking the ball',body:'Moving',face:'Looking'})[s.people[n].action.op]||'Busy':'Free'},
     // Without a model an order that was understood goes straight to the body.
