@@ -165,3 +165,28 @@ test('an eye capture stays at destination size and keeps the low shadow tier',as
     await plain.ready
   }finally{globalThis.fetch=oldFetch;console.warn=oldWarn;console.error=oldError;globalThis.document=oldDocument;globalThis.window=oldWindow}
 })
+
+test('the final pass links for the screen and capture before drawing at detail x1',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>{throw Error('no fetch in test')})
+  t.mock.method(console,'warn',()=>{})
+  const {canvas}=card(),oldDocument=globalThis.document,oldWindow=globalThis.window,oldSelf=globalThis.self
+  globalThis.document={createElement:()=>canvas,createElementNS:()=>canvas}
+  globalThis.self=globalThis.window={cancelAnimationFrame(){},requestAnimationFrame(){return 1}}
+  const picture=createPicture({canvas,auto:false})
+  try{
+    const scene=new T.Scene(),camera=new T.PerspectiveCamera(),{gl,light,post}=picture
+    light.prepare(scene,camera,0,tiers.low,()=>{})
+    const targets=[],compile=gl.compile,final=post.passes.at(-1).mesh
+    gl.compile=function(group,cam,world){
+      if(group.children.includes(final)){
+        assert.equal(world.children.length,0,'the final pass uses the empty scene')
+        assert.equal(world.fog,null)
+        targets.push(this.getRenderTarget()?'capture':'screen')
+      }
+      return compile.call(this,group,cam,world)
+    }
+    await picture.ready
+    await picture.focus(scene,camera)
+    assert.deepEqual(targets.sort(),['capture','screen'])
+  }finally{picture.dispose();globalThis.document=oldDocument;globalThis.window=oldWindow;globalThis.self=oldSelf}
+})

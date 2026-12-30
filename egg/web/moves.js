@@ -3,6 +3,7 @@
 import {chestPoint,chestOffset} from './hands.js'
 import {feelText} from './touch.js'
 import {feelIt} from './senses.js'
+import {msg} from './lang.js'
 
 import {maxSpeed as speed} from './limits.js'
 import {jointLimits,driveAngle} from './joints.js'
@@ -341,7 +342,9 @@ function start(s,n,p,a,dt){
       state.tracks[k]=[{t:0,value:initial,soft:1}]
     }
     const target=hand?value:clamp(value,...limits[k])
-    if(!hand&&target!==value)issue(state,k+' limited to '+target,t)
+    if(!hand&&target!==value)issue(state,has(jointLimits,k)?
+      String(msg('{joint} requested {requested}, limited to {target} at the joint limit',{joint:k,requested:value,target})):
+      k+' limited to '+target,t)
     const track=state.tracks[k],frame={t,value:target,soft:values.soft??.8}
     if(t===0){
       const from=track[0].value

@@ -84,7 +84,9 @@ export function residentInspector(app,root,base){
           pixels:nonBlack===null?msg('unavailable'):msg('{count} non-black pixels',{count:nonBlack})
         }))).join(' / ')
       }))).join('\n')
-      const resultText=wide.failure==='retry'?msg('Wide view read failed after one retry. Centre detail is available.'):
+      const resultText=wide.failure==='blank'&&centre.failure==='blank'?msg('The eye picture could not be drawn. Take a fresh look.'):
+        centre.failure==='blank'?msg('Centre detail could not be drawn. Wide view is available.'):
+        wide.failure==='retry'?msg('Wide view capture failed after one retry. Centre detail is available.'):
         wide.failure&&centre.failure?msg('Wide view and centre detail both failed to read.'):
         wide.failure?msg('Wide view read failed. Centre detail is available.'):
         centre.failure?msg('Centre detail read failed. Wide view is available.'):msg('Refresh for a new view.')
@@ -155,7 +157,7 @@ export function residentInspector(app,root,base){
     extra.replaceChildren();if(tabs.parentElement)tabs.parentElement.scrollTop=0
     if(k==='Now'||k==='Focus'){
       refreshExtra=()=>text(focus,focusOf(person(),mind()))
-      extra.append(group(msg('Looking at'),focus,k==='Focus'?[sheet,status,row(refresh,detail),button(msg('Follow their live view'),()=>app.look(n))]:button(msg('Wide view and detail'),()=>pick('Focus'))))
+      extra.append(group(msg('Looking at'),focus,k==='Focus'?[note(msg('The resident\'s model receives the same view with the simpler body.')),sheet,status,row(refresh,detail),button(msg('Follow their live view'),()=>app.look(n))]:button(msg('Wide view and detail'),()=>pick('Focus'))))
       if(k==='Focus')capture()
     }
     if(k==='Body'||k==='Face'){

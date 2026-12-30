@@ -39,7 +39,9 @@ export function eyeSheet(camera,request,draw){
       const title=around?['Ahead','Right','Behind','Left'][i]:i?'Centre detail':'Wide view'
       const paste=tile=>{
         const pixels=tile?.failure?tile.pixels:tile
-        const label=tile?.failure?String(i?msg('Centre detail: read failed'):msg('Wide view: read failed')):title
+        const label=tile?.failure==='blank'?String(i?msg('Centre detail could not be drawn'):msg('Wide view could not be drawn')):
+          tile?.failure==='retry'?String(msg('Wide view: capture failed')):
+          tile?.failure?String(i?msg('Centre detail: read failed'):msg('Wide view: read failed')):title
         if(!scope)ctx.fillText(source?source+'  /  '+label:label,x+10,y-6)
         if(!pixels)return
         if(!pixels?.byteLength){ctx.drawImage(pixels,x,y);return}
@@ -79,9 +81,9 @@ export function eyeSheet(camera,request,draw){
   }
 }
 
-// Queue the draws before returning to the simulation. Keep the original wide
-// render until its centre read can confirm whether the wide read needs retrying.
-export async function captureField(gl,scene,picture,camera,request,frame,{worker=false}={}){
+// Queue the draws before returning to the simulation. Keep the wide target
+// and camera so a blank wide tile can be drawn and read once more.
+export async function captureField(gl,scene,picture,camera,request,frame,{worker=false,redraw}={}){
   const {width,height}=frame,tiles=[],pending=[]
   const wide=!worker&&request.view!=='around'&&request.view!=='telescope'?frame.clone():null
   const read=(target,tile)=>{
@@ -92,6 +94,7 @@ export async function captureField(gl,scene,picture,camera,request,frame,{worker
   try{
     let image=await eyeSheet(camera,{...request,width,height},(cam,i)=>{
       const target=i===0&&wide?wide:frame
+      const wideCamera=i===0&&wide?cam.clone():null
       picture.render(scene,cam,i?0:1/60,target)
       if(worker)return readTarget(gl,target,new Uint8Array(width*height*4))
       const tile={reads:[]}
@@ -99,15 +102,23 @@ export async function captureField(gl,scene,picture,camera,request,frame,{worker
       const failed=(failure,pixels)=>({failure:tile.failure=failure,pixels})
       const pixels=pending[i]=wide?read(target,tile).catch(()=>null):read(target,tile)
       if(!wide)return pixels
-      if(i)return pixels.then(first=>first??failed('read'))
+      if(i)return pixels.then(async first=>{
+        if(!first)return failed('read')
+        if(tile.reads[0].nonBlack!==0)return first
+        await pending[0]
+        return tiles[0].reads[0].nonBlack===0?failed('blank',first):first
+      })
       return pixels.then(async first=>{
         if(!first)return failed('read')
         if(tile.reads[0].nonBlack!==0)return first
-        await pending[1]
-        if(!(tiles[1]?.reads[0]?.nonBlack>0))return first
-        const retry=await read(wide,tile).catch(()=>null)
-        if(tile.reads[1].nonBlack>0)return retry
-        return failed('retry',retry??first)
+        if(!await pending[1])return first
+        const failure=tiles[1].reads[0].nonBlack===0?'blank':'retry'
+        try{
+          if(redraw)redraw(wideCamera,wide)
+          else picture.render(scene,wideCamera,0,wide)
+          const retry=await read(wide,tile)
+          return tile.reads[1].nonBlack>0?retry:failed(failure,retry)
+        }catch{return failed(failure,first)}
       })
     })
     if(request.frameInfo)image=await frameImage(image,request.frameInfo,request.frameSize)

@@ -1,22 +1,16 @@
 import {roomSolids,roomTops,surfaces} from './places.js'
 import {B,cell,index,isSolid} from './grid.js'
 import {itemWidth,itemDepth,itemHeight} from './item-spec.js'
+import jointChannels from './joint-channels.js'
 
 // Angles in degrees. These are working envelopes for the rig. Range references:
 // https://archive.cdc.gov/www_cdc_gov/ncbddd/jointrom/index_1704899060.html
 // https://pubmed.ncbi.nlm.nih.gov/19995681/ (scapular upward rotation).
 // Velocity and acceleration are animation budgets, not clinical thresholds.
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),unit=x=>clamp(x,0,1)
-const channels={
-  headYaw:[-75,75,235,1700],headPitch:[-50,50,200,1450],
-  eyeYaw:[-28,28,500,9000],eyePitch:[-25,25,460,9000],
-  torsoYaw:[-35,35,205,3400],torsoPitch:[-45,25,160,1100]
-}
+const channels={...jointChannels.center}
 for(const side of ['left','right'])for(const [part,spec] of Object.entries({
-  Shoulder:[-50,170,245,1550],ShoulderOut:[0,155,245,1550],Elbow:[0,145,300,2150],
-  Wrist:[-70,70,290,2300],Hip:[-38,110,245,1600],Knee:[0,145,310,2300],Ankle:[-35,35,245,1800],
-  Thumb:[0,50,420,4000],
-  ...Object.fromEntries(['Hand','Index','Middle','Ring','Pinky'].map(k=>[k,[0,90,420,4000]]))
+  ...jointChannels.side,...Object.fromEntries(jointChannels.curl.keys.map(k=>[k,jointChannels.curl.range]))
 }))channels[side+part]=spec
 export const jointLimits=Object.fromEntries(Object.entries(channels).map(([k,r])=>[k,r.slice(0,2)]))
 export function jointCurl(j,side,digit){

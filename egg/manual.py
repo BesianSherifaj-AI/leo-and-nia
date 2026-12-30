@@ -1,4 +1,7 @@
 """What a resident can know about each kind of work. Models with little room get the short versions in act.py and hands.py."""
+import json
+from pathlib import Path
+
 import ability_model
 
 DRAW = """You stand at a whiteboard with a pen. There is no template and nobody corrects you: this is your own drawing, in your own style. You move your hand a few strokes at a time and look at the board after each turn.
@@ -14,9 +17,25 @@ A placement has: part (what it is), color, from [x,y,z] and to [x,y,z]. It fills
 A block needs support: it stands on the ground or touches a block that is already there. A block cannot go where one already is, and you cannot take blocks away, so leave the gap for a door when you build the wall around it.
 Build something with a clear shape from the front, at least 5 high. Start low, then go up, then add details in other colours."""
 
+# The engine imports this same data as an ES module. Its export is a JSON literal.
+_joint_source = (Path(__file__).parent / "web" / "joint-channels.js").read_text(encoding="utf-8")
+_joint_channels = json.loads(_joint_source.removeprefix("export default "))
+
+
+def _joint_ranges(channels):
+    return ", ".join(f"{name} {spec[0]}..{spec[1]}" for name, spec in channels.items())
+
+
+_curl = _joint_channels["curl"]
+_dance_ranges = (
+    f"Angles are degrees. {_joint_ranges(_joint_channels['center'])}. "
+    f"Prefix these with left or right as in leftKnee. {_joint_ranges(_joint_channels['side'])}. "
+    f"Hand and finger curl controls: {_joint_ranges(dict.fromkeys(_curl['keys'], _curl['range']))}."
+)
+
 DANCE = """You choose whether to dance, rest, think or stop. To act, first use see for one short, true observation from your body or the previous trial. Do not invent a cause, time or result. Write one item in moves and then choose keep going to hear how it went, or finished to end after it. You can finish or give up without a move. The record describes one latest trial. Keys are intentions, actual gives the measured values and limits says exactly which joints fell short and why. A move name proves no motion. Never claim contact, a clap, a landing, a joint limit or a saved move without evidence. Your words are heard before this command takes effect.
 To try something new give it a name and 1 to 8 keys. Each key has t in increasing seconds and a nonempty values object. Only supply what changes. A key can look like {"t":0.6,"values":{"leftElbow":34,"soft":0.8}}. Use soft 0 for even speed through 1 for a smooth arrival. Your body needs time to reach each point.
-Angles are degrees. headYaw -75..75, headPitch -50..50, eyeYaw -28..28, eyePitch -25..25, torsoYaw -48..48, torsoPitch -45..25. Prefix these with left or right as in leftKnee. Shoulder -60..175, ShoulderOut 0..155, Elbow 0..145, Wrist -80..80, Hand or Thumb/Index/Middle/Ring/Pinky 0..90, Hip -38..110, Knee 0..135, Ankle -35..35. Leave a leg to support your weight.
+""" + _dance_ranges + """ Leave a leg to support your weight.
 For arm angles write each joint by its full name, such as leftElbow and rightElbow. Arrays hold positions only, never joint angles. right and left are palm goals [right,up,forward] in metres from your chest. Choose a palm or its arm angles. In a review diagram the dots show where your palms went, rings show the targets, orange is right and blue is left. The view is from the front. Read actual for depth. step and side are total metres forward and right from the start, turn total degrees right. crouch is 0..0.8 metres. jump 1 asks for takeoff. weight -1 left to 1 right, lean -0.58..0.78 radians forward, relax 0..1.
 For a command use cmd. edit with changes (keys at the same or new times) revises your latest try. review reads it. keep with name and replace true or false saves the latest try. play with name performs a saved move. routine with name, routine (a list of saved names) and bpm counts times in beats. sync with name uses the playing beat. teach with name and to offers a copy. learn with by, name and as accepts a lesson under your own name. posture with weight, lean and relax changes how you rest. reset posture restores your own stance. getup is your choice after falling."""
 

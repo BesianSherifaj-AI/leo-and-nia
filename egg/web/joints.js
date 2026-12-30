@@ -18,7 +18,7 @@ export const adultJoints=Object.freeze({
   fingerMcp:joint([-25,90],[0,0],[-25,25],1600,64000),
   fingerPip:joint([0,110],[0,0],[0,0],1600,64000),
   fingerDip:joint([0,45],[0,0],[0,0],1600,64000),
-  thumbCmc:joint(controls.leftThumb,[-30,60],[-15,55],1600,64000),
+  thumbCmc:joint([0,50],[-30,60],[-15,55],1600,64000),
   // The marker contact solver needs more MCP flexion than the thumb control.
   thumbMcp:joint([-10,60],[0,0],[-10,10],1600,64000),
   thumbIp:joint([-15,80],[0,0],[0,0],1600,64000),

@@ -108,7 +108,7 @@ for(const paused of [false,true])test('Studio drives all ten detailed fingers '+
 test('controls and segment ranges use the reviewed joint limits',()=>{
   assert.deepEqual(controls.torsoYaw,[-35,35])
   for(const side of ['left','right']){
-    for(const [part,range] of Object.entries({Shoulder:[-50,170],Wrist:[-70,70],Knee:[0,145],Thumb:[0,50]})){
+    for(const [part,range] of Object.entries({Shoulder:[-50,170],Wrist:[-70,70],Knee:[0,145],Thumb:[0,90]})){
       assert.deepEqual(controls[side+part],range,side+part)
       assert.deepEqual(jointLimits[side+part],range,side+part)
     }

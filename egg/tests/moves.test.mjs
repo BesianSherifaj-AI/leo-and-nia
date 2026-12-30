@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {createWorld,enqueue,halt,upgrade,tick,reset,createStage,reviewMove,readMove,
   moveInfo,context,applyImpulse,snapPose,jointLimits} from '../web/engine.js'
 import {chestPoint,chestOffset} from '../web/hands.js'
-import {keep,teach,learn} from '../web/moves.js'
+import {keep,teach,learn,moveTurn} from '../web/moves.js'
 import {senses} from '../web/senses.js'
 
 const key=(t,values)=>({t,values})
@@ -86,6 +86,15 @@ test('limit, speed and support feedback refer to the key that missed',()=>{
   assert.ok(limits.some(i=>i.t===.8&&/support/.test(i.what)))
   assert.ok(['leftHip','rightHip'].some(k=>samples[1].actual[k]===null))
   assert.equal(s.moves.length,0)
+})
+test('a joint command outside its range reports the cut even when the body reaches the limited target',()=>{
+  const s=createWorld()
+  play(s,{keys:[key(1.5,{torsoYaw:48}),key(2.5,{torsoYaw:35})]})
+  const {limits,samples}=reviewMove(s,'Leo').report
+  assert.equal(samples[0].actual.torsoYaw,35)
+  assert.ok(limits.some(i=>i.t===1.5&&/torsoYaw.*48.*35.*joint limit/.test(i.what)))
+  assert.ok(!limits.some(i=>i.t===2.5&&i.what.includes('torsoYaw')))
+  assert.match(moveTurn(s,'Leo',false).result,/torsoYaw.*48.*35.*joint limit/)
 })
 test('private revision can retime, add and remove keys and explicitly replace a saved copy',()=>{
   const s=createWorld()

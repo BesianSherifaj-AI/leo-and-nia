@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {musicCommand} from '../web/band.js'
 import {withDesk} from '../web/deskstations.js'
-import {readFileSync} from 'node:fs'
+import {bodyPlan,bodiesDressed} from '../web/scene.js'
 const jpeg=k=>'data:image/jpeg;base64,'+Buffer.from(k).toString('base64')
 const decode=data=>Buffer.from(data.split(',')[1],'base64').toString()
 const flush=async()=>{for(let i=0;i<60;i++)await Promise.resolve()}
@@ -13,9 +13,18 @@ const status=(generation,provider)=>({isolated:true,generation,provider,model:'s
   ready:provider!=='manual',sees:provider!=='manual',remoteOnly:provider!=='local'})
 let boot=0
 test('worker scene uses the standard body factory and drawable-body readiness',()=>{
-  const scene=readFileSync(new URL('../web/scene.js',import.meta.url),'utf8')
-  assert.doesNotMatch(scene,/createBodies\(bodyScene,[^\n]*studioHeaders/)
-  assert.match(scene,/dressed:s=>[^\n]*bodies\.ready\(n\)\)/)
+  const assetHeaders={Authorization:'fixture'},people=()=>assert.fail('owner body factory reached the worker')
+  const owner={people,studioBodies:true,assetHeaders}
+  assert.deepEqual(bodyPlan({eyes:true,assetHeaders}),{factory:null,headers:null,quality:'low'})
+  assert.deepEqual(bodyPlan({...owner,eyes:true}),{factory:null,headers:null,quality:'low'})
+  assert.deepEqual(bodyPlan(owner),{factory:people,headers:assetHeaders,quality:'high'})
+  const residents={Leo:{},Nia:{}},s={settings:{bodies:'real'},people:residents}
+  const ready=new Set(['Leo','Nia']),bodies={ready:(name,complete)=>!complete&&ready.has(name)}
+  assert.ok(bodiesDressed(s,residents,bodies),'drawable bodies suffice while detailed work is pending')
+  ready.delete('Nia')
+  assert.equal(bodiesDressed(s,residents,bodies),false)
+  s.people.Nia.away=true
+  assert.equal(bodiesDressed(s,residents,bodies),true)
 })
 async function fixture(t,initial,run){
   const kernel=new URL('../web/worker.js?fixture='+(++boot),import.meta.url).href
