@@ -599,6 +599,7 @@
   "Choose a move": "اختر حركة",
   "Choose a saved block in the library first.": "اختر كتلة محفوظة من المكتبة أولًا.",
   "Choose a text file": "اختر ملفًا نصيًا",
+  "No file chosen": "لم يتم اختيار ملف",
   "Choose a text, Python, Markdown, CSV, TSV or JSON file up to 32,000 characters.": "اختر ملف نص أو Python أو Markdown أو CSV أو TSV أو JSON حتى 32,000 حرف.",
   "Choose one, then click where it should appear.": "اختر واحدة ثم انقر حيث تريد ظهورها.",
   "Choose somebody on the left or in the world to control everything about them.": "اختر شخصًا على اليسار أو في العالم للتحكم بكل ما يخصه.",

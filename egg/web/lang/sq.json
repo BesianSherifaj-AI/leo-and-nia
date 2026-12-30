@@ -599,6 +599,7 @@
   "Choose a move": "Zgjidhni një lëvizje",
   "Choose a saved block in the library first.": "Zgjidhni fillimisht një bllok të ruajtur në bibliotekë.",
   "Choose a text file": "Zgjidhni një skedar teksti",
+  "No file chosen": "Nuk është zgjedhur asnjë skedar",
   "Choose a text, Python, Markdown, CSV, TSV or JSON file up to 32,000 characters.": "Zgjidhni një skedar teksti, Python, Markdown, CSV, TSV ose JSON deri në 32 000 shenja.",
   "Choose one, then click where it should appear.": "Zgjidheni një, pastaj klikoni ku duhet të shfaqet.",
   "Choose somebody on the left or in the world to control everything about them.": "Zgjidhni dikë në të majtë ose në botë për të përdorur komandat e tij.",

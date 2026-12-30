@@ -599,6 +599,7 @@
   "Choose a move": "Выберите движение",
   "Choose a saved block in the library first.": "Сначала выберите сохранённый блок в библиотеке.",
   "Choose a text file": "Выберите текстовый файл",
+  "No file chosen": "Файл не выбран",
   "Choose a text, Python, Markdown, CSV, TSV or JSON file up to 32,000 characters.": "Выберите текстовый файл, Python, Markdown, CSV, TSV или JSON объёмом до 32 000 символов.",
   "Choose one, then click where it should appear.": "Выберите элемент, затем нажмите место, где он должен появиться.",
   "Choose somebody on the left or in the world to control everything about them.": "Выберите человека слева или в мире, чтобы управлять всеми его действиями.",

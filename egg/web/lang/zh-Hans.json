@@ -599,6 +599,7 @@
   "Choose a move": "选择一个动作",
   "Choose a saved block in the library first.": "请先在库中选择已保存的方块。",
   "Choose a text file": "选择文本文件",
+  "No file chosen": "未选择文件",
   "Choose a text, Python, Markdown, CSV, TSV or JSON file up to 32,000 characters.": "选择文本、Python、Markdown、CSV、TSV或JSON文件，最多32,000个字符。",
   "Choose one, then click where it should appear.": "选择一个，然后点击要放置的位置。",
   "Choose somebody on the left or in the world to control everything about them.": "在左侧或世界中选择某人，以控制他们的一切。",

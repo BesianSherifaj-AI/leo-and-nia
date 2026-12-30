@@ -599,6 +599,7 @@
   "Choose a move": "Choisissez un mouvement",
   "Choose a saved block in the library first.": "Choisissez d’abord un bloc enregistré dans la bibliothèque.",
   "Choose a text file": "Choisissez un fichier texte",
+  "No file chosen": "Aucun fichier sélectionné",
   "Choose a text, Python, Markdown, CSV, TSV or JSON file up to 32,000 characters.": "Choisissez un fichier texte, Python, Markdown, CSV, TSV ou JSON de 32 000 caractères maximum.",
   "Choose one, then click where it should appear.": "Choisissez-en un, puis cliquez où il doit apparaître.",
   "Choose somebody on the left or in the world to control everything about them.": "Choisissez quelqu’un à gauche ou dans le monde pour tout contrôler à son sujet.",
