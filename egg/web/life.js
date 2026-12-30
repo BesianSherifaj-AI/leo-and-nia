@@ -10,7 +10,8 @@ import {createQuick} from './quickturn.js'
 // engine. The scripted demo with its built-in library runs only when the host picks
 // it or when there is no model on this PC, and it is labelled.
 import {enqueue,halt,setWalkHold,say as post} from './engine.js'
-import {catalog,boardFor,possible,begin,finishDoing,next,pauseProgress,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar,noteSteps,drawSurfaceText,sleeping} from './agenda.js'
+import {catalog,boardFor,possible,begin,finishDoing,next,pauseProgress,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar,noteSteps,drawSurfaceText,sleeping,drawingIntent,drawingStatus} from './agenda.js'
+import {freeDrawingRoom,fitDrawingOps,resumedDrawing} from './board.js'
 import {settle as settleJob,compile,scene,surroundings,doingText,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,whereText,label as itemName,candidates} from './agent.js'
 import {attention,applyAttention,interrupts} from './attention.js'
 import {createEvents} from './thoughtEvents.js'
@@ -1544,9 +1545,17 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         }
         return
       }
+      if(a.keepSheet&&a.place&&a.place!=='board'){
+        r.then='keep going';a.log.push('Use named drawing paths to add marks on the '+a.place+'.');return
+      }
+      const page=a.board==='garden'?s.boards.garden:s
+      const pic=a.keepSheet&&resumedDrawing(s,a,page)
+      const base=pic?pic.lines.slice(0,a.keptBase||0):page.sheetRun===a.sheetRun?page.lines.slice(0,page.sheetBase):page.lines
+      const room=a.keepSheet?freeDrawingRoom(base,'board',a.side,a.below):null
+      if(a.keepSheet&&!room){r.then='keep going';a.log.push('There is no free drawing room '+(a.below?'below':'beside')+' the existing marks.');return}
       const fresh=[]
       for(const t of r.strokes){const text=strokeText(t);if(!a.log.includes(text)){a.log.push(text);fresh.push(...strokeOps(t,a.side).map(o=>({...o,board:a.board||'wall'})))}}
-      a.ops=[...(a.ops||[]),...fresh].slice(0,160);if(r.title)a.name=r.title
+      a.ops=[...(a.ops||[]),...(room?fitDrawingOps(fresh,room,a.side):fresh)].slice(0,160);if(r.title)a.name=r.title
       if(!fresh.length&&r.strokes.length)a.log.push('- No new strokes were drawn.')
     }],
     blocks:(n,a)=>{
@@ -2251,7 +2260,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   function invite(n,mate,kind,idea){
     const text=catalog[kind].label.toLowerCase()+(idea?' “'+idea+'”':'')+' together with '+n
-    const goal=goalFor(kind,idea,{data:{with:n,...(kind==='draw'?{side:'right'}:{}),...(kind==='site'?{guest:true}:{})}})
+    const a=s.minds[n].doing,ink=kind==='draw'&&drawingIntent(s,n,a)
+    const goal=goalFor(kind,idea,{data:{with:n,...(ink?{side:'right',...(ink.keepSheet?{...ink,pick:a.pick}:{})}:{}),...(kind==='site'?{guest:true}:{})}})
     s.minds[mate].asks.push({from:n,at:s.time,text,goal})
   }
   // A duo has no first step until both have opted in. Keep only an id on
@@ -2897,7 +2907,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     thinking:n=>thinking[n]&&!thinking[n].queued?thinking[n].key||(s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null):s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null,
     modelState:n=>thinking[n]&&!thinking[n].queued||deepThoughts.state(n)==='thinking'?'thinking':thinking[n]||deepThoughts.state(n)==='waiting'?'waiting':'idle',
     orderList(n){return (s.minds[n]?.orders||[]).filter(q=>q.must).map(q=>({id:q.id,given:q.given,text:q.text,from:'You',must:true,secret:q.secret,status:'waiting',state:thinking[n]?.item===q.id&&!thinking[n]?.queued?'thinking':'waiting',at:q.at,...((q.state==='waiting'||parked(n,q))&&q.why?{result:q.why}:{})}))},
-    label(n){const a=s.minds[n].doing;return thinking[n]?.key==='hear'?'Listening to you':a?a.kind==='task'?(a.secret?'Busy for you':a.idea||'Busy'):catalog[a.kind].label:thinking[n]?.key==='choose'?'Deciding what to do':s.people[n].action&&!['idle','rest'].includes(s.people[n].action.op)?({go:'On the way',follow:'Following',circle:'Walking in circles',ride:'Riding',greet:'Greeting',kick:'Kicking the ball',body:'Moving',face:'Looking'})[s.people[n].action.op]||'Busy':'Free'},
+    label(n){const a=s.minds[n].doing;return thinking[n]?.key==='hear'?'Listening to you':a?a.kind==='task'?(a.secret?'Busy for you':a.idea||'Busy'):a.kind==='draw'?drawingStatus(s,n,a):catalog[a.kind].label:thinking[n]?.key==='choose'?'Deciding what to do':s.people[n].action&&!['idle','rest'].includes(s.people[n].action.op)?({go:'On the way',follow:'Following',circle:'Walking in circles',ride:'Riding',greet:'Greeting',kick:'Kicking the ball',body:'Moving',face:'Looking'})[s.people[n].action.op]||'Busy':'Free'},
     // Without a model an order that was understood goes straight to the body.
     act(n,steps){
       if(model()?.isolated&&!model().ready)return manualOrder(n,steps)

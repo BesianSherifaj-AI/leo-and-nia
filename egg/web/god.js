@@ -26,6 +26,7 @@ import {worldData} from './agenda.js'
 import {motionSettings} from './eye-memory.js'
 import {paceValue} from './pace.js'
 import {clockStamp} from './clock.js'
+import {archiveDrawing,clearDrawing} from './activities.js'
 
 import {addressed,called,doubtfulAddress,withoutAddress,stopping,stopTargets} from './spoken.js'
 
@@ -354,16 +355,17 @@ export function god(s,life){
     const q=page(id)
     if(what==='speed'){s.drawSpeed=num(a,.25,3,1);return}
     if(what==='feature'){s.artShow=s.album.some(g=>g.id===a)?a:0;return}
-    if(what==='wipe'){q.lines=[];q.boardTitle=null;q.artists=null;s.heavy++}
+    if(what==='wipe'){clearDrawing(q);s.heavy++}
     else if(what==='ink'){
       // The host draws as well. Points arrive as x, y pairs from 0 to 1.
       const pts=(Array.isArray(a)?a:[]).slice(0,400).map(p=>[num(p?.[0],0,1,0),num(p?.[1],0,1,0)]),color=/^#[0-9a-f]{6}$/i.test(b?.color)?b.color:'#2b2f36',width=num(b?.width,.002,.08,.01)
       const row=[];for(let i=1;i<pts.length;i++)row.push([...pts[i-1],...pts[i],color,width,...(b?.style&&b.style!=='marker'?[String(b.style).slice(0,10)]:[])])
-      q.lines=q.lines.concat(row).slice(-6000)
+      if(q.lines.length+row.length>6000)throw Error('This board is full. Save or wipe it before adding ink.')
+      if(row.length){q.lines=q.lines.concat(row);q.boardTitle=null;delete q.boardSaved;delete q.showOnReplace;s.heavy++}
     }else if(what==='keep'){
       if(!q.lines.length)throw Error('This board is empty.')
-      s.album.push({id:++s.serial,title:line(a,60)||q.boardTitle?.title||'Untitled',by:q.boardTitle?.by||(q.artists||[])[0]||'You',ask:null,at:Math.round(s.time),lines:q.lines.map(l=>[...l])});if(s.album.length>120)s.album.shift();s.heavy++
-    }else if(what==='show'){const g=[...s.album,...s.gallery].find(g=>g.id===a);if(g){q.lines=g.lines.map(l=>[...l]);q.boardTitle=null;s.heavy++}}
+      archiveDrawing(s,(q.artists||[])[0]||'You',q,{title:line(a,60)})
+    }else if(what==='show'){const g=[...s.album,...s.gallery].find(g=>g.id===a);if(g){clearDrawing(q);q.lines=g.lines.slice();q.boardTitle={title:g.title,by:g.by,series:g.series,ask:g.ask};q.boardSaved=g.id;s.heavy++}}
   }
   function flag(at){s.flag=at?(({x,z})=>({x,z}))(spotIn(at)):null}
   // A click on the ground is an order as well.

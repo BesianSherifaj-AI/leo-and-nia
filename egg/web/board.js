@@ -57,6 +57,60 @@ export function surface(m){
     default:return {...f,z:-4.25}
   }
 }
+export function drawingPlace(place){
+  return ['easel','table','floor','tablet'].includes(place)?place:'board'
+}
+// Convert both saved shapes and older board segments to the working frame.
+// Leave a gap around the ink, including the thickness of the old pen.
+export function freeDrawingRoom(lines,place,side='',below=false){
+  const f=frameFor(side),[u,v]=uv({side},[0,0]),sx=600/f.w,sy=300/f.w
+  let bounds=null
+  for(const l of lines){
+    if(drawingPlace(l[7]?.place)!==place)continue
+    const m=l[7],shape=m?.shape
+    let [x,y,r,b]=shape?box(shape):[Math.min(l[0],l[2]),Math.min(l[1],l[3]),Math.max(l[0],l[2]),Math.max(l[1],l[3])]
+    if(!shape||place==='board'){
+      if(shape){[x,y]=uv(m,[x,y]);[r,b]=uv(m,[r,b])}
+      x=(x-u)*sx;y=(y-v)*sy;r=(r-u)*sx;b=(b-v)*sy
+    }else if((m.side||'')!==side&&!['table','tablet'].includes(place)){
+      const here=surface({place,side}),there=surface(m),offset=(there.x-here.x)*150/here.w
+      x+=offset;r+=offset
+    }
+    const pad=4+(shape?m.width*Math.max(...(m.pressure||[1]))/2:l[5]*sx/2)
+    x-=pad;y-=pad;r+=pad;b+=pad
+    if(r<=0||b<=0||x>=150||y>=100)continue
+    bounds=bounds?[Math.min(x,bounds[0]),Math.min(y,bounds[1]),Math.max(r,bounds[2]),Math.max(b,bounds[3])]:[x,y,r,b]
+  }
+  if(!bounds)return [0,0,1]
+  const [x,y,r,b]=bounds.map((q,i)=>clamp(q,0,i%2?100:150))
+  const choices=[[0,0,x,100],[r,0,150-r,100],[0,b,150,100-b],[0,0,150,y]]
+  const rooms=choices.map(([l,t,w,h])=>{
+    const k=Math.min(w/150,h/100)
+    return [l+(w-150*k)/2,t+(h-100*k)/2,k]
+  })
+  const room=below?rooms[2]:rooms.reduce((a,b)=>a[2]>=b[2]?a:b)
+  return room[2]>=.12?room:null
+}
+export function fitDrawingOps(ops,room,side){
+  let [x,y,k]=room
+  // Keep even a broad pen's edge, not just its path, inside the free area.
+  if(k<1){x+=22.5*k;y+=15*k;k*=.7}
+  const [u,v]=uv({side},[x,y]),f=frameFor(side)
+  const left=side==='left'?.045:side==='right'?.54:.5-1.86/8
+  return ops.map(op=>op.strokes?{...op,strokes:{...op.strokes,width:op.strokes.width*k,
+    shape:op.strokes.shape.map(path=>path.map(([a,b])=>[x+a*k,y+b*k]))}}:
+    {...op,...(Number.isFinite(op.width)?{width:op.width*k}:{}),
+      points:op.points.map(([a,b])=>[u+(a-left)*k*f.w/(side?1.66:1.86),v+(b-.3)*k*f.w/1.86].map(q=>clamp(q,0,1)))})
+}
+export function boardView(lines,id){
+  const m=lines.at(-1)?.[7],place=drawingPlace(m?.place)
+  const places=[...new Set(lines.map(l=>drawingPlace(l[7]?.place)))]
+  const labels={board:id==='garden'?'Garden board':'Big board',easel:'easel',table:'table',floor:'floor',tablet:'pen tablet'}
+  const f=surface(place==='board'?{}:m)
+  const camera=place==='board'?(id==='garden'?[-6.2,11.4,6,.6,{yaw:.62,pitch:.32}]:[0,-4.25,4.3,.5,{yaw:0,pitch:.24}]):
+    [f.x,f.z,Math.max(.95,2*f.w),f.y-1.15,{yaw:f.desk?Math.PI/2:0,pitch:f.flat?.95:.26}]
+  return {place,label:labels[place],labels:places.map(p=>labels[p]),camera}
+}
 // A high mark pivots the pen about the palm. Use the same grip length as
 // writingPose so the visible tip lands on the requested surface point.
 function boardGrip(f,[x,y]){
@@ -118,7 +172,7 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix,highGripStance},han
   if(m.by!==n||!Array.isArray(m.shape)||!m.shape.length)return fail('Invalid drawing or author.')
   if(!a.started){
     if(Object.values(s.people).some(other=>other!==p&&other.action?.op==='wipe'&&(other.action.board||'wall')===(a.board||'wall')))return fail('Wait until the board is wiped.')
-    if(page.lines.length>=6000)return fail('The sheet is full. Save it before adding a stroke.')
+    if(drawingSize(s,a,page)>=6000)return fail('The sheet is full. Save it before adding a stroke.')
     if(a.board==='garden'&&['table','tablet'].includes(m.place))return fail('The table and tablet are indoors.')
     // Somebody on the chair of this desk leaves room beside it, also when they sit down meanwhile.
     // Both places measured: Leo and Nia reach the whole tablet, 5 cm further back they do not.
@@ -197,7 +251,13 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix,highGripStance},han
   }
   a.inkTarget={...p.hand}
 }
-export function sampleDrawing(s,n,p,a,page,actual,dt,end){
+export function resumedDrawing(s,a,page){
+  if(a.kept&&a.sheetRun!==page.sheetRun)return [...s.album,...s.gallery].find(g=>g.id===a.kept)
+}
+export function drawingSize(s,a,page){
+  return resumedDrawing(s,a,page)?.lines.length??(a.sheetRun&&page.sheetRun!==a.sheetRun&&!a.keepSheet?0:page.lines.length)
+}
+export function sampleDrawing(s,n,p,a,page,actual,dt,end,beginInk){
   const mark=a.inkTarget,fail=why=>end(false,why)
   delete a.inkTarget
   const miss=distance(mark,actual)
@@ -221,6 +281,8 @@ export function sampleDrawing(s,n,p,a,page,actual,dt,end){
   const done=a.row===paths.length
   if(!a.paintId){a.paintId=s.drawSerial=(s.drawSerial||0)+1;a.began=Math.round(s.time*1000)/1000}
   const line=record({...m,id:a.paintId,at:a.began,...(done?{}:{trace})})
+  if(!a.put&&drawingSize(s,a,page)>=6000)return fail('The sheet is full.')
+  beginInk?.()
   let i=page.lines.findLastIndex(l=>l[7]?.id===a.paintId)
   if(i===-1&&a.put)return fail('The drawing was lifted from the board during the stroke.')
   if(i===-1){if(page.lines.length>=6000)return fail('The sheet is full.');i=page.lines.length;a.put=true}

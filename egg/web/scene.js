@@ -983,7 +983,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   let follow=null;
   // The camera keeps one resident in the middle, or looks at a place.
   function track(name){follow=name||null}
-  function lookAt(x,z,far,y=0){follow=null;pan.set(clamp(x-.42,-panLimit,panLimit),clamp(y,-1.05,14),clamp(z-.15,-panLimit,panLimit));if(far)distance=clamp(far,.85,land.edge*2.5);invalidate()}
+  function lookAt(x,z,far,y=0,angle){follow=null;pan.set(clamp(x-.42,-panLimit,panLimit),clamp(y,angle?-1.15:-1.05,14),clamp(z-.15,-panLimit,panLimit));if(far)distance=clamp(far,.85,land.edge*2.5);if(angle){azimuth=angle.yaw;elevation=angle.pitch}invalidate()}
   // Moves over the ground as seen from the camera.
   function glide(right,forward,up=0){
     if(right||forward)follow=null;

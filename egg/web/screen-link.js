@@ -43,7 +43,7 @@ function validator(message,known){
   if(message.v!==1||!['stage','director'].includes(message.from)||typeof message.id!=='string'||!idPattern.test(message.id)||typeof type!=='string'||!Object.hasOwn(dirs,type)||!plain(data))return 'bad'
   const direction=dirs[type]
   if(direction!=='both'&&direction!==message.from)return 'bad'
-  const names=empty.has(type)?[]:keys[type]
+  const names=empty.has(type)?[]:type==='goto'&&Object.hasOwn(data,'angle')?[...keys.goto,'angle']:keys[type]
   if(!names||!exact(data,names))return 'bad'
   const checkTool=t=>{
     if(!exact(t,['kind','name','who','what','back'])||!word(t.kind,['select','move','build','dig','use','form','flag','stamp','spawn','send','carry']))return 'bad'
@@ -62,7 +62,11 @@ function validator(message,known){
     case 'brush': return checkBrush(data.brush)||checkForm(data.form)
     case 'view': return word(data.name,viewNames)?'':who(data.name)
     case 'follow': case 'select': return who(data.who)
-    case 'goto': return ['x','z','far','y'].every(k=>num(data[k]))?'':'bad'
+    case 'goto': {
+      const a=data.angle
+      const angle=!Object.hasOwn(data,'angle')||exact(a,['yaw','pitch'])&&num(a.yaw)&&num(a.pitch)&&Math.abs(a.yaw)<=Math.PI&&a.pitch>=0&&a.pitch<Math.PI/2
+      return angle&&keys.goto.every(k=>num(data[k]))?'':'bad'
+    }
     case 'arm': return checkTool(data.tool)
     case 'picture': return (data.key==='quality'?quality(data.value):validSwitch(data.key,data.value))?'':'bad'
     case 'volume': return word(data.key,['master','voice','piano','effects','music'])&&num(data.value)&&data.value>=0&&data.value<=1?'':'bad'

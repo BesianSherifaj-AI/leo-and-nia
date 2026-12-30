@@ -6,6 +6,7 @@ const same=['time','people','items','sky','locked','printer','pot','scope','boxO
 const mutable=['blocks','news','forms','formRev','shots','sheets','lines']
 const catalog={draw:'Drawing',build:'Building',site:'Building outside',invent:'Inventing',football:'Playing football',task:'Busy',outside:'Out for a walk',music:'Making music',dance:'Dancing',hoops:'Shooting hoops',game:'Tic-tac-toe',garden:'Gardening',talk:'Talking',highfive:'High five',computer:'At the computer',cook:'Cooking',stargaze:'At the telescope',gallery:'In the gallery',write:'Writing',snack:'Having a snack',nap:'Sleeping',lights:'Changing the lights',stretch:'Stretching',emote:'Being themselves',wander:'Looking around',rest:'Doing nothing',watch:'Watching'}
 const bodyWords={go:'On the way',follow:'Following',circle:'Walking in circles',ride:'Riding',greet:'Greeting',kick:'Kicking the ball',body:'Moving',face:'Looking'}
+const drawPhases=new Set(['Getting a pen','Waiting for the board','Walking to the board','Thinking about the next stroke','Positioning the pen','Drawing','Finishing the drawing'])
 const own=(o,k)=>Object.hasOwn(o||{},k)
 const point=v=>v&&typeof v==='object'&&Number.isFinite(v.x)&&Number.isFinite(v.z)&&(!own(v,'y')||Number.isFinite(v.y))
 const short=v=>typeof v==='string'&&v.length<=80
@@ -45,7 +46,7 @@ export function createFilter(){
     if(typeof text==='string'&&text&&text!==count.text)count={text,count:count.count+1}
     thoughts.set(n,count)
     const op=people?.[n]?.action?.op
-    let plain=d?catalog[kind]:bodyWords[op]||(['idle','rest',undefined].includes(op)?'Free':'Busy')
+    const plain=d?(kind==='draw'&&drawPhases.has(m.label)?m.label:catalog[kind]):bodyWords[op]||(['idle','rest',undefined].includes(op)?'Free':'Busy')
     return [n,{doing:d?{kind,progress:d.progress??null}:null,thinking:!!m.thinking,thought:count.count,plain}]
   }))}
   function host(h={}){const hud=h.hud?{n:h.hud.n,clock:h.hud.clock,smell:smell(h.hud.smell),touch:smell(h.hud.touch),near:(h.hud.near||[]).map(q=>{const v={name:q.name,d:q.d,x:q.x,y:q.y,z:q.z};if(['person','thing','building'].includes(q.kind))v.kind=q.kind;return v})}:null

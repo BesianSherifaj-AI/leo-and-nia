@@ -60,6 +60,73 @@ export function pausedDrawings(s,board){
 }
 export const wins=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]]
 
+export function archiveDrawing(s,n,page,{hang=false,title}={}){
+  if(!page.lines.length)return null
+  let piece=page.boardSaved&&[...s.album,...s.gallery].find(g=>g.id===page.boardSaved)
+  if(!piece&&!page.boardSaved&&!page.sheetRun&&page.boardTitle){
+    const {title,by}=page.boardTitle
+    piece=[...s.album,...s.gallery].findLast(g=>g.title===title&&g.by===by&&g.lines.length===page.lines.length&&
+      g.lines.every((l,i)=>l===page.lines[i]||JSON.stringify(l)===JSON.stringify(page.lines[i])))
+    if(piece)page.boardSaved=piece.id
+  }
+  if(!piece&&!page.boardSaved){
+    piece={id:++s.serial,title:title||page.boardTitle?.title||'Untitled',
+      by:page.boardTitle?.by||n,ask:page.boardTitle?.ask||null,at:round(s.time),series:page.boardTitle?.series||'',
+      lines:page.lines.slice(),...(page.artists?.length?{artists:[...page.artists]}:{})}
+    page.boardSaved=piece.id;s.album.push(piece);if(s.album.length>120)s.album.shift()
+    s.heavy++
+  }
+  if(hang&&piece&&!s.gallery.some(g=>g.id===piece.id)){
+    const used=new Set(s.gallery.map(g=>g.slot)),slot=gallerySlots.findIndex((_,i)=>!used.has(i))
+    const old=slot<0?s.gallery.shift():null
+    s.gallery.push({...piece,slot:old?old.slot:slot});s.heavy++
+  }
+  return piece
+}
+export function clearDrawing(page){
+  page.lines=[];page.boardTitle=null;page.artists=null
+  delete page.boardSaved;delete page.sheetRun;delete page.sheetBase;delete page.showOnReplace
+}
+function putDrawingAside(s,n,page,board,run){
+  if(!page.lines.length)return ''
+  const saved=page.boardSaved,unfinished=!page.boardTitle||page.boardTitle.title==='Unfinished'
+  if(!saved&&unfinished){
+    const makers=[...new Set([...(page.artists||[]),...page.lines.map(l=>l[7]?.by)].filter(Boolean))].sort()
+    page.boardTitle={title:'Unfinished',by:makers.join(' & ')||'You',ask:null}
+  }
+  const serial=s.serial,piece=archiveDrawing(s,n,page,{hang:!saved&&unfinished||page.showOnReplace})
+  for(const {who,a:d} of pausedDrawings(s,board))if((!run||d.sheetRun!==run)&&d.kept===undefined){
+    d.kept=piece&&(piece.lines.some(l=>l[7]?.by===who)||page.artists?.includes(who))?piece.id:0
+    if(d.kept&&d.sheetRun===page.sheetRun)d.keptBase=page.sheetBase||0
+  }
+  clearDrawing(page);s.heavy++
+  return s.serial===serial?'':unfinished?'Saved the previous unfinished drawing to the album. ':'Saved the previous drawing to the album. '
+}
+function restoreDrawing(s,page,pic,a){
+  page.lines=pic.lines.slice();page.artists=pic.artists?.slice()||null
+  page.boardTitle=null;page.sheetRun=a.sheetRun;page.sheetBase=a.keptBase||0
+  s.gallery=s.gallery.filter(g=>g.id!==pic.id);s.album=s.album.filter(g=>g.id!==pic.id);s.heavy++
+  const resume=d=>{
+    for(;d;d=d.under)if(d.kind==='draw'&&d.kept===pic.id){
+      page.sheetRun??=d.sheetRun;page.sheetBase=d.keptBase||page.sheetBase
+      delete d.kept;delete d.keptBase
+    }
+  }
+  for(const m of Object.values(s.minds)){for(const row of m.tasks||[])resume(row.state);resume(m.doing)}
+}
+export function beginDrawingInk(s,n,a,page){
+  if(a.inkBegun)return
+  a.inkBegun=true
+  if(a.sheetRun&&page.sheetRun!==a.sheetRun){
+    const pic=a.kept&&[...s.album,...s.gallery].find(g=>g.id===a.kept)
+    if(!a.keepSheet||pic)a.savedDrawing=putDrawingAside(s,n,page,a.board||'wall',a.sheetRun)
+    if(pic)restoreDrawing(s,page,pic,a)
+    else {page.sheetRun=a.sheetRun;page.sheetBase=a.keepSheet?page.lines.length:0}
+  }
+  if(a.sheetRun&&!(page.artists??=[]).includes(n))page.artists.push(n)
+  delete page.showOnReplace
+  if(page.boardSaved||page.boardTitle){delete page.boardSaved;page.boardTitle=null;s.heavy++}
+}
 export function freshLife(){
   return {plot:null,world:[],modelLibrary:[],history:[],gallery:[],garden:[null,null,null,null],basket:0,
     game:{cells:Array(9).fill(''),turn:null,pair:null,last:null,score:{draw:0}},
@@ -167,30 +234,21 @@ export function activity(s,n,p,a,dt,end,k){
       pose('right',.42,1.62,.52,u);pose('left',.42,1.62,.52,u)
       if(a.t<1.7)return
       if(a.back!==undefined){
-        if(page.lines.length)return fail('Another drawing is on the sheet')
         const pic=[...s.gallery,...s.album].find(g=>g.id===a.back)
         if(!pic)return fail('That drawing is gone')
-        page.lines=Array.isArray(pic.lines)?pic.lines.map(l=>Array.isArray(l)?[...l]:l):[]
-        page.boardTitle=null;page.artists=pic.artists||null
-        s.gallery=s.gallery.filter(g=>g.id!==a.back);s.album=s.album.filter(g=>g.id!==a.back);s.heavy++
-        for(const m of Object.values(s.minds||{})){
-          for(const row of m.tasks||[])for(let d=row.state;d;d=d.under)if(d.kind==='draw'&&d.kept===a.back)delete d.kept
-          for(let d=m.doing;d;d=d.under)if(d.kind==='draw'&&d.kept===a.back)delete d.kept
-        }
-        return end(true,'Put the unfinished drawing back on the sheet')
+        const saved=putDrawingAside(s,n,page,a.board||'wall')
+        restoreDrawing(s,page,pic,a)
+        return end(true,saved+'Put the unfinished drawing back on the sheet')
       }
-      const used=new Set(s.gallery.map(g=>g.slot)),slot=gallerySlots.findIndex((_,i)=>!used.has(i))
-      const old=slot<0?s.gallery.shift():null
-      const lines=page.lines.some(l=>l[7]?.shape)?page.lines.slice():page.lines.filter(l=>l[4]!=='#ffffff'||l[5]>.03||l[6]).map(l=>[...l.slice(0,4).map(v=>Math.round(v*1000)/1000),...l.slice(4)])
-      s.gallery.push({id:++s.serial,slot:old?old.slot:slot,title:a.text||page.boardTitle?.title||'Untitled',
-        by:page.boardTitle?.by||n,ask:page.boardTitle?.ask||null,at:round(s.time),series:page.boardTitle?.series||'',lines,...(page.artists?.length?{artists:[...page.artists]}:{})})
-      const hung=s.gallery.at(-1)
-      for(const {who,a:d} of pausedDrawings(s,a.board||'wall'))if(d.kept===undefined)d.kept=lines.some(l=>l[7]?.by===who)?hung.id:0
-      // The wall has six places. The album keeps every drawing.
-      s.album.push({...hung,slot:undefined});if(s.album.length>120)s.album.shift()
-      page.lines=[];page.boardTitle=null;page.artists=null;s.heavy++
+      const hung=archiveDrawing(s,n,page,{hang:true,title:a.text})
+      if(!hung)return fail('The saved drawing was removed from the album')
+      for(const {who,a:d} of pausedDrawings(s,a.board||'wall'))if(d.kept===undefined){
+        d.kept=hung.lines.some(l=>l[7]?.by===who)||page.artists?.includes(who)?hung.id:0
+        if(d.kept&&d.sheetRun===page.sheetRun)d.keptBase=page.sheetBase||0
+      }
+      clearDrawing(page);s.heavy++
       feel(s,n,{create:6})
-      record(s,n,'gallery','hung “'+s.gallery.at(-1).title+'” in the gallery')
+      record(s,n,'gallery','hung “'+hung.title+'” in the gallery')
       return end(true,'Hung the drawing in the gallery')
     }
     case 'blueprint':{

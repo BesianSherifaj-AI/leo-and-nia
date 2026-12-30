@@ -1,6 +1,6 @@
 // Private notes and measured evidence. No prompt or motor chooses a subject.
 import {box,middle,transform,checkBounds,compile,medium,pathsFor} from './strokes.js'
-import {record,frameFor} from './board.js'
+import {record,frameFor,drawingPlace,freeDrawingRoom,fitDrawingOps,resumedDrawing} from './board.js'
 import {inked} from './checkMarks.js'
 import {bases,drySeconds} from './media.js'
 import {paintPage} from './ink.js'
@@ -95,13 +95,17 @@ export function edit(lines,by,cmd){
   })
 }
 const sheet=(s,a)=>a.board&&a.board!=='wall'?s.boards[a.board]:s
+const referenceLines=(page,a)=>page.sheetRun===a.sheetRun&&a.sheetRun?page.lines.slice(0,page.sheetBase||0):page.lines
+const startsNew=(page,a)=>!!a.sheetRun&&!a.keepSheet&&page.sheetRun!==a.sheetRun
 export function seeDrawing(s,n,a,picture,eyes){
   const page=sheet(s,a),mind=s.minds[n],book=mind.sketchbook,side=a.shared?'':a.side||''
-  const view=mind.vision!==false&&!!(a.turn||a.mate||page.lines.length)
+  const lines=resumedDrawing(s,a,page)?.lines||page.lines
+  const view=mind.vision!==false&&!!(a.turn||a.mate||lines.length)
   const study=a.studyPage&&book?.pages.findLast(p=>p.title===a.studyPage)
-  return {studio:[a.place||'board',a.paper||page.lines.find(l=>l[7])?.[7].paper||'whiteboard',a.scrap?'on scrap':book?.underScrap?'Previous sheet stored under scrap at '+book.underScrap.board:'',a.series||'',
-    facts(page.lines,s.time,side),book?.notes?.slice(-3).join(' '),book?.pages?.length?'Sketchbook: '+book.pages.map(p=>p.title).slice(-5).join(', '):''].join(' '),
-    image:view?picture?.(page.lines,side,a.look):undefined,studyPage:study?.title,mate:a.mate,side,
+  return {studio:[a.place||'board',a.paper||lines.find(l=>l[7])?.[7].paper||'whiteboard',a.scrap?'on scrap':book?.underScrap?'Previous sheet stored under scrap at '+book.underScrap.board:'',a.series||'',
+    facts(lines,s.time,side),a.keepSheet?'The existing marks stay. Submit the new drawing in normal sheet coordinates, and it fits into the free area.': '',
+    book?.notes?.slice(-3).join(' '),book?.pages?.length?'Sketchbook: '+book.pages.map(p=>p.title).slice(-5).join(', '):''].join(' '),
+    image:view?picture?.(lines,side,a.look):undefined,studyPage:study?.title,mate:a.mate,side,
     ...(view&&study?{reference:picture?.(study.lines,'')}:view&&a.observe?{referenceAt:Date.now(),reference:eyes?.(n,undefined,undefined,true)}:{})}
 }
 function viewOptions(r){
@@ -115,14 +119,18 @@ export function drawTurn(s,n,a,r,boardFor){
   const mind=s.minds[n],book=mind.sketchbook??={notes:[],pages:[]}
   const changes=[],marks=[]
   try{
-    const look=viewOptions(r),shared=r.shared??a.shared??false,side=shared?'':a.side||''
-    const board=r.place==='wall'?'garden':a.board||'wall'
+    const look=viewOptions(r),shared=r.shared??a.shared??false
+    let side=shared?'':a.side||''
+    const askedPlace=a.keepSheet&&a.place?a.place:r.place
+    const board=askedPlace==='wall'?'garden':a.board||'wall'
     const page=sheet(s,{board})
     if(board!==(a.board||'wall')&&(a.mate||a.scrap||sheet(s,a).lines.length||page.lines.length||boardFor?.(s,n,{wish:board})!==board))
       quit('The outdoor wall needs a free garden board, a clear route and a new sheet.')
-    let lines=page.lines,scrap=a.scrap,studyPage
-    const owned=lines.find(l=>l[7]?.side===side)?.[7]
-    let place=r.place||owned?.place||a.place||'board'
+    const pic=resumedDrawing(s,a,page),pending=!!pic||startsNew(page,a)
+    const base=a.keepSheet?(pic?pic.lines.slice(0,a.keptBase||0):referenceLines(page,a)):[]
+    let lines=pic?.lines||(pending?[]:page.lines),scrap=a.scrap,studyPage
+    const owned=lines.slice(base.length).find(l=>l[7]?.side===side)?.[7]
+    let place=askedPlace||owned?.place||a.place||'board'
     let paper=r.paper||owned?.paper||a.paper||({wall:'wall',table:'sketch',easel:'canvas'}[place]||'whiteboard')
     if(owned&&(owned.paper!==paper||owned.place!==place)&&!r.strokes.some(t=>t.d==='scrap'))quit('Choose the paper and place on a fresh sheet.')
     for(const t of r.strokes){
@@ -134,9 +142,12 @@ export function drawTurn(s,n,a,r,boardFor){
       }
       if(['undo','guides off','change','remove'].includes(op)){
         if(marks.length)quit('Edit previous marks before drawing new ones.')
-        lines=edit(lines,n,t);changes.push(op+' '+(t.part||''));continue
+        if(pic)quit('Make the first new mark before editing the resumed sheet.')
+        lines=[...base,...edit(lines.slice(base.length),n,t)];changes.push(op+' '+(t.part||''));continue
       }
       if(op==='scrap'||op==='return'){
+        if(a.keepSheet)quit('The reference stays on this sheet.')
+        if(pending&&page.lines.length)quit('Make the first new mark before switching sheets.')
         if(a.mate||marks.length)quit('Switch sheets alone and before making marks.')
         if(op==='scrap'){
           if(scrap||book.underScrap)quit('You already have a sheet under scrap. Return to it first.')
@@ -161,14 +172,25 @@ export function drawTurn(s,n,a,r,boardFor){
       lines=scrap.lines;paper=scrap.paper||'whiteboard';place=scrap.place||'board';scrap=null
     }
     if(scrap&&r.then==='finished')quit('Return from scrap before finishing.')
-    const fresh=compile(marks,{by:n,side,paper,place,board})
+    let room
+    if(a.keepSheet&&marks.length){
+      const shapePlace=drawingPlace(place)
+      room=freeDrawingRoom(base,shapePlace,side,a.below)
+      if(!room&&!a.ops?.length&&!a.mate)for(const candidate of ['left','right']){
+        room=freeDrawingRoom(base,shapePlace,candidate,a.below)
+        if(room){side=candidate;break}
+      }
+      if(!room)quit('There is no free drawing room '+(a.below?'below':'beside')+' the existing marks.')
+    }
+    let fresh=compile(marks,{by:n,side,paper,place,board})
+    if(room)fresh=fitDrawingOps(fresh,room,side)
     if(lines.length+fresh.length>6000)quit('The sheet holds up to 6000 marks.')
     if(r.note)book.notes=[...book.notes,r.note].slice(-24)
     for(const q of changes)if(typeof q==='object')book.pages.push(q)
     if(scrap&&!a.scrap)book.underScrap={...scrap,board:a.board||'wall'}
     if(!scrap&&(a.scrap||changes.includes('return')))delete book.underScrap
-    if(lines!==page.lines){page.lines=lines;s.heavy++}
-    Object.assign(a,{board,paper,place,look,shared,scrap,studyPage,observe:!!r.observe,series:r.series||a.series})
+    if(!pending&&lines!==page.lines){page.lines=lines;page.boardTitle=null;delete page.boardSaved;s.heavy++}
+    Object.assign(a,{board,paper,place,side,look,shared,scrap,studyPage,observe:!!r.observe,series:r.series||a.series})
     if(r.lookAt||Number.isFinite(r.turnView)){
       a.study=r.lookAt?{op:'look',target:r.lookAt}:{op:'turn',amount:r.turnView}
       a.observe=true

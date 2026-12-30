@@ -174,6 +174,15 @@ test('the Director moves the camera, tags, volume and quality, and only known pr
   other.link.tell('select',{who:'Nia'});await flush();assert.ok(page.$('card').hidden);assert.ok(!page.log.scene.some(c=>c[0]==='select'&&c[1]==='Nia'));page.key('KeyF');assert.equal(page.scene.following,'Nia');other.link.close()
 })
 
+test('a Director board camera jump carries the surface angle to the New screen',async t=>{
+  const page=await open(t),other=director(page),angle={yaw:Math.PI/2,pitch:.95}
+  await flush()
+  assert.deepEqual(await ask(page,other,'goto',{x:-5.72,z:-1.61,far:.95,y:-.346,angle}),{ok:true,why:''})
+  assert.deepEqual(page.log.scene.filter(c=>c[0]==='lookAt').at(-1),['lookAt',-5.72,-1.61,.95,-.346,angle])
+  assert.deepEqual(await ask(page,other,'goto',{x:0,z:0,far:1,y:0,angle:{...angle,note:plant}}),{ok:false,why:'bad'})
+  other.link.close()
+})
+
 test('no message turns the Stage into the old screen; only his own Go back does',async t=>{
   const page=await open(t),line=new page.Line(),before=page.visible();let n=0
   for(const [type,data] of [['oldscreen',{}],['kept',{}],['open',{section:'person',who:null}],['view',{name:plant}],['state',{}],['goto',{x:'/',z:0,far:1,y:0}],['junk',plant]])line.postMessage({v:1,from:'director',id:'director1-'+(++n),type,data})

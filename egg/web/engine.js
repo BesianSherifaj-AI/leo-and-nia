@@ -26,9 +26,9 @@ import {madeObstacle} from './imports.js'
 import {gravity,massFor,materialBounce,carryPace,liftFacts} from './weight.js'
 export {kindOf}
 import {build} from './creative.js'
-import {wipePath,drawPath,sampleDrawing,boardOffset} from './board.js'
+import {wipePath,drawPath,sampleDrawing,boardOffset,drawingSize} from './board.js'
 import {markerHeight,markerReach} from './motion/nib.js'
-import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade as upgradeLife,lifeStep,inPlot} from './activities.js'
+import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade as upgradeLife,lifeStep,inPlot,beginDrawingInk,clearDrawing} from './activities.js'
 import {roomSolids,roomTops,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops,treeHidden,treeAt,arenaSite,nearbyTrees,tarn} from './places.js'
 import {padContact} from './arenaSport.js'
 import {arenaCommand,arenaObstacle,sportPose} from './arena.js'
@@ -331,16 +331,16 @@ export function reset(s,kind){
   const crew=Object.keys(s.minds).filter(n=>!fresh.minds[n]),home=housing(s)
   const again=()=>{for(const n of crew){const spot=home.free({x:0,z:12});s.people[n]=body(spot.x,spot.z,spot.yaw);snapPose(s,n)}}
   if(kind==='Everything'){
-    const cast=s.cast;Object.assign(s,fresh);s.cast=cast
+    const cast=s.cast;Object.assign(s,fresh);s.cast=cast;clearDrawing(s)
     for(const n of crew){s.minds[n]=home.mind();s.skills[n]={};s.drafts[n]='';s.hoops[n]={shots:0,made:0,run:0};s.game.score[n]=0}
     again();workshop.reset(s,kind);return
   }
   if(kind==='Environment'){
     for(const d of Object.values(s.phones||{}))Object.assign(d,{pocket:d.owner,on:false,torch:false,charge:false})
     s.calls=[];s.phoneRev++;s.mailRev=(s.mailRev||0)+1
-    for(const key of ['people','items','lines','paint','plot','game','sky','tune','clothPanel'])s[key]=fresh[key]
+    for(const key of ['people','items','paint','plot','game','sky','tune','clothPanel'])s[key]=fresh[key]
     again();s.boards=fresh.boards;s.soccer=fresh.soccer;for(const t of s.things){t.rider=null;if(!t.big)s.items[t.id]??={...pos(t.x,t.y+(t.half?.[1]??.12),t.z),...(t.half?{half:t.half,kg:t.kg}:{})}}
-    s.boardTitle=null;s.heavy++
+    clearDrawing(s);s.heavy++
     for(const n of Object.keys(s.minds)){let m=s.minds[n];m.map={};m.heard=[];m.rev++; for(const r of Object.values(m.requests))if(['waiting','active','thinking','executing'].includes(r.status))r.status='interrupted'}
     for(const m of Object.values(s.minds))delete m.fixation
     sense(s)
@@ -487,6 +487,7 @@ export function enqueue(s,name,actions){
       ...(handed?{hand}:{}),...(a.op==='take'&&target==='cube'&&a.hand===undefined?{both:true}:{}),
       ...(a.op==='take'&&a.partner!=null?{partner:a.partner}:{}),
       ...(a.op==='draw'&&a.strokes?.shape?{strokes:a.strokes}:{}),
+      ...(a.op==='draw'&&Number.isSafeInteger(a.sheetRun)?{sheetRun:a.sheetRun,keepSheet:!!a.keepSheet,kept:a.kept,keptBase:a.keptBase}:{}),
       amount:clamp(Number(a.amount)||0,-360,360),points:valid?a.points.map(t=>t.slice()):[],
       color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#2365b4',...(a.op==='draw'&&Number.isFinite(a.width)?{width:clamp(a.width,.002,.09)}:{}),
       ...(a.board&&s.boards?.[a.board]?{board:a.board}:{}),...(a.style?{style:String(a.style).slice(0,10)}:{})})
@@ -501,6 +502,7 @@ function finish(s,n,ok,why,keepQueue=false){
     why+=(why?'; ':'')+verb+' in '+Math.max(.1,a.realElapsed||0).toFixed(1)+' real s'
   }
   if(a.op==='move'&&a.state)why=moves.completeMove(s,n,p,a,why).text
+  if(a.savedDrawing)why=a.savedDrawing+why
   if(!ok&&['take','push','place'].includes(a.op))p.crouch=a.bend
   p.touch=why;leaveAction(s,n,p,a,ok)
   if(!ok&&!keepQueue)p.queue=[]
@@ -1702,7 +1704,7 @@ function ink(s,n,p,a,dt,end){
     if(p.z> -2.85||Math.abs(p.x)>2.75)return fail('Approach board first')
     const path=wipePath(page.lines)
     if(!path)return fail('Board has marks outside reach')
-    if(!path.length){page.lines=[];return end(true,'Board already clear')}
+    if(!path.length){clearDrawing(page);s.heavy++;return end(true,'Board already clear')}
     a.points=path
   }
   if(!a.points.length)return fail('Supply normalized stroke points')
@@ -1715,7 +1717,7 @@ function ink(s,n,p,a,dt,end){
     // Erasure is stored as white strokes. Keep a bounded reserve so the pen
     // cannot consume every available segment and strand the eraser.
     a.capacity=op==='erase'?6512:6000
-    if(op!=='wipe'&&page.lines.length+limit>a.capacity)return fail('Too little board space for this path. Use a shorter path or request a whole-board wipe.')
+    if(op!=='wipe'&&drawingSize(s,a,page)+limit>a.capacity)return fail('Too little board space for this path. Use a shorter path or request a whole-board wipe.')
     a.reserved=true
   }
   if(p.z> -2.85||Math.abs(p.x)>2.75)return fail('Approach board first')
@@ -1811,7 +1813,10 @@ function sampleInk(s,n,p,a,dt){
   const mark=a.inkTarget
   const stand=a.board&&a.board!=='wall'&&boardSpots.find(b=>b.id===a.board)
   const actual=stand?{...p.hand,...toBoard(stand,p.hand.x,p.hand.z)}:p.hand
-  if(a.strokes)return sampleDrawing(s,n,p,a,sheet(s,a),actual,dt,(ok,why)=>finish(s,n,ok,why))
+  if(a.strokes){
+    const page=sheet(s,a)
+    return sampleDrawing(s,n,p,a,page,actual,dt,(ok,why)=>finish(s,n,ok,why),()=>beginDrawingInk(s,n,a,page))
+  }
   delete a.inkTarget
   const tip=a.tipLift||a.toolRise?pos(actual.x,actual.y+markerHeight(a.tipLift)+(a.toolRise||0),actual.z-markerReach(a.tipLift)+.15):actual
   const tolerance=a.op==='wipe'?.004:.00065
@@ -1835,7 +1840,10 @@ function sampleInk(s,n,p,a,dt){
   if(a.lostContact){a.lostContact=false;return}
   delete a.retryInkAt
   const page=sheet(s,a),[u,v]=a.inkUV
-  if(a.op!=='wipe'&&page.lines.length>=a.capacity)return end(false,'Board stroke storage full')
+  if(a.op!=='wipe'){
+    if(drawingSize(s,a,page)>=a.capacity)return end(false,'Board stroke storage full')
+    beginDrawingInk(s,n,a,page)
+  }
   if(!a.prev||Math.hypot(4*(a.prev[0]-u),2*(a.prev[1]-v))>.00001)paintStroke(s,a,u,v)
   if(!a.inkWaypoint){a.inkPiece=(a.inkPiece||0)+1;return}
   a.inkPiece=0
@@ -1844,7 +1852,7 @@ function sampleInk(s,n,p,a,dt){
   a.limit=Math.max(a.limit||0,a.t+24)
   if(a.index!==a.points.length)return
   const {op}=a
-  if(op==='wipe')page.lines=[]
+  if(op==='wipe'){clearDrawing(page);s.heavy++}
   end(true,op==='wipe'?'Board wiped by contact, 0 marks remain':'Board contact recorded, '+a.index+' points')
   noise(s,n,p,op+' on board',4)
 }

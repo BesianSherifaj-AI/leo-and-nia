@@ -24,6 +24,7 @@ import {HELP} from './chips.js'
 import {foods} from './senses.js'
 import {animalPanel} from './animalpanel.js'
 import {paintBoard,paintPiece,savePNG} from './ink.js'
+import {boardView} from './board.js'
 import {recorderPanel} from './recorderpanel.js'
 import {panelPages} from './panel-pages.js'
 
@@ -339,11 +340,19 @@ export function createPanels(app){
   // ---------- Boards and drawings ----------
   const board={id:'wall',color:'#2b2f36',width:.012,style:'marker',drawing:null,sent:0}
   make.boards=c=>{
-    const paper=h('canvas.paper'),ctx=paper.getContext('2d'),who=h('p.note');let seen='',mine=[]
+    const paper=h('canvas.paper'),ctx=paper.getContext('2d'),who=h('p.note');let seen=null,mine=[]
     const size=()=>{const w=Math.max(300,paper.clientWidth*2),tall=Math.round(w/2);if(paper.width!==w||paper.height!==tall){paper.width=w;paper.height=tall;seen=''}}
     const lines=()=>s().sheets?.[board.id]||[]
-    const draw=()=>{size();const all=lines(),id=board.id+all.length+'/'+all.at(-1)+mine.length;if(id===seen)return;seen=id;ctx.fillStyle='#fff';ctx.fillRect(0,0,paper.width,paper.height);paintBoard(paper,[...all,...mine])}
-    c.bind(()=>{if(mine.length&&!board.drawing&&performance.now()-board.sent>900)mine=[];draw();const t=board.id==='garden'?s().gardenTitle:s().boardTitle;text(who,t?.title?'“'+t.title+'” by '+(t.by||'somebody'):lines().length?'A drawing in progress.':'This board is empty.')})
+    const draw=()=>{size();const all=lines();if(seen?.all===all&&seen.count===mine.length)return;seen={all,count:mine.length};ctx.fillStyle='#fff';ctx.fillRect(0,0,paper.width,paper.height);paintBoard(paper,[...all,...mine])}
+    c.bind(()=>{
+      if(mine.length&&!board.drawing&&performance.now()-board.sent>900)mine=[]
+      draw()
+      const rows=lines(),t=board.id==='garden'?s().gardenTitle:s().boardTitle
+      const {label,labels,place}=boardView(rows,board.id),slide=board.id==='wall'&&(s().desk?.ui?.slide||s().pcs?.nia?.desk?.ui?.slide)
+      text(who,(t?.title?'“'+t.title+'” by '+(t.by||'somebody'):rows.length?'A drawing in progress.':'This board is empty.')+
+        (labels.length?' On the '+labels.join(' and the ')+'.':'')+(labels.length>1?' Look at it goes to the '+label+'.':'')+
+        (slide&&place==='board'?' The Big board is showing slides.':'')+(s().artShow?' The stream is showing an album piece.':''))
+    })
     const at=e=>{const b=paper.getBoundingClientRect();return [Math.round(Math.max(0,Math.min(1,(e.clientX-b.left)/b.width))*1000)/1000,Math.round(Math.max(0,Math.min(1,(e.clientY-b.top)/b.height))*1000)/1000]}
     const flush=()=>{const p=board.drawing;if(!p||p.length<2)return;send('board','ink',board.id,p,{color:board.color,width:board.width,style:board.style});board.drawing=[p.at(-1)];board.sent=performance.now()}
     paper.onpointerdown=e=>{paper.setPointerCapture(e.pointerId);const p=at(e);board.drawing=[p,[p[0]+.001,p[1]]]}
@@ -365,7 +374,7 @@ export function createPanels(app){
     return [h('h2',null,msg('Boards')),c.segments([['wall',msg('Big board')],['garden',msg('Garden board')]],()=>board.id,v=>{board.id=v;mine=[];app.refresh()},msg('Board')),
       group(null,paper,who,inks,c.segments([['marker',msg('Marker')],['chalk',msg('Chalk')],['spray',msg('Spray')],['neon',msg('Neon')],['eraser',msg('Eraser')]],()=>board.style,v=>{board.style=v},msg('Brush')),
         c.slider(msg('Brush size'),{min:.002,max:.08,step:.002,get:()=>board.width,set:v=>{board.width=v},show:v=>Math.round(v*500)}),
-        h('div.chips',null,button(msg('Look at it'),()=>board.id==='wall'?app.goTo(0,-3.6,4,.9):app.goTo(-6.2,11.4,6,.6)),button(msg('Keep in the album'),()=>send('board','keep',board.id)),button(msg('Save as PNG'),()=>save({lines:lines(),wide:true},'Board')),sure(msg('Wipe'),()=>send('board','wipe',board.id)))),
+        h('div.chips',null,button(msg('Look at it'),()=>app.goTo(...boardView(lines(),board.id).camera)),button(msg('Keep in the album'),()=>send('board','keep',board.id)),button(msg('Save as PNG'),()=>save({lines:lines(),wide:true},'Board')),sure(msg('Wipe'),()=>send('board','wipe',board.id)))),
       c.slider(msg('Drawing speed'),{min:.25,max:3,step:.25,get:()=>s().drawSpeed||1,set:v=>send('board','speed',board.id,v),show:v=>v+'\u00d7'}),
       group(msg('Album'),button(msg('Back to live room'),()=>send('board','feature',board.id,0)),album)]
   }

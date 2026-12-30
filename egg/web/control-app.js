@@ -275,7 +275,7 @@ app={
   carry(what){app.arm({kind:'carry',what,back:app.tool.kind==='move'?'move':'select'})},
   look(id){if(id!=='Test')return ask('view',{name:id})},
   follow(name){return ask('follow',{who:state.following===name?null:name})},
-  goTo(x,z,far=11,y=0){return ask('goto',{x,z,far,y})},
+  goTo(x,z,far=11,y=0,angle){return ask('goto',{x,z,far,y,...(angle?{angle}:{})})},
   bring(name){
     const person=room.s.people?.You
     const at=room.h.inside&&person?
@@ -597,7 +597,7 @@ function renderCards(){
       focus===null?'':msg('{label} {count}',{label:msg('Focus'),count:focus})
     ].filter(Boolean).join(' · ')
     text(card.label,name)
-    text(card.doing,mindState.doing?.title||mindState.label||msg('Free'))
+    text(card.doing,(mindState.doing?.kind==='draw'&&mindState.label)||mindState.doing?.title||mindState.label||msg('Free'))
     text(card.mood,moodText)
     text(card.tasks,msg('{count} tasks',{count:active}))
     card.pick.setAttribute('aria-pressed',String(app.who===name))
