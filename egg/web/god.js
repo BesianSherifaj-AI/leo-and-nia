@@ -27,6 +27,7 @@ import {motionSettings} from './eye-memory.js'
 import {paceValue} from './pace.js'
 import {timeStep} from './clock.js'
 import {settingsObject} from './settings-transaction.js'
+import {powerKeys,validateSettingsPatch} from './settings-validation.js'
 
 import {addressed,called,doubtfulAddress,withoutAddress,stopping,stopTargets} from './spoken.js'
 
@@ -38,32 +39,16 @@ export const settings={
   auto:Boolean,approve:Boolean,voice:Boolean,names:Boolean,bubbles:Boolean,captions:Boolean,
   bodies:v=>v==='simple'?'simple':'real',
   hidePlace:Boolean,gather:Boolean,figures:Boolean,thoughts:Boolean,freeEnergy:Boolean,
-  powers:v=>Object.fromEntries(['run','jump','highJump','fly','teleport','carry','thought','search','read'].map(k=>[k,typeof v?.[k]==='boolean'?v[k]:true])),
+  powers:v=>Object.fromEntries(powerKeys.map(k=>[k,typeof v?.[k]==='boolean'?v[k]:true])),
   manner:v=>v==='ask'?'ask':'order',wishes:v=>v==='always'?'always':'free',printer:v=>num(v,.2,12,1),memory:v=>Math.round(num(v,0,100,0)),
   chatty:v=>num(v,0,3,1),poll:v=>Math.round(num(v,0,60,0)),speed:v=>num(v,.1,10,1),book:v=>Math.round(num(v,300,12000,2400)),heat:v=>num(v,.3,2,1),
   language:v=>line(v,24),title:v=>line(v,60),
   goal:v=>({label:line(v?.label,60),target:num(v?.target,1,1e6,1),now:num(v?.now,0,1e6,0),mode:v?.mode==='manual'?'manual':'builds'})
 }
 
-const choices=(...values)=>v=>values.includes(v)
-const flag=v=>typeof v==='boolean'
-const textValue=v=>typeof v==='string'&&v.length<=4096
-const motionFields={mode:choices('off','list','sheet','both'),tiles:choices(4,6,9,12,20,40),
-  width:Number.isInteger,cadence:choices('fixed','change'),marks:choices('none','diff','arrows')}
-const powerFields=Object.fromEntries(Object.keys(settings.powers()).map(k=>[k,flag]))
-const goalFields={label:textValue,target:Number.isFinite,now:Number.isFinite,mode:choices('builds','manual')}
-const settingTypes={
-  motion:motionFields,auto:flag,approve:flag,voice:flag,names:flag,bubbles:flag,captions:flag,
-  bodies:choices('real','simple'),hidePlace:flag,gather:flag,figures:flag,thoughts:flag,freeEnergy:flag,
-  powers:powerFields,manner:choices('ask','order'),wishes:choices('free','always'),
-  printer:Number.isFinite,memory:Number.isFinite,chatty:Number.isFinite,poll:Number.isFinite,
-  speed:Number.isFinite,book:Number.isFinite,heat:Number.isFinite,language:textValue,title:textValue,goal:goalFields
-}
-const skyTypes={hour:Number.isFinite,rate:Number.isFinite,sync:flag,weather:choices(...weathers),stay:flag,lights:choices(...moods)}
-const valid=(rule,v)=>typeof rule==='function'?rule(v):settingsObject(v)&&Object.keys(v).length>0&&
-  Object.entries(v).every(([k,x])=>Object.hasOwn(rule,k)&&rule[k](x))
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
 const worldKeys=Object.keys(settings).filter(k=>k!=='speed')
+const skyDerived=['seenHour','sun','moon','lst','rise','set','lat','planets','light']
 
 function settingValue(s,k){
   return settings[k](s.settings[k]??(k==='captions'?true:undefined))
@@ -71,8 +56,13 @@ function settingValue(s,k){
 export function worldSettings(s){
   return Object.fromEntries(worldKeys.map(k=>[k,settingValue(s,k)]))
 }
-export const skySettings=(sky,time)=>({hour:sky.hour,rate:sky.rate??1,sync:!!sky.sync,weather:sky.weather??'clear',
-  stay:(sky.until||0)-time>1e8,until:sky.until||0,lights:sky.lights??'day'})
+export function skySettings(sky,time,scope){
+  const result={hour:sky.hour,rate:sky.rate??1,sync:!!sky.sync,weather:sky.weather??'clear',
+    stay:(sky.until||0)-time>1e8,until:sky.until||0,lights:sky.lights??'day'}
+  for(const key of skyDerived)if(Object.hasOwn(sky,key))result[key]=sky[key]
+  if(scope)result.telescope={az:scope.az,alt:scope.alt}
+  return result
+}
 
 // Both paths use the same coercion. The legacy command retains its original
 // handling of missing, invalid and out-of-range fields.
@@ -93,21 +83,20 @@ function prepareSky(s,patch){
   if(patch.sync===true&&('hour' in patch||'rate' in patch)||
     'stay' in patch&&!('weather' in patch)||patch.weather&&patch.weather!=='clear'&&!('stay' in patch))
     return {code:'dependency_conflict'}
-  const before=skySettings(s.sky,s.time),updates=skyPatch(s,patch)
+  const before=skySettings(s.sky,s.time,s.scope),updates=skyPatch(s,patch)
   if('hour' in updates&&updates.hour<0)updates.hour+=24
-  const sky={...s.sky,...updates},after=skySettings(sky,s.time)
-  const keys=new Set([...Object.keys(patch),...Object.keys(after).filter(k=>!equal(after[k],before[k]))])
-  if('weather' in patch){keys.add('until');keys.add('stay')}
-  const effective=()=>Object.fromEntries([...keys].map(k=>[k,after[k]]))
-  if(equal(before,after))return {effective:effective()}
-  const scope=s.scope&&{...s.scope}
-  if('hour' in updates||'rate' in updates||'sync' in updates){
+  const sky={...s.sky,...updates},scope=s.scope&&{...s.scope}
+  const refresh='hour' in updates||'rate' in updates||'sync' in updates
+  if(refresh){
     sky.seen=-Infinity
     timeStep({...s,sky,scope},0)
-    after.hour=sky.hour
-    if(after.hour!==before.hour)keys.add('hour')
   }
-  return {effective:effective(),commit(){
+  const after=skySettings(sky,s.time,scope)
+  const keys=new Set([...Object.keys(patch),...Object.keys(after).filter(k=>!equal(after[k],before[k]))])
+  if('weather' in patch){keys.add('until');keys.add('stay')}
+  if(refresh)for(const key of ['hour','sync',...skyDerived])keys.add(key)
+  if(equal(before,after))return {keys:[...keys]}
+  return {keys:[...keys],commit(){
     s.sky=sky
     if(scope&&s.scope)Object.assign(s.scope,scope)
     if(after.lights!==before.lights)s.heavy++
@@ -512,23 +501,18 @@ export function god(s,life){
   }
   const set=(k,v)=>{if(!Object.hasOwn(settings,k))throw Error('Unknown setting.');s.settings[k]=settings[k](v)}
   function prepareSettings(scope,patch){
-    if(!settingsObject(patch)||!Object.keys(patch).length)return {code:'invalid_value'}
-    const types=scope==='world.sky'?skyTypes:scope==='world.sim'?{speed:settingTypes.speed}:settingTypes
-    for(const [key,value] of Object.entries(patch)){
-      if(!Object.hasOwn(types,key)||scope==='world.settings'&&key==='speed')return {code:'unknown_key'}
-      if(!valid(types[key],value))return {code:'invalid_value'}
-      if(key==='wishes')return {code:'no_effect'}
-    }
+    const code=validateSettingsPatch(scope,patch)
+    if(code)return {code}
+    if(Object.hasOwn(patch,'wishes'))return {code:'no_effect'}
     if(scope==='world.sky')return prepareSky(s,patch)
-    const effective={},changes={}
+    const keys=Object.keys(patch),changes={}
     for(const [key,value] of Object.entries(patch)){
       const before=settingValue(s,key)
       const next=settings[key](settingsObject(value)?{...before,...value}:value)
-      effective[key]=next
       if(!equal(before,next))changes[key]=next
     }
-    if(!Object.keys(changes).length)return {effective}
-    return {effective,motion:Object.hasOwn(changes,'motion'),commit(){Object.assign(s.settings,changes)}}
+    if(!Object.keys(changes).length)return {keys}
+    return {keys,motion:Object.hasOwn(changes,'motion'),commit(){Object.assign(s.settings,changes)}}
   }
   return {lock,step,place:place_,form,program,store,chat,add,drop,rename,edit,teleport,give,block,thing,item,board,album,sky,book,set,prepareSettings,named,listener,flag,walk,stamp:(name,at)=>{const r=track(()=>stamp(s,name,spotIn(at)));if(typeof r==='string')throw Error(r);return r}}
 }

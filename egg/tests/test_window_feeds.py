@@ -51,6 +51,7 @@ class WindowFeeds(unittest.TestCase):
         relay.closed, relay.lock = threading.Event(), threading.RLock()
         relay.windows, relay.pending = set(), []
         worker = relay.worker = Mock()
+        relay.settings_sessions = {}
         marker, epoch, client, op = (str(uuid4()) for _ in range(4))
         read = ["settings.read", {"scope": "world.settings", "readId": marker, "clientId": client}]
         apply = ["settings.apply", {"scope": "world.sky", "clientId": client, "ownerEpoch": epoch,
@@ -71,8 +72,9 @@ class WindowFeeds(unittest.TestCase):
             kind, *args = json.loads(body)
             if kind not in ("settings.read", "settings.apply"):
                 return
-            _, route, feed = args
+            _, route, feed, stamp = args
             self.assertEqual(feed, "D")
+            self.assertTrue(runtime.settings_id(stamp))
             sent.setdefault(active_feed, []).append(kind)
             routes[active_feed] = route
             reply = snapshot if kind == "settings.read" else receipt
@@ -102,6 +104,10 @@ class WindowFeeds(unittest.TestCase):
         self.assertNotEqual(routes["studio"], routes["director"])
         for name, window in viewers.items():
             received = [json.loads(call.args[0]) for call in window.put.call_args_list]
+            if name in ("studio", "director"):
+                first = received.pop(0)
+                self.assertEqual(list(first), ["settings.session"])
+                self.assertTrue(runtime.settings_id(first["settings.session"]["resumeToken"]))
             self.assertEqual(received, {"studio": [snapshot], "director": [receipt]}.get(name, []))
 
         # Exercise the engine dispatch with both private windows online and
@@ -135,7 +141,8 @@ class WindowFeeds(unittest.TestCase):
         relay.room = SimpleNamespace()
         relay.closed, relay.lock = threading.Event(), threading.RLock()
         relay.worker, relay.windows, relay.pending = None, set(), []
-        conn, window = Mock(), Mock()
+        relay.settings_sessions = {}
+        conn, window = Mock(), Mock(host=True, feed="D")
         conn.__iter__ = lambda _: iter([json.dumps(["settings.apply", {
             "scope": "world.sim", "clientId": str(uuid4()), "opId": str(uuid4()),
             "ownerEpoch": str(uuid4()), "deadline": 120000, "expectedRevision": 0,
@@ -145,6 +152,64 @@ class WindowFeeds(unittest.TestCase):
             relay.window(conn, True, "D")
         self.assertEqual(relay.pending, [])
         window.put.assert_called_once_with('{"error":"Not connected right now."}')
+
+    def test_only_relay_classified_owners_get_stamps_and_resume_requires_issued_token(self):
+        relay = runtime.Runtime.__new__(runtime.Runtime)
+        relay.worker_key, relay.worker = "worker", Mock()
+        relay.room = SimpleNamespace(host_key="owner", stream_key="viewer")
+        relay.closed, relay.lock = threading.Event(), threading.RLock()
+        relay.windows, relay.pending, relay.settings_sessions = set(), [], {}
+        client, op, epoch, fake_stamp = (str(uuid4()) for _ in range(4))
+        snapshots, issued = {}, {}
+        legacy = '["setting","speed","2"]'
+
+        def connect(name, key, token=None):
+            conn = Mock()
+            conn.recv.return_value = key
+            read = {"scope": "world.sim", "clientId": client, "readId": str(uuid4()),
+                    "unresolved": [{"opId": op, "ownerEpoch": epoch, "deadline": 120000}],
+                    "resumeToken": token, "owner": fake_stamp, "feed": "D"}
+            apply = {**read, "opId": op, "ownerEpoch": epoch, "expectedRevision": 0,
+                     "deadline": 120000, "mode": "apply", "patch": {"speed": 3}}
+            conn.__iter__ = lambda _: iter([
+                legacy, json.dumps(["settings.read", read]), json.dumps(["settings.apply", apply]),
+                json.dumps(["settings.read", read, fake_stamp, "D", fake_stamp]),
+            ])
+            window = Mock(settings_route=None)
+            with patch.object(runtime, "Window", side_effect=lambda conn, host, feed, attach:
+                              window.configure_mock(host=host, feed=feed) or window):
+                relay.worker.send.reset_mock()
+                relay.handle(conn)
+            frames = [json.loads(call.args[0]) for call in relay.worker.send.call_args_list]
+            self.assertEqual(json.loads(legacy) in frames, key in ("owner", "D:owner", "P:owner"))
+            snapshots[name] = [frame for frame in frames if frame[0].startswith("settings.")]
+            replies = [json.loads(call.args[0]) for call in window.put.call_args_list]
+            issued[name] = [packet["settings.session"]["resumeToken"] for packet in replies
+                            if "settings.session" in packet]
+            if name in ("stage", "phone", "stream", "denied"):
+                self.assertEqual(snapshots[name], [])
+                self.assertEqual(replies, [])
+
+        connect("first", "D:owner")
+        self.assertEqual(len(issued["first"]), 1)
+        token, = issued["first"]
+        for name, key in [("stage", "owner"), ("phone", "P:owner"), ("stream", "viewer"),
+                          ("denied", "D:viewer")]:
+            connect(name, key, token)
+        connect("copy", "D:owner", fake_stamp)
+        connect("resumed", "D:owner", token)
+        first, copy, resumed = (snapshots[name] for name in ("first", "copy", "resumed"))
+        for frames in (first, copy, resumed):
+            self.assertEqual([row[0] for row in frames], ["settings.read", "settings.apply"])
+            self.assertEqual([len(frame) for frame in frames], [5, 5])
+            for _, request, route, feed, stamp in frames:
+                self.assertNotIn("resumeToken", request)
+                self.assertEqual(feed, "D")
+                self.assertNotEqual(stamp, fake_stamp)
+                self.assertNotEqual(stamp, route)
+        self.assertNotEqual(first[0][4], copy[0][4])
+        self.assertEqual(first[0][4], resumed[0][4])
+        self.assertNotEqual(first[0][2], resumed[0][2])
 
 
 if __name__ == "__main__":

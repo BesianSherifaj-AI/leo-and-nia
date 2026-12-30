@@ -3,6 +3,8 @@ import sys,types,unittest
 from unittest.mock import patch
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 with patch.dict(sys.modules):
     for name in ['websockets','websockets.exceptions','websockets.sync','websockets.sync.server']:
         sys.modules[name]=types.ModuleType(name)
@@ -83,6 +85,29 @@ class MoreChecks(unittest.TestCase):
                 out=runtime.public_view(audience,json.dumps(packet))
                 self.assertNotIn("SECRET",str(out))
         self.assertEqual(json.loads(runtime.public_view("A",'{"snap":{"time":3}}'))["snap"]["time"],3)
+        metadata = dict.fromkeys(
+            ("revision", "revisionAfter", "sampleSeq", "ownerTick", "appliedTick", "deadline",
+             "ownerEpoch", "opId", "readId", "active", "pending", "ops", "resumeToken"), 999)
+        metadata.update({"settings.read": 999, "settings.ack": 999, "settings.session": 999})
+        allowed = {
+            "A": {"snap": {"time": 3}},
+            "S": {"host": {"inside": True, "settings": {"speed": 2}}},
+            "P": {"host": {"phone": {"names": ["Leo"]}}},
+            "H": {"note": "Stop first."},
+            "X": None,
+        }
+        for audience, expected in allowed.items():
+            self.assertIsNone(runtime.public_view(audience, json.dumps(metadata)))
+            dirty = json.loads(json.dumps(expected or {}))
+            branch = dirty.get("snap") or dirty.get("host")
+            if branch:
+                branch.update(metadata)
+                for key in ("settings", "phone"):
+                    if key in branch:
+                        branch[key].update(metadata)
+            dirty.update(metadata)
+            out = runtime.public_view(audience, json.dumps(dirty))
+            self.assertEqual(json.loads(out) if out else None, expected)
 
     def test_acknowledgement_only_reaches_sender(self):
         import threading

@@ -184,6 +184,10 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
     }
   }
   function receive(packet){
+    if(Object.hasOwn(packet,'settings.session')){
+      if(director())settings.session(packet['settings.session']?.resumeToken)
+      return
+    }
     if(Object.hasOwn(packet,'settings.read')||Object.hasOwn(packet,'settings.ack')){
       if(director()){
         const kind=Object.hasOwn(packet,'settings.read')?'settings.read':'settings.ack'

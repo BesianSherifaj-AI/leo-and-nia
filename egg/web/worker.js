@@ -297,16 +297,18 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
 
   let builds=0,editVersion=0,savedOrders=life.hasOrders()
   const simSettings=()=>({speed:s.settings.speed,paused})
+  let skyRate,skySync,skyWeather,skyUntil,skyLights
   const transactions=createSettingsTransactions({
     epoch:engineId,now:()=>performance.now(),available:()=>!conflict&&!quitting,
     sample(scope){
       if(scope==='world.sim')return simSettings()
-      return scope==='world.sky'?skySettings(s.sky,s.time):worldSettings(s)
+      return scope==='world.sky'?skySettings(s.sky,s.time,s.scope):worldSettings(s)
     },
     signature(scope){
       if(scope==='world.sim')return JSON.stringify(simSettings())
       if(scope==='world.settings')return JSON.stringify(worldSettings(s))
       const {rate,sync,weather,until,lights}=s.sky
+      skyRate=rate;skySync=sync;skyWeather=weather;skyUntil=until;skyLights=lights
       return JSON.stringify([rate,sync,weather,until,lights])
     },
     prepare(scope,patch){
@@ -314,10 +316,21 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       if(scope==='world.sim'&&settingsObject(patch)&&Object.hasOwn(patch,'paused')){
         if(Object.keys(patch).length!==1)return {code:'unsafe_batch'}
         if(typeof patch.paused!=='boolean')return {code:'invalid_value'}
-        candidate={effective:{paused:patch.paused},commit:patch.paused!==paused?()=>pause(patch.paused):null}
+        candidate={keys:['paused'],commit:patch.paused!==paused?()=>pause(patch.paused):null}
       }else candidate=host.prepareSettings(scope,patch)
       if(!candidate.commit)return candidate
-      return {...candidate,commit(){
+      const settings={...s.settings},sky=s.sky,scopeValues=s.scope&&{...s.scope}
+      const before={dirty,changed,editVersion,paused,lastTick,publish,heavy:s.heavy,savedPause:s.paused}
+      const oldKeys=new Set(keys),oldPad=pad
+      return {...candidate,rollback(){
+        for(const key of Object.keys(s.settings))if(!Object.hasOwn(settings,key))delete s.settings[key]
+        Object.assign(s.settings,settings)
+        s.sky=sky
+        if(scopeValues)Object.assign(s.scope,scopeValues)
+        s.heavy=before.heavy;s.paused=before.savedPause
+        ;({dirty,changed,editVersion,paused,lastTick,publish}=before)
+        keys=oldKeys;pad=oldPad
+      },commit(){
         candidate.commit()
         if(candidate.motion)life.clearEyes()
         editVersion++;touch()
@@ -863,7 +876,12 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     if(!silent.has(kind)&&!['save','quit','modelEdit'].includes(kind))touch()
   }
   socket.onopen=()=>socket.send(key)
-  socket.onmessage=event=>input(JSON.parse(event.data)).catch(e=>post('H',{error:e.message}))
+  socket.onmessage=event=>{
+    const command=JSON.parse(event.data)
+    return input(command).catch(e=>{
+      if(command?.[0]!=='settings.apply'&&command?.[0]!=='settings.read')post('H',{error:e.message})
+    })
+  }
   socket.onclose=()=>{clearInterval(loop);recorder.close().catch(()=>{});closeEyes();desktop.close();doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'));physics?.dispose()}
   // The server waits for the next number. A slow step is not a broken engine, a lost line is.
   let steps=1
@@ -882,7 +900,9 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       refreshPrinterWindows(s)
       life.step(elapsed);host.step()
     }
-    transactions.reconcile('world.sky')
+    const {rate,sync,weather,until,lights}=s.sky
+    if(rate!==skyRate||sync!==skySync||weather!==skyWeather||until!==skyUntil||lights!==skyLights)
+      transactions.reconcile('world.sky')
     stage.poll(now)
     lastTick=now;steps++
     if(!paused)dirty=true

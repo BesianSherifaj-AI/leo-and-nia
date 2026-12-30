@@ -97,12 +97,24 @@ test('private data beside restored fields stays out of the public feed',()=>{
 test('public projections discard settings replies and adjacent transaction metadata',()=>{
   const metadata={
     'settings.ack':{opId:'private-operation',revisionAfter:9},
-    'settings.read':{readId:'private-query',revision:9,active:{language:'private-value'}}
+    'settings.read':{readId:'private-query',revision:9,active:{language:'private-value'}},
+    'settings.session':{resumeToken:'private-token'},
+    revision:9,revisionAfter:9,ownerEpoch:'private-epoch',ownerTick:1,appliedTick:1,sampleSeq:2,
+    deadline:120000,opId:'private-operation',pending:9,active:9,ops:9
   }
+  const allowed={A:{snap:{time:4}},H:{note:'Stop first.'},S:{host:{inside:true,settings:{speed:2}}},
+    P:{host:{phone:{names:['Leo']}}},X:null}
   for(const kind of ['A','H','S','P','X']){
     assert.equal(publicView(kind,metadata),null)
     const shown=publicView(kind,{snap:{time:4},...metadata})
     assert.equal(JSON.stringify(shown).includes('private-'),false)
+    assert.deepEqual(shown,kind==='A'?allowed.A:null)
+    const base=allowed[kind]
+    const polluted=base&&Object.fromEntries(Object.entries(base).map(([key,value])=>
+      [key,value&&typeof value==='object'?{...value,...metadata}:value]))
+    if(kind==='S')Object.assign(polluted.host.settings={...base.host.settings},metadata)
+    if(kind==='P')Object.assign(polluted.host.phone={...base.host.phone},metadata)
+    assert.deepEqual(publicView(kind,{...polluted,...metadata}),base)
   }
 })
 

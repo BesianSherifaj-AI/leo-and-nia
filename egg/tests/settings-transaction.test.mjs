@@ -6,6 +6,9 @@ import {connect} from '../web/remote.js'
 import {budget,veil} from '../web/mind.js'
 import {worldSpeed} from '../web/pace.js'
 import {spend} from '../web/powers.js'
+import {readFileSync} from 'node:fs'
+import {registerHooks} from 'node:module'
+import {createSettingsTransactions} from '../web/settings-transaction.js'
 import {settings as allowlist} from '../web/god.js'
 
 const sim='world.sim',sky='world.sky',settings='world.settings'
@@ -20,14 +23,14 @@ const watch=async r=>{
 
 async function owner(t,options){
   const r=await worker(t,options),s=await r.boot(),epoch=await watch(r)
-  const clientId=id(),route=id()
+  const clientId=id(),route=id(),stamp=id()
   async function read(scope=sim,unresolved=[]){
-    await r.send('settings.read',{readId:id(),scope,clientId,unresolved},route,'D')
+    await r.send('settings.read',{readId:id(),scope,clientId,unresolved},route,'D',stamp)
     return last(r)['settings.read']
   }
   function command(base,patch,extra={}){
     return ['settings.apply',{scope:base.scope,opId:id(),clientId,ownerEpoch:epoch,
-      expectedRevision:base.revision,deadline:base.deadline,mode:'apply',patch,...extra},route,'D']
+      expectedRevision:base.revision,deadline:base.deadline,mode:'apply',patch,...extra},route,'D',stamp]
   }
   async function apply(base,patch,extra={}){
     const cmd=command(base,patch,extra)
@@ -47,14 +50,22 @@ async function windows(t,run){
   await socketFixture(async f=>{
     const a=connect('synthetic',{feed:'D'}),b=connect('synthetic',{feed:'D'})
     await f.turn()
-    const seen=new Map(),routes=new Map()
+    const seen=new Map(),routes=new Map(),stamps=new Map(),sessions=new Map()
     function attach(line){
       line.open();f.full(line,s.time,epoch)
       seen.set(line,1);routes.set(line,id())
     }
     f.sockets.forEach(attach)
     const commands=line=>line.sent.slice(1).map(packet=>JSON.parse(packet))
-    const wire=async(line,command)=>r.send(...command,routes.get(line),'D')
+    async function wire(line,[kind,{resumeToken,...request}]){
+      if(!stamps.has(line)){
+        const token=sessions.has(resumeToken)?resumeToken:id()
+        if(!sessions.has(token))sessions.set(token,id())
+        stamps.set(line,sessions.get(token))
+        line.packet({'settings.session':{resumeToken:token}})
+      }
+      await r.send(kind,request,routes.get(line),'D',stamps.get(line))
+    }
     async function forward(line){
       const out=line.sent.slice(seen.get(line)).map(packet=>JSON.parse(packet))
       seen.set(line,line.sent.length)
@@ -167,9 +178,10 @@ test('both private windows see the first writer win, including a legacy setting 
     assert.equal(one.revision,two.revision)
     const value=legacy?4:2
     const winner=legacy?null:a.settings.apply(sim,{speed:value},options)
-    if(winner){await forward(left);await r.tick();deliver()}
+    if(winner)await forward(left)
     const loser=b.settings.apply(sim,{speed:3},options)
     await forward(right)
+    assert.equal(deliver().length,0,'both requests are admitted before the first boundary')
     if(legacy)await r.send('setting','speed',String(value))
     await r.tick();deliver()
     if(winner)assert.equal((await winner).code,'applied')
@@ -398,12 +410,14 @@ test('the ledger binds identity and payload, enforces the deadline at commit and
   const base=await read(),cmd=command(base,{speed:2})
   await r.send(...cmd);await r.tick()
   const ack=last(r)['settings.ack']
+  const beforeRetry=replies(r).length
   await r.send(...cmd)
+  assert.equal(replies(r).length,beforeRetry+1)
   assert.deepEqual(last(r)['settings.ack'],ack)
   await r.send(cmd[0],{...cmd[1],patch:{speed:3}},...cmd.slice(2))
   assert.equal(last(r)['settings.ack'].code,'id_conflict')
   const lookup={opId:cmd[1].opId,ownerEpoch:cmd[1].ownerEpoch,deadline:cmd[1].deadline}
-  await r.send('settings.read',{readId:id(),scope:sim,clientId:id(),unresolved:[lookup]},id(),'D')
+  await r.send('settings.read',{readId:id(),scope:sim,clientId:id(),unresolved:[lookup]},id(),'D',id())
   assert.deepEqual(last(r)['settings.read'].ops,[{opId:lookup.opId,status:'outcome_unknown'}])
   const current=await read(),late=command(current,{speed:9})
   await r.send(...late);await r.tick(120001)
@@ -431,4 +445,349 @@ test('an edit committed during an in-flight save is included before the explicit
   assert.equal(r.saves.length,2)
   assert.equal(r.saves[1].state.settings.title,'A newer title')
   assert.equal(r.saves[1].revision,r.saves[0].revision+1)
+})
+
+test('copied client and operation IDs cannot divert a queued receipt or recover its result',async t=>{
+  const {r,read,command}=await owner(t)
+  const base=await read(),cmd=command(base,{speed:3})
+  const impostorRoute=id(),impostorStamp=id(),forward=(kind,body)=>r.send(kind,body,impostorRoute,'D',impostorStamp)
+  const offset=replies(r).length
+  await r.send(...cmd)
+  await forward(cmd[0],cmd[1])
+  assert.equal(replies(r).length,offset+1)
+  assert.equal(last(r)['settings.ack'].code,'id_conflict')
+  await r.tick()
+  const packets=replies(r).slice(offset)
+  assert.equal(packets.length,2)
+  assert.equal(packets[1][0],cmd[2])
+  assert.equal(packets[1][1]['settings.ack'].code,'applied')
+  const op=cmd[1]
+  for(const deadline of [op.deadline,op.deadline+1]){
+    await forward('settings.read',{...op,readId:id(),unresolved:[{...op,deadline}]})
+    assert.deepEqual(last(r)['settings.read'].ops,[{opId:op.opId,status:'outcome_unknown'}])
+  }
+  assert.equal((await read(sim,[op])).ops[0].status,'terminal')
+})
+
+test('a duplicate in the queue produces one commit and one receipt, then a terminal retry replies immediately',async t=>{
+  const {r,read,command}=await owner(t)
+  const base=await read(),cmd=command(base,{speed:3}),offset=replies(r).length
+  await r.send(...cmd);await r.send(...cmd)
+  assert.equal(replies(r).length,offset)
+  await r.tick()
+  assert.equal(replies(r).length,offset+1)
+  const ack=last(r)['settings.ack']
+  assert.deepEqual([ack.code,ack.revisionAfter],['applied',base.revision+1])
+  await r.send(...cmd)
+  assert.equal(replies(r).length,offset+2)
+  assert.deepEqual(last(r)['settings.ack'],ack)
+  await r.tick()
+  assert.equal(replies(r).length,offset+2)
+})
+
+test('pending structured settings merge independent members and retain both callers',t=>windows(t,async ({r,a,f,forward,deliver,commands})=>{
+  const [line]=f.sockets
+  const initial=a.settings.read(settings)
+  await forward(line);deliver()
+  const {revision}=await initial,options={expectedRevision:revision}
+  const first=a.settings.apply(settings,{voice:true},options)
+  const jump=a.settings.apply(settings,{powers:{jump:false}},options)
+  const fly=a.settings.apply(settings,{powers:{fly:false}},options)
+  await forward(line);await r.tick();deliver()
+  assert.equal((await first).code,'applied')
+  await forward(line);deliver()
+  const writes=commands(line).filter(([kind])=>kind==='settings.apply')
+  assert.equal(writes.length,2)
+  assert.deepEqual(writes[1][1].patch,{powers:{jump:false,fly:false}})
+  await forward(line);await r.tick();deliver()
+  for(const ack of await Promise.all([jump,fly])){
+    assert.equal(ack.code,'applied')
+    assert.deepEqual([ack.effective.powers.jump,ack.effective.powers.fly],[false,false])
+  }
+}))
+
+test('the owner evaluates an equal sky rate and rejects an equal mixed pause batch',t=>windows(t,async ({r,a,f,forward,deliver,commands})=>{
+  const [line]=f.sockets
+  for(const [scope,lead,patch,code] of [[sky,{lights:'party'},{rate:1},'applied'],
+    [sim,{paused:true},{paused:true,speed:1},'unsafe_batch']]){
+    const initial=a.settings.read(scope)
+    await forward(line);deliver()
+    const {revision}=await initial,options={expectedRevision:revision}
+    const first=a.settings.apply(scope,lead,options),second=a.settings.apply(scope,patch,options)
+    await forward(line);await r.tick();deliver()
+    assert.equal((await first).code,'applied')
+    await forward(line);deliver()
+    assert.deepEqual(commands(line).at(-1)[1].patch,patch)
+    await forward(line);await r.tick();deliver()
+    const ack=await second
+    assert.equal(ack.code,code)
+    if(scope===sky)assert.equal(ack.effective.sync,false)
+    await forward(line);deliver()
+  }
+}))
+
+test('an intent awaiting its first read is returned unsent when the worker changes',t=>windows(t,async ({a,f,attach,replace,forward,deliver,commands})=>{
+  const [line]=f.sockets
+  const draft=a.settings.apply(sim,{speed:6},{expectedRevision:0})
+  assert.deepEqual(commands(line).map(([kind])=>kind),['settings.read'])
+  line.close()
+  const fresh=await f.retry()
+  await replace();attach(fresh)
+  await forward(fresh)
+  assert.equal(deliver()[0]['settings.read'].active.speed,1)
+  assert.deepEqual(commands(fresh).map(([kind])=>kind),['settings.read'])
+  const result=await draft
+  assert.equal(result.ok,false)
+  assert.equal(result.message,'not sent: the world changed')
+}))
+
+test('a socket send failure leaves the intent unsent and bound to its original epoch',t=>windows(t,async ({a,f,forward,deliver,commands,attach,replace})=>{
+  const [line]=f.sockets
+  const initial=a.settings.read(sim)
+  await forward(line);deliver()
+  const base=await initial
+  line.send=()=>{throw Error('fixture send failure')}
+  const draft=a.settings.apply(sim,{speed:6},{expectedRevision:base.revision})
+  line.close()
+  const fresh=await f.retry()
+  await replace();attach(fresh)
+  const out=await forward(fresh)
+  assert.deepEqual(out.map(([kind])=>kind),['settings.read'])
+  assert.deepEqual(out[0][1].unresolved,[])
+  deliver()
+  assert.deepEqual(commands(fresh).map(([kind])=>kind),['settings.read'])
+  assert.equal((await draft).message,'not sent: the world changed')
+}))
+
+test('an exception during motion commit rolls back state, seals the failure and leaves a paused save clean',async t=>{
+  const {r,s,read,command}=await owner(t,{saveReply:row=>({ok:true,json:async()=>({revision:row.revision+1})})})
+  await r.send('pause',true);await r.send('save')
+  const base=await read(settings),state=JSON.stringify(s),host=r.owner().life,clear=host.clearEyes
+  const op=command(base,{motion:{mode:'off'},memory:8}),offset=replies(r).length
+  host.clearEyes=()=>{throw Error('fixture cache failure')}
+  try{await r.send(...op);await r.tick()}
+  finally{host.clearEyes=clear}
+  assert.equal(replies(r).length,offset+1)
+  const failed=last(r)['settings.ack']
+  assert.deepEqual([failed.code,failed.effective,failed.appliedTick,failed.revisionAfter],
+    ['unavailable',{},null,base.revision])
+  assert.equal(JSON.stringify(s),state)
+  const back=await read(settings,[op[1]])
+  assert.deepEqual(back.ops,[{opId:op[1].opId,status:'terminal',ack:failed}])
+  await r.send(...op)
+  assert.deepEqual(last(r)['settings.ack'],failed)
+  await r.tick(15100)
+  assert.equal(r.saves.length,1)
+})
+
+test('a busy rejection seals the ID and returns the original failure after the queue drains',async t=>{
+  const {r,s,read,command}=await owner(t)
+  const base=await read(),first=command(base,{speed:1}),late=command(base,{speed:8})
+  await r.send(...first);await r.send(...late)
+  const failed=last(r)['settings.ack']
+  assert.equal(failed.code,'busy')
+  await r.tick()
+  const offset=replies(r).length
+  await r.send(...late)
+  assert.equal(replies(r).length,offset+1)
+  assert.deepEqual(last(r)['settings.ack'],failed)
+  assert.deepEqual((await read(sim,[late[1]])).ops,[{opId:late[1].opId,status:'terminal',ack:failed}])
+  await r.tick()
+  assert.equal(s.settings.speed,1)
+})
+
+test('an ID rejected for the wrong epoch cannot be used with a corrected epoch',async t=>{
+  const {r,s,read,command}=await owner(t)
+  const base=await read(),[kind,body,...route]=command(base,{speed:8})
+  const stale={...body,ownerEpoch:id()}
+  await r.send(kind,stale,...route)
+  const failure=last(r)['settings.ack'],offset=replies(r).length
+  assert.equal(failure.code,'wrong_epoch')
+  await r.send(kind,stale,...route)
+  await r.send(kind,body,...route)
+  await r.tick()
+  assert.deepEqual(replies(r).slice(offset).map(([,packet])=>packet['settings.ack'].code),['wrong_epoch','id_conflict'])
+  assert.equal(s.settings.speed,1)
+})
+
+test('invalid members and oversized encoded envelopes are rejected before any packet is sent',t=>windows(t,async ({a,f,forward,deliver,commands})=>{
+  const [line]=f.sockets
+  const initial=a.settings.read(settings)
+  await forward(line);deliver()
+  const {revision}=await initial,options={expectedRevision:revision}
+  const count=commands(line).length
+  for(const patch of [{memory:7,voice:undefined},{goal:{mode:'manual',now:undefined}},
+    {memory:7,[Symbol('hidden')]:true},{memory:7,goal:{now:Infinity}},
+    {language:'"'.repeat(2750),title:'"'.repeat(2750),goal:{label:'"'.repeat(2750)}}]){
+    const result=a.settings.apply(settings,patch,options)
+    assert.equal(commands(line).length,count)
+    assert.equal((await result).code,'invalid_value')
+  }
+}))
+
+test('a matching paused hour repairs legacy stale sun observations before saying unchanged',async t=>{
+  const {r,s,read,apply}=await owner(t)
+  await r.send('pause',true)
+  await apply(await read(sky),{hour:4,rate:0})
+  const dawn=s.sky.sun.alt
+  await r.send('sky',{hour:12})
+  const before=await read(sky)
+  assert.equal(s.sky.seenHour,4)
+  const noon=await apply(before,{hour:12})
+  assert.deepEqual([noon.code,noon.revisionAfter,noon.effective.hour,noon.effective.seenHour],
+    ['applied',before.revision+1,12,12])
+  assert.ok(s.sky.sun.alt>dawn+10)
+  assert.deepEqual(noon.effective.sun,s.sky.sun)
+  const derived=await read(sky)
+  const again=await apply(derived,{hour:12})
+  assert.deepEqual([again.code,again.revisionAfter,again.effective.sun],['unchanged',derived.revision,derived.active.sun])
+})
+
+test('effective receipt values are sampled after the owner publishes them',async t=>{
+  const {r,s,read,apply}=await owner(t)
+  await r.send('pause',true)
+  const host=r.owner().host,prepare=host.prepareSettings
+  host.prepareSettings=(...args)=>{
+    const candidate=prepare(...args)
+    return {...candidate,commit(){candidate.commit();s.settings.speed=6}}
+  }
+  const receipt=await apply(await read(),{speed:4})
+  assert.equal(receipt.effective.speed,6)
+  assert.equal(receipt.effective.speed,(await read()).active.speed)
+})
+
+test('a current read ID cannot make a stale revision or sample overwrite the newest snapshot',t=>windows(t,async ({a,f,forward,deliver,commands})=>{
+  const [line]=f.sockets,samples=[]
+  const unlisten=a.settings.onChange(sim,row=>samples.push(row))
+  try{
+    const initial=a.settings.read(sim)
+    await forward(line);deliver()
+    const base=await initial
+    for(const stale of [{revision:base.revision-1,sampleSeq:base.sampleSeq+1},{revision:base.revision,sampleSeq:base.sampleSeq}]){
+      const waiting=a.settings.read(sim),readId=commands(line).at(-1)[1].readId
+      const count=samples.length
+      line.packet({'settings.read':{...base,...stale,readId,active:{speed:99,paused:false}}})
+      assert.equal(samples.length,count)
+      await forward(line);deliver()
+      assert.equal((await waiting).active.speed,1)
+      assert.equal(samples.length,count+1)
+    }
+  }finally{unlisten()}
+}))
+
+test('idle running and paused boundaries do no settings signature or sky serialization work',async t=>{
+  const counters={boundary:0,signature:0,sky:0}
+  globalThis.settingsFixtureCounters=counters
+  const hooks=registerHooks({load(url,context,next){
+    if(!url.includes('/worker.js?astra='))return next(url,context)
+    const loaded=next(url,context)
+    const source=loaded.source??readFileSync(new URL(url))
+    const instrumented=(typeof source==='string'?source:Buffer.from(source).toString('utf8'))
+      .replace('signature(scope){','signature(scope){globalThis.settingsFixtureCounters.signature++;')
+      .replace('return JSON.stringify([rate,sync,weather,until,lights])','globalThis.settingsFixtureCounters.sky++;return JSON.stringify([rate,sync,weather,until,lights])')
+      .replace('transactions.boundary()','globalThis.settingsFixtureCounters.boundary++;transactions.boundary()')
+    return {...loaded,source:instrumented}
+  }})
+  t.after(()=>{hooks.deregister();delete globalThis.settingsFixtureCounters})
+  const {r,s,read}=await owner(t)
+  assert.ok(counters.signature>0&&counters.sky>0,'instrumentation sees actual signing')
+  for(const paused of [false,true]){
+    if(paused)await r.send('pause',true)
+    Object.assign(counters,{boundary:0,signature:0,sky:0})
+    const offset=replies(r).length
+    for(let i=0;i<100;i++)await r.tick(15)
+    assert.deepEqual(counters,{boundary:100,signature:0,sky:0})
+    assert.equal(replies(r).length,offset)
+  }
+  const before=await read(sky)
+  const signing=counters.signature
+  s.sky.lights='party'
+  await r.tick(15)
+  assert.equal(counters.signature,signing+1)
+  assert.equal((await read(sky)).revision,before.revision+1)
+})
+
+test('the client renews an expired grant and still checks the revision before sending',t=>windows(t,async ({r,a,f,forward,deliver,commands})=>{
+  const [line]=f.sockets
+  const initial=a.settings.read(sim)
+  await forward(line);deliver()
+  const base=await initial
+  await r.tick(120001)
+  const pending=a.settings.apply(sim,{speed:7},{expectedRevision:base.revision})
+  assert.equal(commands(line).at(-1)[0],'settings.read')
+  await forward(line);deliver()
+  const [kind,request]=commands(line).at(-1)
+  assert.equal(kind,'settings.apply')
+  assert.ok(request.deadline>base.deadline)
+  assert.equal(request.expectedRevision,base.revision)
+  await forward(line);await r.tick();deliver()
+  assert.equal((await pending).code,'applied')
+  await forward(line);deliver()
+  await r.send('setting','speed',8);await r.tick(120001)
+  const stale=a.settings.apply(sim,{speed:3},{expectedRevision:base.revision+1})
+  assert.equal(commands(line).at(-1)[0],'settings.read')
+  await forward(line);deliver()
+  assert.equal((await stale).code,'stale_revision')
+  assert.equal(commands(line).filter(([kind])=>kind==='settings.apply').length,1)
+}))
+
+function ledgerFixture(){
+  let now=0,value=1
+  const epoch=id(),replies=[]
+  const tx=createSettingsTransactions({epoch,now:()=>now,available:()=>true,
+    signature:()=>value,sample:()=>({speed:value}),
+    prepare:(_,{speed})=>({keys:['speed'],commit:speed===value?null:()=>{value=speed}}),
+    reply:(_,packet)=>replies.push(packet)})
+  function client(){
+    const stamp=id(),route=id()
+    function read(unresolved=[]){
+      tx.read({readId:id(),scope:sim,unresolved},route,'D',stamp)
+      return replies.at(-1)['settings.read']
+    }
+    const {deadline,revision}=read()
+    const op={scope:sim,ownerEpoch:epoch,deadline,expectedRevision:revision,opId:id(),mode:'apply',patch:{speed:2}}
+    return {op,read,send:()=>tx.apply(op,route,'D',stamp)}
+  }
+  return {tx,client,replies,step:ms=>{now+=ms}}
+}
+
+test('the queue admits 64 operations, rejects the next and drains eight operations per boundary',()=>{
+  const {tx,client,replies}=ledgerFixture()
+  const clients=Array.from({length:65},client)
+  clients.forEach(c=>c.send())
+  const receipts=()=>replies.flatMap(p=>p['settings.ack']?[p['settings.ack']]:[])
+  assert.deepEqual(receipts().map(row=>row.code),['busy'])
+  for(let i=1;i<=8;i++){
+    tx.boundary()
+    assert.equal(receipts().length,1+8*i)
+    assert.equal(receipts().at(-1).ownerTick,i)
+  }
+  clients.at(-1).send()
+  assert.deepEqual(receipts().at(-1),receipts()[0])
+})
+
+test('ledger and grant bounds retain seals and fail closed through an overflowed grant',()=>{
+  const {tx,client,replies,step}=ledgerFixture(),a=client()
+  const seal=(owner,count)=>{
+    for(let i=0;i<count;i+=8){
+      const ops=owner.read(Array.from({length:Math.min(8,count-i)},()=>({...owner.op,opId:id()}))).ops
+      assert.ok(ops.every(op=>op.status==='not_seen'))
+    }
+  }
+  seal(a,4095)
+  step(710000)
+  const b=client()
+  seal(b,1)
+  b.send()
+  assert.equal(replies.at(-1)['settings.ack'].code,'busy')
+  step(10001)
+  b.send();tx.boundary()
+  assert.equal(replies.at(-1)['settings.ack'].code,'busy','available space cannot admit that delayed retry')
+  assert.equal(client().op.deadline,null)
+  step(120000)
+  const fresh=client()
+  fresh.send();tx.boundary()
+  assert.equal(replies.at(-1)['settings.ack'].code,'applied')
+  for(let i=0;i<4095;i++)assert.ok(client().op.deadline)
+  assert.equal(client().op.deadline,null)
 })
