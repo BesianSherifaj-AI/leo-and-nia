@@ -195,7 +195,7 @@ test('the Boards chooser shares its selection between preview and camera and reu
   select.value='easel';select.onchange()
   assert.equal(select.firstChild,first)
   assert.deepEqual(marks(paper),[[easel[4],1]])
-  document.querySelectorAll('button').find(b=>b.textContent==='Look at it').click()
+  document.querySelectorAll('button').find(b=>b.getAttribute('data-board')==='look').click()
   assert.deepEqual(visits,[boardView([easel],'wall').camera])
   sheets.wall=[old];app.refresh()
   assert.equal(chooser.hidden,true)

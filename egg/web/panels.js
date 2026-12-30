@@ -439,7 +439,7 @@ export function createPanels(app){
         h('div.board-brush-sliders',null,c.slider(msg('Brush size'),{min:.002,max:.08,step:.002,get:()=>board.width,set:v=>{board.width=v},show:v=>Math.round(v*500)}),
           h('label.field.range.brush-opacity',null,h('span',null,msg('Brush opacity'),percent),opacity)),
         h('div',null,h('span',null,msg('Layer')),c.segments(layers.map(k=>[k,layerText[k]]),()=>board.layer,v=>{board.layer=v},msg('Layer'))),
-        h('div.chips',null,button(msg('Look at it'),()=>app.goTo(...view().camera)),button(msg('Keep in the album'),()=>send('board','keep',board.id)),button(msg('Save as PNG'),()=>save({lines:lines(),wide:true},'Board')),sure(msg('Wipe'),()=>send('board','wipe',board.id)))),
+        h('div.chips',null,button(msg('Look at it'),()=>app.goTo(...view().camera),'',{'data-board':'look'}),button(msg('Keep in the album'),()=>send('board','keep',board.id)),button(msg('Save as PNG'),()=>save({lines:lines(),wide:true},'Board')),sure(msg('Wipe'),()=>send('board','wipe',board.id)))),
       c.slider(msg('Drawing speed'),{min:.25,max:3,step:.25,get:()=>s().drawSpeed||1,set:v=>send('board','speed',board.id,v),show:v=>v+'\u00d7'}),
       group(msg('Album'),button(msg('Back to live room'),()=>send('board','feature',board.id,0)),album)]
   }
