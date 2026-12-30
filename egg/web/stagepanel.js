@@ -307,7 +307,8 @@ function audience(c,app){
       const action=(icon,op,title,off=false)=>{
         const b=small(icon,()=>command(op,op==='play'?{id:q.id,mode:q.mode}:{id:q.id}),title);b.disabled=off;return b
       }
-      return h('li.stage-request',null,h('div',null,q.text,h('small',null,summary(q))),
+      return h('li.stage-request',null,h('div',null,q.text,h('small',null,summary(q)),!locked.has(q.id)&&
+        button(localeMessage('Send to Orders'),()=>command('order',{id:q.id}),'',{disabled:!enabled()||!!current()})),
         locked.has(q.id)?h('small',null,localeMessage('In vote')):row(
           action('play','play',localeMessage('Play this wish'),!enabled()||!!current()),
           action('up','up',localeMessage('Earlier'),!i||locked.has(rows[i-1]?.id)),
@@ -353,6 +354,8 @@ function audience(c,app){
   return [
     group(['Viewer requests',counter],c.toggle(localeMessage('Accept stage commands'),enabled,enabled=>command('set',{enabled}),
       localeMessage('Twitch, YouTube and local tests share this queue. Turning it off pauses the queue and ends the current card.')),
+      c.toggle(localeMessage('Viewer orders go to Orders by themselves'),()=>read().autoOrders,autoOrders=>command('set',{autoOrders}),
+        localeMessage('Short commands set to Order use the same queue and limits. Review free text before sending it.')),
       notice,headline,box(finish,clear),waiting),
     group(['Audience vote',remaining],choices,box(vote,close,cancel),
       note(localeMessage('Review the first two or three wishes. Opening a vote puts them on stream, including free text. Viewers type 1, 2 or 3. The winner goes first.'))),
@@ -360,7 +363,7 @@ function audience(c,app){
       note(localeMessage('Try !leo wave, !nia spin, !both dance or !leo act like a robot. A test can appear on stream.'))),
     group(localeMessage('Who decides?'),note(localeMessage('Ask lets them choose. Order requires the act. They invent their own performance for free text.')),modes,
       c.toggle(localeMessage('Auto-play short commands'),()=>read().auto,auto=>command('set',{auto}),
-        localeMessage('One at a time, 30 seconds apart. Free text always waits for Play.'))),
+        localeMessage('For commands set to Ask. One at a time, 30 seconds apart. Free text always waits for review.'))),
     group(localeMessage('Limits'),h('div.two',null,number('cooldown',localeMessage('Cooldown (s)'),0,300),number('limit',localeMessage('Per viewer'),1,5)),number('seconds',localeMessage('Vote duration (s)'),10,120),stats)
   ]
 }

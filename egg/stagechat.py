@@ -78,7 +78,7 @@ class StageChat:
     def __init__(self, clock=time.monotonic):
         self.clock, self.lock = clock, threading.RLock()
         self.session, self.serial = secrets.token_hex(6), 0
-        self.settings = {"enabled": False, "auto": False, "cooldown": 20, "limit": 2, "seconds": 30}
+        self.settings = {"enabled": False, "auto": False, "autoOrders": False, "cooldown": 20, "limit": 2, "seconds": 30}
         self.modes = dict.fromkeys(KINDS, "ask")
         self.queue, self.current, self.poll = [], None, None
         self.last, self.seen, self.declined = OrderedDict(), OrderedDict(), OrderedDict()
@@ -196,9 +196,9 @@ class StageChat:
         else:
             self.notice = "No votes. The queue is unchanged."
 
-    def _start(self, row):
+    def _start(self, row, mode=None):
         self.queue.remove(row)
-        self.current = {**row, "mode": self.modes[row["kind"]]}
+        self.current = {**row, "mode": mode or self.modes[row["kind"]]}
         self.delivered = None
 
     def _finish(self, now):
@@ -210,14 +210,18 @@ class StageChat:
     def _advance(self, now):
         if self.poll and now >= self.poll["ends"]:
             self._close()
-        if self.delivered is not None and self.settings["auto"] and now - self.delivered >= 30:
-            self._finish(now)
+        if self.delivered is not None and now - self.delivered >= 30:
+            if self.settings["auto"] or self.settings["autoOrders"] and self.current["mode"] == "order":
+                self._finish(now)
 
     def _candidate(self):
         if self.current:
             return self.current if self.delivered is None else None
-        if self.settings["enabled"] and self.settings["auto"] and self.queue and not self.poll:
-            return self.queue[0]
+        if self.settings["enabled"] and self.queue and not self.poll:
+            row = self.queue[0]
+            switch = "autoOrders" if self.modes[row["kind"]] == "order" else "auto"
+            if self.settings[switch]:
+                return row
         return None
 
     def _waiting(self, now):
@@ -225,7 +229,7 @@ class StageChat:
         if not row:
             return ""
         if not self.current and row["kind"] == "free":
-            return "Review the free-text wish and press Play."
+            return "Review the free-text wish and use Play or Send to Orders."
         if now - self.last_feed > 5:
             return "Bring them on stage or wait for the worker to reconnect."
         if not self.model:
@@ -278,7 +282,7 @@ class StageChat:
 
     def _configure(self, data):
         settings = self.settings.copy()
-        for key in ("enabled", "auto"):
+        for key in ("enabled", "auto", "autoOrders"):
             if key in data:
                 if type(data[key]) is not bool:
                     raise ValueError("Use the on/off switch.")
@@ -336,7 +340,7 @@ class StageChat:
                 else:
                     self.poll = None
                     self.notice = "Vote cancelled."
-            elif op in ("play", "drop", "top", "up", "down"):
+            elif op in ("play", "order", "drop", "top", "up", "down"):
                 row = next((r for r in self.queue if r["id"] == data.get("id")), None)
                 if not row:
                     raise ValueError("That wish is no longer in the queue.")
@@ -344,12 +348,12 @@ class StageChat:
                 locked = len(self.poll["rows"]) if self.poll else 0
                 if index < locked:
                     raise ValueError("Close or cancel the vote before changing a ballot entry.")
-                if op == "play":
+                if op in ("play", "order"):
                     if not self.settings["enabled"] or self.current:
                         raise ValueError("Open stage requests and finish the current wish first.")
-                    if "mode" in data and data["mode"] != self.modes[row["kind"]]:
+                    if op == "play" and "mode" in data and data["mode"] != self.modes[row["kind"]]:
                         raise ValueError("The Ask or Order setting changed. Check it before playing.")
-                    self._start(row)
+                    self._start(row, "order" if op == "order" else None)
                 elif op == "drop":
                     self.queue.pop(index)
                 else:

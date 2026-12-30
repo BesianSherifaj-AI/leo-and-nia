@@ -43,10 +43,14 @@ for(const [n,peer] of [['Leo','Nia'],['Nia','Leo']])test('ingress, accepted requ
   assert.notEqual(stream.from,'You')
   assert.deepEqual(reload(r).s.minds[n].tasks.map(source),m.tasks.map(source))
   r=room();m=r.s.minds[n]
-  m.asks.push({from:peer,text:'Check the light',at:r.s.time})
+  r.life.order(peer,{text:'Ask a peer about the light',steps:[{do:'ask',who:n,text:'Check the light'}],
+    fin:true,soft:true,sourceKind:'resident',sourceName:peer})
   r.ready()
   await r.until(()=>r.calls.some(q=>q.kind==='asked'))
-  r.calls.find(q=>q.kind==='asked').answer.resolve({answer:'yes, after this'})
+  const ask=r.calls.find(q=>q.kind==='asked')
+  assert.deepEqual([ask.c.name,ask.c.from,ask.c.text],[n,peer,'Check the light'])
+  assert.equal(m.tasks.some(q=>q.text==='Check the light'),false)
+  ask.answer.resolve({answer:'yes, after this'})
   await r.until(()=>m.tasks.some(q=>q.text==='Check the light'))
   assert.deepEqual(source(m.tasks.find(q=>q.text==='Check the light')),['resident',peer])
   assert.deepEqual(reload(r).s.minds[n].tasks.map(source),m.tasks.map(source))

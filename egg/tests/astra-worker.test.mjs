@@ -11,7 +11,7 @@ import {createWorld} from '../web/engine.js'
 // Send real host commands to worker.js. Only the browser, transport, storage
 // and rendering boundaries are fixtures. No model answers are required.
 let serial=0
-async function worker(t,{legacy=false,saveReply}={}){
+async function worker(t,{legacy=false,saveReply,stageFeed}={}){
   const url=new URL('../web/worker.js?astra='+(++serial),import.meta.url).href
   const stubs={
     './scene.js':'export const createSceneAsync=()=>new Promise(()=>{})',
@@ -45,6 +45,7 @@ async function worker(t,{legacy=false,saveReply}={}){
         if(saveReply)return saveReply(saves.at(-1),saves.length)
         return {ok:false,json:async()=>({error:'Revision conflict',conflict:true})}
       }
+      if(path==='/api/stagefeed'&&stageFeed)return {ok:true,json:async()=>stageFeed(JSON.parse(options.body))}
       const status={isolated:true,provider:'local',ready:true,sees:false,generation:7,room:16384}
       return {ok:true,json:async()=>path==='/api/load'?record:path==='/api/status'?status:{}}
     }
@@ -258,4 +259,32 @@ test('the blocked order, its source and Now agree in the host packet and never e
   assert.equal(q.label,'paused: blocked: '+reason)
   for(const channel of ['A','S','P'])assert.ok(r.packets.some(p=>p[0]===channel),channel)
   assert.doesNotMatch(r.packets.filter(p=>/^[ASPH]/.test(p)).join(''),/PRIVATE_ORDER_TARGET|PRIVATE_BLOCK_REASON|"sourceKind"|"sourceName"/)
+})
+
+test('Stage delivery enters Orders once as stream and private owner orders stay out of Stage and stream data',async t=>{
+  const row={id:'stage-1',who:'Leo',mode:'order',user:'River',kind:'wave',text:'wave'}
+  const privateText='PRIVATE_OWNER_ORDER_NEXT_TO_STAGE'
+  const r=await worker(t,{stageFeed:data=>{
+    assert.deepEqual(Object.keys(data).sort(),['ack','model','ready'].filter(k=>k!=='ack'||data.ack!==undefined))
+    assert.doesNotMatch(JSON.stringify(data),new RegExp(privateText))
+    return {enabled:true,delivery:row,current:data.ack===row.id?row:null}
+  }})
+  const s=await r.boot()
+  await r.send('attach')
+  await r.send('chat','Nia',privateText,'Nia')
+  await r.send('stage','bring',{who:'Leo'})
+  await r.tick();await r.tick()
+  assert.equal(s.stageReceipt,row.id)
+  assert.deepEqual(s.minds.Leo.orders.map(q=>[q.wish,q.sourceKind,q.sourceName,q.secret]),
+    [['wave','stream','River',false]])
+  await r.send('attach');await r.tick()
+  const snapshots=kind=>r.packets.filter(p=>p[0]===kind).map(p=>JSON.parse(p.slice(1)))
+  const orders=snapshots('D').map(p=>p.host?.minds).findLast(Boolean)
+  assert.deepEqual(orders.Leo.tasks.map(q=>[q.text,q.sourceKind,q.sourceName,q.from]),[['wave','stream','River','Viewer River']])
+  assert.ok(orders.Nia.tasks.some(q=>q.text===privateText&&q.sourceKind==='owner'))
+  const stage=snapshots('D').map(p=>p.privateScene?.stage?.chat).findLast(Boolean)
+  assert.deepEqual(stage.current,row)
+  assert.doesNotMatch(JSON.stringify(stage),new RegExp(privateText))
+  assert.ok(snapshots('A').some(p=>p.snap?.stage?.active))
+  assert.doesNotMatch(r.packets.filter(p=>/^[ASPH]/.test(p)).join(''),new RegExp(privateText))
 })
