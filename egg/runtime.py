@@ -86,6 +86,7 @@ class Window:
     def __init__(self, conn, host, feed="S", attach=None):
         self.conn, self.host, self.feed = conn, host, feed
         self.receipts = set()
+        self.chat_history = None
         self.box = queue.Queue(maxsize=800)
         self.attach, self.lock, self.behind = attach, threading.Lock(), False
         threading.Thread(target=self._pump, daemon=True).start()
@@ -259,6 +260,25 @@ class Runtime:
                         if turn:
                             turn.cancel()
                     continue
+                if audience == "R":
+                    try:
+                        reply = json.loads(body)
+                    except (ValueError, RecursionError):
+                        continue
+                    if not isinstance(reply, dict):
+                        continue
+                    ticket = reply.pop("ticket", None)
+                    if not isinstance(ticket, str):
+                        continue
+                    with self.lock:
+                        target = next((w for w in self.windows if w.host and w.feed == "D"
+                                       and w.chat_history and w.chat_history[0] == ticket), None)
+                        if target:
+                            _, reply["request"] = target.chat_history
+                            target.chat_history = None
+                    if target:
+                        target.put(json.dumps({"chatHistory": reply}))
+                    continue
                 # H carries shared host notices. Each host gets only its own snapshot:
                 # S Stage (default), D private Director or legacy studio, P phone.
                 if audience not in ("A", "H", "S", "D", "P"):
@@ -333,6 +353,24 @@ class Runtime:
                 if (not isinstance(command, list) or not command or not isinstance(command[0], str)
                         or command[0] in ("model", "sentence", "thought", "attach", "detach")):
                     me.put('{"error":"Invalid Studio command."}')
+                    continue
+                if command[0] == "chatHistory":
+                    if feed != "D" or len(command) != 2 or not isinstance(command[1], str) or not re.fullmatch(r"[\w-]{1,64}", command[1]):
+                        continue
+                    request = command[1]
+                    ticket = secrets.token_urlsafe(18)
+                    with self.lock:
+                        worker = self.worker
+                        me.chat_history = (ticket, request)
+                    if worker:
+                        try:
+                            worker.send(json.dumps(["chatHistory", ticket]))
+                            continue
+                        except (ConnectionClosed, OSError):
+                            pass
+                    with self.lock:
+                        me.chat_history = None
+                    me.put(json.dumps({"chatHistory": {"request": request}}))
                     continue
                 receipt = command[1] if command[0] == "deliver" and len(command) > 1 else None
                 with self.lock:

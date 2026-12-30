@@ -112,11 +112,15 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
 #panel[data-id=chat]{display:flex;flex-direction:column;gap:8px;padding-bottom:0}#panel[data-id=chat] h2,#panel[data-id=chat] .group{margin-bottom:0;flex:none}
 #panel[data-id=boards]>.segments{margin-bottom:10px}
 .talk{display:flex;flex-direction:column;gap:7px;flex:1;min-height:160px;overflow:auto;padding:4px 6px 4px 0}
+.talk{overflow-anchor:none}
 .talk p{line-height:1.42;overflow-wrap:anywhere;user-select:text}
 .talk > *{flex-shrink:0}
 .talk time{color:var(--soft);font-size:.85em;margin-right:6px}
-.chat-thinking{color:var(--soft);font-size:.9em}
+.chat-thinking{color:var(--soft);font-size:.9em;line-height:1.4;flex:none;min-height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-thinking[hidden]{display:block!important;visibility:hidden}
 .chat-latest{align-self:flex-end}
+.chat-latest[hidden]{display:inline-block!important;visibility:hidden}
+.chat-earlier{align-self:flex-start}
 .talk b{color:color-mix(in srgb,var(--who) 62%,#fff);margin-right:6px}
 .talk small{color:var(--soft);margin-right:6px}
 .talk .You{background:var(--card);border-radius:10px;padding:7px 10px}

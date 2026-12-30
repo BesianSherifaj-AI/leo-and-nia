@@ -31,7 +31,7 @@ class Element {
   get previousElementSibling(){const list=this.parentElement.children;return list[list.indexOf(this)-1]}
   get textContent(){return this.data??this.childNodes.map(n=>n.textContent).join('')}
   set textContent(v){this.replaceChildren(v)}
-  setAttribute(k,v){this.attributes[k]=String(v);if(k==='id')this.id=v;if(k.startsWith('data-'))this.dataset[k.slice(5).replace(/-(.)/g,(_,c)=>c.toUpperCase())]=String(v)}
+  setAttribute(k,v){this.attributes[k]=String(v);if(k==='id'||k==='title')this[k]=v;if(k.startsWith('data-'))this.dataset[k.slice(5).replace(/-(.)/g,(_,c)=>c.toUpperCase())]=String(v)}
   getAttribute(k){return this.attributes[k]??null}
   hasAttribute(k){return k in this.attributes}
   removeAttribute(k){delete this.attributes[k]}
@@ -823,6 +823,168 @@ test('Said scopes private pairs by channel and Room rows by exact author or host
     filter.value=name;filter.onchange();tab('person').click();tab('chat').click();await tick()
     assert.deepEqual(log.querySelectorAll('p').map(p=>p.lastChild.textContent),ids.map(id=>'row-'+id))
     assert.doesNotMatch(log.textContent,/null/)
+  }
+})
+
+const chatLines=(count,prefix='edge')=>Array.from({length:count},(_,i)=>({id:prefix+'-'+i,from:i%2?'Nia':'Leo',channel:'Room',text:'row '+i}))
+async function updateChat(rows){
+  room.h.chat=rows
+  callbacks.change('host',{chat:rows});await tick()
+}
+
+test('Chat anchors the first surviving visible row when an incoming burst rolls off the front',async()=>{
+  const rows=chatLines(263)
+  await updateChat(rows.slice(0,260))
+  const log=panel('.talk'),original=Element.prototype.getBoundingClientRect,replace=log.replaceChildren
+  Element.prototype.getBoundingClientRect=function(){
+    if(this===log)return {top:0,bottom:420}
+    const top=log.children.indexOf(this)*50-log.scrollTop
+    return {top,bottom:top+50}
+  }
+  log.replaceChildren=function(...nodes){replace.apply(this,nodes);this.scrollTop=0}
+  try{
+    log.scrollHeight=13000;log.scrollTop=10;log.onscroll()
+    await updateChat(rows.slice(1,261))
+    assert.equal(log.firstChild.dataset.chatId,'edge-1')
+    assert.equal(log.scrollTop,0,'preserve the next fully visible row as far as the top bound allows')
+    log.scrollTop=2505;log.onscroll()
+    await updateChat(rows.slice(3))
+    assert.equal(log.lastChild.dataset.chatId,'edge-262')
+    assert.equal(log.scrollTop,2405)
+    assert.match(panel('.chat-latest').textContent,/\(3 new\)/)
+    panel('.chat-latest').click()
+    assert.equal(panel('.chat-latest').hidden,true)
+  }finally{log.replaceChildren=replace;if(original)Element.prototype.getBoundingClientRect=original;else delete Element.prototype.getBoundingClientRect}
+})
+
+test('Chat keeps a 900-row history in place and only creates nodes for new rows',async()=>{
+  const rows=chatLines(902,'long')
+  await updateChat(rows.slice(0,900))
+  const log=panel('.talk'),before=log.children,create=document.createElement
+  let made=0
+  document.createElement=tag=>{if(tag==='p')made++;return create(tag)}
+  try{
+    await updateChat(rows.slice(0,901))
+    assert.equal(made,1)
+    assert.ok(before.every((row,i)=>row===log.children[i]))
+    const after=log.children
+    await updateChat(rows.slice(2))
+    assert.equal(made,2)
+    assert.ok(after.slice(2).every((row,i)=>row===log.children[i]))
+    await updateChat(rows.slice(2))
+    assert.equal(made,2)
+  }finally{document.createElement=create}
+})
+
+test('thinking-only changes keep Chat pinned while following',async()=>{
+  await updateChat(chatLines(25,'think'))
+  const thinking=panel('.chat-thinking'),log=panel('.talk')
+  const descriptors={scrollTop:Object.getOwnPropertyDescriptor(log,'scrollTop'),clientHeight:Object.getOwnPropertyDescriptor(log,'clientHeight')}
+  let offset=0
+  log.scrollHeight=1000
+  Object.defineProperties(log,{
+    clientHeight:{configurable:true,get:()=>420-(thinking.hidden?0:26)},
+    scrollTop:{configurable:true,get:()=>offset,set:value=>{offset=Math.max(0,Math.min(value,log.scrollHeight-log.clientHeight))}}
+  })
+  try{
+    log.scrollTop=log.scrollHeight;log.onscroll()
+    room.s.minds.Nia.thinking=true
+    await updateChat(room.h.chat)
+    assert.equal(thinking.textContent,'Nia is thinking')
+    assert.equal(log.scrollTop+log.clientHeight,log.scrollHeight)
+  }finally{
+    Object.defineProperties(log,descriptors)
+    room.s.minds.Nia.thinking=false
+    await updateChat(room.h.chat)
+  }
+})
+
+test('Chat reserves the thinking line outside the scroll viewport while reading older rows',async()=>{
+  await updateChat(chatLines(25,'read'))
+  const thinking=panel('.chat-thinking'),log=panel('.talk')
+  const css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8')
+  const reserved=/\.chat-thinking\[hidden\]\{[^}]*display:[^;}]+!important[^}]*visibility:hidden/.test(css)
+  const top=()=>thinking.hidden&&!reserved?80:106
+  log.scrollHeight=1000;log.scrollTop=300;log.onscroll()
+  const visibleTop=top()
+  try{
+    room.s.minds.Nia.thinking=true
+    await updateChat(room.h.chat)
+    assert.notEqual(thinking.parentElement,log)
+    assert.equal(top(),visibleTop)
+    assert.equal(log.scrollTop,300)
+  }finally{
+    room.s.minds.Nia.thinking=false
+    await updateChat(room.h.chat)
+  }
+})
+
+test('Said reveals earlier messages, follows new updates and clears history with the live feed or session',async()=>{
+  const rows=chatLines(301,'history')
+  const oldSession=room.h.session
+  let requests=0
+  room.earlierChat=async()=>{requests++;return {session:oldSession,rows:rows.slice(0,300)}}
+  try{
+    await updateChat(rows.slice(40,300))
+    const log=panel('.talk'),earlier=panel('.chat-earlier')
+    assert.ok(earlier)
+    assert.equal(earlier.hidden,false)
+    assert.equal(log.firstChild.dataset.chatId,'history-40')
+    await earlier.onclick();await tick()
+    assert.equal(requests,1)
+    assert.equal(log.children.length,300)
+    assert.equal(log.firstChild.dataset.chatId,'history-0')
+    assert.equal(earlier.hidden,true)
+    await updateChat(rows.slice(41))
+    assert.equal(log.children.length,301)
+    assert.equal(log.lastChild.dataset.chatId,'history-300')
+    await updateChat([])
+    assert.equal(log.firstChild.dataset.chatId,undefined)
+    await updateChat(rows.slice(40,300))
+    assert.equal(earlier.hidden,false)
+    await earlier.onclick();await tick()
+    assert.equal(requests,2)
+    assert.equal(log.children.length,300)
+    room.h.session='new-history'
+    await updateChat(rows.slice(41))
+    assert.equal(log.children.length,260)
+    assert.equal(earlier.hidden,false)
+  }finally{room.h.session=oldSession;delete room.earlierChat;await updateChat([])}
+})
+
+test('new Chat labels use the current language and localize their values',async()=>{
+  const {setLanguage}=await import('../web/lang.js'),fetch=globalThis.fetch,walker=document.createTreeWalker
+  const catalog={'Show earlier messages':'Ältere Nachrichten anzeigen','Jump to latest':'Zur neuesten Nachricht',
+    'Jump to latest ({count} new)':'Zur neuesten Nachricht ({count} neu)','{name} is thinking':'{name} denkt',
+    '{date} - Egg clock {clock}':'{date} - Eizeit {clock}'}
+  globalThis.fetch=async url=>{assert.match(String(url),/\/lang\/de\.json$/);return {ok:true,json:async()=>catalog}}
+  document.createTreeWalker=root=>{
+    const walk=node=>node.childNodes.flatMap(n=>[n,...walk(n)])
+    const nodes=walk(root)[Symbol.iterator]()
+    return {nextNode:()=>nodes.next().value}
+  }
+  const rows=chatLines(261,'localized')
+  rows[0].from='You';rows[0].clock='09:15:00';rows[0].date='2026-12-30T12:34:56Z'
+  room.earlierChat=async()=>null
+  try{
+    assert.equal(await setLanguage('de',{save:false}),true)
+    room.s.minds.Nia.thinking=true
+    await updateChat(rows.slice(0,260))
+    const log=panel('.talk'),latest=panel('.chat-latest')
+    assert.equal(panel('.chat-earlier').textContent,'Ältere Nachrichten anzeigen')
+    assert.equal(panel('.chat-thinking').textContent,'Nia denkt')
+    assert.match(log.querySelector('time').title,/Eizeit 09:15:00$/)
+    log.scrollHeight=13000;log.scrollTop=13000;log.onscroll()
+    log.scrollTop=100;log.onscroll()
+    assert.equal(latest.textContent,'Zur neuesten Nachricht')
+    await updateChat(rows)
+    assert.equal(latest.textContent,'Zur neuesten Nachricht (1 neu)')
+  }finally{
+    room.s.minds.Nia.thinking=false
+    delete room.earlierChat
+    await setLanguage('en',{save:false})
+    globalThis.fetch=fetch;document.createTreeWalker=walker
+    await updateChat([])
   }
 })
 
