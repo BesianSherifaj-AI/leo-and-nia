@@ -7,6 +7,18 @@ const small=v=>v===undefined||v===null||v===false||v===0||v===''||typeof v==='ob
 export const compact=(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v
 export const outline=o=>o&&Object.fromEntries(Object.entries(o).filter(([k])=>!bulky.has(k)))
 
+// Keep the last measured player seat transfer even if it begins and ends
+// between packets. This event is runtime-only and never becomes save data.
+const seatPoses=new WeakMap()
+export function seatPose(p){
+  const pose=seatPoses.get(p)
+  if(pose)return {op:pose.op,at:pose.at}
+}
+export function recordSeatPose(p,action){
+  if(seatPoses.get(p)?.action===action)return
+  seatPoses.set(p,{action,op:action.op,at:Date.now()})
+}
+
 export function personSnapshot(p){
   const out={}
   for(const k in p)if(!unseen.has(k)&&!small(p[k]))out[k]=p[k]

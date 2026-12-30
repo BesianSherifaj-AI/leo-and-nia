@@ -9,7 +9,7 @@ export default {
     "blocks": ["geometry"], "forms": ["geometry"], "sheets": "ink", "inks": "ink", "inkTail": "ink"
   },
   "S": {"host": {
-    "inside": true, "saved": "=Saved|Saving…|Save failed", "worldSpeed": true, "speechSlow": true,
+    "inside": true, "saved": "=Saved|Saving…|Save failed", "worldSpeed": true, "speechSlow": true, "seatPose":{"op":"=sit|stand","at":"number"},
     "phoneWaiting": true, "damaged": ["=Damaged entry"], "settings": {"speed": true},
     "hud": {"n": true, "clock": true, "near": [{"$": "name kind d x y z"}], "smell": [true], "touch": [true]}
   }},

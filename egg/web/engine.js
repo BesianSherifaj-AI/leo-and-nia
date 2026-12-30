@@ -10,6 +10,7 @@ import {pushItem} from './motion/push.js'
 import {travel,ease5} from './gait.js'
 import {blocksWalker} from './vehicle.js'
 import {propFloor} from './physics.js'
+import {recordSeatPose} from './snapshot.js'
 import {restoreCloth,clothAction,clothGoal,stepCloth} from './cloth-panel.js'
 import {stepFeet,restoreFootContacts,navigationStep,prepareClimb} from './stride.js'
 import {canTryEdge,edgeLoad,tiltedHalf,shareOverlappingTake,takeSharedGrip,poseSharedGrip,releaseSharedGrip,restoreSharedGrips,stepCarry} from './motion/carry.js'
@@ -1168,7 +1169,12 @@ function act(s,n,p,dt){
     const result=build(s,n,id,amount)
     return end(result.ok,result.message)
   }
-  if(op==='sit'||op==='stand')return seatMotion(s,n,p,a,dt,end)
+  if(op==='sit'||op==='stand'){
+    const progress=p.sitProgress,bend=p.crouch
+    seatMotion(s,n,p,a,dt,end)
+    if(n==='You'&&(p.sitProgress!==progress||op==='stand'&&p.crouch!==bend))recordSeatPose(p,a)
+    return
+  }
   if(op==='hold'){
     if(a.t>=clamp(amount,.05,10))end(true,'Held position')
     return
