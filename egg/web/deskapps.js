@@ -1,4 +1,5 @@
 import {documentAction,writers} from './deskdocs.js'
+import {musicCommand,musicDoc} from './band.js'
 import {calendarAction} from './apps/calendar.js'
 import {calculate} from './deskcalc.js'
 import {software} from './desksoftware.js'
@@ -165,6 +166,11 @@ function dispatch(s,by,p,app,body){
       p.picture=arg;app='pictures';title=menu[app];message='Showing '+arg+'.'
     }
     doc={show:p.picture,feeds,feedKey:feeds.map(f=>f.title+'/'+f.at).join('|'),summary:items.join(', ')}
+  }else if(app==='music'&&body){
+    if(arg||!['play','stop','pause'].includes(op))throw Error('Use play, stop or pause here, or the Play and Stop buttons inside the Music screen.')
+    message=musicCommand(s,by,{action:op==='play'?'studio':'stop'})
+    if(op==='pause')message=message==='Left the performance.'?message+' This player cannot hold its place yet.':'Paused at the start: this player cannot hold its place yet'
+    doc=musicDoc(s,by)
   }else if(app==='calculator'&&body){
     doc.expression=body
     Object.assign(doc,calculate(body));message=doc.answer||'Graph of '+body+'.'

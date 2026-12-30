@@ -107,6 +107,9 @@ test('a ball impacts a resident and the collision is felt and heard',()=>{
   assert.ok(ball.vz<0&&ball.z<p.z)
   assert.equal(p.touch,'ball contact')
   assert.ok(s.minds.Leo.heard.some(x=>x.what==='ball impact'))
+  assert.equal(s.minds.Leo.perception.kind,'heard')
+  assert.equal(s.minds.Leo.perception.text,'ball impact')
+  assert.ok(s.minds.Leo.perception.at>0)
 })
 
 test('the shell preserves tangential velocity and the path stops a rolling ball',()=>{

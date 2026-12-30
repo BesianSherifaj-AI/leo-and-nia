@@ -1706,3 +1706,31 @@ test('World directing group exposes camera controls for each resident',async()=>
     ['view',{name:'Orbit'}],['view',{name:'Live'}],['view',{name:'Top'}],['view',{name:'Scope'}],['view.reset',{}]
   ])
 })
+
+test('Mind distinguishes old thoughts and private model status',async()=>{
+  const p=await openDirector()
+  resident(p,'Leo','Mind')
+  Object.assign(p.room.h.minds.Leo,{thought:'An old thought',thoughtAt:Date.now()-3000,modelState:'waiting'})
+  p.callbacks.change('host',{minds:p.room.h.minds})
+  await p.tick()
+  const inner=p.$('panel').querySelectorAll('.group').find(g=>says(g.querySelector('h3'),'Inner life'))
+  assert.match(inner.textContent,/updated \d+ seconds ago/)
+  assert.match(inner.textContent,/waiting for a turn/i)
+  p.room.h.minds.Leo.modelState='thinking'
+  p.callbacks.change('host',{minds:p.room.h.minds})
+  await p.tick()
+  assert.match(inner.textContent,/thinking now/i)
+  assert.ok(!JSON.stringify(p.wire).includes('An old thought'))
+})
+
+test('Mind shows private perception and defined next action',async()=>{
+  const p=await openDirector()
+  resident(p,'Nia','Mind')
+  Object.assign(p.room.h.minds.Nia,{perception:{kind:'saw',text:'a private blue cup',at:Date.now()-12000},action:{now:'walking',next:'look at desk'}})
+  p.callbacks.change('host',{minds:p.room.h.minds})
+  await p.tick()
+  const inner=p.$('panel').querySelectorAll('.group').find(g=>says(g.querySelector('h3'),'Inner life'))
+  assert.match(inner.textContent,/saw \d+ s ago: a private blue cup/i)
+  assert.match(inner.textContent,/walking.*look at desk/i)
+  assert.ok(!JSON.stringify(p.wire).includes('a private blue cup'))
+})

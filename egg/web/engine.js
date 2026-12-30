@@ -1,3 +1,4 @@
+import {rememberPerception} from './mind-details.js'
 import {feelIt,eyePoint} from './senses.js'
 import {resolveArena,siteAt} from './arenaSite.js'
 import {initPhones,retireAddresses} from './messages.js'
@@ -253,6 +254,7 @@ function noise(s,who,where,what,radius=8){
     const p=s.people[n], m=s.minds[n]
     if(who!==n&&m.hearing&&dist(p,where)<radius){
       m.heard.push({at:round(s.time),what,from:coords(where),level:Math.min(1,(radius-dist(p,where))/8)})
+      rememberPerception(m,'heard',what,Date.now())
       m.heard=m.heard.slice(-6)
     }
   }

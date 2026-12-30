@@ -1,3 +1,4 @@
+import {rememberPerception} from './mind-details.js'
 import {programInfo} from './deskprogram.js'
 import {planCells} from './site-turn.js'
 import {createDeepThoughts,sentence as thoughtSentence} from './deepthink.js'
@@ -449,7 +450,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(room)heardName(room,k,text)
       if(talk&&room?.id===talk.id)receive(m,n,text,talk)
       const what=n+' said: “'+text+'”'
-      if(!demo())m.heard=[...(m.heard||[]),{what,at:s.time,clock:clockStamp(s),from:{x:p.x,y:p.y,z:p.z}}].slice(-12)
+      if(!demo()){m.heard=[...(m.heard||[]),{what,at:s.time,clock:clockStamp(s),from:{x:p.x,y:p.y,z:p.z}}].slice(-12);rememberPerception(m,'heard',what,Date.now())}
       else if((text.toLowerCase().includes(k.toLowerCase())||random()<.35*s.settings.chatty)&&(!m.doing||m.doing.kind==='rest')){if(m.doing)m.doing.seconds=1;rest[k]=0;hold[k]=Math.max(hold[k]||0,s.time+1+text.length*.05)}
       live(s,k,what);restoreFocus(s,k,'talk',.5)
     }
@@ -641,7 +642,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       m.longThoughts=[...(m.longThoughts||[]),item].slice(-6)
       const text='Your longer thought about "'+item.question+'": '+item.answer
       queueThought(n,text)
-      if(s.settings.thoughts){m.thought=text;live(s,n,text,1500)}
+      if(s.settings.thoughts){m.thought=text;m.thoughtAt=Date.now();live(s,n,text,1500)}
     },
     failed:(n,request,error)=>queueThought(n,'Your longer thought'+(request.question?' about "'+request.question+'"':'')+' could not finish: '+error),changed})
   const thoughtRecall=n=>{
@@ -704,13 +705,13 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const hearing=kind==='hear'&&t.must&&!t.viewer&&t.item
     const valid=()=>s.minds[n]===m&&(!work||work===m.doing)&&(!t.valid||t.valid())&&(channel==='Room'||channel===n)
     if(!valid())return
-    let c,started,opening='',part,complete=false,began
+    let c,started,opening='',part,complete=false,began,observationAt,observationKind
     const postponed=Symbol()
     const stream=work&&(kind==='stroke'||kind==='phrase')?workStream(s,n,work,kind,boardFor):null
     const generation=model()?.generation,stamp=epoch[n]
     let expiries=0,eyeLimit=2
     const job=async()=>{
-      complete=false
+      complete=false;observationAt=undefined
       if(t.quick){
         if(!ready())return postponed
         began=monotonic()
@@ -844,6 +845,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       else if(!t.blind&&!sampleEyes&&!linux&&mode!=='list'&&(m.fixation?.requested||!workImage&&roomView.has(kind)&&(kind!=='site'||data.turn)&&
         (kind==='look'||crew().length<=4))){
         const request=eyeRequest(s,n),sheet=mode==='sheet'&&request?.view==='wide'&&!att.focus
+        observationAt=Date.now()
         let image=request&&eyes?.(n,request.scope,sheet?undefined:request,true)||undefined
         if(image?.then){
           image=await image||undefined
@@ -917,6 +919,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       began=monotonic()
       try{
         if(generation!==model()?.generation)throw Error('The model changed during this decision.')
+        observationAt=eyeCapturedAt||observationAt||Date.now();observationKind=c.image?'saw':'noticed'
         const answer=await brain(kind,c,first,undefined,generation,eyeCapturedAt),linuxBatch=kind==='code'&&answer?.do==='linux'
         const result=pcs.clean(n,linuxBatch?{...answer,do:'pc'}:answer,kind==='code'&&!!computer?.linux)
         if(linuxBatch)result.do='linux'
@@ -970,6 +973,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(!valid())return
       if(r===postponed||!ready()||demo()||generation!==model()?.generation){if(work)work.pending=false;else if(!t.item)(waiting[n]??=[]).push(t);return}
       if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Invalid decision')
+      if(typeof r.see==='string')rememberPerception(m,observationKind,r.see,observationAt)
       if(!r.problem){
         decisionMade(m,kind)
         if(work){const top=root(work),row=m.tasks.find(q=>q.id===top.row);top.lost=top.eye=top.bad=top.void=0;if(row)delete row.why}
@@ -1390,7 +1394,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // What goes on inside stays with them. The words are theirs.
   function inner(n,r){
     const m=s.minds[n]
-    if(typeof r.thought==='string'&&r.thought!==m.thought){m.thought=r.thought;if(r.thought)live(s,n,'You thought: '+r.thought)}
+    if(typeof r.thought==='string'&&r.thought!==m.thought){m.thought=r.thought;m.thoughtAt=Date.now();if(r.thought)live(s,n,'You thought: '+r.thought)}
     if(typeof r.feeling==='string'&&r.feeling!==m.feeling){m.feeling=r.feeling;delete m.hostFeeling;if(r.feeling)live(s,n,'You felt '+r.feeling+'.')}
     if(r.goal!==undefined&&r.goal!==m.goal){if(r.goal)live(s,n,(m.goal?'Your new goal: ':'You set yourself a goal: ')+r.goal);m.goal=r.goal}
   }
@@ -2891,6 +2895,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function clearEyes(n){if(sampleEyes)memory.clear(n)}
   return {step,reset:resetLife,modelLost,pause,hasOrders:()=>!!s.timedOrders?.length||crew().some(n=>s.minds[n].orders.some(q=>q.must)||s.minds[n].pending.some(hostOrder)),clearEyes,request,drop,approve(id){const r=s.requests.find(q=>q.id===id);if(r)r.status='waiting';changed()},vote,openPoll,thank,cancel,direct,tell,facts,
     thinking:n=>thinking[n]&&!thinking[n].queued?thinking[n].key||(s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null):s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null,
+    modelState:n=>thinking[n]&&!thinking[n].queued||deepThoughts.state(n)==='thinking'?'thinking':thinking[n]||deepThoughts.state(n)==='waiting'?'waiting':'idle',
     orderList(n){return (s.minds[n]?.orders||[]).filter(q=>q.must).map(q=>({id:q.id,given:q.given,text:q.text,from:'You',must:true,secret:q.secret,status:'waiting',state:thinking[n]?.item===q.id&&!thinking[n]?.queued?'thinking':'waiting',at:q.at,...((q.state==='waiting'||parked(n,q))&&q.why?{result:q.why}:{})}))},
     label(n){const a=s.minds[n].doing;return thinking[n]?.key==='hear'?'Listening to you':a?a.kind==='task'?(a.secret?'Busy for you':a.idea||'Busy'):catalog[a.kind].label:thinking[n]?.key==='choose'?'Deciding what to do':s.people[n].action&&!['idle','rest'].includes(s.people[n].action.op)?({go:'On the way',follow:'Following',circle:'Walking in circles',ride:'Riding',greet:'Greeting',kick:'Kicking the ball',body:'Moving',face:'Looking'})[s.people[n].action.op]||'Busy':'Free'},
     // Without a model an order that was understood goes straight to the body.

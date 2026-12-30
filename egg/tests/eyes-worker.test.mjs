@@ -303,3 +303,32 @@ test('Vast queues before each autonomous look and refreshes the second clock',t=
     assert.equal(questions().length,2)
     assert.doesNotMatch(JSON.stringify(s),/late reply/)
   }))
+
+test('private Mind details stay out of the public and Stage packets',t=>
+  fixture(t,status(0,'manual'),async({input,tick,s,packets})=>{
+    await input('pause',true)
+    for(const n of ['Leo','Nia']){
+      s.minds[n].perception={kind:'heard',text:'private perception '+n,at:1800000000000}
+      s.minds[n].doing={kind:'task',job:{text:'private step '+n},jobs:[{do:'look',to:'private target '+n}]}
+    }
+    await input('attach');await tick(3)
+    const director=packets.filter(p=>p.startsWith('D')).map(p=>JSON.parse(p.slice(1))).find(p=>p.host?.minds)
+    for(const n of ['Leo','Nia']){
+      assert.equal(director.host.minds[n].perception.text,'private perception '+n)
+      assert.equal(director.host.minds[n].action.now,'private step '+n)
+    }
+    for(const p of packets.filter(p=>p.startsWith('A')||p.startsWith('S')))assert.doesNotMatch(p,/private perception|private step|private target/)
+  }))
+
+test('resident view result keeps the capture time even if the answer arrives later',t=>
+  fixture(t,status(1,'local'),async rig=>{
+    const {life,input,questions,s,origin}=rig
+    await input('model',status(1,'local'));await rig.tick(130)
+    life.hear('Leo','Room','Look around');await flush()
+    const [id,,context]=questions().at(-1)
+    const captured=context._eyeCapturedAt
+    assert.ok(captured>=origin)
+    rig.advance(12000)
+    await input('thought',id,{kind:'talk',finished:true,see:'a green table'})
+    assert.deepEqual(s.minds.Leo.perception,{kind:'saw',text:'a green table',at:captured})
+  }))
