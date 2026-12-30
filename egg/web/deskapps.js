@@ -1,5 +1,6 @@
 import {documentAction,writers} from './deskdocs.js'
-import {musicCommand,musicDoc} from './band.js'
+import {musicCommand,musicDoc,privateMusicNotice} from './band.js'
+import {msg} from './lang.js'
 import {calendarAction} from './apps/calendar.js'
 import {calculate} from './deskcalc.js'
 import {software} from './desksoftware.js'
@@ -57,8 +58,10 @@ function validate(p,app,op,arg,system,literal){
 }
 
 export const isMusicPause=(app,body)=>app==='music'&&typeof body==='string'&&body.length<=32400&&/^\s*(?:\/\s*)?pause\s*$/i.test(body)
-export function openApp(s,by,app,body=''){
+export const isMusicRequest=(app,body)=>app==='music'||['home','terminal'].includes(app)&&typeof body==='string'&&/^\s*(?:\/\s*)?open\s+music\s*$/i.test(body)
+export function openApp(s,by,app,body='',secret=false){
   if(!Object.hasOwn(menu,app))throw Error('Unknown app '+brief(String(app),40)+'. '+appList)
+  if(secret&&isMusicRequest(app,body))throw Error(privateMusicNotice())
   if(isMusicPause(app,body)){
     if(deskPower(s)?.off)throw Error('Computer off. Use home → power on.')
     return musicCommand(s,by,{action:'pause'})
@@ -172,9 +175,9 @@ function dispatch(s,by,p,app,body){
     }
     doc={show:p.picture,feeds,feedKey:feeds.map(f=>f.title+'/'+f.at).join('|'),summary:items.join(', ')}
   }else if(app==='music'&&body){
-    if(arg||!['play','stop'].includes(op))throw Error('Use play, stop or pause here, or the Play and Stop buttons inside the Music screen.')
-    message=musicCommand(s,by,{action:op==='play'?'studio':'stop'})
-    doc=musicDoc(s,by)
+    if(arg||!['play','stop'].includes(op))throw Error(String(msg('No such Music action.')))
+    message=op==='play'?musicCommand(s,by,{action:'studio'}):musicCommand(s,by,{action:'stop',keepScore:true})
+    doc=s.desk?.app==='music'&&s.desk.doc||s.deskWindows?.music||musicDoc(s,by)
   }else if(app==='calculator'&&body){
     doc.expression=body
     Object.assign(doc,calculate(body));message=doc.answer||'Graph of '+body+'.'

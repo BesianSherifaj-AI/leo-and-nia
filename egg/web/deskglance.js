@@ -1,5 +1,5 @@
 import {printerState,onBed} from './printer.js'
-import {menu,help,shellDoc} from './deskshell.js'
+import {menu,help,musicHelp,shellDoc} from './deskshell.js'
 import {leaf,parent} from './deskdrive.js'
 import {fileIndex} from './deskedit.js'
 import {writers} from './deskdocs.js'
@@ -10,7 +10,7 @@ import {worldLandmarks} from './places.js'
 import {refusedSheet,untouched} from './workshop.js'
 import {isMachine} from './circuits.js'
 import {clockText,skyText,airTemperature} from './clock.js'
-import {t} from './lang.js'
+import {msg,t} from './lang.js'
 
 // Names here are from the same account and the same collections as the window.
 // Keep a long library or document from swallowing its commands.
@@ -103,8 +103,18 @@ const hostLabels=[
   ['Showing {name}.','Showing {name}.'],['Weather unavailable','Weather unavailable']
 ]
 export const deskglanceHostKeys=hostLabels.map(([,key])=>key)
+const musicReplies=[msg('Nothing is playing'),msg('No such Music action.'),msg('This is private. Shared publishing is unavailable.'),
+  msg('Paused at the start: this player cannot hold its place yet. Play will start from the beginning.'),
+  msg('Playback stopped. The recording is still open.'),msg('Left the performance. The other players are still playing.'),
+  msg('Music could not read the score. Open or write a part and try again.'),msg('Write or open a part first.')]
 export function localizeDeskglance(value){
   let text=String(value??'')
+  const stopped=/^Stopped the performance by (.+)\. It cannot be resumed from here\.$/.exec(text)
+  if(stopped)return String(msg('Stopped the performance by {player}. It cannot be resumed from here.',{player:stopped[1]}))
+  const reply=musicReplies.find(q=>text===q.english||text.startsWith(q.english+' Open:'))
+  if(reply)text=String(reply)+text.slice(reply.english.length)
+  const hint=musicHelp()
+  if(text.endsWith(hint.english))text=text.slice(0,-hint.english.length)+hint
   for(const [needle,key] of hostLabels){
     if(['Screen','down','running','stopped'].includes(needle))text=text.replace(new RegExp('\\b'+needle+'\\b','g'),t(key))
     else text=text.replaceAll(needle,t(key))

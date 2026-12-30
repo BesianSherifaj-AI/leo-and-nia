@@ -1,7 +1,7 @@
 import {msg} from './lang.js'
 import {localizeDeskglance} from './deskglance.js'
 import {createDesktop,apps} from './desktop.js'
-import {help} from './deskshell.js'
+import {help,musicHelp} from './deskshell.js'
 import {h,row,group,button,text} from './ui.js'
 import {eggDesk} from './deskstations.js'
 import {importParts} from './studiowire.js'
@@ -94,7 +94,7 @@ export function computerPanel(c,room,editor,open,pc='leo'){
   }
   c.bind(()=>{
     desktop.update(snapshot())
-    if(active!==desktop.app){active=desktop.app;pick.value=active;text(hints,msg(help[active]||'Choose an app or use the controls on the screen.'))}
+    if(active!==desktop.app){active=desktop.app;pick.value=active;text(hints,active==='music'?musicHelp():msg(help[active]||'Choose an app or use the controls on the screen.'))}
     const names=Object.keys(room.s.people||{}).filter(n=>n!=='You')
     if(names.join()!==people){people=names.join();recipient.replaceChildren(...names.map(n=>h('option',{value:n},n)))}
     if(room.h?.ran&&room.h.ran!==seen&&(room.h.ran.pc||'leo')===pc){seen=room.h.ran;text(note,localizeDeskglance(seen.text||''))}

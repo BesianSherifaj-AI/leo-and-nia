@@ -256,7 +256,21 @@ export function createPanels(app){
       group(msg('Orders and plans'),tasks,add,note(msg('They finish your orders from top to bottom and rest or choose freely afterwards.'))),
       group(msg('Host override · Start an activity'),go),
       group(msg('Own moves'),moves),
-      group(msg('Inner life'),c.line(msg('Feels'),()=>m().feeling,v=>edit({feeling:v}),{maxLength:60,placeholder:msg('In their own words')}),c.line(msg('Wants'),()=>m().goal,v=>edit({goal:v}),{maxLength:160,placeholder:msg('A goal they set themselves')}),(()=>{const t=h('p.note');c.bind(()=>{text(t,(m().thought?'Last thought ('+(m().thoughtAt?'updated '+Math.max(0,Math.floor((Date.now()-m().thoughtAt)/1000))+' seconds ago':'time unknown')+'): '+m().thought+' - ':'')+({waiting:'Waiting for a turn at the model',thinking:'Thinking now',idle:'Idle'}[m().modelState]||'Model state unknown'))});return t})(),(()=>{const t=h('p.note');c.bind(()=>{const q=m().perception;text(t,q?.text?(q.kind||'noticed')+' '+(Number.isFinite(q.at)?Math.max(0,Math.floor((Date.now()-q.at)/1000))+' s ago':'time unknown')+': '+q.text:'Latest perception: none recorded')});return t})(),(()=>{const t=h('p.note');c.bind(()=>{const a=m().action||{};text(t,'Now: '+(a.now||'not decided yet')+' ? Next: '+(a.next||'not decided yet'))});return t})()),
+      group(msg('Inner life'),c.line(msg('Feels'),()=>m().feeling,v=>edit({feeling:v}),{maxLength:60,placeholder:msg('In their own words')}),c.line(msg('Wants'),()=>m().goal,v=>edit({goal:v}),{maxLength:160,placeholder:msg('A goal they set themselves')}),
+        (()=>{const t=h('p.note');c.bind(()=>{
+          const q=m(),count=Math.max(0,Math.floor((Date.now()-q.thoughtAt)/1000))
+          const state={waiting:msg('Waiting for a turn at the model'),thinking:msg('Thinking now'),idle:msg('Idle')}[q.modelState]||msg('Model state unknown')
+          const age=q.thoughtAt?(count===1?msg('updated {count} second ago',{count}):msg('updated {count} seconds ago',{count})):msg('time unknown')
+          text(t,q.thought?msg('Last thought ({age}): {thought} \u00b7 {state}',{age,thought:q.thought,state}):state)
+        });return t})(),(()=>{const t=h('p.note');c.bind(()=>{
+          const q=m().perception,count=Math.max(0,Math.floor((Date.now()-q?.at)/1000))
+          const age=Number.isFinite(q?.at)?(count===1?msg('{count} second ago',{count}):msg('{count} seconds ago',{count})):msg('time unknown')
+          const sense={saw:msg('saw'),heard:msg('heard'),noticed:msg('noticed')}[q?.kind]||msg('noticed')
+          text(t,q?.text?msg('{sense} {age}: {text}',{sense,age,text:q.text}):msg('Latest perception: none recorded'))
+        });return t})(),(()=>{const t=h('p.note');c.bind(()=>{
+          const a=m().action||{},unknown=msg('not decided yet')
+          text(t,msg('Now: {now} \u00b7 Next: {next}',{now:a.now||unknown,next:a.next||unknown}))
+        });return t})()),
       group(msg('Body'),h('div.two',null,mood('energy','Energy'),mood('focus','Focus'),c.slider(msg('Food'),{min:0,max:100,get:()=>m().food,set:v=>edit({food:v}),show:v=>Math.round(v)})),(()=>{const t=h('p.note');c.bind(()=>text(t,'Skin '+(m().warm??21)+' °C'+(m().wet>4?', '+m().wet+'% wet':', dry')+'. Bag: '+(Object.entries(m().bag||{}).filter(([,k])=>k>0).map(([k,v])=>v+' '+k).join(', ')||'empty')+'.'));return t})()),
       group(['Life so far',(()=>{const t=h('span');c.bind(()=>text(t,(m().pages||0)+' lines'));return t})()],c.list(()=>[m().past&&h('p.past',null,m().past),...(m().story||[]).map(l=>h('p',null,l))],()=>(m().pages||0)+(m().story||[]).at(-1),'div.story'),note(msg('Everything they remember when they decide. When it gets too long, they write the oldest pages down in their own words.'))),
       group(msg('Character'),c.line(msg('Personality'),()=>cast().persona,v=>edit({persona:v}),{rows:3,maxLength:400}),c.line(msg('Private guidance, only {name} reads it',{name:n}),()=>m().guidance,v=>edit({guidance:v}),{rows:2,maxLength:800,placeholder:msg('For example: you secretly want to build the tallest tower')}),

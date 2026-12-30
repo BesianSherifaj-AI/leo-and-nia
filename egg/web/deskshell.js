@@ -1,6 +1,8 @@
 // Commands are passed through the same "open app" channel by hands and studio.
 import {deskPower,profile,notify,chrome} from './deskstate.js'
 import {pathFor,leaf,parent,find,store,move,listing,split} from './deskdrive.js'
+import {msg} from './lang.js'
+export const musicHelp=()=>msg('Type play, stop or pause here, or use Play and Stop inside the Music screen. Pause stops playback without saving its position.')
 export const menu={
   home:'Desktop',files:'Files',text:'Writer',table:'Tables',notes:'Notes',calculator:'Calculator',code:'Code',terminal:'Terminal',
   calendar:'Calendar',paint:'Paint',pictures:'Pictures',music:'Music',model:'Model',workshop:'Workshop',blocks:'Block studio',messages:'Messages',
@@ -21,7 +23,7 @@ export const help={
   model:'Use the mouse and the buttons, or write code for your own 3D objects.',
   printer:'Live print queue. Send designs using the build tools.',
   paint:'Draw with the pointer. Use the palette and brush controls.',
-  music:'Type play, stop or pause here to control playback, or use Play and Stop inside the Music screen. Pause stops at the start.',
+  get music(){return String(musicHelp())},
   workshop:'Use the workshop sheet to edit mechanical designs.',
   blocks:'Browse the block library and building plans.',
   messages:'send Name message · open again to refresh the inbox',

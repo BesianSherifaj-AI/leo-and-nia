@@ -357,6 +357,12 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   }
 
   // ---- What each window may see -------------------------------------------
+  const activityTitle=a=>a?.title||(a?.secret?'':a?.idea)||''
+  function privateMindDetails(n,m,p,label){
+    const title=activityTitle(m.doing)
+    const activity=m.doing||p.action&&!['idle','rest'].includes(p.action.op)?label+(title?': '+title:''):''
+    return mindDetails(m,life.nextMindOrder(n),activity)
+  }
   const task=t=>({id:t.id,given:t.given,text:t.text,from:t.from,must:t.must,status:t.status,at:t.at,result:t.result||t.why,secret:t.secret,
     state:['waiting','thinking','doing','done','said','failed','paused','stopped'].includes(t.state)?t.state:
       t.status==='active'?'doing':t.status==='done'&&t.word?'said':t.status==='done'?'done':t.status==='failed'?'failed':t.status==='stopped'?'stopped':t.status==='paused'?'paused':'waiting',word:!!t.word,woke:t.woke})
@@ -365,7 +371,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       const m=s.minds[n],a=m.doing,k=a&&catalog[a.kind]
       let bottom=a;while(bottom?.under)bottom=bottom.under
       return [n,{residentId:m.residentId,mood:m.mood,feeling:m.feeling||'',feelingHost:!!m.feeling&&m.hostFeeling===m.feeling,...(s.settings.thoughts?{thought:m.thought||''}:{}),label:life.label(n),icon:k?.icon||'·',thinking:life.thinking(n),host:life.listening(n)||!!m.tasks.find(t=>t.must&&t.status==='active'),
-        doing:a?{kind:a.kind,title:a.title||(a.secret?'':a.idea)||'',ask:a.ask,by:a.by,thought:a.secret?'':a.see||'',progress:a.progress??null,at:a.at,host:!!(a.must||a.host||bottom?.must||bottom?.host)}:null,
+        doing:a?{kind:a.kind,title:activityTitle(a),ask:a.ask,by:a.by,thought:a.secret?'':a.see||'',progress:a.progress??null,at:a.at,host:!!(a.must||a.host||bottom?.must||bottom?.host)}:null,
         recent:m.recent.slice(-6).map(r=>({kind:r.kind,label:catalog[r.kind]?.label||r.kind,title:r.title,ask:r.ask}))}]
     }))
     const {poll}=s,built=s.history.length+s.world.length+s.modelLibrary.length+s.grid.makes.filter(m=>m.done).length
@@ -401,8 +407,8 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       worldSpeed:worldSpeed(s),speechSlow:speechActive(s)||!!s.paceClock,seatPose:seatPose(s.people.You)??null,
       load:{open:asked.size,minute:recent.length,wait:recent.length?Math.round(recent.reduce((a,t)=>a+t[1],0)/recent.length)/1000:0},
       count:{blocks:index(s).map.size,things:s.things.length,album:s.album.length},
-      minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n];return [n,{mood:m.mood,pace:m.pace??'auto',guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:[...life.orderList(n),...m.tasks.filter((r,i,list)=>i>=list.length-24||r.must&&['active','waiting','paused'].includes(r.status))].map(task),book:m.book,error:m.error||'',archiveError:m.archiveError||'',memoryBackpressure:!!m.memoryBackpressure,feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',thoughtAt:m.thoughtAt||null,modelState:life.modelState(n),...mindDetails(m,life.nextMindOrder(n)),past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
-        movement:moveInfo(s,n),held:p.held||null,heldLeft:p.heldLeft||null,hands:feelText(s,n),handActivity:{right:handActivity(p,'right'),left:handActivity(p,'left')},ride:p.ride||null,label:life.label(n),thinking:life.thinking(n),last:m.result?{ok:m.result.ok,text:m.result.result}:null,see:m.doing?.see||''}]}))}
+       minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n],label=life.label(n);return [n,{mood:m.mood,pace:m.pace??'auto',guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:[...life.orderList(n),...m.tasks.filter((r,i,list)=>i>=list.length-24||r.must&&['active','waiting','paused'].includes(r.status))].map(task),book:m.book,error:m.error||'',archiveError:m.archiveError||'',memoryBackpressure:!!m.memoryBackpressure,feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',thoughtAt:m.thoughtAt||null,modelState:life.modelState(n),...privateMindDetails(n,m,p,label),past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
+        movement:moveInfo(s,n),held:p.held||null,heldLeft:p.heldLeft||null,hands:feelText(s,n),handActivity:{right:handActivity(p,'right'),left:handActivity(p,'left')},ride:p.ride||null,label,thinking:life.thinking(n),last:m.result?{ok:m.result.ok,text:m.result.result}:null,see:m.doing?.see||''}]}))}
   }
   // A big save is sent once. After that only what changed.
   function heavy(out,snap,id,value,make){if(full||prev[id]!==value){Object.assign(snap,make());prev[id]=value}}

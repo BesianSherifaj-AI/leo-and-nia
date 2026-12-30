@@ -18,6 +18,7 @@ export function workStream(s,n,a,kind,boardFor){
   let score,original,playing
   function music(row,voices){
     if(!['play','studio'].includes(row.action)||!row.abc)return false
+    if(a.secret)row={...row,private:true}
     if(score&&(score.action!==row.action||!row.abc.startsWith(score.abc)))return false
     try{
       const part=parseABC(row.abc,{instrument:row.instrument||'piano'})
