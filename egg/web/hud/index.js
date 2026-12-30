@@ -1,13 +1,15 @@
 import {button, h, text} from '../ui.js'
 import {msg} from '../lang.js'
-import {labelDetail, placeLabels, projectHead} from './spatial.js'
+import {labelDetail, placeLabels, projectHead, protect, tagSize} from './spatial.js' // look
+import {instruments, panelSlots, sheetSlot} from './instruments.js' // look
+import {disclosures} from './readings.js' // look
 import {createInspector} from './inspector.js'
 import {createDiagnostics} from './diagnostics.js'
 import {createEvidence} from './evidence.js'
-import {processing, publicActivityLabel, record, residentId} from './signals.js'
+import {pendingRequest, record, residentId} from './signals.js' // look
 import {createDock} from './dock.js' // dock
 
-const layers = {labels: 'Labels', inspector: 'Inspector', dock: 'Operator dock', diagnostics: 'Diagnostics'}
+const layers = {labels: msg('Labels'), inspector: msg('Inspector'), dock: msg('Operator dock'), diagnostics: msg('Diagnostics')} // look
 const defaults = {enabled: false, labels: true, inspector: true, dock: true, diagnostics: false}
 const rayBudgetMs = 34
 
@@ -88,9 +90,9 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
   function watch() {
     sizes = new ResizeObserver(entries => guard(() => {
       if (!active) return
-      for (const {target,contentRect} of entries) if (target === ui.diagnostics.bar &&
+      for (const {target,contentRect,borderBoxSize} of entries) if (target === ui.diagnostics.bar && // look
           !ui.diagnostics.contracted && contentRect?.height > 0) {
-        diagnosticHeight = Math.max(24,Math.ceil(contentRect.height))
+        diagnosticHeight = Math.max(24,Math.ceil(borderBoxSize?.[0]?.blockSize ?? contentRect.height)) // look
       }
       reflow()
     }))
@@ -149,33 +151,47 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
       'aria-controls': 'observer-options', 'aria-expanded': 'false'
     })
     const roster = h('div.observer-roster', {role: 'group', 'aria-label': msg('Select resident')})
-    const identity = h('div.observer-identity', {id: 'observer-identity'}, roster, optionsButton)
+    const identity = h('div.observer-identity', {id: 'observer-identity'}, roster) // look
     const edge = button(msg('HUD'), owned(() => {
+      if (!ui.open) fold() // look
       ui.open = !ui.open
       if (!ui.open) showOptions(false)
       reflow()
     }), 'observer-edge', {'aria-label': msg('Observer controls'), 'aria-controls': identity.id, 'aria-expanded': 'false'})
     const switches = {}, regions = {}
     for (const [key, label] of Object.entries(layers)) {
-      const region = regions[key] = h('section.observer-'+key, {id: 'observer-'+key, 'aria-label': msg(label)})
-      switches[key] = button(msg(label), owned(() => set(key, !settings[key])), '', {'aria-controls': region.id})
+      const region = regions[key] = h('section.observer-'+key, {id: 'observer-'+key, 'aria-label': label}) // look
+      switches[key] = button(label, owned(() => set(key, !settings[key])), '', {'aria-controls': region.id}) // look
       options.append(switches[key])
     }
+    const status = instruments(options,owned), disclose = disclosures(owned) // look
+    identity.append(status.clock,optionsButton) // look
     const inspector = createInspector(regions.inspector, () => {
-      if (inspector.expanded) diagnostics.close(false)
+      if (inspector.expanded) fold('inspector') // look
       reflow()
-    }, owned)
+    }, owned, disclose) // look
     const diagnostics = createDiagnostics(regions.diagnostics, () => {
-      if (diagnostics.expanded) inspector.close(false)
+      if (diagnostics.expanded) fold('diagnostics') // look
       reflow()
-    }, renderer, owned)
+    }, renderer, owned, disclose) // look
     const dock = createDock(regions.dock, {canvas, connection, storage, windowState: dockWindow, studio: dockStudio, release: dockRelease, reflow, owned, failed: stop}) // dock
     root.append(regions.labels, identity, edge, regions.inspector, regions.dock, regions.diagnostics, options)
-    ui = {identity, edge, roster, options, optionsButton, switches, regions, inspector, diagnostics, dock, rosterKey: null} // dock
+    ui = {status, identity, edge, roster, options, optionsButton, switches, regions, inspector, diagnostics, dock, rosterKey: null} // look
+  } // look
+  function fold(except) { // look
+    if (except === 'layers') ui.layersFrom = document.activeElement // look
+    else if (except !== 'dock') ui.returnTo = document.activeElement // look
+    if (!ui.narrow) return // look
+    if (except !== 'inspector') ui.inspector.close(false) // look
+    if (except !== 'diagnostics') ui.diagnostics.close(false) // look
+    if (except !== 'dock') ui.dock.close(false) // look
+    if (except !== 'layers' && (ui.open || !ui.options.hidden)) { ui.open = false; showOptions(false) } // look
   }
 
   function showOptions(on) {
+    if (on) fold('layers') // look
     ui.options.hidden = !on
+    if (on && ui.narrow && document.activeElement === ui.optionsButton) ui.switches.labels.focus() // look
     ui.optionsButton.setAttribute('aria-expanded', String(on))
     reflow()
   }
@@ -196,6 +212,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     ui?.dock.enable(active && settings.dock) // dock
     if (active) {
       if (!wasActive) {
+        ui.status.receive(performance.now()) // look
         ui.inspector.reset()
         ui.diagnostics.reset()
         watch()
@@ -230,6 +247,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
       for (const row of residents.values()) row.beacon?.remove()
       residents.clear()
       if (ui) {
+        ui.status.receive(active ? performance.now() : undefined) // look
         ui.rosterKey = null
         ui.roster.replaceChildren()
         layoutDirty = true
@@ -249,6 +267,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     if (!mounted || failed) return
     link(s)
     evidence.snapshot(s)
+    if (active) ui.status.receive(performance.now()) // look
     sync(s)
   }
 
@@ -278,13 +297,12 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
       if (!record(body) || body.away || !id) continue
       present.add(id)
       const previous = residents.get(id)
-      const activity = previous?.mind === mind ? previous.activity : publicActivityLabel(mind)
-      const speaking = evidence.body(s,name,id)?.speaking === true, pending = processing(mind) === true
+      const speaking = evidence.body(s,name,id)?.speaking === true // look
+      const pending = settings.labels && pendingRequest(evidence.matchedOwner(connection(),name,id)) // look
       const row = previous || {}
-      row.mind = mind
-      if (row.name !== name || row.activity !== activity || row.speaking !== speaking || row.pending !== pending) {
+      if (row.name !== name || row.speaking !== speaking || row.pending !== pending) { // look
         changed = true
-        Object.assign(row, {name, activity, speaking, pending})
+        Object.assign(row, {name, speaking, pending}) // look
         residents.set(id, row)
       }
     }
@@ -332,7 +350,15 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
   }
 
   function escape(fromHud = false) {
-    if (fromHud) canvas.focus()
+    if (fromHud) { // look
+      const control = ui?.optionsButton.getAttribute('aria-expanded') === 'true' ? ui.optionsButton : // look
+        ui?.open ? ui.edge : ui?.inspector.expanded ? ui.inspector.handle : ui?.diagnostics.expanded ? ui.diagnostics.handle : null // look
+      if (control && control === (control === ui.optionsButton ? ui.layersFrom : ui.returnTo)) { // look
+        if (control === ui.optionsButton) hide(ui.identity,false) // look
+        control.focus() // look
+      } // look
+      else canvas.focus() // look
+    } // look
     if (!active) return fromHud
     if (ui.optionsButton.getAttribute('aria-expanded') === 'true') { showOptions(false); return true }
     if (ui.open) { ui.open = false; reflow(); return true }
@@ -355,7 +381,8 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     return candidates.flatMap(node => {
       if (node.hidden || node.matches('dialog') && !node.open || node.id === 'caption' && !node.classList.contains('on')) return []
       const style = globalThis.getComputedStyle?.(node)
-      if (style?.visibility === 'hidden' || style?.display === 'none' || style?.opacity === '0') return []
+      const fixed = node.id === 'newScreen' || node.matches('.layout-edge') // look
+      if (style?.display === 'none' || !fixed && (style?.visibility === 'hidden' || style?.opacity === '0')) return [] // look
       const box = bounds(node.getBoundingClientRect(), origin)
       if (!box.width || !box.height) return []
       if (stageGrip(node)) return [{node,box,shift:gripShift(node)}]
@@ -403,50 +430,39 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
       exclusions.push(box)
     }
 
-    const identityWidth = Math.max(252, Math.min(420, 100 + ui.buttons.size*60))
-    const inline = slot(bands,identityWidth,34)
+    const identityWidth = Math.max(328, Math.min(448, 208 + ui.buttons.size*60)) // look
+    ui.narrow = width <= 860 || height <= 405 // look
+    if (ui.narrow && ui.dock.open && (ui.open || ui.inspector.expanded || ui.diagnostics.expanded || !ui.options.hidden)) fold('dock') // look
+    const inline = !ui.narrow && slot(bands,identityWidth,32) // look
     const edgeBox = inline ? null : slot([...sides,...bands],30,26)
     place(ui.edge,edgeBox)
     const panelWidth = Math.min(232, Math.floor(middle.left-stage.left))
     let identity = inline
     if (!identity && ui.open && edgeBox) {
-      identity = slot(bands,Math.min(identityWidth, stage.right-stage.left),34) ||
+      identity = sheetSlot(slot,stage,bands,sides,panelWidth,rtl) || // look
+        slot(bands,Math.min(identityWidth,stage.right-stage.left),32) || // look
         slot(sides,panelWidth,58,rtl,false,true)
       if (!identity) ui.open = false
     }
-    ui.identity.classList.toggle('compact',Boolean(identity && !inline && identity.right-identity.left < 200))
+    ui.identity.classList.toggle('compact',Boolean(identity && !inline)) // look
     ui.edge.setAttribute('aria-expanded',String(Boolean(edgeBox && identity)))
     place(ui.identity,identity)
     if (ui.optionsButton.getAttribute('aria-expanded') === 'true') {
-      const optionBox = identity && (slot(bands,Math.min(identityWidth,252),62,rtl,false,true) ||
-        slot(sides,panelWidth,56,rtl,false,true))
+      if (ui.narrow && identity) { exclusions.pop(); hide(ui.identity,true) } // look
+      const optionBox = identity && (ui.narrow ? identity : sheetSlot(slot,stage,bands,sides,panelWidth,rtl)) // look
       place(ui.options,optionBox)
     }
     if (settings.dock) { // dock
-      const dockBox = panelWidth >= 125 && slot(sides,panelWidth,190,rtl,false,true) || // dock
+      let dockBox = panelWidth >= 125 && slot(sides,panelWidth,190,rtl,false,true) || // dock
         [116,88,64].flatMap(h=>[660,420,300,232,176].map(w=>[w,h])) // dock
           .reduce((box,[w,h])=>box || slot(bands,w,h,rtl,true),null) // dock
+      if (!dockBox && ui.narrow) dockBox = sheetSlot(slot,stage,bands,sides,panelWidth,rtl) // look
       ui.dock.fit(Boolean(dockBox)) // dock
       if (!dockBox && ui.dock.open) ui.dock.close(false,true) // dock
       place(ui.regions.dock, ui.dock.open ? dockBox : slot([bands[1],...sides,bands[0]],106,26,rtl,true)) // dock
     } // dock
 
-    if (settings.inspector) {
-      const narrow = panelWidth < 148
-      const full = slot([...sides].reverse(),panelWidth,80,!rtl,false,true)
-      ui.inspector.layout(narrow,Boolean(full))
-      place(ui.regions.inspector, narrow && !ui.inspector.expanded ?
-        slot([...sides].reverse(),26,26,!rtl) : full)
-    }
-    if (settings.diagnostics) {
-      const open = ui.diagnostics.expanded
-      const height = open ? diagnosticHeight+52 : diagnosticHeight
-      const wide = (open || panelWidth >= 148) &&
-        slot(bands,open ? Math.min(850,stage.right-stage.left) : 252,height,rtl,false,open)
-      const compact = !open && !wide
-      ui.diagnostics.compact(compact)
-      place(ui.regions.diagnostics,wide || slot(sides,open ? panelWidth : 26,open ? height : 24,rtl,false,open))
-    }
+    panelSlots({ui,settings,slot,place,stage,bands,sides,panelWidth,rtl,narrow:ui.narrow,diagnosticHeight}) // look
     return exclusions
   }
 
@@ -458,46 +474,23 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
   function draw(observed, viewport, exclusions) {
     const tags = [], anchors = []
     for (const [id, row] of residents) {
-      const {name, activity, speaking, pending} = row
+      const {name} = row // look
       const head = name !== observed.eye && observed.head(name)
       const point = head && projectHead(head, observed.view, observed.projection, viewport)
-      if (point) anchors.push({id, ...point})
+      protect(anchors,point,evidence.body(state(),name,id),observed,viewport) // look
       if (!point || observed.blocked(name, point)) {
         if (row.beacon) hide(row.beacon,true)
         continue
       }
       row.detail = labelDetail(point.headPx, row.detail)
-      if (!row.beacon) {
-        row.lead = h('i.observer-leader')
-        row.nameNode = h('b')
-        row.stateNode = h('small')
-        row.beacon = h('div.observer-beacon', {'aria-hidden': 'true'}, row.lead,
-          h('div.observer-tag', null, h('i.observer-mark'), row.nameNode, row.stateNode))
-        ui.regions.labels.append(row.beacon)
-      }
-      const stateWord = row.detail === 'state' ? (speaking ? 'Speaking' : activity) : ''
-      if (row.stateWord !== stateWord) {
-        text(row.stateNode, stateWord ? msg(stateWord) : '')
-        row.stateWord = stateWord
-      }
-      text(row.nameNode, msg('{name}', {name}))
-      row.nameNode.hidden = row.detail === 'tick'
-      row.stateNode.hidden = !stateWord
-      row.beacon.classList.toggle('chosen', id === selected)
-      row.beacon.classList.toggle('tick', row.detail === 'tick')
-      row.beacon.classList.toggle('pending', pending)
-      row.beacon.hidden = false
-      tags.push({id, ...point})
+      tags.push({id, ...point, ...tagSize(row,ui.regions.labels,id === selected,ui.status.stale)}) // look
     }
-    const measured = tags.map(tag => {
-      const node = residents.get(tag.id).beacon
-      return {...tag, width: node.offsetWidth, height: node.offsetHeight}
-    })
-    const placements = placeLabels(measured, selected, viewport, exclusions, anchors)
+    const placements = placeLabels(tags,selected,viewport,exclusions,anchors) // look
     const placed = new Set(placements.map(({id}) => id))
     for (const {id} of tags) if (!placed.has(id)) residents.get(id).beacon.hidden = true
     for (const {id, left, top, right, bottom, x, y} of placements) {
       const {beacon, lead} = residents.get(id)
+      hide(beacon,false) // look
       const dx = x - (left+right)/2, dy = y - bottom
       beacon.style.transform = `translate3d(${left}px,${top}px,0)`
       lead.style.width = Math.hypot(dx, dy)+'px'
@@ -537,6 +530,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
 
   function frame(now, drawn, idle, covered, elapsed) {
     link()
+    ui.status.sample(now,connection(),settings.inspector && ui.inspector.frozen) // look
     if (!drawn && lastSight?.current && !lastSight.current()) clearLabels()
     let laidOut = false
     if (settings.labels && (drawn || pending || covered)) {

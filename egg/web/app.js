@@ -1016,7 +1016,7 @@ function frame(now){
     s={...s,people:{...s.people,You:{...s.people.You,yaw:turn.yaw,pitch:turn.pitch}}}
     if(turn.dirty&&now-turn.sent>40){turn.sent=now;turn.dirty=false;room.send('face',turn.yaw,turn.pitch)}
   }
-  if(!prefs.tags&&s.show)s={...s,show:{...s.show,names:false}}
+  if(observerDraw||!prefs.tags&&s.show)s={...s,show:{...s.show,names:false}} // look
   if(app.who&&!s.people[app.who])scene.select(null)
   if(view==='Stage')scene.setShot(stageShot(s,aspect))
   if(view==='Arena'){

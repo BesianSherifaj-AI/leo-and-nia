@@ -1,0 +1,272 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {loadStudio} from './fixtures/hud-studio.mjs'
+
+import {badgeWord} from '../web/hud/readings.js'
+import {placeLabels,protect} from '../web/hud/spatial.js'
+import {setLanguage} from '../web/lang.js'
+
+const css = readFileSync(new URL('../web/hud/style.css',import.meta.url),'utf8')
+const prefs = {observer:{enabled:true,diagnostics:true,dock:false}}
+const box = (left,top,width,height) => ({left,top,width,height})
+function geometry(s,w,h) {
+  const {$} = s
+  const x=w===1440?216:0, y=w===1440?89:70, width=w-x, height=h-y-108
+  const world = $('world').box=$('observer').box=box(x,y,width,height)
+  $('cams').box=box(x+width/2-Math.min(152,width/2-5),y+12,Math.min(304,width-10),42)
+  $('tools').box=box(x,h-100,width,44)
+  $('command').box=box(x,h-46,width,46)
+  const add=(parent,id,cls,rect)=>{
+    const node=document.createElement(id?'button':'div')
+    node.id=id;node.className=cls;node.box=rect;parent.append(node)
+    return rect
+  }
+  const controls=[add($('dock'),'newScreen','',box(w-108,h-207,96,36)),
+    add(document.body,'','layout-edge side',box(w-33,Math.round(h/2)-62,30,125)),
+    $('cams').box,box(x+width*.175,y+height*.175,width*.65,height*.65)]
+  function check(id) {
+    const el=$(id)
+    assert.ok(!el.hidden,id+' hidden at '+w)
+    const [left,top,b,h]=['left','top','width','height'].map(k=>parseFloat(el.style[k]))
+    assert.ok(left>=0&&top>=0&&b>=24&&h>=24&&left+b<=world.width&&top+h<=world.height,id)
+    for(const c of controls) assert.ok(x+left+b<=c.left||x+left>=c.left+c.width||y+top+h<=c.top||y+top>=c.top+c.height,
+      JSON.stringify({id,w,rect:box(x+left,y+top,b,h),c}))
+    return box(left,top,b,h)
+  }
+  return check
+}
+
+test('P3 · late New screen and a fading fixed grip at the screenshot coordinates',async()=>{
+  let observer
+  globalThis.MutationObserver=class{constructor(callback){observer=callback}observe(){}disconnect(){}}
+  try {
+    const s=await loadStudio(prefs)
+    s.frame()
+    const check=geometry(s,1440,900)
+    globalThis.getComputedStyle=node=>({opacity:node.id==='newScreen'||node.matches('.layout-edge')?'0':'1'})
+    observer([{type:'childList',target:s.$('dock'),addedNodes:[s.$('newScreen')],removedNodes:[]}])
+    s.frame()
+    const rail=check('observer-inspector')
+    assert.ok(rail.width>=168&&rail.height>400,JSON.stringify(rail))
+    assert.equal(check('observer-identity').height,32)
+  } finally {
+    delete globalThis.getComputedStyle
+    delete globalThis.MutationObserver
+  }
+})
+
+for(const [w,h] of [[1440,900],[1024,700],[820,650],[390,844],[720,450]]) {
+  test('P3 · sheets and handles clear Studio controls and middle 65% at '+w+' × '+h,async()=>{
+    const s=await loadStudio({observer:{...prefs.observer,dock:true}}),check=geometry(s,w,h)
+    const {$,frame,hud,key}=s
+    frame()
+    const rail='observer-inspector',strip='observer-diagnostics'
+    const edge=hud().querySelector('.observer-edge'),inspect=$(rail).querySelector('button')
+    const diagnose=$(strip).querySelector('button')
+    check(rail);check(strip)
+    if(w<=820){
+      assert.ok(!edge.hidden)
+      inspect.focus();inspect.click();frame()
+      assert.equal(inspect.getAttribute('aria-expanded'),'true')
+      check(rail)
+      const readings=$('observer-inspector-readings')
+      readings.focus();key('Escape',readings);frame()
+      assert.equal(document.activeElement,inspect)
+      assert.equal(inspect.getAttribute('aria-expanded'),'false')
+      inspect.click();frame()
+    }
+    diagnose.focus();diagnose.click();frame()
+    assert.equal(diagnose.getAttribute('aria-expanded'),'true')
+    assert.equal(inspect.getAttribute('aria-expanded'),'false')
+    check(strip);check(rail)
+    const data=$('observer-diagnostics-readings')
+    data.focus();key('Escape',data);frame()
+    assert.equal(document.activeElement,diagnose)
+    if(!edge.hidden){edge.focus();edge.click();frame()}
+    check('observer-identity')
+    s.layers().focus();s.layers().click();frame()
+    check('observer-options')
+    if(w<=820)assert.equal($('observer-identity').hidden,true)
+    const legend=$('observer-options').querySelector('[aria-controls=observer-legend]')
+    legend.focus();legend.click()
+    assert.equal($('observer-legend').hidden,false)
+    key('Escape',legend);frame()
+    assert.equal(document.activeElement,s.layers())
+    assert.ok($('observer-options').hidden)
+    check('observer-identity')
+    if(w<=820){
+      key('Escape',s.layers());frame()
+      assert.equal(document.activeElement,edge)
+      assert.ok($('observer-identity').hidden)
+    }
+    check('observer-dock')
+    globalThis.fetch=()=>new Promise(()=>{})
+    $('observer-dock').querySelector('.dock-handle').click();frame()
+    check('observer-dock')
+    assert.ok($('observer-dock-panel'),'room for the dock')
+    if(w<=820){
+      assert.ok($('observer-identity').hidden)
+      inspect.click();frame()
+      assert.ok(!$('observer-dock-panel'))
+      check(rail);check('observer-dock')
+    }
+  })
+}
+
+function publish(s){
+  const {room,callbacks}=s
+  room.s.people={Leo:{residentId:'leo',x:1,y:2,z:3,speaking:true,action:{op:'reach',target:'ball',hand:'left'}},
+    Nia:{residentId:'nia',x:4,y:5,z:6,speaking:false}}
+  room.s.minds={...room.s.minds,Leo:{...room.s.minds.Leo,thinking:'busy',mood:{energy:-1}}}
+  room.h.minds={Leo:{residentId:'leo',tasks:[{state:'waiting',at:10}],last:{ok:true}},
+    Nia:{residentId:'nia',tasks:[{state:'active',at:16}]}}
+  room.s.events=['world','garden','score','world'].map((kind,i)=>({who:'Leo',residentId:'leo',kind,at:110.02+i}))
+  room.s.time=114
+  callbacks.snapshot(room.s);callbacks.change('host',room.h)
+  s.reset();s.choose('leo');s.frame()
+}
+
+test('P4 · plain words, single source disclosure, latest three attributable events and truthful Eye',async()=>{
+  const s=await loadStudio(prefs),{$,frame}=s
+  publish(s)
+  const rail=$('observer-inspector'),fields=rail.querySelectorAll('.observer-badge')
+  assert.deepEqual(rail.querySelectorAll('h3').map(n=>n.textContent),['Eye','Events','Body'])
+  const history=rail.querySelector('.observer-history')
+  assert.deepEqual(history.querySelectorAll('.observer-value').map(n=>n.textContent),
+    ['113.02 world s · Build recorded','112.02 world s · Score recorded','111.02 world s · Garden work recorded'])
+  assert.match(rail.textContent,/reach · ball · left/)
+  assert.match(rail.textContent,/no lid, brow, jaw or lip channels/)
+  assert.match(rail.textContent,/Studio does not receive the eye frame/)
+  for(const kind of ['observed','declared','derived','invalid','not-measured']){
+    const word=kind.replace('-',' ')
+    assert.equal(String(badgeWord(kind)),word)
+    assert.ok(fields.some(f=>f.textContent===word),word)
+  }
+  for(const field of fields){
+    assert.equal(field.tagName,'BUTTON')
+    assert.equal($(field.getAttribute('aria-controls')).hidden,true)
+  }
+  const source=$('observer-field-request')
+  assert.match(source.textContent,/room.h.minds\[n\].tasks/)
+  const badge=source.previousElementSibling
+  badge.focus();badge.click()
+  assert.equal(source.hidden,false)
+  assert.equal(badge.getAttribute('aria-expanded'),'true')
+  $('observer-diagnostics').querySelector('button').click();frame(300)
+  const second=$('observer-diagnostic-rate').previousElementSibling
+  second.focus();second.click()
+  assert.equal(source.hidden,true)
+  assert.equal(badge.getAttribute('aria-expanded'),'false')
+  assert.match($('observer-diagnostic-rate').textContent,/app.js frame/)
+  assert.equal(s.hud().querySelectorAll('.observer-source').filter(n=>!n.hidden).length,1)
+  s.room.s.people.Leo.speaking=false
+  frame(300);frame(2000)
+  assert.match($('observer-field-speaking').previousElementSibling.textContent,/observed · 2 s/)
+  assert.deepEqual(s.sent,[])
+  assert.ok(!s.sceneCalls.some(([op])=>['capture','focusEyes','prepareEyes'].includes(op)))
+})
+
+test('P5/P6 · one selected name, words for each mark, stale replaces speech, no resident commands',async()=>{
+  const s=await loadStudio(prefs),{$,frame,room}=s
+  publish(s)
+  const roster=$('observer-identity').querySelector('.observer-roster')
+  const pressed=()=>roster.children.filter(n=>n.getAttribute('aria-pressed')==='true').map(n=>n.textContent)
+  const [leo,nia]=$('observer-labels').children
+  const tag=n=>n.querySelector('.observer-tag')
+  assert.deepEqual(pressed(),['Leo'])
+  assert.ok(!leo.hidden&&!nia.hidden&&leo.classList.contains('chosen')&&!nia.classList.contains('chosen'))
+  assert.equal(tag(leo).textContent,'LeoSpeaking')
+  assert.equal(tag(nia).textContent,'NiaRequest pending')
+  assert.equal(tag(nia).getAttribute('data-mark'),'pending')
+  assert.match($('observer-legend').textContent,/Brackets.*tick.*Speaking.*Request pending.*Stale/)
+  room.s.people.Leo.speaking=false
+  room.h.minds.Leo.tasks=[{state:'waiting',secret:true}]
+  s.callbacks.change('host',room.h);s.choose('nia');frame()
+  assert.equal(tag(leo).textContent,'Leo')
+  assert.deepEqual(pressed(),['Nia'])
+  assert.ok(nia.classList.contains('chosen')&&!leo.classList.contains('chosen'))
+  frame(3100);frame()
+  assert.match(tag(nia).textContent,/Stale · 3 s/)
+  assert.match($('observer-identity').textContent,/Live.*Stale since 3 s/)
+  s.walls.add('Nia');frame()
+  assert.ok(nia.hidden)
+  assert.deepEqual(s.sent,[])
+})
+
+test('P5 · face, hand and target bounds divert labels, even a far tick clears its own face',()=>{
+  const picture=box(0,0,200,200),tag={id:'L',x:100,y:105,width:32,height:12,headPx:4}
+  const anchors=[]
+  protect(anchors,tag,null,null,picture)
+  const placed=()=>placeLabels([tag],'L',picture,[],anchors)
+  assert.equal(placed()[0].left,84)
+  const view=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],projection=[...view]
+  projection[0]=projection[5]=.2
+  protect(anchors,null,{hand:{x:.7,y:.5,z:-1},goals:{left:{x:.9,y:.5,z:-1}}},{view,projection},picture)
+  assert.equal(anchors.length,3)
+  assert.ok(placed()[0].left<84)
+})
+
+test('P1 · shared palette, numeric instruments, reduced motion and a passive picture layer',()=>{
+  for(const token of ['ink:#edf7fb','muted:#acc0cd','line:#516775','glass:rgb(7 15 22 / .94)',
+    'signal:#62e7f5','ok:#6fe4af','wait:#ffcb73','fault:#ff8291'])assert.ok(css.includes('--'+token))
+  assert.match(css,/Bahnschrift,"DIN Alternate","Segoe UI",system-ui,sans-serif/)
+  assert.match(css,/"Cascadia Mono",Consolas,monospace/)
+  assert.match(css,/tabular-nums slashed-zero/)
+  assert.match(css,/observer-sheet 240ms var\(--ease\)/)
+  assert.match(css,/25ms/)
+  assert.match(css,/prefers-reduced-motion:reduce[\s\S]*animation:none!important;transition:none!important/)
+  assert.doesNotMatch(css,/filter:|url\(|@import/)
+  assert.match(css,/#observer\{[^}]*pointer-events:none/)
+  assert.match(css,/\.chosen \.observer-tag::before\{border-left-color/)
+  assert.match(css,/\.observer-roster button\[aria-pressed=true\][^{]*\{[^}]*--signal/)
+})
+
+test('P2 · 232 px rail retains whole doubled strings, values and source paths in RTL',async()=>{
+  const dict={}
+  for(const file of ['signals','readings','inspector','instruments','diagnostics','index','spatial']){
+    const source=readFileSync(new URL('../web/hud/'+file+'.js',import.meta.url),'utf8')
+    for(const [,word] of source.matchAll(/msg\('([^']+)'/g))dict[word]=word+' قراءة '+word
+  }
+  try{
+    await loadStudio()
+    globalThis.fetch=async url=>{
+      assert.match(String(url),/\/lang\/ar\.json$/)
+      return {ok:true,json:async()=>dict}
+    }
+    assert.ok(await setLanguage('ar',{save:false}))
+    const s=await loadStudio(prefs)
+    assert.ok(await setLanguage('ar',{save:false}))
+    publish(s)
+    const rail=s.$('observer-inspector')
+    assert.equal(document.documentElement.dir,'rtl')
+    assert.equal(rail.style.width,'232px')
+    assert.match(rail.textContent,/Last operation reported success قراءة Last operation reported success/)
+    assert.match(rail.textContent,/Build recorded قراءة Build recorded/)
+    assert.match(rail.textContent,/room.h.minds\[n\].tasks\[\].{state,status,must,at}/)
+    // This stand-in has no font engine. Assert the actual CSS contract on all
+    // children of the scrollport, including long unspaced paths and RTL labels.
+    assert.match(css,/\.observer-telemetry \*\{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere/)
+    assert.match(css,/\.observer-telemetry[^{}]*\{[^}]*overflow:auto;overscroll-behavior:contain/)
+    assert.match(css,/\.observer-telemetry :is\(li,dl>div\)\{[^}]*flex-wrap:wrap/)
+    assert.doesNotMatch(css,/observer-(?:telemetry|value|badge|source)[^{}]*\{[^}]*(?:overflow:hidden|line-clamp|nowrap|ellipsis)/)
+    for(const value of rail.querySelectorAll('.observer-value'))assert.equal(value.getAttribute('dir'),'auto')
+  }finally{await setLanguage('en',{save:false})}
+})
+
+test('Opt-in strip reports measured intervals, coverage, link and tick only when supplied',async()=>{
+  const s=await loadStudio(prefs),{room,$,frame}=s
+  publish(s)
+  const trace=$('observer-diagnostics').querySelector('.observer-trace')
+  frame(100);frame(100)
+  assert.match(trace.textContent,/pictures\/s.*Last 100 ms.*Live.*2 \/ 2 reporting.*Tick · not measured/)
+  assert.equal(trace.querySelector('.observer-lamp').getAttribute('data-link'),'live')
+  assert.match(trace.querySelector('path').getAttribute('d'),/^M/)
+  room.s.ownerTick=920
+  room.s.paused=true
+  $('observer-inspector-readings').querySelector('button').click()
+  frame(125)
+  assert.match(trace.textContent,/Tick 920/)
+  assert.match($('observer-identity').textContent,/World paused.*Display frozen/)
+  assert.deepEqual(s.sent,[])
+})
