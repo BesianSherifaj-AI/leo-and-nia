@@ -146,7 +146,7 @@ test('Studio sliders use the active bounds and Reset clears a paused test',t=>{
   index.value=0;index.oninput()
   assert.equal(panel.preview(s),s)
   index.value=90;index.oninput()
-  root.querySelectorAll('button').find(b=>b.textContent==='Reset').click()
+  root.querySelectorAll('button').find(b=>b.dataset.enLabel==='Reset').click()
   assert.equal(panel.preview(s),s)
   assert.equal(index.value,'0')
 })

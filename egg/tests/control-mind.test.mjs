@@ -504,7 +504,7 @@ test('6. Task controls, edits and saved-move chat pass through in either privacy
     privacy(p,on)
     const start=p.sent.length
     press(button(p.$('panel').querySelector('.section-list'),'Orders'))
-    const row=p.$('panel').querySelectorAll('li').find(q=>q.textContent.includes('check the door'))
+    const row=p.$('panel').querySelectorAll('li').find(q=>q.dataset.orderId==='17')
     for(const name of ['Do this now','Earlier','Later','Remove'])press(row.querySelector('[aria-label="'+name+'"]'))
     // panels.js has no task edit button. Exercise that command at the same
     // guarded room boundary, plus the actual panel's notebook edit and chat.
@@ -533,7 +533,7 @@ test('Orders explains the queue boundary and shows the same blocked status as No
   const cross=field(p,'Later')
   assert.ok(cross.disabled)
   assert.match(cross.title,/separate queues/)
-  const row=()=>p.$('panel').querySelectorAll('li').find(q=>q.textContent.includes(order.text))
+  const row=()=>p.$('panel').querySelectorAll('li').find(q=>q.dataset.orderId===String(order.id))
   assert.ok(row().textContent.includes(blocked))
   assert.ok(!row().textContent.includes('doing it now'))
   const section=name=>press(button(p.$('panel').querySelector('.section-list'),name))
