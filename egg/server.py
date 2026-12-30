@@ -39,7 +39,7 @@ from guard import Guard
 from runtime import CHROME, Runtime
 from safety import allowed, speech, tidy
 from voice import Voice
-from worlds import check, main_window, remember_world, running
+from worlds import check, hold, main_window, remember_world, running
 
 HOST = "127.0.0.1"
 WEB = ROOT / "web"
@@ -94,7 +94,7 @@ class Room(ThreadingHTTPServer):
         self.audience = Audience(lambda kind, data: self.runtime.push(kind, data))
         self.audience.stage = self.stage = StageChat()
         self.demo = False
-        self.providers = providers.Router(supervision) if routed else None
+        self.providers = providers.Router(supervision, again=self._again()) if routed else None
         self.runtime = Runtime(self)
         self.computers = Computers(self.data)
         self.made = None
@@ -133,6 +133,23 @@ class Room(ThreadingHTTPServer):
                     yield value
             except (OSError, ValueError, TypeError):
                 pass
+
+    def _again(self):
+        settings_path = self.settings / "mind-link.json"
+        try:
+            settings_value = json.loads(settings_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            settings_value = None
+        settings_has_choice = isinstance(settings_value, dict) and type(settings_value.get("again")) is bool
+        for kept in self._kept("mind-link.json"):
+            again = kept.get("again")
+            if type(again) is bool:
+                # Copy a legacy world-local preference into lasting settings the
+                # first time that world is opened with the new storage layout.
+                if not settings_has_choice and self.settings != self.data:
+                    write_again(self.settings, again)
+                return again
+        return True
 
     def limit(self, vram, ram):
         """The host decides how much memory the show may use."""
@@ -219,8 +236,16 @@ class Room(ThreadingHTTPServer):
     def save(self, payload):
         state = payload["state"]
         check(state)
+        write_id = payload.get("writeId")
+        if write_id is not None and (not isinstance(write_id, str) or not 1 <= len(write_id) <= 64):
+            raise ValueError("Invalid save request.")
         with self.lock:
             if payload["revision"] != self.revision:
+                # The previous write landed but the worker missed its receipt.
+                # Confirm only that write, never the new edits in this retry.
+                if (write_id and write_id == getattr(self, "_last_write_id", None)
+                        and payload["revision"] == self.revision - 1):
+                    return {"revision": self.revision, "duplicate": True, "writeId": write_id}
                 raise SaveConflict("A newer snapshot exists.")
             packed = self.vault.pack_state(state)
             content = json.dumps(packed, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
@@ -244,15 +269,16 @@ class Room(ThreadingHTTPServer):
                         raise
                     time.sleep(.1)
             self.revision += 1
+            self._last_write_id = write_id
             self.remember()
             return {"revision": self.revision}
 
     def remember(self):
         if self.settings is None or self.settings == self.data or self._remembered:
             return
-        self._remembered = True
         try:
             remember_world(self.settings, self.data)
+            self._remembered = True
         except Exception as exc:
             print("The last world could not be remembered (" + type(exc).__name__ + "): " + str(exc), flush=True)
 
@@ -301,9 +327,10 @@ class Handler(BaseHTTPRequestHandler):
             return computer_get(self, url)
         if url.path.startswith("/voice/"):
             query = parse_qs(url.query)
-            if self._key((query.get("k") or [""])[0]) not in ("host", "stream"):
-                return self.respond({}, 403)
+            role = self._key((query.get("k") or [""])[0])
             key = url.path[7:].removesuffix(".json").removesuffix(".wav")
+            if role not in ("host", "stream") or (role != "host" and key.startswith(("note-", "preview-"))):
+                return self.respond({}, 403)
             if url.path.endswith(".json"):
                 # When which mouth shape and which word comes, for the lips and for gestures on a word.
                 line = self.server.voice.timeline(key)
@@ -345,7 +372,7 @@ class Handler(BaseHTTPRequestHandler):
             if name == "connect" and role in ("host", "stream"):
                 return self.respond({"url": room.runtime.url, "role": role, **({"trouble": room.runtime.trouble} if role == "host" else {})})
             if name in ("providers", "select", "model", "pin", "unload", "shelf",
-                        "stage", "voice-install", "voice-preview", "listen-live") and role != "host":
+                        "stage", "voice-install", "voice-preview", "listen-live", "relink") and role != "host":
                 return self.respond({"error": "Only the host can manage this request."}, 403)
             if role != "worker" and not (role == "host" and name in HOST_API) and not (role == "stream" and name == "blackbox-view"):
                 return self.respond({"error": "Open the studio from its own window."}, 403)
@@ -520,17 +547,40 @@ API = {"load": lambda room, d: room.load(), "save": lambda room, d: room.save(d)
        "blackbox": blackbox_write,
        "stagefeed": lambda room, d: room.stage.feed(d),
        "life": lambda room, d: life.think(str(d["kind"]), d["context"])}
+def read_again(data):
+    try:
+        value = json.loads((Path(data) / "mind-link.json").read_text(encoding="utf-8"))
+        return value["again"] if type(value.get("again")) is bool else True
+    except (OSError, ValueError, TypeError, AttributeError):
+        return True
+
+
+def write_again(data, on):
+    if type(on) is not bool:
+        raise ValueError("Choose whether the game takes the link up again.")
+    (Path(data) / "mind-link.json").write_text(json.dumps({"again": on}), encoding="utf-8")
+
+
+def relink(room, data):
+    if not isinstance(data, dict) or set(data) != {"again"} or type(data["again"]) is not bool:
+        raise ValueError("Choose whether the game takes the link up again.")
+    room.providers.set_again(room, data["again"])
+    write_again(getattr(room, "settings", room.data), data["again"])
+    return room.status()
+
+
 HOST_API = {"status": lambda room, d: room.status(), "blackbox-view": blackbox_view,
              "blackbox-diagnose": blackbox_diagnose, "blackbox-timeline": blackbox_timeline,
              "blackbox-report": blackbox_report, "voice-preview": preview_voice,
              "providers": lambda room, d: room.providers.list_models(room, d),
              "select": lambda room, d: room.providers.select(room, d),
+             "relink": relink,
              "model": lambda room, d: room.start_model(d.get("choice", d.get("model"))),
             "voice-install": lambda room, d: room.voice.setup(str(d.get("token") or "")),
             "unload": lambda room, d: (inference.stop(), room.runtime.push("model", room.mind()), room.status())[-1],
             "stage": lambda room, d: room.stage.command(d),
             "chat": connect_chat, "try": try_message, "shelf": lambda room, d: inference.shelf(bool(d.get("fresh"))),
-            "listen": None, "listen-live": None, "listening": lambda room, d: listen.warm(d.get("live") is True), "pin": pin_model, "limits": lambda room, d: room.limit(d["vram"], d["ram"])}
+            "listen": None, "listen-live": None, "listening": lambda room, d: listen.warm(d.get("live") is True, str(d.get("lang") or "")), "pin": pin_model, "limits": lambda room, d: room.limit(d["vram"], d["ram"])}
 
 
 def open_window(url, folder):
@@ -571,7 +621,8 @@ def main():
         if not args.no_window:
             open_window(url, Path(saved.get("window", settings)))
 
-    if running(data) == args.port:
+    active = running(data)
+    if active == args.port:
         try:
             reopen()
             return 0
@@ -581,6 +632,31 @@ def main():
     if args.existing_only:
         print("The studio is no longer available. Wait a moment and start again.", flush=True)
         return 1
+    try:
+        # Keep one writer even before session.json exists or when its probe
+        # has timed out. Explicit starts can supply unrelated settings folders.
+        writer = hold(data / ".writer.lock") if active is None else None
+    except OSError as exc:
+        print("This world could not be locked for saving. " + str(exc), flush=True)
+        return 1
+    if writer is None:
+        print("This world is already open. Use its existing window.", flush=True)
+        return 1
+    try:
+        # A direct launch by folder may bypass the launcher's copy checks.
+        saved = data / "egg.json"
+        if saved.exists():
+            try:
+                check(json.loads(saved.read_text(encoding="utf-8")))
+            except (OSError, ValueError, RecursionError):
+                print("The save could not be read. It was left in place. Open a safe copy.", flush=True)
+                return 1
+        return _serve(args, data, settings, session, reopen)
+    finally:
+        writer.close()
+
+
+def _serve(args, data, settings, session, reopen):
     try:
         routed = not args.legacy_mind and args.model != "none"
         room = Room(args.port, data, args.vram, args.ram, routed=routed, settings=settings)
@@ -622,12 +698,18 @@ def main():
     window = None if args.no_window else open_window(room.studio_url, windows)
 
     try:
-        while not room.done.wait(.5):
-            pass
-    except KeyboardInterrupt:
-        print("\nSaving…", flush=True)
-        room.runtime.push("quit")
-        room.done.wait(12)
+        waiting = False
+        while True:
+            try:
+                if room.done.wait(12 if waiting else .5):
+                    break
+                if waiting:
+                    print("Save not confirmed. The room is still open. Check the studio or press Ctrl+C to retry.", flush=True)
+                    waiting = False
+            except KeyboardInterrupt:
+                print("\nSaving…", flush=True)
+                room.runtime.push("quit")
+                waiting = True
     finally:
         room.shutdown()
         room.close_all()

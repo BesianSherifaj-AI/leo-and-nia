@@ -148,7 +148,7 @@ export async function pictureBlob(image){
 export async function frameImage(image,info,size='normal'){
   const [width,height]=eyeDimensions(size),canvas=document.createElement('canvas')
   canvas.width=width;canvas.height=height
-  const ctx=canvas.getContext('2d',{alpha:false})
+  const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true})
   const bitmap=await createImageBitmap(await pictureBlob(image))
   try{paintEyeFrame(ctx,bitmap,info,size)}finally{bitmap.close()}
   return canvas.toDataURL('image/jpeg',.88)

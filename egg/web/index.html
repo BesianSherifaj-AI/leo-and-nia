@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="/icon.svg">
+<script src="/screen-switch.js"></script>
 <script type="module" src="/picture-entry.js"></script>
 <link rel="modulepreload" href="/app.js">
 <link rel="modulepreload" href="/scene.js">
@@ -41,7 +42,7 @@
     <div class="meter" data-i18n="title" title="Graphics memory used on this PC in GB"><span>GPU</span><b id="vramText">–</b><i><u id="vram"></u></i></div>
     <div class="meter" data-i18n="title" title="Memory used by this app in GB"><span>RAM</span><b id="ramText">–</b><i><u id="ram"></u></i></div>
   </div>
-  <footer><button id="stopAll" data-i18n="text title" title="Everybody stops what they are doing">Stop everyone</button><button id="freeAll" data-i18n="text title" title="Everybody goes back to their own plans">Set free</button></footer>
+  <footer><button id="stopAll" data-i18n="text title" title="Stop everyone now (T)">Stop everyone</button><button id="freeAll" data-i18n="text title" title="Everybody goes back to their own plans">Set free</button></footer>
 </aside>
 <section id="stage">
   <canvas id="world" dir="ltr" tabindex="0" data-i18n="aria-label" aria-label="The world in 3D. Drag to turn, right-drag to move, scroll to zoom."></canvas>
@@ -54,6 +55,17 @@
     <p id="caption" aria-live="polite"></p>
     <div id="body" hidden></div>
     <div id="tools" role="toolbar" data-i18n="aria-label" aria-label="Tools"></div>
+    <div id="spoken" hidden>
+      <div id="spoken-status" role="status" aria-live="polite"></div>
+      <div id="spoken-list"></div>
+      <div id="spoken-live-wrap" hidden>
+        <div id="open-mic-line" role="status"></div>
+        <input id="spoken-live" maxlength="1800" autocomplete="off" data-i18n="aria-label" aria-label="Live microphone words">
+        <button id="live-send" type="button" data-i18n="text aria-label" aria-label="Send">Send</button>
+        <div id="mic-partial" aria-hidden="true" hidden><span></span><span></span></div>
+        <div id="mic-countdown" data-i18n="title" title="Escape cancels auto-send" aria-hidden="true" hidden></div>
+      </div>
+    </div>
   </div>
     <form id="command">
       <div id="ask-guide" hidden>
@@ -64,8 +76,6 @@
       <select id="to" data-i18n="aria-label" aria-label="Who should hear this"></select>
       <div id="say-wrap">
         <input id="say" maxlength="1800" autocomplete="off" data-i18n="placeholder aria-label" placeholder="Message…" aria-label="Message">
-        <div id="mic-partial" aria-hidden="true" hidden><span></span><span></span></div>
-        <div id="mic-countdown" data-i18n="title" title="Escape cancels auto-send" aria-hidden="true" hidden></div>
       </div>
       <label id="secret" data-i18n="title" title="Only this resident hears it, and the stream never shows it"><input type="checkbox" id="private"><span data-i18n="text">Private</span></label>
       <button type="button" id="mic" data-i18n="title" title="Speak instead of typing. Click to start and stop, or hold V"></button>

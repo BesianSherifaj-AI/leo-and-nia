@@ -20,6 +20,8 @@ const examples={
   drive:'While driving, {"do":"drive","command":"stop"} brakes before getting off. Check your seat and the road.',
   wear:'Choose a listed outfit, e.g. {"do":"wear","outfit":"casual"}.',
   material:'help material lists the fields.',
+  nap:'Sleep is {"do":"start","activity":"sleep","minutes":3}, with target here, bench or floor.',
+  rest:'Resting awake is no sleep. Sleep is {"do":"start","activity":"sleep","minutes":3}.',
   control:'Use the exact thing and part IDs in Machine inputs. A released button has value 0.'
 }
 export function refused(a,tool,reason){

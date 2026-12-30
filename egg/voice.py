@@ -189,7 +189,7 @@ class Voice:
         try:
             for data, line, more in parts:
                 if more:
-                    line["next"] = uuid4().hex
+                    line["next"] = ("note-" if job[0].startswith(("note-", "preview-")) else "") + uuid4().hex
                 if not self._publish(job, data, line, key, more):
                     return
                 key = line.get("next")

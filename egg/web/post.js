@@ -6,13 +6,14 @@ void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}`
 const depth=`
 varying vec2 uv0;
 uniform sampler2D zMap;
-uniform vec2 px,clip,projection;
-uniform bool ortho;
+uniform vec2 px,fine,clip,projection;
+uniform bool ortho,snap;
 float distanceAt(vec2 uv){
   float z=textureLod(zMap,uv,0.).x;
   return ortho?mix(clip.x,clip.y,z):clip.x*clip.y/(clip.y-z*(clip.y-clip.x));
 }
 vec3 surface(vec2 uv){
+  if(snap)uv=(floor(uv/fine)+.5)*fine;
   float z=distanceAt(uv);
   return vec3((uv*2.-1.)*projection*(ortho?1.:z),-z);
 }`
@@ -145,8 +146,8 @@ vec3 lens(vec3 sharp,float z){
 // occlusion or leave behind a lip, moving fingertip or strand of hair.
 vec3 resolveEdge(vec3 centre){
   if(soften<=0.)return centre;
-  vec3 x=textureLod(hdr,uv0+vec2(px.x,0.),0.).rgb+textureLod(hdr,uv0-vec2(px.x,0.),0.).rgb;
-  vec3 y=textureLod(hdr,uv0+vec2(0.,px.y),0.).rgb+textureLod(hdr,uv0-vec2(0.,px.y),0.).rgb;
+  vec3 x=textureLod(hdr,uv0+vec2(fine.x,0.),0.).rgb+textureLod(hdr,uv0-vec2(fine.x,0.),0.).rgb;
+  vec3 y=textureLod(hdr,uv0+vec2(0.,fine.y),0.).rgb+textureLod(hdr,uv0-vec2(0.,fine.y),0.).rgb;
   vec3 luma=vec3(.22,.7,.08);
   vec2 lap=abs(vec2(dot(x-2.*centre,luma),dot(y-2.*centre,luma)));
   float contrast=max(lap.x,lap.y)/(.07+dot(centre,luma));
@@ -172,6 +173,23 @@ void main(){
   #include <colorspace_fragment>
   if(cutout)gl_FragColor.rgb*=coverage;
 }`
+const shrink=`varying vec2 uv0;
+uniform sampler2D big;
+uniform vec2 bigSize,shrinkScale;
+void main(){
+  vec2 at=uv0*bigSize;
+  vec2 low=ceil(at-shrinkScale-.5),high=floor(at+shrinkScale-.5);
+  vec4 sum=vec4(0.);
+  for(int y=0;y<6;y++)for(int x=0;x<6;x++){
+    vec2 p=low+vec2(float(x),float(y));
+    if(p.x>high.x||p.y>high.y)continue;
+    vec2 k=cos((p+.5-at)/shrinkScale*1.5707963);
+    k*=k;
+    sum+=vec4(texelFetch(big,ivec2(clamp(p,vec2(0.),bigSize-1.)),0).rgb,1.)*k.x*k.y;
+  }
+  gl_FragColor=vec4(sum.rgb/sum.w,1.);
+#include <colorspace_fragment>
+}`
 
 export function pass(fragmentShader,uniforms){
   const mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
@@ -184,14 +202,24 @@ export function pass(fragmentShader,uniforms){
 }
 
 export function createPost(gl,cutout=false){
-  const u={cutout:{value:cutout},px:{value:new T.Vector2()},clip:{value:new T.Vector2()},projection:{value:new T.Vector2()},
+  const u={cutout:{value:cutout},px:{value:new T.Vector2()},fine:{value:new T.Vector2()},snap:{value:false},clip:{value:new T.Vector2()},projection:{value:new T.Vector2()},
     hdr:{value:null},zMap:{value:null},contact:{value:null},ortho:{value:false},slices:{value:3},
     spread:{value:false},soften:{value:0},halo:{value:null},glow:{value:false},focusDistance:{value:0},
     useAO:{value:true},toneMappingExposure:{value:1},exposure:{value:1},curve:{value:0}}
   const ao=pass(horizon,u),final=pass(output,u),emitters=pass(sources,u)
   const float=gl.extensions.has('EXT_color_buffer_float')||gl.extensions.has('EXT_color_buffer_half_float')
   const type=float?T.HalfFloatType:T.UnsignedByteType
-  let target,half,eyes,bright,halo,resolve=true
+  let target,half,eyes,bright,halo,fineTarget,shrinkPass,resolve=true
+  function fine(w,h){
+    fineTarget??=new T.WebGLRenderTarget(1,1,{type:T.UnsignedByteType,colorSpace:T.SRGBColorSpace,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter,generateMipmaps:false})
+    fineTarget.texture.colorSpace=T.SRGBColorSpace
+    fineTarget.setSize(w,h)
+    return fineTarget
+  }
+  function shrinker(){
+    shrinkPass??=pass(shrink,{big:{value:null},bigSize:{value:new T.Vector2()},shrinkScale:{value:new T.Vector2()}})
+    return shrinkPass
+  }
   function frame(w,h,q,capture){
     const samples=Math.min(q.samples,gl.capabilities.maxSamples)
     let rt=capture?eyes:target
@@ -215,15 +243,17 @@ export function createPost(gl,cutout=false){
     w=Math.ceil(w/4);h=Math.ceil(h/4)
     bright.setSize(w,h);halo.setSize(w,h)
   }
-  function buffers(w,h,q){
-    const targets=[frame(w,h,q,false)]
+  function buffers(w,h,q,inner){
+    const targets=[frame(inner?.[0]||w,inner?.[1]||h,q,false)]
     if(q.slices&&float)targets.push(contact(w,h))
     if(q.probe&&float){bloom(w,h);targets.push(bright,halo)}
+    if(inner)targets.push(fine(inner[0],inner[1]))
     return targets
   }
-  function finish(input,camera,q,exposure,dest,run,focus=0){
-    const {width:w,height:h}=input
+  function finish(input,camera,q,exposure,dest,run,focus=0,out=null){
+    const {width:W,height:H}=input,w=out?.w||W,h=out?.h||H
     u.px.value.set(1/w,1/h)
+    u.fine.value.set(1/W,1/H);u.snap.value=!!out
     u.clip.value.set(camera.near,camera.far)
     u.ortho.value=!!camera.isOrthographicCamera
     const m=camera.projectionMatrix.elements
@@ -231,13 +261,13 @@ export function createPost(gl,cutout=false){
     u.hdr.value=input.texture;u.zMap.value=input.depthTexture
     u.exposure.value=exposure;u.slices.value=q.slices
     u.useAO.value=!!q.slices&&float
+    u.soften.value=resolve&&!cutout?(q.slices===0?.35:q.slices===2?.28:.19):0
     if(u.useAO.value){
       contact(w,h)
       run('gtao',()=>ao.draw(gl,half))
       u.contact.value=half.texture
     }else if(!dest&&half){half.dispose();half=null;u.contact.value=null}
     u.focusDistance.value=focus
-    u.soften.value=resolve&&!cutout?(q.slices===0?.35:q.slices===2?.28:.19):0
     u.glow.value=q.probe&&float
     if(u.glow.value){
       bloom(w,h)
@@ -250,9 +280,27 @@ export function createPost(gl,cutout=false){
     }else if(!dest&&bright){
       bright.dispose();halo.dispose();bright=halo=null;u.halo.value=null
     }
-    run('finish',()=>final.draw(gl,dest))
+    run('finish',()=>{
+      if(!out)return final.draw(gl,dest)
+      const target=fine(W,H),pass=shrinker()
+      final.draw(gl,target)
+      const su=pass.mesh.material.uniforms
+      su.big.value=target.texture
+      su.bigSize.value.set(W,H)
+      su.shrinkScale.value.set(W/w,H/h)
+      pass.draw(gl,null)
+    })
   }
   return {frame,finish,buffers,passes:[ao,emitters,final],setResolve(on){resolve=!!on},setCurve(name){u.curve.value=({agx:1,aces:2,neutral:3})[name]||0},
-    info(){return {hdr:float,samples:target?.samples??eyes?.samples??0,focus:u.focusDistance.value,bytes:[target,eyes,half,bright,halo].reduce((n,t)=>n+(t?t.width*t.height*(t===half?4:t===bright||t===halo?8:(float?12:8)*(1+t.samples)):0),0)}},
-    dispose(){target?.dispose();eyes?.dispose();half?.dispose();bright?.dispose();halo?.dispose();emitters.dispose();ao.dispose();final.dispose()}}
+    // A program made in the middle of a picture is skipped for that picture: the first one would be black.
+    warmFine(){
+      const old=gl.getRenderTarget(),last=shrinker()
+      try{
+        gl.setRenderTarget(fineTarget);gl.compile(final.mesh,final.camera)
+        gl.setRenderTarget(null);gl.compile(last.mesh,last.camera)
+      }finally{gl.setRenderTarget(old)}
+    },
+    release(){fineTarget?.dispose();fineTarget=null},
+    info(){return {hdr:float,samples:target?.samples??eyes?.samples??0,focus:u.focusDistance.value,bytes:[target,eyes,half,bright,halo,fineTarget].reduce((n,t)=>n+(t?t.width*t.height*(t===half?4:t===bright||t===halo?8:t===fineTarget?4:(float?12:8)*(1+t.samples)):0),0)}},
+    dispose(){target?.dispose();eyes?.dispose();half?.dispose();bright?.dispose();halo?.dispose();fineTarget?.dispose();shrinkPass?.dispose();emitters.dispose();ao.dispose();final.dispose()}}
 }

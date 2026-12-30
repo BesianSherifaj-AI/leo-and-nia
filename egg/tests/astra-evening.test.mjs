@@ -190,7 +190,7 @@ test('Save and close cancels and refunds an unanswered longer thought before sav
     'Leo starts the same world eight focus points poorer for a thought that was never answered.')
 })
 
-test('a chat order arriving just after disconnect cannot move a resident without a decision',{todo:'Offline chat can move a resident without a model decision.'},async t=>{
+test('a chat order arriving just after disconnect cannot move a resident without a decision',async t=>{
   const {s,input,tick,questions,packets}=await evening(t)
   await input('model',local)
   await input('model',{...manual,generation:2})
@@ -202,6 +202,13 @@ test('a chat order arriving just after disconnect cannot move a resident without
   t.diagnostic(JSON.stringify({op:leo.action?.op,amount:leo.action?.amount,notes}))
   assert.ok(leo.action?.op!=='walk'&&!leo.queue.some(op=>op.op==='walk'),
     'The model has disconnected, yet Leo walks on a private chat order without his mind receiving it.')
+  assert.deepEqual(s.minds.Leo.orders.map(q=>[q.text,q.must,q.secret]),[['Walk two steps forward.',true,true]])
+  await input('model',{...local,generation:3})
+  await tick(3)
+  const hearings=questions().filter(([,kind])=>kind==='hear')
+  assert.equal(hearings.length,1)
+  const [,,c]=hearings[0]
+  assert.ok(c.must&&c.private&&c.name==='Leo'&&c.text==='Walk two steps forward.')
 })
 
 test('a live order paused before delivery survives Save and close',async t=>{
@@ -264,9 +271,28 @@ test('Stop during an ordered walk keeps its remaining quiet time after reopening
     'Stop ends the walk, but Leo starts choosing again less than a world second later instead of waiting the remaining 30 seconds.')
 })
 
+test('one lane queues a private order before taking its picture',async t=>{
+  const r=await evening(t)
+  await r.input('model',{...local,slots:1})
+  const [busy]=await r.startThought(),queuedAt=Date.now()
+  await r.input('chat','Nia',door,'Nia')
+  await r.tick(136)
+  assert.equal(hearings(r).length,0)
+  assert.deepEqual(r.s.minds.Nia.orders.map(q=>q.text),[door])
+  await r.input('thought',busy,{answer:'Done.'})
+  const [id,,c]=hearings(r)[0]
+  assert.ok(c.must&&c.private&&c.name==='Nia'&&c.text===door&&c.image)
+  const newest=r.photos.findLast(p=>p.name==='Nia')
+  assert.equal(c._eyeCapturedAt,newest.time)
+  assert.ok(newest.time>queuedAt&&Date.now()-newest.time<500)
+  await r.input('thought',id,plan)
+  assert.deepEqual(niaRows(r.s),[[door,'active']])
+})
+
+// With two advertised slots the server can still reject a stale picture.
 test('a host order whose picture expired in the model queue still gets a chance to reach the mind',async t=>{
   const {s,input,tick,questions,startThought}=await evening(t)
-  await input('model',{...local,room:3072,slots:1})
+  await input('model',{...local,room:3072,slots:2})
   const [busy]=await startThought()
   const text='Go to the door.'
   await input('chat','Nia',text,'Nia')
@@ -288,12 +314,13 @@ test('a host order whose picture expired in the model queue still gets a chance 
 })
 
 const door='Go to the door.'
-async function expiredOrder(t,channel='Nia'){
+async function expiredOrder(t,channel='Nia',text=door){
   const r=await evening(t)
-  await r.input('model',{...local,slots:1})
+  await r.input('model',{...local,slots:2})
   const [busy]=await r.startThought()
-  await r.input('chat',channel,door,'Nia')
+  await r.input('chat',channel,text,'Nia')
   const [id,kind,c]=r.questions().at(-1)
+  assert.equal(c.text,text)
   assert.ok(kind==='hear'&&c.must&&c.private===(channel!=='Room')&&c.image)
   await r.tick(135)
   await r.input('thought',id,null,'Eye picture expired before inference.')
@@ -303,7 +330,9 @@ async function expiredOrder(t,channel='Nia'){
 const expiry='Eye picture expired before inference.'
 const plan={kind:'order',steps:[{do:'wait',seconds:18}],finished:true}
 const niaRows=s=>s.minds.Nia.tasks.map(q=>[q.text,q.status])
-const hostsOf=r=>r.packets.filter(p=>p.startsWith('H')).map(p=>JSON.parse(p.slice(1)))
+// The Director receives detailed errors and state on D. H carries shared
+// notices and receipts, including a redacted copy of some errors.
+const hostsOf=(r,feeds='DH')=>r.packets.filter(p=>feeds.includes(p[0])).map(p=>JSON.parse(p.slice(1)))
 const hearings=r=>r.questions().filter(([,k,c])=>k==='hear'&&c.name==='Nia')
 
 for(const timing of ['pause first','expiry first','during retry','deferred'])for(const panel of [false,true]){
@@ -378,7 +407,7 @@ test('Pause holds a slot retry, Stop cancels it even after Resume',async t=>{
   await r.input('thought',hearings(r).at(-1)[0],plan)
   await r.input('free','Nia')
   await r.tick(10)
-  assert.deepEqual(niaRows(r.s),[])
+  assert.deepEqual(niaRows(r.s),[[door,'stopped']])
   assert.equal(hearings(r).length,2)
 })
 
@@ -394,7 +423,7 @@ for(const kind of ['stop','talk','cannot','yes'])test('a renewed picture accepts
   await input('chat','Nia',kind==='stop'?'Please quit walking.':door)
   await tick(136)
   await input('thought',hearings(r).at(-1)[0],null,expiry)
-  if(kind==='stop')assert.equal(p.action?.op,'walk')
+  if(kind==='stop'){assert.equal(p.action,null);assert.equal(hearings(r).length,1)}
   await input('thought',hearings(r).at(-1)[0],kind==='talk'?{kind,reply:'Private answer.',finished:true}:
     kind==='yes'?{...plan,kind}:{kind,reason:'Unavailable'})
   if(kind==='stop'){
@@ -509,13 +538,20 @@ test('a full disk keeps an older world visibly unsaved until a confirmed retry',
       return original(path,opts)
     }
   })
-  const hosts=()=>packets.filter(p=>p.startsWith('H')).map(p=>JSON.parse(p.slice(1)))
+  const hosts=()=>hostsOf({packets})
   const view=()=>hosts().findLast(p=>p.host?.saved)?.host
+  const phone=()=>hostsOf({packets},'P')
   await tick(1030)
   assert.equal(writes,1)
   assert.equal(world.paused,true)
   assert.equal(view().saved,'Save failed')
   assert.match(view().saveError,/cannot be saved.*disk full/i)
+  assert.equal(phone().findLast(p=>p.host?.saved)?.host.saved,'Save failed')
+  assert.doesNotMatch(JSON.stringify(hostsOf({packets},'AHSP')),/disk full/i)
+  const received=phone().length
+  await input('attach')
+  await tick(2)
+  assert.equal(phone().slice(received).findLast(p=>p.host?.phone)?.host.saved,'Save failed')
   const at=world.time
   await input('pause',false)
   await tick(1030)
@@ -536,6 +572,7 @@ test('a full disk keeps an older world visibly unsaved until a confirmed retry',
   await tick(50)
   assert.equal(view().saved,'Saved')
   assert.equal(view().saveError,'')
+  assert.equal(phone().findLast(p=>p.host?.saved)?.host.saved,'Saved')
   assert.deepEqual(hosts().filter(p=>p.note==='Saved.').map(p=>p.saveId),['success'])
 })
 
@@ -565,11 +602,11 @@ test('Manual and text-only modes skip gesture searches between camera deadlines'
     'With no model that can see, keeping Pictures and changes selected makes the game repeatedly scan the whole cast for pictures it cannot use.')
 })
 
-test('the number of views saved in Settings reaches the local decision sheet',{todo:'The local sheet uses only four of five available pictures.'},async t=>{
+for(const tiles of [4,6,9])test('the local decision sheet respects '+tiles+' views across restart',async t=>{
   const {s,input,tick,photos,questions,restart}=await evening(t)
-  await input('setting','motion',{mode:'sheet',tiles:6})
-  assert.equal(s.settings.motion.tiles,6)
-  assert.equal((await restart()).settings.motion.tiles,6)
+  await input('setting','motion',{mode:'sheet',tiles})
+  assert.equal(s.settings.motion.tiles,tiles)
+  assert.equal((await restart()).settings.motion.tiles,tiles)
   await input('model',local)
   await tick(126)
   const frames=photos.filter(p=>p.name==='Leo'&&p.view==='moment'&&Date.now()-p.time<2000)
@@ -577,8 +614,7 @@ test('the number of views saved in Settings reaches the local decision sheet',{t
   await input('chat','Leo','What changed?','Leo')
   const [,,context]=questions().at(-1)
   assert.equal(context._eyeCapturedAt,frames.at(-1).time)
-  assert.match(context.motion.legend,/5 eye views/,
-    'Settings says six views. Five different recent pictures are available, but Leo only gets four.')
+  assert.match(context.motion.legend,tiles===4?/^4 eye views/:/^5 eye views/)
 })
 
 test('reject the wrong revision immediately, including on quit',async t=>{
@@ -694,8 +730,9 @@ test('a private pending order is not discarded by manual movement during model l
   const r=await evening(t)
   await r.input('model',local)
   await r.input('chat','Nia',door)
-  await r.input('model',{...manual,generation:2})
+  await r.input('model',{...manual,generation:2,manualOrders:true})
   await r.input('chat','Nia','Turn right.')
+  assert.ok(r.s.people.Nia.queue.some(op=>op.op==='turn'))
   await r.input('model',{...local,generation:3})
   await r.tick(100)
   assert.equal(hearings(r).length,2)
@@ -712,10 +749,10 @@ test('a later Stop retires pending orders even if a saved retry is on disk',asyn
   await r.input('model',local)
   await r.input('chat','Nia',door)
   await r.input('model',{...manual,generation:2})
-  assert.equal(disk.minds.Nia.pending.length,1)
+  assert.deepEqual(disk.minds.Nia.orders.map(q=>q.text),[door])
   await r.input('stop','Nia')
   await r.input('detach')
-  assert.deepEqual(disk.minds.Nia.pending,[])
+  assert.deepEqual(disk.minds.Nia.pending,[]);assert.deepEqual(disk.minds.Nia.orders,[])
 })
 
 for(const stop of [true,false])test('second window cannot replay a turn after '+(stop?'Stop':'completion'),async t=>{
@@ -769,7 +806,8 @@ test('a delayed Stop cancels only work older than the Stop',async t=>{
   await input('thought',hearings(r).at(-1)[0],plan)
   await tick(5)
   const [id,,c]=hearings(r).at(-1)
-  assert.equal(c.text,'Please quit watching.')
+  assert.equal(c.text,'Watch the garden.')
+  assert.equal(hearings(r).length,2)
   await input('thought',id,{kind:'stop'})
   assert.deepEqual(niaRows(s),[['Watch the garden.','active'],['Watch the door.','stopped']])
 })
@@ -783,11 +821,15 @@ test('an unnumbered model reconnect also retires the old hearing',async t=>{
   await r.input('model',status)
   await r.input('thought',old,plan)
   await r.tick(4)
+  // The route was retired. The order was never stopped and has no task until a decision.
   assert.deepEqual(niaRows(r.s),[])
+  assert.deepEqual(r.s.minds.Nia.orders.map(q=>[q.text,q.state,q.must,q.secret]),[[door,'asked',true,true]])
   assert.equal(hearings(r).length,2)
   const [fresh,,q]=hearings(r)[1]
-  assert.ok(q.private&&q.text===door)
+  assert.notEqual(fresh,old)
+  assert.ok(q.must&&q.private&&q.text===door)
   await r.input('thought',fresh,plan)
+  assert.deepEqual(r.s.minds.Nia.orders,[])
   assert.deepEqual(niaRows(r.s),[[door,'active']])
 })
 
@@ -805,27 +847,27 @@ test('a released deferred Stop is newer than the walking row on disk',async t=>{
   await r.input('chat','Nia',door)
   await answerNia(r,walk)
   await r.tick(60)
-  await r.input('chat','Nia','Please quit walking.')
-  await answerNia(r,{mode:'later',seconds:1})
+  // Reconstruct an actual release pending record. New clients stop immediately.
   const s=await r.restart(data=>{
     const m=data.minds.Nia
+    m.pending.push({kind:'hear',id:++data.serial,source:'host',channel:'Nia',at:data.time,due:data.time+1,must:true,data:{text:'Please quit walking.'}})
     // Release has j-prefixed task ids, rounded row.at, and no given fields.
     delete m.tasks[0].given
     delete m.pending[0].given
   })
   await r.input('model',local)
   await r.tick(80)
-  assert.equal(hearings(r).at(-1)[2].text,'Please quit walking.')
+  assert.equal(hearings(r).length,0)
   const p=s.people.Nia,{x,z}=p
-  await answerNia(r,{kind:'stop'})
   await r.tick(42)
   assert.deepEqual(niaRows(s),[[door,'stopped']])
   assert.equal(Math.hypot(p.x-x,p.z-z),0)
 })
 
 test('a renewed 30 degree turn runs once across Save and close',async t=>{
-  const r=await expiredOrder(t)
+  const text='Turn 30 degrees.',r=await expiredOrder(t,'Nia',text)
   await r.input('thought',r.busy,{answer:'Done.'})
+  assert.equal(hearings(r).at(-1)[2].text,text)
   const yaw=r.s.people.Nia.yaw
   await answerNia(r,turn(30))
   await r.tick(5)
@@ -834,7 +876,8 @@ test('a renewed 30 degree turn runs once across Save and close',async t=>{
   await r.input('model',local)
   await r.tick(200)
   assert.equal(Math.round((s.people.Nia.yaw-yaw)*180/Math.PI),30)
-  assert.deepEqual(niaRows(s),[[door,'done']])
+  assert.deepEqual(niaRows(s),[[text,'done']])
+  assert.deepEqual(s.minds.Nia.orders,[])
 })
 
 test('a waiting walk checks the original heading after reopening',async t=>{
@@ -910,7 +953,7 @@ test('an older hearing cannot starve Do this now of a planning turn',async t=>{
     await r.tick(30)
   }
   assert.ok(r.questions().some(([,k,c])=>k==='act'&&c.task==='Garden'))
-  assert.ok(r.s.minds.Nia.pending.some(q=>q.data.text===door))
+  assert.deepEqual(r.s.minds.Nia.orders.map(q=>[q.text,q.must,q.secret]),[[door,true,true]])
 })
 
 test('a renewed promise gets its follow-up even behind four earlier hearings',async t=>{
@@ -943,7 +986,7 @@ test('second window chat and panel addition survive a refused quit',async t=>{
   await closing
   await r.tick(5)
   assert.ok(r.s.chat.some(q=>q.channel==='Nia'&&q.text==='Garden'))
-  assert.ok(r.s.minds.Nia.pending.some(q=>q.data.text==='Garden'))
+  assert.ok(r.s.minds.Nia.orders.some(q=>q.text==='Garden'&&q.secret))
   assert.ok(r.s.minds.Nia.tasks.some(q=>q.text===door))
   assert.ok(!r.packets.some(p=>p[0]==='A'&&p.includes('Garden')))
 })
@@ -964,7 +1007,8 @@ test('Stop notifies the private windows immediately and fences a transcript alre
   assert.ok(hostsOf(r).at(-1).host.stops.Nia>0)
   await r.input('chat','Nia',door,'Nia','order',0)
   assert.deepEqual(hearings(r),[])
-  assert.match(hostsOf(r).at(-1).error,/Stop/)
+  assert.match(hostsOf(r,'D').at(-1).error,/Stop/)
+  assert.equal(hostsOf(r,'H').at(-1).error,'That did not work. See Director.')
   await r.input('chat','Nia',door,'Nia','order')
   assert.equal(hearings(r).length,1)
 })
@@ -996,7 +1040,7 @@ test('reset Skill counts preserves pending private work, practice history and th
   const rev=s.work.rev
   await r.input('reset','Skills')
   assert.deepEqual(s.skills.Nia,{})
-  assert.equal(s.minds.Nia.pending[0].data.text,door)
+  assert.equal(s.minds.Nia.orders[0].text,door)
   assert.equal(s.minds.Nia.practice.at(-1).op,'walk')
   assert.equal(s.work.rev,rev)
   await r.input('thought',r.busy,{answer:'Done.'})
@@ -1048,10 +1092,17 @@ for(const stop of [false,true])test('an older '+(stop?'Stop':'plan')+' preserves
   await answerNia(r,plan)
   await r.input('chat','Nia',stop?'Please quit watching.':door)
   await r.input('chat','Nia','Garden')
+  if(!stop){
+    // FIFO starts Door first. Defer both, then let Door answer while Garden still waits.
+    assert.equal(hearings(r).at(-1)[2].text,door)
+    await answerNia(r,{mode:'later',seconds:.5})
+    await r.tick(3)
+  }
+  assert.equal(hearings(r).at(-1)[2].text,'Garden')
   await answerNia(r,{mode:'later',seconds:1})
-  await r.tick(3)
-  assert.equal(hearings(r).at(-1)[2].text,stop?'Please quit watching.':door)
-  await answerNia(r,stop?{kind:'stop'}:walk)
+  await r.tick(stop?3:36)
+  if(!stop){assert.equal(hearings(r).at(-1)[2].text,door);await answerNia(r,walk)}
+  else assert.equal(hearings(r).at(-1)[2].text,'Garden')
   assert.deepEqual(r.s.minds.Nia.pending.map(q=>q.data.text),['Garden'])
   assert.deepEqual(niaRows(r.s),stop?[['Old work','stopped']]:[['Old work','active'],[door,'waiting']])
   await r.tick(85)
@@ -1065,11 +1116,12 @@ for(const expired of [true,false])test('released manual row after '+(expired?'ca
   await r.input('chat','Nia',door)
   await answerNia(r,walk)
   await r.tick(75)
-  await r.input('chat','Nia','Please quit walking.')
+  await r.input('chat','Nia','Another instruction.')
   await answerNia(r,{kind:'no'})
   const s=await r.restart(data=>{
     const [active,manual]=data.minds.Nia.tasks
     delete active.given
+    manual.text=manual.instruction='Please quit walking.'
     delete manual.given
     if(expired)manual.result='No decision: '+expiry
   })
@@ -1080,8 +1132,7 @@ for(const expired of [true,false])test('released manual row after '+(expired?'ca
     assert.equal(s.minds.Nia.tasks[1].status,'paused')
     return
   }
-  assert.equal(hearings(r).at(-1)?.[2].text,'Please quit walking.')
-  await answerNia(r,{kind:'stop'})
+  assert.equal(hearings(r).length,0)
   await r.tick(42)
   assert.equal(s.people.Nia.action,null)
   assert.deepEqual(niaRows(s),[[door,'stopped']])

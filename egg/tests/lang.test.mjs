@@ -172,7 +172,7 @@ test('browser choice, lazy loading, plural rules, fallback, live text and RTL',a
 const literal=String.raw`(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")`
 const direct=new RegExp(String.raw`\b(?:button|group|field|note|sure|toast|alert|confirm|slider|toggle|pick|line)\(\s*(${literal})(?=\s*[,\)])`,'g')
 const exception={
-  'The Egg':'product name','LM Studio':'product name',Leo:'resident name',Nia:'resident name',
+  'The Egg':'product name','PRIVATE Director':'window name, the same in every language','LM Studio':'product name',Leo:'resident name',Nia:'resident name',
   'GPU':'hardware abbreviation','RAM':'hardware abbreviation','Ctrl K':'keyboard shortcut',
   'PNG':'file type','SVG':'file type','GLB':'file type','STL':'file type','OBJ':'file type','JSON':'file type',
   'Leo & Nia · Engine':'hidden simulation worker page',

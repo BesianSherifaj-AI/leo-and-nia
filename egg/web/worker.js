@@ -1,3 +1,4 @@
+import {publicView} from './public-view.js'
 import {flightRows,refreshPrinterWindows} from './deskglance.js'
 import {phoneBridge} from './phonebridge.js'
 import {production,receiveParts} from './studiowire.js'
@@ -70,7 +71,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     return result
   }
   const [record,first]=await Promise.all([api('load'),api('status')])
-  let migrationPending=record.state&&(!record.state.pcs||record.state.arenaSite===undefined||record.state.landVersion!==2)
+  let migrationPending=record.state&&(Object.values(record.state.minds||{}).some(m=>!m.residentId)||!record.state.pcs||record.state.arenaSite===undefined||record.state.landVersion!==2)
   const s=record.state?upgrade(record.state):createWorld()
   const physics=await initPhysics(s);startRoads(s)
   useMaterials(s)
@@ -99,9 +100,18 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   const socket=new WebSocket(url),asked=new Map(),times=[]
   let number=0,nextAnswer
   // After a queue expiry, wait for an open question to retire before taking another picture.
-  const waitForSlot=()=>asked.size>=model.slots?(nextAnswer??=Promise.withResolvers()).promise:undefined
+  const waitForSlot=()=>asked.size?Promise.race([(nextAnswer??=Promise.withResolvers()).promise,
+    new Promise(resolve=>setTimeout(resolve,1000))]):undefined
   // The name of the town never reaches a window that can be on a stream.
-  const post=(audience,data)=>{if(watch&&socket.readyState===1){const text=serializeSnapshot(data);socket.send(audience+(audience==='A'?veil(s,text):text))}}
+  function post(audience,data){
+    if(!watch||socket.readyState!==1)return
+    // Free-form notices and program output belong only to the owner.
+    const packet=audience==='D'?data:publicView(audience,data)
+    if(audience==='H'&&!data.receipt&&!packet?.note)post('D',data)
+    if(!packet)return
+    const text=serializeSnapshot(packet)
+    socket.send(audience+(audience==='A'?veil(s,text):text))
+  }
   function cancelQuestion(id,reason){
     const q=asked.get(id)
     if(!q)return
@@ -117,7 +127,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     if(socket.readyState!==1)return reject(Error('Not connected'))
     if(isolated&&(!model.ready||generation!==model.generation))return reject(Error('Superseded decision'))
     const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);if(nextAnswer){nextAnswer.resolve();nextAnswer=null}times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();recorder.questionEnd(id,v);f(v)}
-    const timer=setTimeout(()=>cancelQuestion(id,'The model took too long.'),Math.max(1,timeout??(kind==='deepthink'?150000:180000)))
+    const timer=setTimeout(()=>cancelQuestion(id,'The model took too long.'),Math.max(1,timeout!=null?timeout+2000:(kind==='deepthink'?150000:model.provider==='local'?480000:180000)))
     asked.set(id,{kind,name:context.name,first,ok:done(resolve),no:done(reject)})
 
     try{
@@ -164,22 +174,22 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
         await Promise.race([wait,stop])
       }
       if(!active())return null
-      const image=await capture(view,n,scope,request)
+      const image=await capture(view,n,scope,request,true)
       return active()?image:null
     }catch(e){if(active())failEyes(e.message);return null}
     finally{if(stop){clearTimeout(deadline);signal.removeEventListener('abort',abort)}}
   }
-  function capture(view,n,scope,request){
+  function capture(view,n,scope,request,later){
     if(scene!==view||!awake||!eyesOpen(s,n))return null
     // One lost picture is told and the next look tries again. Three in a row mean that the eyes are broken.
-    const got=image=>{if(scene===view)missed=falls=0;return image}
+    const got=image=>{if(image!==undefined&&scene===view)missed=falls=0;return image}
     const lost=e=>{
       console.warn('Eyes: one picture failed. '+e.message)
       if(scene===view&&++missed>2)failEyes(e.message)
       return null
     }
     try{
-      const image=view.capture(outlook(),n,scope,request)
+      const image=view.capture(outlook(),n,scope,request,later)
       return image?.then?image.then(got,lost):got(image)
     }catch(e){return lost(e)}
   }
@@ -255,17 +265,17 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   }})
   const ready=()=>model.ready&&!paused&&!quitting&&!conflict&&socket.readyState===1&&(awake||eyesUnavailable(s)||!model.sees)
   // The private camera needs no viewer. It draws only while a model with sight is connected.
-  function sampleEyes(n){
+  function sampleEyes(n,urgent){
     if(!model?.sees)return undefined
     if(!awake||!scene)return null
-    return capture(scene,n,undefined,{view:'moment'})
+    return capture(scene,n,undefined,{view:'moment',sample:true,urgent:!!urgent})
   }
   // A stop can overtake an automatic send on another studio socket.
   let stopRevision=0
   const stops=Object.create(null)
   function stopped(n){
     stops[n]=++stopRevision
-    post('H',{host:{stops}})
+    post('D',{host:{stops}})
   }
   const life=createLife(s,{desktop,stopped,archive:(op,data)=>api('archive',{op,...data}),model:()=>model,ready,demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
@@ -285,10 +295,29 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   if(s.settings.goal.mode==='builds'&&s.settings.goal.label==='Fill the valley together')s.settings.goal.target=lots.length
 
   let builds=0,editVersion=0,savedOrders=life.hasOrders()
+  let writeId
+  function saveState(){const {voiceCut,...state}=s;return state}
+  async function writeSnapshot(){
+    writeId??=crypto.randomUUID()
+    let reply=await api('save',{revision,writeId,state:saveState()})
+    if(reply.duplicate){
+      // This receipt covers only the write whose reply went missing.
+      // The current edits must be committed under their own revision.
+      if(reply.writeId!==writeId)throw Error('The server did not confirm the save.')
+      revision=reply.revision
+      writeId=crypto.randomUUID()
+      reply=await api('save',{revision,writeId,state:saveState()})
+      if(reply.duplicate)throw Error('The server did not confirm the save.')
+    }
+    writeId=undefined
+    return reply
+  }
   function touch(){changed=dirty=true}
   function publishSave(){
     changed=true
-    post('H',{host:{saved:saveStatus,saveError}})
+    post('D',{host:{saved:saveStatus,saveError}})
+    post('S',{host:{saved:saveStatus}})
+    post('P',{host:{saved:saveStatus}})
   }
   async function save(){
     if(conflict)return
@@ -299,7 +328,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     s.paused=quitting?wasPaused:paused
     const orders=life.hasOrders(),version=editVersion
     savedOrders||=orders
-    writing=api('save',{revision,state:s}).then(r=>{
+    writing=writeSnapshot().then(r=>{
       revision=r.revision;migrationPending=false;savedOrders=orders
       if(builds){
         dirty=true;saveStatus='Save failed'
@@ -322,12 +351,15 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   }
 
   // ---- What each window may see -------------------------------------------
-  const task=t=>({id:t.id,given:t.given,text:t.text,from:t.from,must:t.must,status:t.status,at:t.at,result:t.result,secret:t.secret})
+  const task=t=>({id:t.id,given:t.given,text:t.text,from:t.from,must:t.must,status:t.status,at:t.at,result:t.result||t.why,secret:t.secret,
+    state:['waiting','thinking','doing','done','said','failed','paused','stopped'].includes(t.state)?t.state:
+      t.status==='active'?'doing':t.status==='done'&&t.word?'said':t.status==='done'?'done':t.status==='failed'?'failed':t.status==='stopped'?'stopped':t.status==='paused'?'paused':'waiting',word:!!t.word,woke:t.woke})
   function publicLife(){
     const minds=Object.fromEntries(crew().map(n=>{
       const m=s.minds[n],a=m.doing,k=a&&catalog[a.kind]
-      return [n,{mood:m.mood,feeling:m.feeling||'',...(s.settings.thoughts?{thought:m.thought||''}:{}),label:life.label(n),icon:k?.icon||'·',thinking:life.thinking(n),host:life.listening(n)||!!m.tasks.find(t=>t.must&&t.status==='active'),
-        doing:a?{kind:a.kind,title:a.title||(a.secret?'':a.idea)||'',ask:a.ask,by:a.by,thought:a.secret?'':a.see||'',progress:a.progress??null,at:a.at}:null,
+      let bottom=a;while(bottom?.under)bottom=bottom.under
+      return [n,{residentId:m.residentId,mood:m.mood,feeling:m.feeling||'',feelingHost:!!m.feeling&&m.hostFeeling===m.feeling,...(s.settings.thoughts?{thought:m.thought||''}:{}),label:life.label(n),icon:k?.icon||'·',thinking:life.thinking(n),host:life.listening(n)||!!m.tasks.find(t=>t.must&&t.status==='active'),
+        doing:a?{kind:a.kind,title:a.title||(a.secret?'':a.idea)||'',ask:a.ask,by:a.by,thought:a.secret?'':a.see||'',progress:a.progress??null,at:a.at,host:!!(a.must||a.host||bottom?.must||bottom?.host)}:null,
         recent:m.recent.slice(-6).map(r=>({kind:r.kind,label:catalog[r.kind]?.label||r.kind,title:r.title,ask:r.ask}))}]
     }))
     const {poll}=s,built=s.history.length+s.world.length+s.modelLibrary.length+s.grid.makes.filter(m=>m.done).length
@@ -363,7 +395,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       worldSpeed:worldSpeed(s),speechSlow:speechActive(s)||!!s.paceClock,
       load:{open:asked.size,minute:recent.length,wait:recent.length?Math.round(recent.reduce((a,t)=>a+t[1],0)/recent.length)/1000:0},
       count:{blocks:index(s).map.size,things:s.things.length,album:s.album.length},
-      minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n];return [n,{mood:m.mood,pace:m.pace??'auto',guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:m.tasks.filter((r,i,list)=>i>=list.length-24||r.must&&['active','waiting','paused'].includes(r.status)).map(task),book:m.book,error:m.error||'',archiveError:m.archiveError||'',memoryBackpressure:!!m.memoryBackpressure,feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
+      minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n];return [n,{mood:m.mood,pace:m.pace??'auto',guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:[...life.orderList(n),...m.tasks.filter((r,i,list)=>i>=list.length-24||r.must&&['active','waiting','paused'].includes(r.status))].map(task),book:m.book,error:m.error||'',archiveError:m.archiveError||'',memoryBackpressure:!!m.memoryBackpressure,feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
         movement:moveInfo(s,n),held:p.held||null,heldLeft:p.heldLeft||null,hands:feelText(s,n),ride:p.ride||null,label:life.label(n),thinking:life.thinking(n),last:m.result?{ok:m.result.ok,text:m.result.result}:null,see:m.doing?.see||''}]}))}
   }
   // A big save is sent once. After that only what changed.
@@ -376,6 +408,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     snap.fabrication=printerState(s)
     const m=snap.fabrication
     snap.caption=speech.caption()
+    snap.voiceCut=Object.fromEntries(Object.entries(s.voiceCut||{}).filter(([n,id])=>Object.hasOwn(s.people,n)&&Number.isSafeInteger(id)))
     snap.paused=paused;snap.artShow=s.artShow||0;snap.drawSpeed=s.drawSpeed||1
     const out={full,snap}
     heavy(out,snap,'clothPanel',s.clothPanel?.rev,()=>({clothPanel:clothSnapshot(s.clothPanel)}))
@@ -446,7 +479,25 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     heavy(out,snap,'musicRoom',s.musicRev||0,()=>({musicIndex:musicIndex(s),instruments:s.instruments||{},musicLevels:s.musicLevels||{}}))
     heavy(out,snap,'tune',s.tune?s.tune.id+'/'+!!s.tune.over:'',()=>({tune:s.tune}))
     heavy(out,snap,'heavy',s.heavy,()=>({world:s.world,gallery:s.gallery,notes2:s.notes2.slice(-12),boardTitle:s.boardTitle||null,gardenTitle:s.boards.garden.boardTitle||null,felled:s.grid.felled||[],makes:s.grid.makes.map(({log,...m})=>m)}))
+    // A resident reading mail must not copy a conversation into the public phone glass.
+    const conversations={}
+    for(const [id,display] of Object.entries(snap.phoneDisplays||{})){
+      if(!display.rows)continue
+      conversations[id]=display
+      snap.phoneDisplays[id]={...display,screen:'',rows:undefined,chat:undefined,image:undefined}
+    }
+    // A legacy model label can include a local filename or device description.
+    const engine=snap.engine
+    if(engine?.ready&&!isolated)snap.engine={ready:true,label:'Connected'}
     post('A',out)
+    if(engine)snap.engine=engine
+    // Keep the original studio's detailed panels and private phone glass.
+    const privateScene={}
+    for(const k of ['minds','events','stage','phoneDisplays','phoneClip','desk','pcs','monitor','screen','fileIndex','work','deskPhotos','libraryIndex','cast','notes','pcCaps','engine','types'])
+      if(Object.hasOwn(snap,k))privateScene[k]=snap[k]
+    if(privateScene.phoneDisplays)Object.assign(privateScene.phoneDisplays,conversations)
+    // A slow frame already has a Director packet. Send intervening deltas on their own.
+    if(!slow&&Object.keys(privateScene).length)post('D',{privateScene})
     if(slow){
       const view=hostView()
       heavy(out,view,'phoneMail',s.mailRev+'/'+crew().join(),()=>({phone:phone.view()}))
@@ -455,12 +506,21 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       view.arenaDesk=arenaDesk(s)
       heavy(out,view,'editor',s.editorRev||0,()=>editorState(s))
       heavy(out,view,'hostWork',s.work.rev,()=>({work:bench.hostWork(s)}))
-      heavy(out,view,'chat',s.session+'/'+s.chat.length+'/'+s.chat.at(-1)?.id,()=>({chat:s.chat.slice(-260)}))
+      heavy(out,view,'chat',s.session+'/'+crew().join()+'/'+s.chat.length+'/'+s.chat.at(-1)?.id,()=>({chat:s.chat.slice(-260)}))
       heavy(out,view,'album',s.heavy+'/'+s.album.length,()=>({album:s.album}))
       heavy(out,view,'stores',(s.storeRev||0)+'/'+s.heavy,()=>({stores:Object.fromEntries(Object.entries(s.grid.stores||{}).map(([k,q])=>[k,{blocks:q.blocks,things:q.things.map(t=>t.name)}])),pantry:s.pantry||{}}))
       heavy(out,view,'files',(s.fileRev||0)+'/'+Object.entries(s.files||{}).map(([k,f])=>k+f.at).join()+'/'+Object.values(s.grid.code||{}).map(c=>c.name+c.error).join(),()=>({files:s.files||{},code:s.grid.code||{}}))
       heavy(out,view,'casting',s.castRev||0,()=>({cast:s.cast}))
-      post('H',{host:view})
+      // The Stage needs the controls and an unread dot, never the host's mail or chat.
+      const {inside,saved,worldSpeed,speechSlow,damaged,hud,phone:mail}=view
+      const stageView={inside,saved,worldSpeed,speechSlow,damaged:damaged?.map(()=>'Damaged entry'),settings:{speed:view.settings.speed},
+        hud:hud&&{n:hud.n,clock:hud.clock,near:hud.near,smell:hud.smell,touch:hud.touch}}
+      if(mail){
+        stageView.phoneWaiting=!!mail.call?.ringing?.includes('You')||mail.messages.some(m=>m.from!=='You'&&!Object.hasOwn(m.read,'You'))
+        post('P',{host:{phone:mail,saved}})
+      }
+      post('S',{host:stageView})
+      post('D',{privateScene,host:view})
       changed=false
     }
     full=false
@@ -500,7 +560,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.musicRecording;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
     s.settings=kept;s.place??=homePlace();s.sky.sync??=true;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
     if(kind==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
-    s.caption=null;s.lines2=[];delete s.expressions;speech.reset()
+    s.caption=null;s.lines2=[];delete s.voiceCut;delete s.expressions;speech.reset()
     for(const p of Object.values(s.people)){delete p.face;delete p.gesture;delete p.lean;p.speaking=false}
     s.castRev=(s.castRev||0)+1;s.thingRev=(s.thingRev||0)+1;full=true;keys.clear();life.reset()
   }
@@ -532,6 +592,23 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       return drafts[pc](id,offset,part,name)
     },
     phone:phone.input,
+    async deliver(id,owners,command){
+      const [kind,...args]=command
+      let ok=false
+      try{
+        if(!['chat','stop','phone','direct','task'].includes(kind))return
+        if(Object.entries(owners).some(([name,identity])=>!identity||s.minds[name]?.residentId!==identity))return
+        const delivered=s.deliveryIds??=[]
+        if(delivered.includes(id)){ok=true;return}
+        const result=doors[kind](...args)
+        ok=result!==false
+        if(ok){
+          delivered.push(id)
+          if(delivered.length>2048)delivered.shift()
+        }
+      }catch(e){post('D',{error:e.message})}
+      finally{post('H',{receipt:id,ok})}
+    },
     hold(n,part,point){limbs.hold(n,part,point)},
     release(n,part){limbs.release(n,part)},
     attach(){watch=true;full=true},
@@ -562,7 +639,8 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
         if(!v?.isolated||!Number.isSafeInteger(v.generation)||v.generation<=(model.generation??-1))return
         if(!['manual','local','vast'].includes(v.provider)||v.ready!==(v.provider!=='manual'))return
       }
-      if(isolated||model.ready&&(!v.ready||model.generation!==v.generation)){
+      // A new offline status can change link preferences without replacing a mind.
+      if(isolated?(model.ready||v.ready):model.ready&&(!v.ready||model.generation!==v.generation)){
         if(model.ready)speech.reset()
         life.modelLost()
       }
@@ -572,11 +650,24 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     sentence(id,text){asked.get(id)?.first?.(text)},
     thought(id,result,error){const q=asked.get(id);if(q)error?q.no(Error(error)):q.ok(result)},
     chat(channel,text,to,manner,recordedAt){
+      const spoken=manner?.spoken===true
+      if(spoken){
+        recordedAt=manner.recordedAt
+        const {ref,unsure}=manner
+        manner={spoken:true,ref:Number.isSafeInteger(ref)?ref:undefined,unsure:unsure===true,manner:manner.manner}
+      }
       const lastStop=channel==='Room'?Math.max(0,...Object.values(stops)):stops[channel]||0
       if(recordedAt!=null&&recordedAt<lastStop)throw Error('Stop cancelled an earlier recording.')
-      if(manner!=null&&!['ask','order'].includes(manner))throw Error('Choose Ask or Order.')
-      const note=host.chat(channel,text,to,model.ready,isolated&&!model.ready,manner)
-      if(note)post('H',{note})
+      const intent=spoken?manner.manner:manner
+      if(intent!=null&&!['ask','order'].includes(intent))throw Error('Choose Ask or Order.')
+      // On loss, retain the instruction for the next decision. Older unmarked
+      // routes are safe for built-ins only on an initial manual boot.
+      const offline=isolated&&!model.ready
+      const manual=offline&&!model.link?.trying&&(model.manualOrders??model.generation===0)
+      const note=host.chat(channel,text,to,model.ready||offline&&!manual,manual,manner)
+      if(spoken&&note&&typeof note==='object')post('D',{host:{heard:note}})
+      else if(note)post('H',{note})
+      return spoken?!!note:!note?.startsWith('Message not sent.')
     },
     // From the audience bridge or from the host's queue.
     request(a){try{if(a.kind==='arena')crowd(s,a.user,a.idea);else life.request(a)}catch{}},
@@ -584,11 +675,13 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     thanks(a){life.thank(String(a.user).slice(0,40),String(a.what||'').slice(0,60))},
     approve(id){life.approve(id)},drop(id){life.drop(id)},poll(){if(!s.poll)life.openPoll(60)},
     direct(n,kind,idea,extra){
-      if(isolated&&!model.ready)return post('H',{note:'Activity unavailable while offline. Use a built-in order or Stage.'})
+      if(isolated&&!model.ready){post('H',{note:'Activity unavailable while offline. Use a built-in order or Stage.'});return false}
       if(!s.minds[n]||!catalog[kind])throw Error('Choose a resident and an activity.')
-      life.resume(n);life.direct(n,goalFor(kind,String(idea||'').slice(0,160),{host:true,...(extra?.with&&s.minds[extra.with]?{data:{with:extra.with}}:{})}))
+      const secret=!!extra?.secret
+      if(secret&&(extra.with||catalog[kind].duo))throw Error('A private order cannot have a partner. Nothing was started.')
+      life.resume(n);life.direct(n,goalFor(kind,String(idea||'').slice(0,160),{host:true,...(secret?{secret:true}:{}),...(extra?.with&&s.minds[extra.with]?{data:{with:extra.with}}:{})}))
     },
-    stop(n){for(const k of n==='everyone'?crew():[n])if(s.minds[k])life.stop(k,30)},
+    stop(n){if(n!=='everyone'&&!s.minds[n])throw Error('That resident has left.');for(const k of n==='everyone'?crew():[n])if(s.minds[k])life.stop(k,30)},
     free(n){for(const k of n==='everyone'?crew():[n])if(s.minds[k])life.resume(k)},
     setting(k,v){host.set(k,v);if(k==='motion'||k==='eyes')life.clearEyes()},
     resident(what,a,b){
@@ -601,12 +694,12 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       // The host puts words in somebody's mouth, for a test or for the show.
       else if(what==='say'&&s.minds[a])life.tell(a,String(b||''))
     },
-    task(n,what,id,value){
+    task(n,what,id,value,extra){
       // The second studio can still be showing online controls during
       // close. Keep its addition on the list until the next manual connection.
       if(isolated&&!model.ready&&(what==='now'||what==='add'&&!quitting))
-        return post('H',{note:'Planning is offline. Use a built-in order or Stage.'})
-      if(s.minds[n])life.task(n,what,id,value)
+        {post('H',{note:'Planning is offline. Use a built-in order or Stage.'});return false}
+      if(s.minds[n])life.task(n,what,id,value,extra)
     },
     book(...a){host.book(...a)},
     editor(cmd){const r=placeCommand(s,'You',cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
@@ -628,6 +721,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     board(...a){host.board(...a)},
     album(...a){host.album(...a)},
     sky(a){host.sky(a)},
+    speaking(on){life.speaking(!!on)},
     peek(n){peek=n&&s.minds[n]?n:null;shown=null;if(paused)changed=true},
     lock(on,call){host.lock(on,call)},
     place(a){host.place(a)},
@@ -649,6 +743,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     face(yaw,pitch){const p=s.people.You;if(!p.away&&Number.isFinite(yaw)&&!p.ride){if(paused)changed=true;p.yaw=yaw;p.pitch=Math.max(-1.4,Math.min(1.4,Number(pitch)||0))}},
     scenery(on){s.scenery=!!on;scene?.setScenery(s.scenery)},
     pause(on){
+      if(conflict&&!on)throw Error('A newer snapshot exists.')
       if(paused&&!on){lastTick=performance.now();publish=0}
       if(on)life.pause()
       s.paused=paused=!!on;doors.releaseControls(false)
@@ -664,7 +759,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
         version=editVersion
         if(!await save())return
       }while(version!==editVersion)
-      post('H',{note:'Saved.',saveId})
+      post('D',{note:'Saved.',saveId})
     },
     garage(o){const r=vehicleTool(s,'You',o);post('H',{note:r.text})},
     road(o){const r=roadTool(s,'You',o);post('H',{note:r.text})},
@@ -698,13 +793,22 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       await api('quit')
     }
   }
+  const invalidAddresses=new Set()
   const silent=new Set(['keys','peek','face','thought','sentence','detach','releaseControls','attach','studio'])
   async function input([kind,...rest]){
     if(!Object.hasOwn(doors,kind))return
     if(quitting){
       if(kind==='pause'&&rest[0])wasPaused=s.paused=dirty=true
-      if(!['stop','model','chat','task'].includes(kind))return
+      if(!['stop','model','chat','task'].includes(kind)&&!(kind==='deliver'&&['chat','task','stop'].includes(rest[2]?.[0])))return
       touch()
+    }
+    // After a failed legacy send, a name alone cannot identify the intended person.
+    if(kind==='chat'){
+      const target=rest[0]==='Room'?rest[2]:rest[0]
+      if(target&&!['everyone','anyone'].includes(target)&&(!s.minds[target]||invalidAddresses.has(target))){
+        invalidAddresses.add(target)
+        return post('H',{error:'Message not sent. Check the text and recipient.'})
+      }
     }
     await doors[kind](...rest)
     if(!silent.has(kind))recorder.host(kind,kind==='setting'?rest[0]:undefined)

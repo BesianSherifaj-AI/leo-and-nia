@@ -146,3 +146,40 @@ test('the resident chooses both actions and receives the measured result before 
   assert.match(s.minds.Nia.result.result,/Released voluntary effort.*left biceps/)
   assert.equal(s.minds.Leo.practice.some(a=>a.op==='muscle'),false)
 })
+
+test('a carried mass acts at the palm while the forearm still loads its own midpoint',()=>{
+  const byName={}
+  for(const [i,name] of ['upperarm','lowerarm','hand','thigh','calf','foot'].entries()){
+    const y=[1.4,1.1,1.1,.9,.5,.1][i],z=i===2?-.25:0
+    const elements=[1,0,0,0,0,0,-1,0,0,1,0,0,-.21,y,z,1]
+    byName[name+'_l']={matrixWorld:{elements},updateWorldMatrix(){}}
+  }
+  const c=createMuscles({skeleton:{byName,marks:{palm_l:[0,.06,0]}}})
+  const p={sense:{body:{bodyKg:70}}}
+  hold(c,1,p,{left:5})
+  const Nm=9.81*(5*.31+.022*70*.125)
+  assert.ok(Math.abs(at(c,'biceps')*27-Nm)<.001)
+  assert.ok(Math.abs(at(c,'deltoid_front')*46-Nm)<.001)
+  // Turn the hand back. The forearm stays still.
+  byName.hand_l.matrixWorld.elements[6]=1
+  hold(c,1,p,{left:5})
+  assert.ok(Math.abs(at(c,'biceps')*27-9.81*(5*.19+.022*70*.125))<.002)
+})
+
+test('straight elbow bracing is continuous across a small bend under load',()=>{
+  const byName={}
+  for(const [i,name] of ['upperarm','lowerarm','hand','thigh','calf','foot'].entries()){
+    const y=i<3?1.4:.9-.38*(i-3),z=i<3?-.25*i:0
+    const elements=[1,0,0,0,0,1,0,0,0,0,1,0,-.21,y,z,1]
+    byName[name+'_l']={matrixWorld:{elements},updateWorldMatrix(){}}
+  }
+  const c=createMuscles({skeleton:{byName,marks:{palm_l:[0,0,-.06]}}})
+  hold(c,1,{},{left:5})
+  const brace=at(c,'biceps')
+  assert.ok(brace>.6)
+  for(const delta of [-.005,.005]){
+    byName.hand_l.matrixWorld.elements[13]=1.4+delta
+    hold(c,1,{},{left:5})
+    assert.ok(Math.abs(at(c,'biceps')-brace)<.05&&at(c,'triceps')<.12)
+  }
+})

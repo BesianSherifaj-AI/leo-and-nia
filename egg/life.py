@@ -8,6 +8,7 @@ import express
 import hands
 import inference
 import mind
+import quickturn
 import resident
 import streaming
 from safety import speech
@@ -32,7 +33,7 @@ def _said(c, text, limit=240):
 
 
 # The host never waits behind small talk. Lower goes first.
-RANK = {"hear": 0, "reply": 0, "act": 2, "asked": 2, "play": 2, "line": 3, "answer": 3, "choose": 6, "code": 5, "cook": 5, "sky": 5, "chapter": 9, "look": 7, "remark": 7, "condense": 8, "memo": 8, "note": 7}
+RANK = {"hear": 0, "quick": 0, "reply": 0, "act": 2, "asked": 2, "play": 2, "line": 3, "answer": 3, "choose": 6, "code": 5, "cook": 5, "sky": 5, "chapter": 9, "look": 7, "remark": 7, "condense": 8, "memo": 8, "note": 7}
 
 
 def think(kind, c, first=None):
@@ -40,6 +41,8 @@ def think(kind, c, first=None):
         return deepthink.think(c)
     if not isinstance(c.get("name"), str) or not re.fullmatch(r"[^\W\d_][\w' -]{0,15}", c["name"]):
         raise ValueError("Unknown resident.")
+    if kind == "quick":
+        return quickturn.think(c, lambda text: _said(c, text), inference.decide)
     if isinstance(c.get("crew"), int):
         inference.minds = max(1, min(64, c["crew"] + 1))
     rank = RANK.get(kind, 5) - (3 if resident.ordered(kind, c) else 0)

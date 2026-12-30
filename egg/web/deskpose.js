@@ -17,6 +17,9 @@ export function deskSeat(s,n,p,a,dt,end,rest){
     const diff=Math.atan2(Math.sin(station.yaw-p.yaw),Math.cos(station.yaw-p.yaw))
     p.yaw+=Math.min(dt*4,Math.max(-dt*4,diff))
     if(Math.abs(diff)>.01)return
+    // The last step of the walk ends under the body first. A foot still far ahead would pull the hips down.
+    const far=['left','right'].some(k=>p.feet?.[k]&&Math.hypot(p.feet[k].x-p.x,p.feet[k].z-p.z)>.3)
+    if((p.gait?.swing||far)&&(a.settle=(a.settle||0)+dt)<1.2)return
     p.seatAnchor={x:p.x,y:p.y,z:p.z,yaw:station.yaw,desk:true,pc}
   }
   a.fromSeat??=p.sitProgress||0

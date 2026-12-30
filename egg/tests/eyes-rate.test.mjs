@@ -84,7 +84,7 @@ test('speed changes preserve both sides of the sampling window and clock jumps e
 
 test('sampleEyes gates on sight before awake and scene state',async()=>{
   const source=await readFile(new URL('../web/worker.js',import.meta.url),'utf8')
-  const start=source.indexOf('  function sampleEyes(n){'),open=source.indexOf('{',start)
+  const start=source.indexOf('  function sampleEyes(n,urgent){'),open=source.indexOf('{',start)
   let depth=0,end=-1
   for(let i=open;i<source.length;i++){if(source[i]==='{')depth++;if(source[i]==='}'&&!--depth){end=i+1;break}}
   assert.ok(start>=0&&end>start)
@@ -94,7 +94,8 @@ test('sampleEyes gates on sight before awake and scene state',async()=>{
   }
   let args,calls=0
   assert.equal(sample(true,{}, {sees:true},(...a)=>{calls++;args=a;return 'jpeg'})('Leo'),'jpeg')
-  assert.equal(calls,1);assert.equal(args[3].view,'moment')
+  assert.equal(calls,1);assert.equal(args[3].view,'moment');assert.equal(args[3].urgent,false)
+  sample(true,{}, {sees:true},(...a)=>{args=a})('Leo',true);assert.equal(args[3].urgent,true)
   assert.equal(sample(false,{}, {sees:true},()=>{throw Error('called')})('Leo'),null)
 })
 

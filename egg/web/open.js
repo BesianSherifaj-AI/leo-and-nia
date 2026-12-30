@@ -15,6 +15,7 @@ import {jumpStart,jumpResult} from './movementReport.js'
 import {printerStep,onBed,collectPrint} from './printer.js'
 import * as bench from './workshop.js'
 import {handled} from './circuits.js'
+import {heldJoints,jointGroup,settleArms} from './heldarms.js'
 // What a body can do anywhere on the land. Every step is a real movement with a measured
 // result: go, follow, circle, point, move single joints, take a hand, kick, place and dig
 // blocks, press, build a gadget, shoot foam balls, ride and drive.
@@ -67,6 +68,10 @@ export function openStep(s,a){
   if(a.op==='greet'&&!greetings.includes(step.kind=a.kind))throw Error('Unknown greeting.')
   if(step.kind==='hug'&&a.pats)step.pats=Math.round(num(a.pats,0,2,0))
   if(a.op==='body')step.frames=frames(a.frames)
+  if(a.op==='body'&&a.hold===true)step.hold=true
+  if(a.op==='body'&&a.relax===true)step.relax=true
+  // Only the typed orders that need no model set this. The answer form of a mind has no such field.
+  if(a.op==='body'&&a.host===true)step.host=true
   if(a.op==='collect')step.id=a.id
   if(a.op==='blocks'){
     if(!Array.isArray(a.list)||!a.list.length||a.list.length>200)throw Error('Name one to two hundred blocks.')
@@ -90,14 +95,24 @@ export function openStep(s,a){
   return step
 }
 const joint=(v,lo,hi)=>num(v,lo,hi,0)
+const groups=['right','left','rightHand','leftHand','head','lean','legs']
 function frames(list){
   if(!Array.isArray(list)||!list.length||list.length>24)throw Error('A movement has one to 24 poses.')
-  return list.map(f=>({time:num(f.time,.1,6,.6),joints:Object.fromEntries(Object.entries(f.joints||{}).filter(([k,v])=>/^[a-zA-Z]{4,18}$/.test(k)&&Number.isFinite(v))),crouch:joint(f.crouch,0,.8),
-    turn:joint(f.turn,-360,360),step:joint(f.step,-1.5,1.5),side:joint(f.side,-1.5,1.5),jump:!!f.jump}))
+  return list.map(f=>{
+    const joints=Object.fromEntries(Object.entries(f.joints||{}).filter(([k,v])=>/^[a-zA-Z]{4,18}$/.test(k)&&Number.isFinite(v)))
+    if(f.keep&&!Object.keys(joints).length&&!f.jump&&!f.turn&&!f.step&&!f.side&&groups.every(k=>f.keep.includes(k)))
+      throw Error('That pose names no part of the body. Name both_arms, right_arm, left_arm, head, lean, legs or fingers.')
+    const row={time:num(f.time,.1,6,.6),joints,crouch:joint(f.crouch,0,.8),
+      turn:joint(f.turn,-360,360),step:joint(f.step,-1.5,1.5),side:joint(f.side,-1.5,1.5),jump:!!f.jump}
+    if(f.named)row.named=Object.fromEntries(Object.entries(f.named).filter(([k,v])=>['right','left'].includes(k)&&typeof v==='string').map(([k,v])=>[k,v.slice(0,14)]))
+    if(f.keep)row.keep=f.keep.filter(k=>groups.includes(k))
+    return row
+  })
 }
 // ---------- Where is it? ----------
 const kindOf=id=>String(id).replace(/\d+$/,'')
 const spotOf=(id,p,s)=>{const list=roomStations(s)[id];return list?.map(t=>({...t})).sort((a,b)=>dist(p,a)-dist(p,b))}
+export const orbitKey=t=>t&&t.kind+':'+(t.id??t.name)
 export function whereIs(s,n,ref){
   if(!ref)return null
   if(typeof ref==='object')return {...ref,y:0,near:.12,name:'that spot',kind:'spot'}
@@ -164,7 +179,12 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
       const clear=(x,z,y)=>free(x,z,y)&&free(x+.12,z,y)&&free(x-.12,z,y)&&free(x,z+.12,y)&&free(x,z-.12,y)
       let r=a.tries>1?plan(s,n,p,leg,close,clear,2600,free):{}
       if(!r.path)r=plan(s,n,p,leg,close,free)
-      if(!r.path){const door=closedDoor(s,p.x,p.y,p.z);p.touch='No way on foot to there'+(door?'. A closed '+door.name+' is '+door.d.toFixed(1)+' m from you, use '+door.name+' opens it':'');return failWalk(p.touch)}
+      if(!r.path){
+        const door=closedDoor(s,p.x,p.y,p.z),obstacle=k.blocked(s,n,leg.x,leg.z,p.y)
+        p.touch='No way on foot to there'+(door?'. A closed '+door.name+' is '+door.d.toFixed(1)+' m from you, use '+door.name+' opens it':'')
+          +(obstacle?'. Blocked by '+obstacle:'')
+        return failWalk(p.touch)
+      }
       a.way=r.path.length?r.path:[leg]
       budgetFor(routeLength(p,a.way,a.legs.slice(1)))
     }
@@ -368,6 +388,15 @@ export function open(s,n,p,a,dt,end,k){
       if(t.who===n)return fail('That is me')
       if(a.how==='teleport')return teleportGo(s,n,p,a,dt,end,k,t)
       if(a.how==='fly'){const result=flightGo(s,n,p,a,dt,end,k,t);if(a.how==='fly')return result}
+      // An edge belongs to a particular item at a particular position. A save
+      // from before we recorded that position must choose a fresh edge once.
+      if(a.edge&&(t.kind==='item'||a.edgeItem)){
+        const old=a.edgeItem
+        if(!old||t.kind!=='item'||old.id!==t.id||dist(old,t)>.035||Math.abs(old.y-t.y)>.035){
+          delete a.edge;delete a.edgeItem;delete a.free
+          a.legs=null;a.way=null;a.tries=0;a.stuck=0
+        }
+      }
       // Something on a board's tray is reached from the front of that board.
       if(!a.edge&&!t.who)for(const b of boardSpots)if(Math.hypot(t.x-b.x,t.z-b.z)<2.6){const c=Math.cos(b.yaw),q=Math.sin(b.yaw),u=(t.x-b.x)*c+(t.z-b.z)*q,v=(t.z-b.z)*c-(t.x-b.x)*q;if(Math.abs(u)<2&&Math.abs(v-.13)<.3){a.edge={...k.standAt(b,clamp((u+.2)/4+.5,.08,.92))};break}}
       // Furniture has free edges. Walk to the nearest one that is open.
@@ -380,6 +409,7 @@ export function open(s,n,p,a,dt,end,k){
         const q=reachFrom(s.items[t.id],s).filter(q=>!k.blocked(s,n,q.x,q.z,p.y)).sort((x,y)=>dist(p,x)-dist(p,y))[0]
         if(q&&(!a.edge||dist(q,a.edge)>.05)){a.edge=q;a.free=true;a.legs=null}
       }
+      if(t.kind==='item'&&a.edge)a.edgeItem??={id:t.id,x:t.x,y:t.y,z:t.z}
       // A building is entered by its doorway, so the walk ends in front of the nearest one.
       if(t.kind==='make'&&!a.edge&&a.gate===undefined){
         const ways=doorways(s,s.grid.makes.find(m=>m.id===t.id)).map(w=>({...w,x:w.x-Math.sin(w.yaw)*.9,z:w.z+Math.cos(w.yaw)*.9}))
@@ -400,13 +430,26 @@ export function open(s,n,p,a,dt,end,k){
       const t=whereIs(s,n,a.to);a.limit=1e9
       if(!t)return fail('Nobody to follow')
       const gap=Math.max(.85,a.near||1.25),d=dist(p,t)
-      if(a.seconds&&a.t>a.seconds)return end(true,'Followed '+t.name+' for '+Math.round(a.t)+' seconds')
-      if(d>gap+(a.near2?.35:0)){a.near2=false;if(walk(s,n,p,a,t,gap,dt,k,d>4||a.run?3.4:1.7)===false){a.legs=null;a.tries=0;a.lost=(a.lost||0)+1;if(a.lost>6)return fail('Lost the way to '+t.name)}}
-      else{a.near2=true;p.walk=0;face(p,t,dt,k);lookAt(p,t,dt)}
+      const lost=()=>fail('Lost the way to '+t.name+(a.walkFailure?'. '+a.walkFailure:''))
+      if(a.seconds&&a.t>a.seconds)return a.walkFailure?lost():end(true,'Followed '+t.name+' for '+Math.round(a.t)+' seconds')
+      if(d>gap+(a.near2?.35:0)){
+        a.near2=false
+        if(walk(s,n,p,a,t,gap,dt,k,d>4||a.run?3.4:1.7)===false){
+          a.legs=null;a.tries=0;a.lost=(a.lost||0)+1
+          if(a.lost>6)return lost()
+          return
+        }
+      }else{a.near2=true;p.walk=0;face(p,t,dt,k);lookAt(p,t,dt)}
+      // Count consecutive failures only. A resumed route or reaching the
+      // requested gap ends this obstruction, even if the door closes again.
+      delete a.walkFailure
+      delete a.lost
       return
     }
     case 'circle':{
       const t=whereIs(s,n,a.to);if(!t)return fail('I do not know where “'+a.to+'” is')
+      if(a.orbit===undefined)a.orbit=orbitKey(t)
+      else if(a.orbit!==orbitKey(t))a.orbit='' // A change of centre cannot prove laps of one object.
       const times=a.times||1,way=a.reverse?-1:1,at=(q,r)=>({x:t.x+Math.sin(q)*r,z:t.z+Math.cos(q)*r}),shut=(q,r,ghost=true)=>{const c=at(q,r);return k.blocked(s,n,c.x,c.z,p.y,ghost)}
       if(!a.on){
         // The widest open ring near the wished distance.
@@ -454,7 +497,7 @@ export function open(s,n,p,a,dt,end,k){
       a.on??=a.t;const side=a.side??=a.left?'left':p.held&&!p.heldLeft?'left':off<-.5?'left':'right'
       const f=ease(clamp(Math.min((a.t-a.on)/.35,(length-(a.t-a.on))/.35),0,1)),to=aimJoints(p,side,t)
       to.headYaw=clamp(off/rad,-60,60)
-      blend(p,{},Object.fromEntries(Object.entries(to).map(([key,v])=>[key,v*f])),1);lookAt(p,t,dt);k.rest(p)
+      a.from??=heldJoints(p,side);blend(p,a.from,to,f);lookAt(p,t,dt);k.rest(p)
       p.pointing=t.name
       if(a.t-a.on>=length){p.joints={};p.pointing=null;k.rest(p);return end(true,'Pointed at '+t.name+' with the '+side+' hand')}
       return
@@ -465,23 +508,35 @@ export function open(s,n,p,a,dt,end,k){
       const i=a.i??=0,f=a.frames[i]
       if(!f){
         a.back??={at:a.t,joints:{...p.joints},crouch:p.crouch}
-        const u=ease(clamp((a.t-a.back.at)/.35,0,1));blend(p,a.back.joints,{},u);if(!p.seated)p.crouch=a.back.crouch*(1-u);k.rest(p)
+        const held=heldJoints(p)
+        // Hanging down takes .35 s. Back up to a held pose is a longer way and gets the time an arm needs.
+        a.back.time??=Math.max(.35,...Object.keys(held).map(key=>1.4*minDuration(key,held[key]-(a.back.joints[key]||0))))
+        const u=ease(clamp((a.t-a.back.at)/a.back.time,0,1));blend(p,a.back.joints,held,u);if(!p.seated&&!p.ground&&!p.ride)p.crouch=a.back.crouch*(1-u);k.rest(p)
         if(u<1||p.air||p.motor?.landing)return
-        p.joints={}
+        p.joints={...heldJoints(p)}
+        for(const side of ['right','left'])if(p.armsHeld?.[side]&&!p.armsHeld[side].wait)p.armsHeld[side].now={...p.armsHeld[side].goal}
         const missed=a.frames.filter(f=>f.jump).length-(a.report?.flights?.length||0)
+        const heldSides=['right','left'].filter(side=>Object.keys(heldJoints(p,side)).length)
+        const heldText=heldSides.length===2?' My arms stay as they are until I change them.':heldSides.length===1?' My '+heldSides[0]+' arm stays as it is until I change it.':''
         return end(!missed,(landed||'Did the movement, '+a.frames.length+' poses.')+
-          (missed?' '+missed+' jump(s) did not take off.':''))
+          (missed?' '+missed+' jump(s) did not take off.':'')+heldText)
       }
       const at=a.at??=a.t
       if(!a.pose){
         a.pose={joints:{...p.joints},crouch:p.crouch,yaw:p.yaw}
         if(f.jump&&!p.vy&&!p.air&&!p.seated){jumpStart(s,p,a);p.vy=3.2}
         a.goal=Object.fromEntries(Object.entries(f.joints).filter(([key])=>k.limits[key]).map(([key,v])=>[key,clamp(v,...k.limits[key])]))
+        for(const key of Object.keys(p.joints||{}))if(f.keep?.includes(jointGroup(key)))a.goal[key]=p.joints[key]
+        if(f.keep?.includes('legs'))f.crouch=p.crouch
+        if(a.i===a.frames.length-1)settleArms(s,n,p,a)
         for(const key of Object.keys({...p.joints,...a.goal}))if(k.limits[key])
           f.time=Math.max(f.time,minDuration(key,(a.goal[key]||0)-(p.joints[key]||0)))
       }
       const u=ease(clamp((a.t-at)/f.time,0,1))
       blend(p,a.pose.joints,a.goal,u)
+      // Somebody who sits on the ground has the thighs beside the hands. An arm that goes up swings out around them.
+      if(p.ground)for(const side of ['right','left'])if(a.goal[side+'Shoulder']>60&&!(a.pose.joints[side+'Shoulder']>40))
+        p.joints[side+'ShoulderOut']=(p.joints[side+'ShoulderOut']||0)+65*Math.sin(PI*u)
       if(!p.seated&&!p.ground&&!p.ride){
         p.crouch=a.pose.crouch+(f.crouch-a.pose.crouch)*u
         if(f.turn)p.yaw=wrap(a.pose.yaw+f.turn*rad*u)

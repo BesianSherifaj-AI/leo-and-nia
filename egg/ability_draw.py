@@ -41,7 +41,13 @@ def request(c):
                    paper=one("whiteboard sketch watercolour canvas black wood wall"), place=one("board easel table wall floor tablet"),
                    grid=dict(type="boolean"), zoom=array(number(0, 150), 4, 4), observe=dict(type="boolean"), lookAt=words(32), turnView=number(-180, 180),
                    shared=dict(type="boolean"), series=words(48), note=words(180))
-    task = ("Draw up to 24 related strokes (48 with copies, 4500 pen points). Use d group with group entries. "
+    place = c.get("surface")
+    if place:
+        options["place"] = one(c.get("surfacePlace", place))
+        task = "This drawing goes on the " + str(place) + ", chosen when you started. Nothing goes on another surface. "
+    else:
+        task = ""
+    task += ("Draw up to 24 related strokes (48 with copies, 4500 pen points). Use d group with group entries. "
             "Each batch adds to all earlier marks. A stopped stream can leave a partial picture. "
             "Check the existing marks first. A fill still gets a dark outline unless color is none. "
             "Later layers cover earlier ones. Use change on a named part to revise it without drawing it twice. "
@@ -52,8 +58,6 @@ def request(c):
             str(c.get("studio") or "")[:1450])
     if c.get("mate"):
         task += f" Drawing with {tidy(c['mate'], 24)}. Your area is {tidy(c.get('side'), 12)}. shared true uses the common full sheet."
-    if c.get("reference"):
-        task += " The first image shows the drawing, the second is " + ("your sketchbook page." if c.get("studyPage") else "your actual view.")
     return RULES, task, options, dict(temperature=.6, tokens=1650)
 
 

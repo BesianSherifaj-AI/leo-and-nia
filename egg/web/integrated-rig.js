@@ -2,6 +2,7 @@
 // clothes on one 55-joint skeleton, without morph targets, helper joints or detail levels.
 // checkRig proves which rig a file holds and refuses everything else. prepareRig then runs once per
 // file read, before human.js clones it, so no wearer can receive a correction twice.
+import {fitLimbFibres} from './rig-fibres.js'
 import {createArms} from './arms.js'
 import {pivot,stance as eyepieceStance} from './eyepiece.js'
 import {resumeTargets} from './motion/targets.js'
@@ -146,13 +147,116 @@ export function relaxCloth(mesh) {
   }
 }
 
-// From work/playable-prep/play/rig.js, unchanged: space for the base garment over the hips, same cuffs.
+// Ease the flat front and side panels towards rounded sections of cloth.
+// The hips need room for the waistband. Fade the fit out sooner at the
+// armholes so the upper sleeves can still track a working arm.
+function shapeShirt(mesh){
+  const {position:p,normal:n}=mesh.geometry.attributes
+  const step=MathUtils.smoothstep,normal=new Vector3(),target=new Vector3()
+  const width=y=>.178+.04*(1-step(y,.82,1.084))+.042*step(y,1.132,1.31)
+  const depth=y=>.148+.022*(1-step(y,.918,1.095))+.009*step(y,1.116,1.30)
+  const centre=y=>.011+.015*step(y,.956,1.086)
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+    const arm=step(Math.abs(x),.09,.2)
+    const mix=(.53+.25*step(y,.89,1.055))*(1-step(y,1.165-.056*arm,1.315-.107*arm))*
+      (1-step(Math.abs(x),.202,.265)*step(y,1.12,1.18))
+    const chest=step(y,1.135,1.285)*(1-step(y,1.33,1.449))*step(z,.085,.143)*(1-step(Math.abs(x),.118,.194))
+    // Bring the low inside corners towards the arm, leaving room on the outer edge.
+    const rim=step(Math.abs(x),.209,.24)*(1-step(Math.abs(x),.24,.279))*
+      step(y,1.15,1.19)*(1-step(y,1.196,1.261))*(1-step(Math.abs(z+.005),.024,.08))
+    const outer=step(Math.abs(x),.288,.343)*(1-step(y,1.275,1.403))
+    if(!mix&&!chest&&!rim&&!outer)continue
+    const w=width(y),d=depth(y),c=centre(y)
+    const radius=Math.hypot(x/w,(z-c)/d)
+    // Preserve the underside of the armhole and the front of the hem.
+    // Bound the radial change smoothly to 27 mm even at boxy corners.
+    const rise=step(y,.842,1.038)
+    const fold=step(Math.abs(x),.091,.159)*step(y,.986,1.16)
+    const pull=(1-fold)*mix*(1-1/radius)*(1-step(z,0,.12)*(1-rise))
+    const scale=1-pull/Math.hypot(1,pull*Math.hypot(x,z-c)/.027)
+    const lift=.007*chest*(1-step(Math.abs(x),.012,.104))
+    p.setXYZ(i,x*scale+Math.sign(x)*(.008*rim-.004*outer),
+      y+.005*rim-.003*outer,c+(z-c)*scale+lift)
+    // Blend in the section normal, including the slope of the drape.
+    const h=.001,nx=x/(w*w),nz=(z-c)/(d*d)
+    const ny=-(nx*x*(width(y+h)-width(y-h))/w+nz*(z-c)*(depth(y+h)-depth(y-h))/d+
+      nz*(centre(y+h)-centre(y-h)))/(2*h)
+    target.set(nx,ny,nz).normalize()
+    normal.fromBufferAttribute(n,i).lerp(target,mix+(1-mix)*.65*chest).normalize()
+    n.setXYZ(i,normal.x,normal.y,normal.z)
+  }
+}
+
+// Carry the inside of Leo's sleeves with the upper arms, fading into
+// the yoke and side seams. Fit after baking the muscle fields so loose
+// cloth at the armpit doesn't acquire a second biceps bulge.
+function fitSleeves(mesh){
+  const skin=mesh.name==='Near_Skin'
+  const {position:p,normal:n,skinIndex:j,skinWeight:w}=mesh.geometry.attributes
+  const arms=['upperarm_l','upperarm_r'].map(name=>mesh.skeleton.bones.findIndex(b=>b.name===name))
+  const step=MathUtils.smoothstep,v=new Vector3()
+  const take=(x,y)=>Math.sign(x)*.014*step(Math.abs(x),.14,.214)*
+    (1-step(Math.abs(x),.224,.276))*step(y,1.025,1.153)*(1-step(y,1.158,1.23))
+  for(let i=0;i<p.count;i++){
+    const y=p.getY(i)
+    if(skin&&(y<=1.12||y>=1.43))continue
+    const x=p.getX(i),z=p.getZ(i)
+    // Ease in the excess at the sides, keeping the lower hem, yoke and
+    // outer cuff fixed. Transform the normals by the inverse transpose.
+    const pull=skin?0:take(x,y)
+    if(pull){
+      p.setX(i,x-pull)
+      const dx=(take(x+.0005,y)-take(x-.0005,y))*1000
+      const dy=(take(x,y+.0005)-take(x,y-.0005))*1000
+      v.fromBufferAttribute(n,i)
+      v.x/=1-dx
+      v.y+=dy*v.x
+      v.normalize()
+      n.setXYZ(i,v.x,v.y,v.z)
+    }
+    const cuff=skin?0:step(Math.abs(x),.152,.232)*step(y,1.07,1.215)*
+      (1-step(y,1.29,1.4))*(1-step(Math.abs(z+.006),.078,.14))
+    // During a reach the inside of the sleeve passes the chest. Blend the
+    // shoulder and the cloth with it, all the way around the armhole. Use
+    // the fitted width and let the back panel keep more of its spine weight.
+    const width=Math.abs(x-pull)
+    const inner=skin ? .105 : .11+.02*step(-z,.06,.105)
+    let shoulder=step(width,inner,.215)*(1-step(width,.295,.34))*
+      step(y,1.12,1.25)*(1-step(y,1.33,1.43))
+    if(!cuff&&!shoulder)continue
+    const arm=arms[x>0?0:1]
+    let slot=0
+    while(slot<3&&j.getComponent(i,slot)!==arm)slot++
+    const present=j.getComponent(i,slot)===arm
+    if(skin){
+      // Leave the armpit crease free unless the upper arm already leads.
+      // Ease off on the front of the chest as it curves away from the sleeve.
+      const surface=step(Math.abs(z),.04,.055)*(1-.25*step(z,.106,.15))
+      shoulder*=Math.max(surface,present?step(w.getComponent(i,slot),.60,.72):0)
+      if(!shoulder)continue
+    }
+    const share=cuff+(1-cuff)*shoulder
+    // Skin slots need not be sorted. Keep the three strongest influences
+    // if the arm is absent, renormalizing the remainder before blending.
+    if(!present)for(let k=0;k<3;k++)if(w.getComponent(i,k)<w.getComponent(i,slot))slot=k
+    const scale=(1-share)/(present?1:1-w.getComponent(i,slot))
+    if(!present){j.setComponent(i,slot,arm);w.setComponent(i,slot,0)}
+    for(let k=0;k<4;k++)w.setComponent(i,k,w.getComponent(i,k)*scale+(k===slot?share:0))
+  }
+  if(!skin)shapeShirt(mesh)
+}
+
+// Keep the seat and cuffs clear as before. Ease Nia's waistband in around
+// the centre of the waist, with a shallow dip in front above the briefs.
 function clearPants(node){
   const p = node.geometry.attributes.position
   for (let i=0;i<p.count;i++) {
-    const ease = MathUtils.smoothstep(p.getY(i), .71, .79)
-    p.setX(i,p.getX(i)*(1+.025*ease))
-    p.setZ(i,p.getZ(i)*(1+.075*ease))
+    const y=p.getY(i),ease=MathUtils.smoothstep(y,.71,.79)
+    const x=p.getX(i)*(1+.025*ease),z=p.getZ(i)*(1+.075*ease)
+    const waist=MathUtils.smoothstep(y,.92,.993)
+    p.setXYZ(i,x*(1-.058*waist),y-.006*waist*MathUtils.smoothstep(z,.005,.16),
+      z-.075*waist*(z-.024))
   }
   p.needsUpdate = true
   node.geometry.computeVertexNormals()
@@ -203,6 +307,35 @@ function fitHeight(scene,spec){
   return k
 }
 
+// Keep the cuffs and seat in place. Ease the inseam towards the midline,
+// then take in the extra fabric over the kneecap and its outer corner.
+function fitTrouserLegs(mesh){
+  const {position:p,normal:n}=mesh.geometry.attributes
+  const step=MathUtils.smoothstep,v=new Vector3()
+  const knee=y=>step(y,.435,.555)*(1-step(y,.57,.71))
+  const front=(x,y,z)=>.018*knee(y)*step(Math.abs(x),.04,.106)*step(z,-.003,.083)
+  const side=(x,y,z)=>Math.sign(x)*(
+    .011*step(y,.23,.36)*(1-step(y,.45,.59))*step(Math.abs(x),.042,.078)*(1-step(Math.abs(x),.123,.209))
+    +.008*knee(y)*step(Math.abs(x),.126,.201)*step(z,.005,.075))
+  for(let i=0;i<p.count;i++){
+    const y=p.getY(i)
+    if(y<=.23||y>=.71)continue
+    const x=p.getX(i),z=p.getZ(i),dx=side(x,y,z),dz=front(x,y,z)
+    if(!dx&&!dz)continue
+    p.setXYZ(i,x-dx,y,z-dz)
+    // Inverse transpose of the two displacements, preserving seam shading.
+    const h=.0005
+    v.fromBufferAttribute(n,i)
+    const a=1-(side(x+h,y,z)-side(x-h,y,z))/(2*h),b=(side(x,y,z+h)-side(x,y,z-h))/(2*h)
+    const c=(front(x+h,y,z)-front(x-h,y,z))/(2*h),d=1-(front(x,y,z+h)-front(x,y,z-h))/(2*h)
+    const det=a*d-b*c
+    v.set((d*v.x+c*v.z)/det,v.y,(b*v.x+a*v.z)/det)
+    v.y+=(v.x*(side(x,y+h,z)-side(x,y-h,z))+v.z*(front(x,y+h,z)-front(x,y-h,z)))/(2*h)
+    v.normalize()
+    n.setXYZ(i,v.x,v.y,v.z)
+  }
+}
+
 // The recolour of work/playable-prep/play/rig.js. Brows, lashes and stubble left the export near white.
 function recolour(scene,who){
   const seen=new Set()
@@ -230,13 +363,46 @@ function openIris(ball,iris){
   for(let i=0;i<index.length;i+=3)if(!(covers(index[i])&&covers(index[i+1])&&covers(index[i+2])))keep.push(index[i],index[i+1],index[i+2])
   ball.geometry.setIndex(keep)
 }
+// Settle the high, open back of the crew neck onto the trapezius. Leave the front
+// neckline at its existing height and taper to the original shoulder surface.
+function fitCollar(mesh){
+  const {position:p,normal:n}=mesh.geometry.attributes,step=MathUtils.smoothstep
+  const fit=(x,y,z,out)=>{
+    const band=step(y,1.531,1.573)*(1-step(Math.abs(x),.096,.176))
+    const rear=1-step(z,-.035,.051)
+    return out.set(x*(1-.050*band),y-.009*band*rear,z+.002*band*rear)
+  }
+  const base=new Vector3(),a=new Vector3(),b=new Vector3(),c=new Vector3()
+  const v=new Vector3(),cross=new Vector3(),h=.00001
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+    if(y<=1.531||Math.abs(x)>=.176)continue
+    fit(x,y,z,base)
+    // Transport authored normals by the cofactor of the local deformation.
+    fit(x+h,y,z,a).sub(base)
+    fit(x,y+h,z,b).sub(base)
+    fit(x,y,z+h,c).sub(base)
+    v.crossVectors(b,c).multiplyScalar(n.getX(i))
+      .addScaledVector(cross.crossVectors(c,a),n.getY(i))
+      .addScaledVector(cross.crossVectors(a,b),n.getZ(i)).normalize()
+    p.setXYZ(i,base.x,base.y,base.z)
+    n.setXYZ(i,v.x,v.y,v.z)
+  }
+  p.needsUpdate=n.needsUpdate=true
+}
 export function prepareRig(scene,who){
   if(scene.userData.integratedRig)throw Error('Integrated rig '+who+' was already prepared')
   const spec=checkRig(scene,who),get=name=>scene.getObjectByName(name)
   const factor=fitHeight(scene,spec)
-  if(who==='leo'){relaxCloth(get('Near_Shirt'));relaxCloth(get('Near_Pants'))}
-  else clearPants(get('Near_Pants'))
+  if(who==='leo'){
+    relaxCloth(get('Near_Shirt'))
+    relaxCloth(get('Near_Pants'))
+    fitCollar(get('Near_Shirt'))
+  }else clearPants(get('Near_Pants'))
   splitHead(get('Near_Head'))
+  fitLimbFibres(get('Near_Skin'),get('Near_Shirt'),get('Near_Pants'))
+  if(who==='leo'){fitSleeves(get('Near_Shirt'));fitSleeves(get('Near_Skin'))}
+  if(who==='leo')fitTrouserLegs(get('Near_Pants'))
   recolour(scene,who)
   const Name=who==='leo'?'Leo':'Nia'
   for(const k of ['L','R'])openIris(get(Name+'_eye'+k+'_1'),get(Name+'_eye'+k+'_2'))
@@ -475,12 +641,16 @@ export function createRigSettle({who,root,bones,rest,marks,relax}){
   const arms=['_l','_r'].map((k,n)=>({k,side:n?'right':'left',key:n?'hand':'left',
     chain:['clavicle','upperarm','lowerarm','hand'].map(b=>bones[b+k]),
     goal:[V(),V(),V()],tip:rest['middle_01'+k].p.clone(),palm:V().fromArray(marks['palm'+k])}))
+  // read() refreshes the whole chain, and each turn updates its descendants.
+  // Query those matrices directly rather than walking back to the root for every joint.
+  const position=V(),scale=V()
+  function rotation(bone,out){bone.matrixWorld.decompose(position,out,scale)}
   // Turn a bone so that the joint below it lies in a world direction.
   function aim(bone,child,direction){
-    bone.getWorldPosition(now);child.getWorldPosition(tip)
+    now.setFromMatrixPosition(bone.matrixWorld);tip.setFromMatrixPosition(child.matrixWorld)
     spin.setFromUnitVectors(tip.sub(now).normalize(),direction)
-    bone.parent.getWorldQuaternion(parent)
-    bone.getWorldQuaternion(q).premultiply(spin)
+    rotation(bone.parent,parent)
+    rotation(bone,q);q.premultiply(spin)
     bone.quaternion.copy(parent.invert()).multiply(q);bone.updateMatrixWorld(true)
   }
   // Bend the arm so that the wrist lies at `axis` from the shoulder, for links of length a and b.
@@ -493,11 +663,12 @@ export function createRigSettle({who,root,bones,rest,marks,relax}){
     to.copy(axis).multiplyScalar(along).addScaledVector(pole.normalize(),Math.sqrt(Math.max(0,a*a-along*along)))
     fore.copy(axis).multiplyScalar(d).sub(to).normalize()
     aim(upper,lower,to.normalize());aim(lower,hand,fore)
-    lower.getWorldQuaternion(parent);hand.quaternion.slerp(parent.invert().multiply(handQ),share);hand.updateMatrixWorld(true)
+    rotation(lower,parent);hand.quaternion.slerp(parent.invert().multiply(handQ),share);hand.updateMatrixWorld(true)
   }
   function read({chain:[,upper,lower,hand]}){
     upper.updateWorldMatrix(true,true)
-    upper.getWorldPosition(S);lower.getWorldPosition(E);hand.getWorldPosition(W);hand.getWorldQuaternion(handQ)
+    S.setFromMatrixPosition(upper.matrixWorld);E.setFromMatrixPosition(lower.matrixWorld)
+    W.setFromMatrixPosition(hand.matrixWorld);rotation(hand,handQ)
   }
   // Swing with the directions the original arm takes to the same palm, `weight` of the way.
   function swing(arm){
@@ -507,7 +678,7 @@ export function createRigSettle({who,root,bones,rest,marks,relax}){
     aim(upper,lower,arm.goal[0]);aim(lower,hand,arm.goal[1])
     // The palm keeps the roll that the solver gave this hand.
     handQ.premultiply(spin.setFromUnitVectors(own[2],arm.goal[2]))
-    lower.getWorldQuaternion(parent);hand.quaternion.copy(parent.invert()).multiply(handQ);hand.updateMatrixWorld(true)
+    rotation(lower,parent);hand.quaternion.copy(parent.invert()).multiply(handQ);hand.updateMatrixWorld(true)
   }
   // The engine eases an arm into an approach for .15 s, also when the hand already works again. Keep the
   // lead-in, but never leave a working palm further than this from the point it holds.

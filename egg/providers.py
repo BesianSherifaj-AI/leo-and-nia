@@ -9,6 +9,7 @@ import socket
 import threading
 import time
 import unicodedata
+from collections import deque
 
 import inference as inf
 import repair
@@ -30,6 +31,12 @@ LOGICAL_CONTEXT = 144000
 PADDED_CONTEXT = 144128
 LABEL = "Cloud · " + MODEL + " " + QUANT
 LIMIT = 4_000_000
+AGAIN = (.5, 2, 5, 10, 20, 30, 30, 30)
+AWAY = 180
+
+
+def answer_time(tokens):
+    return min(300, 45 + tokens / 7)
 
 
 class Offline(RuntimeError):
@@ -58,7 +65,8 @@ FAILURES = {
     "empty": ("Empty model decision.", "The model gave an empty answer.", "was empty"),
     "invalid": ("Invalid model decision.", "The model's answer could not be used.", "could not be used"),
     "timeout": ("The model took too long.", "The model took too long.", "took too long"),
-    "crash": ("The model program stopped during this turn.", "The model program stopped during this turn.",
+    "silent": ("The model took too long. It stopped sending.", "The model stopped sending before the answer was complete. Nothing of it was used.", "was not completed, because the model sent nothing more"),
+    "crash": ("Model request stopped. The model program stopped during this turn.", "The model program stopped during this turn.",
               "was lost, because the model program stopped"),
 }
 
@@ -405,6 +413,7 @@ class Turn(inf.WorkerTurn):
         self.stopped = threading.Event()
         self.sock = None
         self.eye_stamp = None
+        self.eye_answered = self.correcting = False
         self.choice_sent = False
 
     def take_eye_stamp(self, context):
@@ -418,10 +427,21 @@ class Turn(inf.WorkerTurn):
         if not 0 <= age < 2000:
             raise Superseded
         self.eye_stamp = stamp
+        context["_timedEye"] = True  # A requested camera view can replace even a drawing sheet.
         self.eye_deadline = start + (2000 - age) / 1000
 
+    @contextmanager
+    def text_correction(self, messages):
+        # Only a reply from a dispatched visual request permits this. An
+        # expired initial frame or a new picture always keeps its deadline.
+        self.correcting = self.eye_answered and all(isinstance(m["content"], str) for m in messages)
+        try:
+            yield
+        finally:
+            self.correcting = False
+
     def eye_expired(self):
-        return self.eye_stamp is not None and (
+        return self.eye_stamp is not None and not self.correcting and (
             time.monotonic() >= self.eye_deadline or
             not 0 <= int(time.time() * 1000) - self.eye_stamp < 2000)
 
@@ -430,7 +450,7 @@ class Turn(inf.WorkerTurn):
             raise Superseded
 
     def queue_timeout(self, timeout):
-        if self.eye_stamp is None:
+        if self.eye_stamp is None or self.correcting:
             return timeout
         self.check_eye()
         return min(timeout, self.eye_deadline - time.monotonic())
@@ -503,28 +523,55 @@ class Borrowed(inf._Studio):
         except ModelChanged:
             with inf._control:
                 if self.alive():
-                    self.router.disconnect(self.room, "The chosen model was unloaded or changed. Manual controls. Choose a model in Mind.")
+                    self.router.lose(self, "the chosen model was unloaded or changed",
+                                     detail="The chosen model was unloaded or changed. Manual controls. Choose a model in Mind.", again=False)
             raise RuntimeError("Model request stopped.") from None
         except Exception:
             with inf._control:
                 if (self.alive() and not turn.cancelled and
                         (self.choice.provider == "vast" or not turn.stopped.is_set())):
-                    self.router.disconnect(self.room, "Model unavailable or response rejected. Manual controls.")
+                    if self.choice.provider == "local":
+                        why = ("the Studio window or the engine went away" if not self.room.runtime.provider_live()
+                               else "the model program gave an answer that could not be verified")
+                        self.router.lose(self, why, detail="Model unavailable or response rejected. Manual controls.")
+                    else:
+                        self.router.disconnect(self.room, "Model unavailable or response rejected. Manual controls.")
             raise RuntimeError("Model request stopped.") from None
 
 
 class Router:
     turn_class = Turn
 
-    def __init__(self, supervision=None):
+    def __init__(self, supervision=None, again=True):
         self.vast = Supervision(*supervision) if supervision is not None else None
         self.closed = False
         self.generation = 0
         self.attempt = None
         self.detail = MANUAL
-        self.detail_name = None
+        self.manual_orders = True
+        self.failed = {}
         self.offers, self.refreshes, self.turns = {}, {}, set()
         self.choose_pause = {}
+        self.again, self.retry = bool(again), None
+        self.log, self.returns, self.strikes = deque(maxlen=5), deque(), 0
+
+    def _log(self, text):
+        self.log.append({"at": time.strftime("%H:%M:%S"), "text": text})
+
+    def _tell(self):
+        if not self.failed:
+            self.detail = SELECTED
+        else:
+            self.detail = " ".join(self.failed.values()) + (" Only this turn failed." if len(self.failed) == 1 else " Only these turns failed.") + " The model stays selected."
+
+    def _bind(self, room, choice):
+        self.disconnect(None)
+        server = inf._server = Borrowed(self, room, choice)
+        self.detail, self.failed, self.strikes = SELECTED, {}, 0
+        room.notify_model()
+        if choice.provider == "vast":
+            threading.Thread(target=self.monitor, args=(server,), daemon=True).start()
+        return server
 
     def prepare(self, messages, schema, tokens):
         turn = inf._turn.get()
@@ -589,9 +636,16 @@ class Router:
             state = inf.status(loaded_only=True)
             server = inf._server
             provider = server.choice.provider if server else "manual"
+            job = self.retry
+            detail = self.detail
+            if job:
+                detail = (f"The link to the model was lost: {job['why']}. Waiting for the Studio window and the engine to come back."
+                          if job["waiting"] else f"The link to the model was lost: {job['why']}. Taking up the same link again, try {job['number']} of {len(AGAIN)}.")
             return dict(state, provider=provider, isolated=True, generation=self.generation,
-                        detail=self.detail, remoteOnly=provider != "local", current=None,
-                        context=state["room"],
+                        manualOrders=server is None and self.manual_orders,
+                        detail=detail, remoteOnly=provider != "local", current=None,
+                        context=state["room"], link={"again": self.again, "trying": bool(job),
+                        "try": job["number"] if job else 0, "of": len(AGAIN), "waiting": bool(job and job["waiting"]), "log": list(self.log)},
                         fastThinking=False, device="LM Studio" if provider == "local" else "Remote" if server else "")
 
     def route(self, provider):
@@ -655,7 +709,7 @@ class Router:
 
     def select(self, room, data):
         if data == {"provider": "manual"}:
-            self.disconnect(room)
+            self.disconnect(room, manual_orders=True)
             return room.status()
         if (not isinstance(data, dict) or set(data) != {"provider", "id"}
                 or data["provider"] not in ("local", "vast") or not isinstance(data["id"], str)):
@@ -666,6 +720,8 @@ class Router:
             choice = rows.get(data["id"])
             if self.closed or not choice or time.monotonic() >= expires:
                 raise ValueError("Selection expired. Refresh Mind.")
+            if self.retry:
+                self._give_up(self.retry, "The host took over. Manual controls. Choose a model in Mind.")
             # Keep the current selection until validation succeeds. A disconnect
             # or newer choice wins even when this check finishes last.
             attempt = self.attempt = object()
@@ -680,13 +736,8 @@ class Router:
             self.route(provider)
             if time.monotonic() >= expires:
                 raise ValueError("Selection expired. Refresh Mind.")
-            self.disconnect(None)
-            server = inf._server = Borrowed(self, room, choice)
-            self.detail = SELECTED
-            self.detail_name = None
-            room.notify_model()
-            if provider == "vast":
-                threading.Thread(target=self.monitor, args=(server,), daemon=True).start()
+            self._bind(room, choice)
+            self.returns.clear()
         return room.status()
 
     def monitor(self, server):
@@ -700,28 +751,129 @@ class Router:
                 return
             time.sleep(.2)
 
-    def disconnect(self, room, detail=MANUAL):
+    def lose(self, server, why, *, detail=None, again=True, counts=True):
         with inf._control:
+            if inf._server is not server:
+                return
+            text = f"The link to the model was lost: {why}"
+            self._log(text)
+            print("[link] " + text, flush=True)
+            cloud_detail = f"The link to the cloud model was lost: {why}. It is paid for, so only you can take it up again. Manual controls. Choose a model in Mind."
+            self.disconnect(None, detail or (text + ". Manual controls. Choose a model in Mind." if server.choice.provider == "local" else cloud_detail))
+            if server.choice.provider != "local":
+                server.room.notify_model()
+                return
+            now = time.monotonic()
+            while self.returns and now - self.returns[0] >= 600:
+                self.returns.popleft()
+            job = None
+            if again and self.again and (not counts or len(self.returns) < 5):
+                job = {"room": server.room, "choice": server.choice, "why": why,
+                       "stop": threading.Event(), "number": 1, "waiting": False, "counts": counts}
+                self.retry = job
+            elif again and self.again:
+                self.detail = "The link was lost and taken up again 5 times in 10 minutes. It stays on manual now. Choose a model in Mind."
+            server.room.notify_model()
+            if job:
+                threading.Thread(target=self._take_up, args=(job,), daemon=True).start()
+
+    def _give_up(self, job, detail):
+        with inf._control:
+            if self.retry is not job:
+                return
+            self.retry = None
+            job["stop"].set()
+            self.generation += 1
+            self.detail = detail
+            self._log(detail)
+            print("[link] " + detail, flush=True)
+            job["room"].notify_model()
+
+    def set_again(self, room, on):
+        if type(on) is not bool:
+            raise ValueError("Choose whether the game takes the link up again.")
+        with inf._control:
+            self.again = on
+            if not on and self.retry:
+                self._give_up(self.retry, "Taking the link up again was switched off. Manual controls. Choose a model in Mind.")
+
+    def _take_up(self, job):
+        for number, pause in enumerate(AGAIN, 1):
+            job["number"] = number
+            if job["stop"].wait(pause):
+                return
+            start = time.monotonic()
+            while True:
+                if self.retry is not job or self.closed:
+                    return
+                if not job["room"].runtime.provider_live():
+                    job["waiting"] = True
+                    if time.monotonic() - start >= AWAY:
+                        self._give_up(job, "No Studio window or engine came back within 3 minutes. Manual controls. Choose a model in Mind.")
+                        return
+                    if job["stop"].wait(.25): return
+                    continue
+                job["waiting"] = False
+                try:
+                    with self.inspect("local") as (rows, _):
+                        pass
+                except Exception:
+                    break
+                if job["choice"] not in rows:
+                    self._give_up(job, "The chosen model is no longer loaded, or it was loaded anew. The game does not load or change a model. Choose one in Mind.")
+                    return
+                with inf._control:
+                    if self.retry is not job or self.closed:
+                        return
+                    if job["room"].runtime.provider_live():
+                        self.retry = None
+                        self._bind(job["room"], job["choice"])
+                        self.detail = "The link to the model came back by itself at " + time.strftime("%H:%M") + ". Same model, same address."
+                        if job["counts"]:
+                            self.returns.append(time.monotonic())
+                        text = f"The same link was taken up again (try {number})"
+                        self._log(text)
+                        print("[link] " + text, flush=True)
+                        return
+                    job["waiting"] = True
+        self._give_up(job, f"The model program did not answer {len(AGAIN)} times. Manual controls. Check LM Studio, then choose a model in Mind.")
+
+    def disconnect(self, room, detail=MANUAL, *, manual_orders=False):
+        with inf._control:
+            if self.retry:
+                self.retry["stop"].set()
+                self.retry = None
             if self.closed:
                 return
+            # A link failure must not reinterpret an in-flight chat as a built-in command.
+            # Only a manual start or the host choosing manual mode enables that path.
+            if manual_orders or inf._server is not None:
+                self.manual_orders = manual_orders
             self.attempt = None
             self.generation += 1
             self.offers.clear()
             self.refreshes.clear()
             self.choose_pause.clear()
+            self.strikes = 0
             for turn in self.turns:
                 turn.cancel()
             inf.stop()
             self.detail = detail
-            self.detail_name = None
+            self.failed.clear()
             if room is not None:
                 room.notify_model()
 
-    def detached(self, room):
+    def detached(self, room, why=None):
         """A new worker or a host returning after the last host left starts manual."""
         with inf._control:
-            if inf._server is not None or self.attempt or self.offers or self.refreshes:
-                self.disconnect(room if inf._server else None)
+            if inf._server is not None:
+                self.lose(inf._server, why or "the last window closed", counts=False)
+            elif self.retry:
+                self.offers.clear()
+                self.refreshes.clear()
+                self.attempt = None
+            elif self.attempt or self.offers or self.refreshes:
+                self.disconnect(None)
 
     def close(self):
         with inf._control:
@@ -805,7 +957,7 @@ class Router:
                     and data["instance"] == asdict(server.choice.profile)
                     and data["instance"]["vision"] is server.choice.vision
                     and type(data["instance"]["context"]) is int
-                    and data["turnError"] in ("limit", "invalid", "empty"))
+                    and data["turnError"] in ("limit", "invalid", "empty", "silent"))
             if time.monotonic() >= deadline:
                 raise LocalDecisionError("timeout")
         else:
@@ -824,6 +976,10 @@ class Router:
                 raise
         if "turnError" in data:
             raise LocalDecisionError(data["turnError"])
+        if turn.eye_stamp is not None and any(
+                part["type"] == "image_url" for m in body["messages"] if isinstance(m["content"], list)
+                for part in m["content"]):
+            turn.eye_answered = True
         return answer
 
     def think(self, conn, body, decide):
@@ -851,12 +1007,14 @@ class Router:
         try:
             expired = rejected = False
             failed = None
+            other_type = None
             try:
                 turn.take_eye_stamp(context)
                 if paused:
                     raise DecisionError("paused")
                 result = ["thought", number, decide(str(kind), context), None]
             except Exception as exc:
+                other_type = type(exc).__name__
                 expired = isinstance(exc, Superseded)
                 rejected = isinstance(exc, (DecisionError, Rejected)) or turn.choice_sent
                 reason = "No decision was applied."
@@ -884,12 +1042,44 @@ class Router:
                             name = turn.name if isinstance(turn.name, str) else "A resident"
                             name += "'s"
                             word = "longer thought" if kind == "deepthink" else "answer"
-                            self.detail = f"{name} {word} {FAILURES[failed][2]}. Only this turn failed. The model stays selected."
-                            self.detail_name = turn.name
-                        elif result[2] is not None and turn.name == self.detail_name:
-                            self.detail = SELECTED
-                            self.detail_name = None
+                            sentence = f"{name} {word} {FAILURES[failed][2]}."
+                            self.failed[turn.name if isinstance(turn.name, str) else "A resident"] = sentence
+                            self._tell()
+                            print(f"[link] {sentence} Only this turn failed ({kind}, question {number}).", flush=True)
+                        elif other_type and not paused:
+                            print(f"[link] {turn.name if isinstance(turn.name, str) else 'A resident'}'s turn brought no decision ({other_type}; {kind}, question {number}).", flush=True)
+                        if turn.server.choice.provider == "local":
+                            if failed in ("timeout", "silent", "crash"):
+                                self.strikes += 1
+                                if self.strikes >= 3:
+                                    self.strikes = 0
+                                    threading.Thread(target=self._recheck, args=(turn.server,), daemon=True).start()
+                            elif failed in ("limit", "empty", "invalid") or result[2] is not None:
+                                self.strikes = 0
+                        name = turn.name if isinstance(turn.name, str) else "A resident"
+                        if result[2] is not None and (name in self.failed or
+                                self.detail.startswith("Three answers in a row failed.")):
+                            self.failed.pop(name, None)
+                            self._tell()
                     conn.send(json.dumps(result, allow_nan=False))
         finally:
             with inf._control:
                 self.turns.discard(turn)
+
+    def _recheck(self, server):
+        try:
+            with self.inspect("local") as (rows, _):
+                error = None
+        except Exception:
+            rows, error = [], True
+        with inf._control:
+            if inf._server is not server:
+                return
+            if error:
+                self.lose(server, "the model program does not answer")
+            elif server.choice not in rows:
+                self.lose(server, "the chosen model is no longer loaded",
+                          detail="The chosen model was unloaded or changed. Manual controls. Choose a model in Mind.", again=False)
+            else:
+                self.detail = "Three answers in a row failed. The chosen model is still loaded, so the link stays. If this goes on, check LM Studio."
+                self.failed.clear()

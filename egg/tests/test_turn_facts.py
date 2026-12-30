@@ -156,6 +156,20 @@ class TurnFacts(unittest.TestCase):
                     if label == "linux":
                         self.assertLess(guide + now, 6000)
 
+    def test_a_private_turn_is_told_to_keep_it_quiet_and_an_open_one_is_not(self):
+        told = ("Your host told you this in private", "do not say it aloud", "do not repeat or mention it",
+                "do not say that you were told something")
+        for label in ("hear", "act", "stroke", "code", "blocks", "site", "invent", "phrase", "reply"):
+            for room in (4096, 48000):
+                with self.subTest(label=label, room=room):
+                    now = prompt_text(prompt_for(label, room, private=True, channel="Leo")[2:])
+                    for words in told:
+                        self.assertIn(words, now)
+                    if label != "reply":
+                        openly = prompt_text(prompt_for(label, room, private=False, channel="Room"))
+                        self.assertIn("Public channel.", openly)
+                        self.assertNotIn(told[0], openly)
+
     def test_full_and_small_prompts_have_clean_text(self):
         # The historic regressions were replacement characters and decoded UTF-8 bytes.
         broken = re.compile(r"[\uFFFD\uD800-\uDFFF\x80-\x9F]|(?:Ã.|Â.|â[€‚]|ï¿½)")
@@ -180,6 +194,63 @@ class TurnFacts(unittest.TestCase):
                     if label not in ("togetherReply", "togetherReview", "memo", "condense", "chapter", "review"):
                         self.assertTrue(fragments)
                     self.assertLessEqual(fragments, known)
+
+
+class LongOrder(unittest.TestCase):
+    def test_order_survives_memory_pressure_without_entering_the_shared_prefix(self):
+        words = ('Turn left. ' + 'Inspect the wall. '*47 + 'Say LavenderOrchid. ' +
+                 'Watch the bench. '*57)[:1777] + ' Do not eat the orange.'
+        self.assertEqual(len(words), 1800)
+        for room, limit in ((2048, 7000), (48000, 10500)):
+            for kind in ('hear', 'act'):
+                with self.subTest(kind=kind, room=room):
+                    facts = dict(source='host', must=True, channel='Leo', private=True,
+                                 persona='Likes quiet places. '*20,
+                                 story=['Earlier observation %d. '%i + 'Read the notes. '*10 for i in range(24)],
+                                 pages={k: ['Stored fact. '*20] for k in ('people', 'places', 'skills')},
+                                 history=['A previous question. '*16]*10,
+                                 done=['Consider this other observation. '*30]*8, guidance='A short reminder. '*28)
+                    if kind == 'hear':
+                        facts['text'] = words
+                    else:
+                        facts.update(task=words[:300], instruction=words, image=JPG)
+                    messages = prompt_for(kind, room, **facts)
+                    self.assertLess(len(prompt_text(messages)), limit)
+                    self.assertIn('Private channel.', prompt_text(messages[-1:]))
+                    self.assertTrue(words in prompt_text(messages[-1:]), 'current order was abbreviated')
+                    self.assertNotIn('LavenderOrchid', prompt_text(messages[:-1]))
+                    self.assertNotIn('LavenderOrchid', prompt_text(prompt_for('hear', room)))
+
+
+    def test_private_order_with_saved_source_and_recent_measurement(self):
+        words = ('Turn left. ' + 'Inspect the wall. '*47 + 'Say LavenderOrchid. ' +
+                 'Watch the bench. '*57)[:1777] + ' Do not eat the orange.'
+        for room, limit in ((2048, 7000), (48000, 10500)):
+            for kind in ('code', 'linux'):
+                with self.subTest(room=room, kind=kind):
+                    facts = dict(source='host', must=True, private=True, channel='Leo',
+                                 instruction=words, task=words[:300], persona='Likes quiet places. '*20,
+                                 story=['Earlier observation %d. '%i + 'Read the notes. '*10 for i in range(24)],
+                                 pages={k: ['Stored fact. '*20] for k in ('people', 'places', 'skills')},
+                                 history=['A previous question. '*16]*10,
+                                 done=['Consider this other observation. '*30]*8, guidance='A short reminder. '*28)
+                    if kind == 'code':
+                        facts.update(app='code', linux={'input': 'egg'}, computer={'seated': True},
+                                     file='canary.py', typed=['a'*90]*3,
+                                     program='first_line = 1\n' + 'print(1)\n'*650 + 'last_line = 2',
+                                     monitor='Current measurement ' + 'x'*570)
+                    messages = prompt_for(kind, room, **facts)
+                    body = prompt_text(messages[-1:])
+                    self.assertLess(len(prompt_text(messages)), limit)
+                    self.assertTrue(words in body and 'Private channel.' in body and 'do not say it aloud' in body)
+                    self.assertNotIn('LavenderOrchid', prompt_text(messages[:-1]))
+                    if kind == 'linux':
+                        self.assertLess(len(prompt_text(messages[:1])) + len(body), 6000)
+                    else:
+                        self.assertTrue('Current output: Current measurement' in body)
+                        self.assertRegex(body, r'Current program canary\.py:\nfirst_line = 1\n(?:print\(1\)\n)*'
+                                               r'\[partial view\]\n(?:print\(1\)\n)*last_line = 2')
+                    self.assertNotIn('LavenderOrchid', prompt_text(prompt_for('hear', room)))
 
 
 if __name__ == "__main__":

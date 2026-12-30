@@ -77,7 +77,7 @@ export function elevations(s,q,view){
 function diagram(front,side,x0,x1,z0,z1){
   const sheet=document.createElement('canvas')
   sheet.width=640;sheet.height=288
-  const g=sheet.getContext('2d'),unit=Math.min(36,296/Math.max(x1-x0+1,z1-z0+1),224/front.length)
+  const g=sheet.getContext('2d',{willReadFrequently:true}),unit=Math.min(36,296/Math.max(x1-x0+1,z1-z0+1),224/front.length)
   g.fillStyle='#172633';g.fillRect(0,0,640,288)
   for(const [cells,name,left,last,step,start] of [[front,'South',x0,x1,1,0],[side,'East',z1,z0,-1,320]]){
     const w=Math.abs(last-left)+1,x=start+160-w*unit/2
@@ -120,11 +120,11 @@ export function siteKit(s,n,q,vision=false){
   return {...view,kit:[progress,info?'Library and my bag '+info:'',queueText(s),sides].filter(Boolean).join('\n'),ownBlocks:names}
 }
 import {siteEditor,inspectPlan} from './plans.js'
-export function prepareTurn(s,n,q,r,jobs){
+export function prepareTurn(s,n,q,r,jobs,quiet=false){
   if(r.program?.trim().startsWith('{')){
     try{
       const cmd=JSON.parse(r.program)
-      if(cmd.op==='editor')siteEditor(s,n,q,cmd.cmd,jobs)
+      if(cmd.op==='editor')siteEditor(s,n,q,cmd.cmd,jobs,quiet)
       else if(cmd.op==='take'){
         const tray=printerState(s).tray
         if(!tray)fail('Tray empty. '+queueText(s))

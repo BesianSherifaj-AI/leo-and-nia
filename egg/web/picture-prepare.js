@@ -396,11 +396,12 @@ export function createPreparation(gl,light,post,eyes=false){
   // A finish that was changed after its preparation, such as cloth that began to move, counts as new.
   // Its version says nothing: Three raises that of double-sided glass with every frame.
   const linkedAs=(o,m)=>ready.get(m)?.has(variant(o,m))&&linked.get(m)===m.customProgramCacheKey()
-  function missing(scene,camera){
+  // A sampled view only waits for `programs`. A new shape with finished programs is uploaded while drawing.
+  function missing(scene,camera,programs=false){
     const out=[]
     scene.traverseVisible(o=>{
       if(!o.material||!o.geometry||camera&&!o.layers.test(camera.layers))return
-      if(!prepared.has(o)){out.push(o);return}
+      if(!programs&&!prepared.has(o)){out.push(o);return}
       const pose=o.isSkinnedMesh&&shapes.get(o)
       for(const m of Array.isArray(o.material)?o.material:[o.material]){
         if(!m)continue
@@ -411,6 +412,7 @@ export function createPreparation(gl,light,post,eyes=false){
     })
     return out
   }
+  function linking(scene,camera){return !started||!primed||missing(scene,camera,true).length>0}
   // Eyes that open for the first time have a whole valley of programs to link. Drawing
   // at once would stop the simulation for as long as that takes. Returns nothing when
   // the view is complete, otherwise a promise. The world keeps running meanwhile.
@@ -465,7 +467,7 @@ export function createPreparation(gl,light,post,eyes=false){
     for(const p of programs)if(p.isReady())done++
     return {done,total:programs.length}
   }
-  return {initial,prepare,focus,cover,progress,upload:uploadFrames.run,idle:()=>idle?.start(),
+  return {initial,prepare,focus,linking,cover,progress,upload:uploadFrames.run,idle:()=>idle?.start(),
     complete(on){complete=on},
     begin,end,
     get settledNow(){return primed&&!jobs.size&&!scheduled},

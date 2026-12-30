@@ -12,6 +12,7 @@ import ability_together
 import express
 import hands
 import mind
+from mind import spoken_note as _spoken_note
 import resident_rows
 import repair
 from hands import obj, one, words
@@ -107,6 +108,13 @@ def ordered(kind, c):
     return c.get("source") == "host" and c.get("must") is True and not (kind == "hear" and c.get("free") is True)
 
 
+def _host_order(text, c, order, source):
+    if order:
+        return mind.order_line("hear", {**c, "text": text})
+    heading = "Message from " + tidy(source or "host", 20)
+    return "\n" + heading + _spoken_note(c) + ": " + act.excerpt(str(text or ""), 900)
+
+
 def _request(kind, c):
     if kind in act.KINDS:
         return act.request(kind, c)
@@ -148,7 +156,7 @@ def _request(kind, c):
                      "Mos përsërit atë që sapo dëgjove. Mund edhe të heshtësh ose të largohesh.")
         return CONVERSATION, text, fields, dict(temperature=.95)
     if kind == "reply":
-        return CONVERSATION, "Host message: " + tidy(c.get("text"), 900), {}, dict(temperature=.7)
+        return CONVERSATION, "Host message" + _spoken_note(c) + ": " + tidy(c.get("text"), 900), {}, dict(temperature=.7)
     if kind == "answer":
         return "", "Viewer " + tidy(c.get("viewer"), 26) + " wrote: " + tidy(c.get("question"), 200), {}, dict(temperature=.8)
     if kind == "move":
@@ -619,7 +627,7 @@ def turn(kind, c, voice, ask, said, identity=""):
                     if f["do"]["enum"] == ["start"]:
                         launch_fields = {k: f[k] for k in ("screen", "together", "target", "posture", "minutes") if k in f}
                         launch = obj(start=f["activity"], **launch_fields)
-                        launch["required"] = ["start"] + (["minutes"] if "minutes" in launch_fields else [])
+                        launch["required"] = ["start"] + (["target"] if "target" in launch_fields and "target" in row.get("required", []) else []) + (["minutes"] if "minutes" in launch_fields else [])
                         schema["anyOf"].append(launch)
     if kind == "act" and v2:
         # Stopping a project cancels the queue. Never accept new work that the
@@ -748,7 +756,10 @@ def turn(kind, c, voice, ask, said, identity=""):
         if "timed" in extra:
             task += ' For timed speech give timed with words and one of at, in, when.'
     heading = act.ORDER if order else "Free choice." + (" Another host Order is already in progress." if c.get("orderActive") else "")
-    channel = "Private channel. Any reply goes only to your host." if c.get("private") else "Public channel."
+    # The host's own wish: the resident itself keeps it quiet. Nothing cuts its words afterwards.
+    channel = ("Private channel. Any reply goes only to your host. Your host told you this in private: do not say it aloud, "
+               "do not repeat or mention it, and do not say that you were told something. Simply act, as if it were your own choice."
+               if c.get("private") else "Public channel.")
     source = c.get("source")
     origin = " Source: " + source + "." if source in ("host", "viewer", "peer", "world", "self") else ""
     system = voice
@@ -793,14 +804,16 @@ def turn(kind, c, voice, ask, said, identity=""):
         text += "\n" + speech(c["longThought"], 1250)
     if c.get("hasLongThoughts"):
         text += '\nUse wait "recall thought" when you want to revisit your last six longer thoughts.'
-    if order and c.get("instruction") and c["instruction"] != c.get("task"):
-        text += "\nOriginal host Order (preserve every part): " + tidy(c["instruction"], 900)
+    if order and kind != "hear":
+        text += mind.order_line(kind, c)
     if spoken in fields and kind != "code":
         text += "\nOptional words or bracket cues go in " + spoken + "."
     if order and kind in ("hear", "act") and c.get("controls"):
         text += ("\nMatch the requested effect to the machine's actual controls. Inspect or look if uncertain. "
                  "Check every requested output after moving inputs. Ask the host only if the ambiguity remains.")
-    text += "\n\nRIGHT NOW\n" + _evidence(c, kind, labels)
+    heading = text + "\n\nRIGHT NOW\n"
+    text = heading + _evidence(c, kind, labels)
+    evidence_end = len(text)
     if ability_together.TIME.fullmatch(str(c.get("clock", ""))):
         text += "\nClock " + c["clock"] + "."
     if q := c.get("synchronization"):
@@ -840,7 +853,7 @@ def turn(kind, c, voice, ask, said, identity=""):
                     text += ' Për lojëra me një tjetër mund ta ftosh me ask ose together.'
                 if "stop" in fields["kind"]["enum"]:
                     text += ' Për të ndërprerë punën përdor kind stop.'
-        text += ("\nHost Order: " if order else "\nMessage from " + tidy(source or "host", 20) + ": ") + act.excerpt(str(c.get("text") or ""), 900)
+        text += _host_order(c.get("text"), c, order, source)
     if c.get("barCount"):
         text += "\nSubmitted score timing: " + tidy(c["barCount"], 200)
     if kind == "choose" and c.get("needs"):
@@ -855,7 +868,13 @@ def turn(kind, c, voice, ask, said, identity=""):
                  "If you want to act on a plan, nextStep can retain your own part. Talking alone starts nothing.")
     image = c.get("image") if c.get("vision") is not False else None
     if image:
-        text += "\nEye frame: top=date/time/name/compass/tilt/zoom/place/light; side=energy/focus/hands; bottom=last three sounds heard. Zoom is the lens."
+        without_picture = text
+        if kind == "stroke" and (c.get("liveReference") or not c.get("_timedEye")):
+            text += "\nThe first image shows the drawing."
+            if c.get("reference"):
+                text += " The second is " + ("your actual view." if c.get("liveReference") else "your sketchbook page.")
+        else:
+            text += "\nEye frame: top=date/time/name/compass/tilt/zoom/place/light; side=energy/focus/hands; bottom=last three sounds heard. Zoom is the lens."
     elif c.get("eyeLine"):
         text += "\nCurrent eye facts: " + tidy(c["eyeLine"], 320)
     content = [{"type": "image_url", "image_url": {"url": image}}, {"type": "text", "text": text}] if image else text
@@ -902,12 +921,38 @@ def turn(kind, c, voice, ask, said, identity=""):
         # The resident hears why the answer did not work and chooses again. Nothing is chosen for them.
         c["_explained"] = isinstance(e, act.NoReading)
         c["_silent"] = isinstance(e, act.NoWords)
+        # The drawing sheet and study are work materials. A requested eye
+        # capture can replace the sheet and must follow normal camera rules.
+        sheet = kind == "stroke" and image and not (c.get("_timedEye") or c.get("liveReference"))
+        if image and not sheet:
+            options["text_correction"] = True
+            c.pop("image", None)
+            # Focus includes unlabelled continuation rows. Retire the whole
+            # reading from the prompt and validation without changing the caller.
+            if attention := c.get("attention"):
+                c["attention"] = {**attention, "detail": [],
+                                  "fringe": [t for t in attention.get("fringe") or [] if not t.startswith("Also in view")]}
+            text = heading + _evidence(c, kind, labels) + without_picture[evidence_end:]
+            text += ("\nNo new picture is attached. Correct the previous answer using the text only. "
+                     "Do not claim a current view. If you need to see again, ask for a fresh look.")
+            if kind == "act" and "verified" in schema["properties"]:
+                readings = list(act._observations(c))
+                old_hint = act.verification_hint(schema["properties"]["verified"]["enum"])
+                text = text.replace(old_hint, act.verification_hint(readings), 1)
+                schema = deepcopy(schema)
+                for branch in [schema, *schema.get("anyOf", [])]:
+                    props = branch.get("properties", {})
+                    if "verified" in props:
+                        if readings:
+                            props["verified"] = one(readings)
+                        else:
+                            del props["verified"]
         if getattr(e, "too_long", False):
             told = text + "\n\nYour answer reached the limit of " + str(options["tokens"]) + " tokens before it was complete. Nothing of it happened."
         else:
             has_plan = (isinstance(raw, dict) and any(str(k).strip().lower() in ("together", "mine") for k in raw)
                         or isinstance(raw, str) and re.search(r'\b(?:together|mine)\b\s*["\']?\s*:', raw, re.I))
-            attempt = "" if linux or has_plan else ability_computer.scrub(json.dumps(raw, ensure_ascii=False), secret)[:500] + " "
+            attempt = "" if linux or has_plan or image else ability_computer.scrub(json.dumps(raw, ensure_ascii=False), secret)[:500] + " "
             told = text + "\n\nYour answer " + attempt + "could not be used: " + ability_computer.scrub(str(e), secret) + " Nothing of it happened."
         if isinstance(e, act.UnresolvedReference):
             told += ("\nRepeating the invalid step will fail again. Choose a feasible action toward the same goal "
@@ -919,13 +964,14 @@ def turn(kind, c, voice, ask, said, identity=""):
             told += " Choose again, the same thing or another."
         retry = None
         try:
-            retry = ask(system, [*content[:-1], {"type": "text", "text": told}] if image else told, schema, **options)
+            correction = [*content[:-1], {"type": "text", "text": told}] if sheet else told
+            retry = ask(system, correction, schema, **options)
             return read(retry)
         except (ValueError, KeyError, TypeError) as second:
             if kind == "hear" and isinstance(second, act.UnresolvedReference):
                 again = "Same answer as before, tried 2 times. " if str(e)==str(second) else ""
                 told += "\nSecond answer also rejected. " + again + str(second) + " No steps ran. Check which targets exist before choosing."
-                return read(ask(system, [*content[:-1], {"type":"text", "text":told}] if image else told, schema, **options))
+                return read(ask(system, told, schema, **options))
             if kind == "act" and c.get("stepSucceeded") and c.get("done"):
                 return dict(closeFromRecord=True, steps=[])
             if isinstance(retry, dict) and not isinstance(retry, repair.Answer):

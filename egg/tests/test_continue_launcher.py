@@ -8,7 +8,7 @@ import tempfile
 import threading
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -101,8 +101,6 @@ class ContinueLauncherTest(unittest.TestCase):
         os.utime(other / "egg.json", (1700000010, 1700000010))
         self.assertEqual(self.launch(), [other])
 
-    # Another port can open a second writer for the same world.
-    @unittest.expectedFailure
     def test_explicit_world_already_running_on_another_port(self):
         started = self.launch("--data", str(self.world), "--port", "18961", active=18960, after_handoff=18960)
         self.assertNotIn(self.world, started,
@@ -115,8 +113,6 @@ class ContinueLauncherTest(unittest.TestCase):
             self.assertIsNotNone(worlds.good_copy(self.settings, self.world),
                                  "A second click during shutdown restarts the world without a safe copy")
 
-    # An explicit launch moves the broken save away.
-    @unittest.expectedFailure
     def test_explicit_broken_save_is_left_in_place(self):
         self.save.write_bytes(b'{"version":1,')
         self.launch("--data", str(self.world), load=True)
@@ -157,8 +153,6 @@ class ContinueLauncherTest(unittest.TestCase):
         self.assertNotIn(started[0], (self.world, renamed, safe))
         self.assertEqual((started[0] / "egg.json").read_bytes(), (safe / "egg.json").read_bytes())
 
-    # A failed settings write is never retried on later saves.
-    @unittest.expectedFailure
     def test_remember_retries_after_a_transient_write_error(self):
         other = self.world.with_name("New selection")
         other.mkdir()
@@ -177,6 +171,58 @@ class ContinueLauncherTest(unittest.TestCase):
         server.Room.save(room, {"state": state, "revision": 1})
         self.assertEqual(worlds.last_world(self.settings), other,
                          "After one temporary settings error, even later successful saves leave the icon on the old world")
+
+    def test_active_writer_is_protected_even_without_a_session_response(self):
+        # Both starts are still before bind. No session file can warn the second.
+        second = []
+        def launch(port, room):
+            args = ["server.py", "--no-window", "--data", str(self.world), "--port", str(port)]
+            with patch.object(sys, "argv", args), patch.object(server, "Room", side_effect=room), \
+                 patch.object(server, "running", return_value=None), patch("builtins.print"):
+                return server.main()
+
+        def another_writer(*args, **kwargs):
+            second.append(True)
+            raise OSError()
+
+        def during_first_start(*args, **kwargs):
+            launch(18961, another_writer)
+            raise OSError()
+
+        launch(18960, during_first_start)
+        self.assertFalse(second)
+        with self.assertRaises(StopBeforeBind):
+            launch(18960, StopBeforeBind)
+
+    def test_interrupt_keeps_room_open_until_quit_is_confirmed(self):
+        room = Mock(save_file=self.save, studio_url="studio", live_url="stream")
+        room.done.wait.side_effect = [KeyboardInterrupt(), False, True]
+        args = ["server.py", "--no-window", "--data", str(self.world)]
+        with patch.object(sys, "argv", args), patch.object(server, "Room", return_value=room), \
+                patch.object(server, "running", return_value=None), patch("builtins.print") as notices, \
+                patch.object(server.threading, "Thread"):
+            self.assertEqual(server.main(), 0)
+        room.runtime.push.assert_called_once_with("quit")
+        self.assertEqual(room.done.wait.call_count, 3)
+        self.assertIn("still open", " ".join(str(c.args) for c in notices.call_args_list))
+
+    def test_only_the_unacknowledged_save_can_recover_its_own_revision(self):
+        room = SimpleNamespace(lock=threading.Lock(), data=self.world, save_file=self.save,
+                               revision=0, vault=archive.Vault(self.world / "vault"),
+                               backup_at=float("inf"), remember=lambda: None)
+        state = json.loads(self.save.read_text())
+        first = dict(state=state, revision=0, writeId="first")
+        server.Room.save(room, first)
+        with self.assertRaises(server.SaveConflict):
+            server.Room.save(room, dict(first, writeId="other"))
+        latest = dict(state, session="changed")
+        retry = server.Room.save(room, dict(first, state=latest))
+        self.assertEqual(retry, {"revision": 1, "duplicate": True, "writeId": "first"})
+        self.assertEqual(json.loads(self.save.read_text()), state)
+        server.Room.save(room, dict(state=latest, revision=1, writeId="second"))
+        self.assertEqual(json.loads(self.save.read_text()), latest)
+        with self.assertRaises(server.SaveConflict):
+            server.Room.save(room, first)
 
 
 if __name__ == "__main__":

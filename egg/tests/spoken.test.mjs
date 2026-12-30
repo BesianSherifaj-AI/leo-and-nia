@@ -1,0 +1,270 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createWorld,tick} from '../web/engine.js'
+import {createLife} from '../web/life.js'
+import {god} from '../web/god.js'
+import {quick} from '../web/orders.js'
+import {addressed,called,stopping,spokenTarget,withoutAddress,stopPrefix,stopTargets,conditionalStop} from '../web/spoken.js'
+
+function rig(on=true){
+  const s=createWorld();for(const m of Object.values(s.minds))m.initiative=false
+  const seen=[]
+  const life=createLife(s,{brain:async(kind,c)=>{
+    // A short spoken sentence is asked in the short turn first. This mind passes each one on to its full turn.
+    if(kind==='quick'){seen.push(['hear',{...c,text:c.quick.heard.map(q=>q.text).join(' ')}]);return {way:'think'}}
+    seen.push([kind,c]);return {kind:'talk',reply:'',steps:[],finished:true,remember:'',when:'now',task:'',say:'',gesture:'none'}},ready:()=>on,demo:()=>!on,engaged:()=>false,changed(){},speak(){}})
+  const host=god(s,life)
+  const run=async(seconds)=>{for(let i=0;i<seconds*20;i++){tick(s,.05);life.step();await null;await null}}
+  return {s,life,host,seen,run}
+}
+
+test('spoken words never run quick orders without a mind',async()=>{
+  const phrases=['wave','nod','bow','shake your head','thumbs up','raise your hands','raise your right hand','raise your left hand','crouch','wave to me','wave at me','wave hello','nod your head','take a bow','give me a thumbs up','hands up','put your hands up','raise your arms','lift your right hand','lift your left hand','crouch down','duck','jump','turn around','turn left','turn right','sit down','stand up','get up']
+  for(const sentence of phrases){
+    const {s,host,seen,run}=rig(false);assert.ok(quick(s,'Leo',sentence),sentence)
+    const before=[s.people.Leo.x,s.people.Leo.z];const result=host.chat('Room',sentence,'Leo',false,false,{spoken:true,ref:1})
+    await run(2)
+    assert.equal(result.did,'offline',sentence);assert.deepEqual([s.people.Leo.x,s.people.Leo.z],before,sentence)
+    assert.equal(s.chat.length,0,sentence);assert.equal(seen.filter(x=>x[0]==='hear').length,0,sentence)
+  }
+})
+
+test('spoken targeting gives names priority over groups and private recipients',()=>{
+  for(const sentence of ['Put both hands up','Nia, put both hands up','Leo, put both your hands down','All right, Nia, move forward','Nia, come here, guys are waiting']){
+    const {host,seen}=rig();let to=sentence.startsWith('Nia,')?'Nia':undefined
+    host.chat('Room',sentence,to,true,false,{spoken:true,ref:4});assert.equal(seen.filter(x=>x[0]==='hear').length, sentence.startsWith('Nia,')||sentence.startsWith('Leo,')||sentence.startsWith('All right')||sentence==='Put both hands up'?1:2,sentence)
+    if(sentence.startsWith('Nia,')||sentence.startsWith('All right'))assert.equal(seen.find(x=>x[0]==='hear')[1].name,'Nia')
+  }
+  assert.equal(spokenTarget('Leo, sit down',{names:['Leo','Nia'],to:'Nia',secret:true}).refused,'private')
+})
+
+test('spoken stops work in ask and order modes, with or without a mind',()=>{
+  for(const awake of [true,false])for(const manner of ['ask','order'])for(const sentence of ['No, stop!','Oh stop.','Stop','Nia, stop','Mos lëviz','Stop it.']){
+    const {s,host}=rig(awake);s.settings.manner=manner
+    const result=host.chat('Room',sentence,undefined,awake,false,{spoken:true,ref:1,unsure:true})
+    assert.equal(result.did,'stopped',sentence);assert.ok(s.chat.length,sentence)
+  }
+  for(const sentence of ['Wait for me at the table','Pause the music please','Hold on to the ball'])assert.equal(stopping(sentence,['Leo','Nia']),null,sentence)
+})
+
+test('spoken private messages refuse mismatched names and preserve draft state',()=>{
+  const {s,host,seen}=rig();s.drafts.Nia='typed draft'
+  const bad=host.chat('Nia','Leo, sit down','Nia',true,false,{spoken:true,ref:2});assert.equal(bad.did,'refused');assert.equal(seen.length,0);assert.equal(s.chat.length,0)
+  const stop=host.chat('Nia','Leo, stop','Nia',false,false,{spoken:true,ref:3});assert.equal(stop.did,'stopped')
+  const sent=host.chat('Nia','Sit down','Nia',true,false,{spoken:true,ref:4});assert.equal(sent.did,'sent');assert.equal(seen.find(x=>x[0]==='hear')[1].private,true);assert.equal(s.chat.at(-1).channel,'Nia');assert.equal(s.drafts.Nia,'typed draft')
+})
+
+test('the full turn of spoken words matches the typed one and keeps the full stopping sentence',async()=>{
+  const typed=rig(),spoken=rig()
+  typed.host.chat('Room','Nia, wave',undefined,true)
+  spoken.host.chat('Room','Nia, wave',undefined,true,false,{spoken:true,ref:8})
+  await typed.run(.4);await spoken.run(.4)
+  const full=r=>r.seen.find(x=>x[0]==='hear'&&!x[1].quick)[1],a=full(typed),b=full(spoken)
+  assert.deepEqual(Object.keys(b).sort(),Object.keys(a).sort())
+  for(const key of ['name','must','free','private','source','agency','to','persona','held','people','places'])assert.deepEqual(b[key],a[key],key)
+  const unclear=rig();unclear.host.chat('Room','Nia, wave',undefined,true,false,{spoken:true,ref:9,unsure:true});await unclear.run(.4)
+  const unclearContext=full(unclear)
+  assert.equal(unclearContext.text,'Nia, wave');assert.match(unclearContext.to,/\(spoken, not heard clearly\)$/)
+  const s=createWorld();for(const m of Object.values(s.minds))m.initiative=false
+  const life=createLife(s,{brain:async()=>({kind:'order',task:'',steps:[],finished:true,remember:'',when:'now',reply:'',say:'',gesture:'none'}),ready:()=>true,demo:()=>false,engaged:()=>false,changed(){},speak(){}})
+  const host=god(s,life);host.chat('Room','Nia, wave',undefined,true,false,{spoken:true,unsure:true});for(let i=0;i<4;i++){tick(s,.05);life.step();await null;await null}
+  assert.equal((s.minds.Nia.tasks||[]).some(t=>t.text?.includes('not heard clearly')),false)
+  assert.equal(s.minds.Nia.doing?.idea?.includes('not heard clearly')||false,false)
+  const stopped=rig();stopped.host.chat('Room','Stop, sit down',undefined,true,false,{spoken:true,ref:10})
+  await stopped.run(.4)
+  assert.equal(stopped.seen.find(x=>x[0]==='hear')[1].text,'Stop, sit down')
+})
+
+test('addressed and stopping examples',()=>{
+  const names=['Leo','Nia']
+  for(const [text,want] of [['Nia, both hands up',['Nia']],['Leo and Nia, dance',['Leo','Nia']],['Leo, Nia, dance',['Leo','Nia']],['Leo dhe Nia, ejani',['Leo','Nia']],['Leo, sit down. Nia, jump.',['Leo','Nia']],['all right, Nia, move',['Nia']],['everyone move',['Leo','Nia']],['both turn left',['Leo','Nia']],['both hands up',[]],['Both of your hands up',[]],['Both of them',[]],['All your fingers open',[]],['All the way up',[]],['All of your fingers',[]],['All fingers open',[]],['All feet on the floor',[]],['All right',[]],['All done',[]],['All good',[]],['All in',[]],['All set',[]],['come here, Nia',['Nia']],['What do you think about Nia?',[]],['Look at Leo',[]],['north Leo',['Leo']]])assert.deepEqual(addressed(text,names).names,want,text)
+  assert.equal(addressed('Nia, sit down and everybody wave',names).all,false)
+  assert.equal(addressed('Nia and everybody, wave',names).all,true)
+  for(const text of ['No, stop!','Oh stop.','Stop','Can you stop?','Stop it.','No. Stop it.','Oh, Nia, stop!','Stop please, Nia'])assert.equal(stopping(text,names)?.only,true,text)
+  for(const text of ['Stop, sit down','Stop and come here','Stop. Nia, sit down.'])assert.equal(stopping(text,names)?.only,false,text)
+  for(const text of ['Walk to the wall, then stop.','Go to the bus stop','Bring the ball, stop at the door','Tell Nia to wait','Is that enough?'])assert.equal(stopping(text,names),null,text)
+  assert.equal(stopping('Later. Stop.',names),null)
+  assert.equal(stopping('Later. Stop.',names,{misheard:true})?.only,true)
+  assert.equal(stopping('stop dancing',names)?.only,true)
+  for(const text of ["Don't stop",'Do not stop','I will not stop','Nia said stop','Wait for me at the table','Pause the music please','Hold on to the ball','Enough of that song'])assert.equal(stopping(text,names),null,text)
+})
+
+test('spoken stops cancel only the addressed running actions',async()=>{
+  const s=createWorld();for(const m of Object.values(s.minds))m.initiative=false
+  const life=createLife(s,{brain:async(kind,c)=>kind==='hear'?{
+    kind:'order',task:c.text,reply:'',finished:true,remember:'',when:'now',say:'',gesture:'none',
+    steps:c.name==='Leo'?[{do:'follow',who:'You',seconds:0}]:[{do:'circle',around:'lamp',times:9}]
+  }:{kind:'talk',reply:'',steps:[],finished:true,remember:'',when:'now',task:'',say:'',gesture:'none'},ready:()=>true,demo:()=>false,engaged:()=>false,changed(){},speak(){}})
+  const host=god(s,life),run=async(seconds)=>{for(let i=0;i<seconds*20;i++){tick(s,.05);life.step();await null;await null}}
+  host.chat('Room','Leo, follow me',undefined,true)
+  host.chat('Room','Nia, walk around the lamp 9 times',undefined,true)
+  await run(4)
+  assert.ok(s.people.Leo.action)
+  assert.ok(s.people.Nia.action)
+  host.chat('Room','Nia, stop',undefined,true,false,{spoken:true,ref:31})
+  assert.equal(s.people.Nia.action,null)
+  assert.ok(s.people.Leo.action)
+  for(const sentence of ['Wait for me at the table','Pause the music please']){
+    const before=[s.people.Leo.action,s.people.Nia.action]
+    host.chat('Room',sentence,undefined,true,false,{spoken:true,ref:32})
+    assert.deepEqual([s.people.Leo.action,s.people.Nia.action],before,sentence)
+  }
+  host.chat('Room','Stop, sit down',undefined,true,false,{spoken:true,ref:33})
+  assert.equal(s.people.Leo.action,null)
+  assert.equal(s.people.Nia.action,null)
+})
+
+test('offline spoken stops do not leave actions or doing state',()=>{
+  for(const manual of [false,true]){
+    const {s,host}=rig(false)
+    const result=host.chat('Room','Stop',undefined,false,manual,{spoken:true,ref:44})
+    assert.equal(result.did,'stopped')
+    for(const n of Object.keys(s.minds)){
+      assert.ok(!s.people[n].action)
+      assert.ok(!s.minds[n].doing)
+    }
+  }
+})
+
+test('an unclear name goes to the only resident it can be, and never past a private box',()=>{
+  const names=['Leo','Nia']
+  for(const text of ['Leda, sit down.','Leia, put your hands up.'])assert.deepEqual(called(text,names,true).names,['Leo'],text)
+  for(const text of ['Later. Sit down.','Later.','Left, a little more.'])assert.deepEqual(called(text,names,true).names,[],text)
+  assert.deepEqual(called('Left, a little more.',names,true,'Nia').names,[])
+  assert.deepEqual(called('Leda, sit down.',names,false).names,[]);assert.deepEqual(called('Look, a ball.',names,true).names,[])
+  assert.deepEqual(called('Later, sit down.',['Leo','Lina'],true).names,[]);assert.deepEqual(called('Later.',names,true).names,[])
+  const {s,host,seen}=rig()
+  assert.equal(host.chat('Nia','Leda, sit down.','Nia',true,false,{spoken:true,ref:1,unsure:true}).did,'refused');assert.equal(s.chat.length,0)
+  assert.deepEqual(host.chat('Room','Leda, sit down.',undefined,true,false,{spoken:true,ref:2,unsure:true}).who,['Leo'])
+  assert.match(seen.find(x=>x[0]==='hear')[1].text,/^Leda, sit down\./)
+  assert.deepEqual(host.chat('Room','Later. Stop.',undefined,true,false,{spoken:true,ref:3,unsure:true}).who,['Leo','Nia'])
+})
+
+function counted(on=true){
+  const r=rig(on),stops=[],stop=r.life.stop
+  r.life.stop=(n,seconds)=>{stops.push([n,seconds]);return stop(n,seconds)}
+  return {...r,stops,asks:()=>r.seen.filter(x=>x[0]==='hear')}
+}
+const order=(r,text,to,{channel='Room',awake=true,unsure=false}={})=>r.host.chat(channel,text,to,awake,false,{spoken:true,ref:1,unsure})
+const pure=['Stop, stop!','Stop! Stop!','Stop. Stop.','Stop, stop, stop.','Stop, please.','Stop, Leo!','Stop! Nia!','Stop, Leo and Nia.','Stop, now!','Stop, both of you!','Stop, everyone.','Wait, wait!','Wait, Leo.','Ndal, ndal!','Hold on, hold on.','Freeze, Nia!','Leo! Stop! Stop!','Stop, Leo, stop!','Stop right there.','I said stop!','No, no, no, stop!','Hey, stop that!',"Stop, don't move!",'Stop, don’t move!','Guys, stop!','All right, stop!','Stop, stop dancing!','...Stop.','- Stop.','"Stop."','“Stop!”','… Leo, stop.']
+
+test('the usual forms of a Stop halt for good and are no order, spoken and typed',()=>{
+  for(const text of pure){
+    const said=counted();assert.equal(order(said,text).did,'stopped',text)
+    const typed=counted();typed.host.chat('Room',text,undefined,true)
+    for(const r of [said,typed]){assert.ok(r.stops.length&&r.stops.every(x=>x[1]===45),text+' '+JSON.stringify(r.stops));assert.equal(r.asks().length,0,text)}
+  }
+})
+
+test('a Stop with an order behind it halts and keeps the whole sentence for the mind',()=>{
+  for(const text of ['Stop, sit down','Stop, stop, sit down','Stop it, sit down','Stop Leo, sit down','Stop then sit down','Stop. Nia, sit down.','Stop, wait for me at the table','Stop, Nia, come here','Stop and come here']){
+    const r=counted(),a=order(r,text);assert.equal(a.did,'sent',text);assert.ok(r.stops.length&&r.stops.every(x=>x[1]===4),text);assert.deepEqual(a.stopped,a.who,text)
+    assert.ok(r.asks().length&&r.asks().every(x=>x[1].text===text),text)
+  }
+})
+
+test('a bare Stop means everybody it names, wherever the name stands',()=>{
+  for(const [text,to,want] of [['Stop, Leo, stop!','Nia',['Leo']],['Stop, Leo and Nia.','Nia',['Leo','Nia']],['Stop, everyone.','Nia',['Leo','Nia']],['Stop, Leo, now!','Nia',['Leo']],['Stop, stop!','Nia',['Nia']],['Stop, stop!',undefined,['Leo','Nia']]])
+    assert.deepEqual(order(counted(),text,to).who,want,text)
+  const r=counted(),a=order(r,'Stop, Leo!','Nia',{channel:'Nia'});assert.deepEqual([a.did,a.who,r.stops],['stopped',['Leo'],[['Leo',45]]])
+})
+
+test('typed orders keep their words behind the address',()=>{
+  for(const [text,want] of [['Two steps forward','Two steps forward'],['Leo, two steps forward','two steps forward'],['Nia!!!, walk','walk'],["Nia's turn","Nia's turn"],["you'd better","you'd better"]])assert.equal(withoutAddress(text,['Leo','Nia']),want)
+})
+
+test('both and all in front of a part of the body reach one, groups reach everybody',()=>{
+  for(const text of ['Both of your hands up','All your fingers open','All the way up','All of your fingers','Both feet on the floor','A bit more forward, all right?','Are you all right?','OK Leo, everybody is waiting'])assert.equal(order(counted(),text).who.length,1,text)
+  for(const text of ['Put your hands up, both of you','Come here, guys','Sit down, everyone','Both turn left','All sit down','You two, dance'])assert.equal(order(counted(),text).who.length,2,text)
+})
+
+test('an unclear first word never takes the order from the one he chose',()=>{
+  for(const text of ['Left, a little more.','Lift, both hands up.','Later, come to me.','Leda, sit down.'])assert.deepEqual(order(counted(),text,'Nia',{unsure:true}).who,['Nia'],text)
+  for(const text of ['Left, a little more.','Lower, please, a bit.','No, a bit higher.'])assert.equal(order(counted(),text,'Nia',{channel:'Nia',unsure:true}).did,'sent',text)
+  for(const text of ['Left, a little more.','No, sit down.','Near, please come.'])assert.deepEqual(called(text,['Leo','Nia'],true).names,[],text)
+  assert.equal(spokenTarget('Leda, sit down.',{names:['Leo','Nia'],to:'Nia',secret:true,unsure:true}).refused,'private')
+})
+
+test('without a mind, and when refused, the answer says who was halted',()=>{
+  const off=order(counted(false),'Stop, sit down',undefined,{awake:false});assert.deepEqual([off.did,off.stopped],['offline',['Leo','Nia']])
+  const r=counted(),no=order(r,'Leo, stop, sit down','Nia',{channel:'Nia'});assert.deepEqual([no.did,no.stopped,r.stops,r.s.chat.length],['refused',['Leo'],[['Leo',4]],0])
+})
+
+test('a spoken Stop keeps its own address when the next sentence names someone else',()=>{
+  for(const channel of ['Room','Nia']){
+    const r=counted()
+    const a=order(r,'Nia, stop! Leo, jump.','Nia',{channel})
+    assert.equal(a.did,'refused')
+    assert.deepEqual(a.stopped,['Nia'])
+    assert.deepEqual(r.stops,[['Nia',45]])
+    assert.equal(r.asks().length,0)
+    assert.equal(r.s.chat.length,0)
+  }
+  const r=counted()
+  order(r,'Nia, stop when you get there.','Nia')
+  assert.deepEqual(r.stops,[])
+})
+
+test('a trailing pair on a spoken Stop keeps the continuation with those two residents',()=>{
+  const r=counted()
+  r.host.add({name:'Mira'})
+  const a=order(r,'Stop, Leo and Nia!!! Jump.')
+  assert.deepEqual(a.stopped,['Leo','Nia'])
+  assert.deepEqual(r.stops,[['Leo',4],['Nia',4]])
+  assert.deepEqual(r.asks().map(([,c])=>c.name),['Leo','Nia'])
+})
+
+test('an unsure conflicting address never redirects a chosen public recipient or sends a guessed correction',()=>{
+  for(const text of ['Nia Forward','Nia, farewell.','Nia Farid','Nia and Leo, jump.','Everyone, sit down.']){
+    const r=counted(),a=order(r,text,'Leo',{unsure:true})
+    assert.equal(a.did,'refused',text)
+    assert.deepEqual([r.s.chat,r.asks(),r.stops],[[],[],[]],text)
+  }
+  const r=counted()
+  assert.deepEqual(order(r,'Nia, wave.','Leo').who,['Nia'])
+  for(const text of ['Move forward.','Leo, wave.','Look at Nia.']){
+    const m=counted(),a=order(m,text,'Leo',{unsure:true})
+    assert.deepEqual([a.did,a.who,a.unsure],['sent',['Leo'],true],text)
+    assert.equal(m.s.chat[0].text,text)
+  }
+})
+
+test('uncertain name conflicts keep direct Stop but never execute a following order',()=>{
+  for(const channel of ['Room','Leo']){
+    const r=counted(),a=order(r,'Nia, stop, sit down.','Leo',{channel,unsure:true})
+    assert.deepEqual([a.did,a.stopped,r.stops,r.asks(),r.s.chat],['refused',['Nia'],[['Nia',4]],[],[]])
+    const m=counted(),b=order(m,'Nia, stop!','Leo',{channel,unsure:true})
+    assert.deepEqual([b.did,b.who,m.stops],['stopped',['Nia'],[['Nia',45]]])
+  }
+})
+
+test('punctuation before a condition does not make a spoken Stop immediate',()=>{
+  for(const text of ['Nia, stop, when you reach the bench.','Leo, stop — if you hear me.','Wait, unless I come back.']){
+    const r=counted()
+    assert.equal(stopping(text,['Leo','Nia'],{misheard:true}),null,text)
+    order(r,text,'Nia',{unsure:true})
+    assert.deepEqual(r.stops,[],text)
+  }
+  assert.equal(stopping('Nia, stop! When can you go?', ['Nia'])?.only,false)
+})
+
+test('A later standalone Stop overrides a condition without taking names from it',()=>{
+  const names=['Leo','Nia']
+  for(const text of ['Leo, stop, when I clap. Stop!','Leo, stop, when I clap. Actually stop now.','Leo, stop, when I clap. Leo, stop now!',
+    'Leo, stop — if Nia claps. Actually, stop right now!','Leo, stop, when everyone claps; stop!']){
+    const r=counted(),stop=stopping(text,names)
+    assert.equal(stop?.only,true,text)
+    assert.equal(conditionalStop(text,names),false,text)
+    assert.equal(stopPrefix(text,names),'Leo, stop',text)
+    assert.deepEqual(stopTargets(text,names,stop).names,['Leo'],text)
+    assert.equal(order(r,text,'Leo',{unsure:true}).did,'stopped',text)
+    assert.deepEqual(r.stops,[['Leo',45]],text)
+    assert.equal(r.asks().length,0,text)
+  }
+  for(const tail of ['Say stop.','Actually do not stop.','Stop when I clap.','Stop?','“Stop!”','Stop, then walk.','Nia, stop!']){
+    const text='Leo, stop, when I clap. '+tail
+    assert.equal(conditionalStop(text,names),true,text)
+    assert.equal(stopping(text,names,{misheard:true}),null,text)
+    assert.equal(stopPrefix(text,names),'',text)
+  }
+})

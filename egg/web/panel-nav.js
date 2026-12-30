@@ -6,7 +6,7 @@ const groups=[
   ['studio','Studio',['recorder','build','things','boards']],
   ['computers','Computers',['computers','code']],
   ['stream','Stream',['stream']],
-  ['settings','Settings',['mind','settings']],
+  ['settings','Settings',['mind','settings','graphics']],
   ['more','All tools',['more']]
 ]
 

@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ability_computer as pc
 import life
 import manual
+import mind
 
 
 class DesktopAbility(unittest.TestCase):
@@ -189,6 +190,21 @@ class DesktopAbility(unittest.TestCase):
             answer = life.think('code', context)
             self.assertEqual(answer['do'], 'open app')
             self.assertEqual(answer['name'], 'terminal')
+
+    def test_rebudget_linux_receipt_preserves_redaction_and_counts_original_rows(self):
+        rows = ["first\x00 secret", *[f"output row {i}" for i in range(100)], "final secret"]
+        desk = dict(pc="leo", installed=False, password="secret",
+                    text="\n".join([*rows, "Linux is not installed. Run installer."]))
+        for small in (True, False):
+            lead = mind._unicode(pc.linux_facts(desk, small, owner=True)) + "\n" + pc.LINUX_MENU
+            limit = len(lead) - 170
+            result = pc.fit_linux_receipt(lead, desk, small, limit, mind._unicode)
+            self.assertLessEqual(len(result), limit)
+            self.assertTrue(result.endswith(pc.LINUX_MENU))
+            self.assertNotRegex(result, "secret|installer|\x00")
+            visible = result.split("first [private]\n")[1].split("\nfinal [private]")[0].splitlines()
+            self.assertIn(f"[{len(rows)-len(visible)-1} output line(s) left out]", visible)
+            self.assertEqual(sum("left out" in line for line in visible), 1)
 
     def test_linux_result_omits_whole_lines_and_reports_the_count(self):
         rows = ['Newest result', *[str(j) + ' abcd' * 30 for j in range(20)], 'Last line']

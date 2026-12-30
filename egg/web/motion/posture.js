@@ -109,6 +109,8 @@ export function spineAngle(p,i,out){
   return out
 }
 export function supportedHeight(p,{seat,floor,y},left,right){
+  // A fully seated body is carried by the seat, so its legs do not lower it.
+  if(p.seated&&seat>=1&&!p.recline)return y
   // Blend the two reach bounds through double support. A hard switch
   // between almost extended legs creates a visible snap in the shin.
   const amount=Math.max(p.motor?.approach?.bend||0,p.motor?.boarding||0),range=.024+.036*amount

@@ -1,0 +1,394 @@
+// Was the order carried out? This file only compares the host's own words with what really
+// happened, to report the truth. It never acts, and it never changes what somebody decides.
+import {whereIs,orbitKey} from './open.js'
+import {countedCircle} from './orders.js'
+
+// Why a turn brought no decision. 'eye' and 'wait' say nothing about the order: it is asked again.
+const waits=['Not connected','The model took too long','Too many minds','Model request stopped','The model stopped sending','The model program stopped','The model changed','Superseded decision','Autonomous decision paused','The worker cancelled']
+const unusable=['Incomplete model decision.','Invalid model decision.','Empty model decision.','Invalid decision','Unknown choice','That answer was unclear']
+export const patience={wait:Infinity,eye:Infinity,bad:2,void:5}
+export function retryKind(message=''){
+  const text=String(message)
+  if(text.includes('Eye picture expired before inference.'))return 'eye'
+  if(text.startsWith('No decision was applied'))return 'void'
+  if(text.endsWith('Nothing was carried out.')||waits.some(q=>text.startsWith(q)))return 'wait'
+  return unusable.some(q=>text.startsWith(q))?'bad':''
+}
+// For the host's list, in plain words.
+export const waitingWords=message=>{
+  const kind=retryKind(message)
+  return kind==='eye'?'waiting for a fresh look at the room':kind==='bad'?'the answer was unusable, asking again':kind==='void'?'the model gave no usable answer, asking again':
+    String(message).endsWith('Nothing was carried out.')?'something changed meanwhile, asking again':'waiting for the model'
+}
+
+// ---------- The words of the host ----------
+const escaped=t=>String(t).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),plain=t=>t.replace(/^(?:the|a|an|your|our) /,'').trim()
+const tail=/(?:[\s,]*\b(?:please|now|right now|for me|thanks|thank you|quickly|quick|fast|at once|immediately|right away|again|slowly|both of you|all of you|everyone|everybody|you two|guys))+$/i
+const residents=s=>Object.keys(s.minds||{})
+const surfaces={'garden board':'garden board','outdoor board':'garden board',whiteboard:'whiteboard','white board':'whiteboard','big board':'whiteboard',board:'whiteboard',
+  tablet:'tablet',easel:'easel',canvas:'easel',floor:'floor',ground:'floor',table:'table'}
+const seats=[[/\bbench$/,'bench'],[/\b(?:chair|desk|computer)$/,'computer'],[/\b(?:ground|floor|grass|rug)$/,'ground']]
+function part(s,n,q){
+  let m
+  if(/^(?:come|get)(?:(?: right| back| over| closer| close))* here(?: to (?:me|your host))?$|^(?:come|walk|go|run)(?: back| over)? to (?:me|your host)$|^come(?: closer| close| over)?(?: to me)?$/.test(q))return {kind:'come'}
+  if(/^(?:go to sleep|go sleep|go to bed|fall asleep|sleep|nap|(?:take|have) a (?:short |little )?nap|go take a nap)(?: for .+)?$/.test(q))return {kind:'sleep'}
+  if(/^(?:wake(?: up)?|get out of bed)$/.test(q))return {kind:'wake'}
+  if(/^(?:stand|get) up$|^stand$/.test(q))return {kind:'stand'}
+  if((m=/^(?:go|walk|run|come|move|head|step)(?: over| back| out| up)? (?:to|towards|into|near|next to) (.+)$/.exec(q))){
+    const place=plain(m[1]),spot=/^[\d(-]/.test(place)?null:whereIs(s,n,place)
+    return spot?{kind:'go',place}:null
+  }
+  if(/^(?:take|have) a seat$/.test(q))return {kind:'sit'}
+  if((m=/^sit(?: back)?(?: down)?(?: (?:on|in|at) (.+))?$/.exec(q))){
+    if(!m[1])return {kind:'sit'}
+    const on=seats.find(([word])=>word.test(m[1]))?.[1]
+    return on?{kind:'sit',on}:null
+  }
+  if((m=/^eat(?: (.+))?$/.exec(q)))return {kind:'eat',what:['apple','orange'].filter(f=>m[1]?.includes(f))}
+  if(/^(?:draw|sketch)\b/.test(q)){
+    const hits=[...q.matchAll(/\b(on|onto) (?:the |your |our )?(garden board|outdoor board|whiteboard|white board|big board|board|tablet|easel|canvas|floor|ground|table|wall)\b/g)]
+    const strong=new Set(['garden board','outdoor board','whiteboard','white board','big board','board','tablet','easel','canvas'])
+    const counted=hits.filter(h=>strong.has(h[2])&&!/\b(?:sitting|standing|lying|sleeping|walking|hanging|resting|dancing|jumping|playing|leaning|running)\s*$/.test(q.slice(0,h.index)))
+    if(counted.length)return {kind:'draw',on:surfaces[counted.at(-1)[2]]}
+    const weak=hits.filter(h=>['floor','ground','table'].includes(h[2]))
+    if(weak.length){const h=weak.at(-1),between=q.slice(q.search(/\s/)+1,h.index).trim();if(/^(?:something|anything|it|this|that|a picture|a drawing|a sketch)?(?:\s+\w+){0,2}$/.test(between))return {kind:'draw',on:surfaces[h[2]]}}
+    if(hits.length)return hits.some(h=>h[2]==='wall')?null:{kind:'draw',vague:true}
+    return {kind:'draw'}
+  }
+  if((m=/^follow (.+)$/.exec(q))){
+    const who=m[1]==='me'?'You':residents(s).find(k=>k.toLowerCase()===m[1])
+    return who?{kind:'follow',who}:null
+  }
+  if((m=/^(?:use|press|pull|flip|switch on|turn on) (.+)$/.exec(q))&&whereIs(s,n,plain(m[1])))return {kind:'use',what:plain(m[1])}
+  return null
+}
+// parts: what the game can check. rest: something in the order is beyond its knowledge.
+export function orderParts(s,n,words){
+  const raw=String(words||'').replace(/[’]/g,"'")
+  const circle=countedCircle(s,n,raw)
+  if(circle){
+    const orbit=orbitKey(whereIs(s,n,circle.around))
+    if(orbit)return {parts:[{kind:'circle',orbit,place:circle.around,times:circle.times,run:circle.run}],rest:false}
+  }
+  const names=residents(s).map(escaped).join('|')
+  // “Can you come here?” is an order in polite form. “Can you draw?” is a real question.
+  const polite=new RegExp('^(?:(?:hey|hi|hello|ok|okay|please|'+names+')\\b[\\s,:]*)*(?:can|could|will|would) you(?: please)?\\s+(\\S+\\s.+?)\\s*\\?+$','i')
+  if(/\b(?:not|don't|never|if|when|until|unless|while|without|before|after|instead)\b/i.test(raw))return {parts:[],rest:true}
+  const lead=new RegExp("^(?:(?:hey|hi|hello|ok|okay|please|now|just|can you|could you|would you|you must|you have to|you need to|you should|you will|i want you to|i need you to|i would like you to|i'd like you to|both of you|all of you|everybody|everyone|two|will you|you|and|then|"+names+")\\b[\\s,:]*)+",'i')
+  const parts=[];let rest=false
+  const said=raw.split(/(?<=[.!?\n])\s+/).map(q=>{
+    if(!q.includes('?'))return q
+    const order=polite.exec(q.trim())
+    if(!order)rest=true
+    return order?order[1]:''
+  }).join('. ')
+  let walking=false,linked=false
+  const pieces=said.split(/\s*([;,.!\n]+|\b(?:then|and)\b)\s*/i)
+  for(const [i,piece] of pieces.entries()){
+    if(i%2){if(/^(?:and|then)$/i.test(piece))linked=true;continue}
+    const clause=piece.trim().toLowerCase().replace(/\s+/g,' ')
+    if(!clause)continue
+    // In "walk to the bench, then Nia" the second stop borrows the verb.
+    // A name after a comma alone can still be a form of address.
+    const onward=walking&&linked
+    walking=linked=false
+    if(onward){
+      const place=clause.replace(tail,'').replace(/^(?:please |now )*(?:back )?(?:to )?/,'').trim()
+      const stop=place&&place!==n.toLowerCase()&&part(s,n,'go to '+place)
+      if(stop?.kind==='go'){parts.push(stop);walking=true;continue}
+    }
+    const q=clause.replace(lead,'').replace(tail,'').trim()
+    if(!q||residents(s).some(k=>k.toLowerCase()===q)||/^(?:please|now|thanks|thank you)$/.test(q))continue
+    // “go to Nia” names a goal, “come here Leo” only calls him.
+    const found=part(s,n,q)||part(s,n,q.replace(new RegExp('\\s+(?:'+names+')$','i'),''))
+    if(found){parts.push(found);walking=found.kind==='go'}else rest=true
+  }
+  return {parts,rest}
+}
+
+// ---------- What really happened ----------
+const flat=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z),known=v=>typeof v==='number'&&Number.isFinite(v)
+const surfaceOf=q=>['tablet','table','floor','easel'].includes(q.place)?q.place:!q.board||q.board==='wall'?'whiteboard':q.board==='garden'?'garden board':q.board
+// The engine keeps the place of a drawing with its strokes. put: ink really landed there.
+const words=a=>({...Object.fromEntries(['op','target','to','place','board'].map(k=>[k,a[k]??(k==='place'?a.strokes?.place:undefined)]).filter(([,v])=>typeof v==='string')),...(a.op==='draw'&&a.put?{ink:true}:{})})
+// Called every step while the order is worked on. Small, and saved with the row.
+export function witness(s,n,row){
+  const m=s.minds[n],p=s.people[n],host=s.people.You
+  if(!m||!p||!row.parts?.length)return
+  const count=m.results||0,saw=row.saw??={seen:count,did:[],sat:[],places:{}}
+  const least=(box,key,d)=>{if(!known(box[key])||d<box[key])box[key]=Math.round(d*100)/100}
+  if(host&&!host.away)least(saw,'near',flat(p,host))
+  if(!known(saw.look)||s.time<saw.look||s.time-saw.look>=.25){
+    saw.look=s.time
+    for(const q of row.parts)if(q.kind==='go'){
+      const spot=whereIs(s,n,q.place)
+      if(spot){least(saw.places,q.place,Math.max(0,flat(p,spot)-Math.max(2.6,spot.near+1)));if(saw.places[q.place]>0)least(saw.places,q.place+' far',flat(p,spot))}
+    }
+  }
+  if(p.asleep)saw.slept=true
+  const seat=p.seated||(p.ground?'ground':'')
+  if(seat){if(saw.sat.at(-1)!==seat)saw.sat=[...saw.sat,seat].slice(-6)}else if(!p.asleep)saw.up=true
+  // The log of the body names what was done, the running action also names the place.
+  // An action that ended since the last step is the one seen then.
+  if(count<saw.seen)saw.seen=count
+  if(count>saw.seen){
+    for(const q of (m.practice||[]).slice(-(count-saw.seen))){
+      const goal=row.parts[0]
+      if(q.op==='circle'&&q.ok&&goal.kind==='circle'&&q.orbit===goal.orbit&&!!q.run===goal.run&&Number.isSafeInteger(q.laps)&&q.laps>0){
+        if(saw.orbit!==q.orbit){saw.orbit=q.orbit;saw.laps=0}
+        saw.laps+=q.laps
+      }
+      const seen=saw.last?.op===q.op?saw.last:p.action?.op===q.op?words(p.action):{}
+      // A request target or a word in a dish name is not proof of what was eaten.
+      saw.did.push({...seen,...words(q),ok:!!q.ok,...(q.op==='go'&&q.how?{how:q.how}:{}),...(q.op==='eat'&&['apple','orange'].includes(q.food)?{food:q.food}:{})})
+    }
+    saw.did=saw.did.slice(-24);saw.seen=count
+  }
+  if(p.action)saw.last=words(p.action)
+}
+const same=(a,b)=>String(a||'').toLowerCase()===String(b||'').toLowerCase()
+const seatWords=k=>k==='ground'?'on the ground':k==='computer'?'at the desk':'on the '+k
+// The last different things that really happened, in the order they happened.
+function deeds(saw){
+  const out=[],add=t=>{const i=out.indexOf(t);if(i>=0)out.splice(i,1);out.push(t)}
+  for(const q of saw.did||[])if(q.ok){
+    const to=q.to||q.target
+    if(q.op==='follow'&&to)add('followed '+(to==='You'?'the host':to))
+    else if(q.op==='draw')add('drew on the '+surfaceOf(q))
+    else if(q.op==='eat')add('ate'+(q.food?' the '+q.food:''))
+    else if(q.op==='sit')add('sat '+seatWords(q.target||'bench'))
+    else if(['go','station'].includes(q.op)&&to)add('went to '+(to==='You'?'the host':(/^[A-Z]/.test(to)?'':'the ')+to))
+  }
+  return out.slice(-2).join(' and ')
+}
+export function judge(s,n,row){
+  const said=String(row.instruction||row.text||''),{parts,rest}=orderParts(s,n,said),saw=row.saw||{},did=(saw.did||[]).filter(q=>q.ok)
+  const done=deeds(saw),misses=[];let open=rest||!parts.length,receipt
+  const other=what=>done?done+' instead of '+what:null
+  const route=parts.filter(q=>q.kind==='go').length>1
+  let next=0
+  for(const q of parts){
+    let ok=false,why
+    if(q.kind==='circle'){
+      const count=saw.orbit===q.orbit?saw.laps:0
+      ok=count===q.times
+      why=['completed '+count+' of '+q.times+' laps around '+q.place]
+      if(ok)receipt=(q.run?'Ran':'Walked')+' around '+q.place+' '+count+(count===1?' time':' times')
+    }else if(q.kind==='come'){
+      if(!known(saw.near)){open=true;continue}
+      ok=saw.near<=2;why=[done?done+' instead':'stayed away','Nearest to you: '+saw.near.toFixed(1)+' m','The nearest you came to your host was '+saw.near.toFixed(1)+' m']
+    }else if(q.kind==='go'){
+      const far=saw.places?.[q.place+' far']
+      // A nearby person or an earlier visit cannot stand in for a later stop.
+      const arrival=did.findIndex((a,i)=>i>=next&&['go','station','approach'].includes(a.op)&&(same(a.to,q.place)||same(a.target,q.place)))
+      if(route&&arrival>=0)next=arrival+1
+      ok=arrival>=0||!route&&saw.places?.[q.place]===0
+      // A skipped detour cannot deliver a visit by starting nearby. Keep
+      // measured arrivals, including relative steps that really reached it.
+      const task=s.minds?.[n]?.doing
+      if(ok&&arrival<0&&task?.tripRejected&&task.row===row.id){
+        const spot=whereIs(s,n,q.place)
+        ok=spot&&flat(s.people[n],spot)<=Math.max(2.6,spot.near+1)&&
+          did.some(a=>['go','station','approach','walk','sidestep'].includes(a.op))
+      }
+      why=route?['did not reach '+q.place+' in order']:[other('going to '+q.place)||'did not reach '+q.place,known(far)?'Nearest: '+far.toFixed(1)+' m':'']
+    }else if(q.kind==='sit'){ok=q.on?(saw.sat||[]).includes(q.on):!!saw.sat?.length;why=[other('sitting '+(q.on?seatWords(q.on):'down'))||'did not sit '+(q.on?seatWords(q.on):'down')]}
+    else if(q.kind==='sleep'){ok=!!saw.slept;why=['did not fall asleep']}
+    else if(q.kind==='wake'){ok=!s.people[n]?.asleep;why=['did not wake up']}
+    else if(q.kind==='stand'){ok=!!saw.up;why=['did not stand up']}
+    else if(q.kind==='eat'){
+      const bite=did.find(a=>a.op==='eat'&&(!q.what.length||q.what.includes(a.food)))
+      ok=!!bite;why=['did not eat'+(q.what.length?' the '+q.what.join(' or '):'')]
+      if(bite&&parts.length===1&&!rest)receipt=deeds({did:[bite]})
+    }
+    else if(q.kind==='draw'){
+      const draws=did.filter(a=>a.op==='draw'),attempts=(saw.did||[]).filter(a=>a.op==='draw'),marks=draws.map(surfaceOf)
+      if(q.vague&&draws.length){open=true;continue}
+      ok=q.on?marks.includes(q.on):!!marks.length
+      if(!ok&&attempts.some(a=>a.ink&&(!q.on||surfaceOf(a)===q.on))){open=true;continue}
+      why=[marks.length?'drew on the '+marks.at(-1)+' instead of the '+q.on:other('drawing'+(q.on?' on the '+q.on:''))||'did not draw anything'+(q.on?' on the '+q.on:'')]
+    }else if(q.kind==='follow'){ok=did.some(a=>a.op==='follow'&&(same(a.to,q.who)||same(a.target,q.who)));const who=q.who==='You'?'the host':q.who;why=[other('following '+who)||'did not follow '+who]}
+    else if(q.kind==='use'){
+      ok=did.some(a=>[a.to,a.target].some(t=>t&&(t.toLowerCase().includes(q.what)||q.what.includes(t.toLowerCase()))))
+      // Something was done, and the log does not tell with what. Then nobody can say.
+      if(!ok&&did.length){open=true;continue}
+      why=['did not use '+q.what]
+    }
+    if(!ok)misses.push(why)
+  }
+  // A filtered plan cannot claim success for silence. Use the same single
+  // correction and final failure as other missed host requests.
+  const task=row.skippedWord&&s.minds[n]?.doing
+  if(task?.kind==='task'&&!task.under&&task.row===row.id){
+    const wanted=orderedWord(n,said)
+    if(wanted){
+      if(receivedWord(s,n,row,task,wanted)){open=false;receipt='said: “'+task.voicedLast+'”'}
+      else misses.push(['did not say the requested word'])
+    }
+  }
+  const first=misses[0],end=t=>t?' '+t+'.':''
+  return {parts,miss:!!first,sure:!first&&!open,receipt,
+    why:first?n+' '+first[0]+'.'+end(first[1]):'',
+    fact:first?'The host’s order is not done yet: “'+said.slice(0,300)+'” What happened: you '+misses.map(q=>q[0]).join(', you ')+'.'+end(first[2]||first[1]):''}
+}
+
+// Stop before another plan or a duplicate queued step. Explicitly open sessions,
+// other targets and mixed requests remain the resident's responsibility.
+export function countedOrder(row,a){
+  const goal=row?.parts?.[0]
+  if(goal?.kind!=='circle'||row.parts.length!==1||!row.must||row.from!=='You'||row.goal||row.fin===false||row.status!=='active'||a.kind!=='task'||a.under||a.row!==row.id)return
+  return {...goal,left:goal.times-(row.saw?.orbit===goal.orbit?row.saw.laps:0)}
+}
+// halt() discards the running movement without a result. Preserve only whole
+// turns of this order's own unfinished circle before that happens.
+export function interruptedLaps(s,n){
+  const m=s.minds[n],a=m.doing,q=s.people[n].action
+  if(m.aside||a?.sent===undefined||q?.op!=='circle'||!q.on||!known(q.sum))return
+  const chosen=a.job?.ops?.at(-1),row=m.tasks.find(r=>r.id===a.row),goal=countedOrder(row,a)
+  if(!goal||chosen?.op!=='circle'||chosen.to!==q.to||!!chosen.run!==goal.run||q.orbit!==goal.orbit||!!q.run!==goal.run)return
+  const laps=Math.floor(q.sum/(2*Math.PI))
+  if(laps<1||!(laps<q.times)||laps>goal.left)return
+  witness(s,n,row)
+  if(row.saw.orbit!==q.orbit){row.saw.orbit=q.orbit;row.saw.laps=0}
+  row.saw.laps+=laps
+}
+// Only limit an already chosen matching movement. Never add or redirect one.
+export function limitLaps(s,n,goal,steps){
+  const matches=q=>q.op==='circle'&&orbitKey(whereIs(s,n,q.to))===goal.orbit
+  if(steps.some(q=>matches(q)&&!!q.run!==goal.run))return null
+  return steps.map(q=>matches(q)&&q.times>goal.left?{...q,times:goal.left}:q)
+}
+
+const addressed=(n,text)=>String(text||'').trim().replace(new RegExp('^(?:'+escaped(n)+'\\b[\\s,:]+)?(?:please\\s+)?','i'),'').replace(/[.!\s]+$/,'').toLowerCase()
+// The host UI normally handles Stop before hear(). A direct host input may also
+// arrive through hear(). A model's kind, a quoted word or a viewer is no authority.
+export const hostStop=(n,text)=>/^(?:stop|halt|freeze|pause|ndalo?|ndaluni|mjaft|(?:quit|stop) (?:walking|running|moving|watching))(?: (?:please|now|right now|everything))?$/.test(addressed(n,text))
+
+// Only a single, unqualified host command can supersede an earlier nap.
+// In particular a model's task title is never a substitute for the host's words.
+export function sleepIntent(n,row){
+  if(!row?.must||row.from!=='You'||row.goal||row.check||row.fin===false)return
+  const text=addressed(n,row.instruction||row.text).replace(/\s+/g,' ').replace(tail,'')
+  if(/^wake(?: up)?$/.test(text))return 'wake'
+  if(/^(?:lie down (?:and |to ))?(?:go to sleep|go sleep|go to bed|fall asleep|sleep|nap|(?:take|have) a (?:short |little )?nap)(?: for (?:a|one|\d+) (?:minutes?|hours?))?$/.test(text))return 'sleep'
+}
+
+const requestedWord=text=>/^say\s+(?:the\s+word\s+)?["'“]?([\p{L}\p{N}-]+)["'”]?(?:\s+aloud)?$/u.exec(text)?.[1]
+export const orderedWord=(n,text)=>requestedWord(addressed(n,text))
+const spokenWord=text=>typeof text==='string'&&text.replace(/[.!?\s]+$/,'').toLowerCase()
+const receivedWord=(s,n,row,a,word)=>!!word&&a.voiced&&spokenWord(a.voicedLast)===word&&
+  s.chat.some(q=>q.from===n&&q.channel===(row.secret?n:'Room')&&q.at>=row.at-1&&q.text===a.voicedLast)
+
+// orderParts can recognize the physical part of a longer instruction.
+// Only a complete plain command rules out an additional speech request.
+const singleMeal=/^eat (?:an? |the |one )?(?:apple|orange)(?: now| please)?$/
+const destination=/^(?:go|walk|run) to (?:the )?([\p{L}\p{N}-]+(?: [\p{L}\p{N}-]+)?)$/u
+function plainPhysical(s,n,text){
+  if(singleMeal.test(text))return true
+  const picture=/^(?:draw|sketch) (?:a|an|one|the) (?:(?:small|simple|little|big|large) )?[\p{L}\p{N}-]+(?: on (?:the )?(.+))?$/u.exec(text)
+  if(picture)return !picture[1]||Object.hasOwn(surfaces,picture[1])
+  const trip=destination.exec(text)
+  return trip?!!whereIs(s,n,trip[1]):!!countedCircle(s,n,text)
+}
+
+function overlapping(m,row,test){
+  const matches=q=>q.must&&!!q.secret===!!row.secret&&test(q.instruction||q.wish||q.text)
+  return m.tasks.some(q=>q!==row&&q.from==='You'&&!q.goal&&
+    (['active','paused','waiting'].includes(q.status)||q.status==='done'&&q.ended>=row.at)&&matches(q))||
+    m.orders.some(q=>!q.viewer&&matches(q))
+}
+
+// Only a plain one-stop visit or counted circuit can conflict. A matching
+// endpoint chosen by the resident is independent of an unrelated drawing.
+// Later claims about the skipped activity cannot be relied on.
+export function remainingTrip(s,n,row,a){
+  const job=a.jobs[0],drawing=job.do==='start'&&job.activity==='draw'
+  if(job.timing||!drawing&&!(job.do==='go'&&a.fin&&a.jobs.length===1))return
+  if(!row?.must||row.from!=='You'||row.status!=='active'||row.goal||row.check||row.fin===false||
+     a.kind!=='task'||a.under||a.row!==row.id||row.parts?.length!==1)return
+  const goal=row.parts[0],place=ref=>orbitKey(whereIs(s,n,ref))
+  if(goal.kind!=='circle'&&!(goal.kind==='go'&&destination.test(addressed(n,row.instruction||row.text))))return
+  const target=goal.orbit||place(goal.place)
+  if(!target)return
+  const other=test=>overlapping(s.minds[n],row,text=>test(addressed(n,text)))
+  if(drawing){
+    if(!other(text=>/^(?:draw|sketch) /.test(text)))return
+    return a.jobs.filter(q=>q?.do==='go'&&place(q.to)===target||
+      goal.kind==='circle'&&q?.do==='circle'&&place(q.around)===target)
+  }
+  // Never veto an intermediate waypoint or the approach to a circuit.
+  const to=place(job.to)
+  if(to&&to!==target&&other(text=>place(destination.exec(text)?.[1])===to))return []
+}
+
+// Check a single word in a hearing reply, an aside or an imminent say step.
+// Another request never supplies a receipt or cancels a physical step.
+export function otherOrderWord(s,n,row,a,words){
+  if(!row?.must||row.goal||row.fin===false)return false
+  if(a){
+    if(row.from!=='You'||row.status!=='active'||a.kind!=='task'||a.under||a.row!==row.id)return false
+  }else if(row.viewer||!s.minds[n].orders.includes(row))return false
+  const word=spokenWord(words)
+  if(!word||!/^[\p{L}\p{N}-]+$/u.test(word))return false
+  const text=addressed(n,row.instruction||row.wish||row.text),wanted=requestedWord(text)
+  if(wanted){
+    if(a&&receivedWord(s,n,row,a,wanted))return true
+    if(word===wanted)return false
+  }else if(!plainPhysical(s,n,text)||text.split(/[^\p{L}\p{N}-]+/u).includes(word))return false
+  // Private requests are scoped to the addressee. A later word can already
+  // be done when this older plan resumes. Old history has no veto.
+  return (row.secret?[n]:residents(s)).some(who=>
+    overlapping(s.minds[who],row,text=>orderedWord(who,text)===word))
+}
+
+// Match a single delivered result only at an activity boundary. A stroke, an old
+// creation or a promise to do something is not a completed activity.
+export function deliveredOrder(s,n,row,a){
+  if(!row?.must||row.from!=='You'||row.goal||row.fin===false||row.status!=='active')return false
+  const text=addressed(n,row.instruction||row.text)
+  if(a.kind==='task'){
+    if(a.row!==row.id||a.under||a.jobs?.length||a.job)return false
+    // Use the host's original instruction. One matching bite
+    // or trip is enough only for an unqualified, single request. Merely
+    // passing near a place is not proof of an intentional arrival.
+    if(sleepIntent(n,row)==='wake')return !s.people[n]?.asleep
+    if(!row.check&&/^come (?:here(?: to me)?|to me)(?: now| please)?$/.test(text.replace(/\s+/g,' '))){
+      // A host can move. A past minimum distance alone cannot settle this visit.
+      const last=row.saw?.did?.at(-1),host=s.people.You
+      if(!last?.ok||last.op!=='go'||last.how!=='walk'||last.to!=='You'||!host||host.away)return false
+      const result=judge(s,n,row)
+      return result.sure&&result.parts.length===1&&result.parts[0].kind==='come'&&flat(s.people[n],host)<=2
+    }
+    if(singleMeal.test(text)){
+      const result=judge(s,n,row)
+      return result.sure&&result.parts.length===1&&result.parts[0].kind==='eat'
+    }
+    const trip=/^(?:walk|go) to (.+)$/.exec(text.replace(/\s+/g,' '))
+    if(trip){
+      const result=judge(s,n,row),goal=result.parts[0]
+      // The parts parser may skip a name as a form of address. The whole
+      // destination must match before closing a trip without another decision.
+      const destination=trip[1].replace(tail,'').replace(new RegExp('[, ]+'+escaped(n)+'$','i'),'')
+      return result.sure&&result.parts.length===1&&goal.kind==='go'&&plain(destination)===goal.place&&
+        row.saw?.did?.some(q=>q.ok&&q.op==='go'&&q.how==='walk'&&same(q.to,goal.place))
+    }
+    return receivedWord(s,n,row,a,requestedWord(text))
+  }
+  const task=a.under
+  if(task?.kind!=='task'||task.under||task.jobs?.length||task.row!==row.id)return false
+  if(a.kind==='draw'){
+    // After a missing part was reported the original activity needs the
+    // corrected inventory, even when all missing strokes are now present.
+    if(!a.finished||!a.ops?.length||a.half||a.leftOutTold||a.leftOut?.length||!/^(?:draw|sketch) (?:a|an|one|something|anything|it)\b/.test(text))return false
+    if(/\b(?:twice|thrice|times|copies|more|several|each|another|also|repeat|every|\d+\s*x)\b/.test(text))return false
+    const result=judge(s,n,row)
+    return result.sure&&result.parts.length===1&&result.parts[0].kind==='draw'
+  }
+  if(a.kind==='computer'&&a.fabricated){
+    const request=/^(?:make|build|create|fabricate|assemble) (?:me )?(?:(?:a|an|one|the) )?(?:(?:small|simple|little) )?(?:machine (?:called|named) )?["“]?([\p{L}\p{N}-]+)["”]?(?: (?:in|at) the workshop)?$/u.exec(text)
+    const made=request&&s.things.find(t=>t.id===a.readControl&&t.by===n&&Array.isArray(t.parts)&&t.parts.length&&t.done===t.parts.length)
+    if(!made)return false
+    return request[1]==='lamp'?made.parts.some(p=>p.kind==='lamp'):same(made.name,request[1])
+  }
+  return false
+}

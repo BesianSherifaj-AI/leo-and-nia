@@ -11,7 +11,7 @@ import socket
 import stat
 import sqlite3
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 import archive
@@ -279,7 +279,7 @@ def _raise_walk_error(exc):
 def _copy_plain(source, destination, earlier=None):
     if _reparse(source):
         raise OSError("the world folder is a link or reparse point")
-    excluded = {"window", "engine", "blackbox", "session.json", "playtests", "settings", "copies", "listen", "voice", "linux", "wsl", "linux-image"}
+    excluded = {"window", "engine", "blackbox", "session.json", ".writer.lock", "playtests", "settings", "copies", "listen", "voice", "linux", "wsl", "linux-image"}
     linked = set()
     earlier_made = Path(earlier) / "made" if earlier else None
     for root, dirs, files in os.walk(source, onerror=_raise_walk_error, followlinks=False):
@@ -311,6 +311,8 @@ def _copy_plain(source, destination, earlier=None):
                 except OSError:
                     pass
             shutil.copy2(item, target / name)
+            if (target / name).stat().st_size != item.stat().st_size:
+                raise OSError("a file was only partly copied")
     return linked
 
 
@@ -334,6 +336,16 @@ def safe_copy(settings, world):
     except OSError as exc:
         raise WorldError("The safe copy could not be made, so the world was not opened. Reason: " + str(exc)) from None
     stamp = _stamp()
+    # Names determine both retention and the first copy tried in recovery.
+    # Keep that order even across clock rollback or a repeated timestamp.
+    existing = copies(settings, world)
+    if existing and stamp <= existing[0].name:
+        try:
+            fmt = "%Y%m%d-%H%M%S-%f"
+            latest = datetime.strptime(existing[0].name, fmt)
+            stamp = (latest + timedelta(microseconds=1)).strftime(fmt)
+        except (ValueError, OverflowError):
+            raise WorldError("A safe copy has an invalid date. The world was not opened.") from None
     part, final = parent / (".part-" + stamp), parent / stamp
     try:
         linked = _copy_plain(world, part, earlier)
@@ -358,7 +370,10 @@ def safe_copy(settings, world):
         shutil.rmtree(part, ignore_errors=True)
         raise WorldError("The safe copy could not be made, so the world was not opened. Reason: " + str(exc)) from None
     for old in copies(settings, world)[5:]:
-        shutil.rmtree(old, ignore_errors=True)
+        try:
+            shutil.rmtree(old)
+        except OSError:
+            print("An older safe copy could not be removed. Check available disk space.", flush=True)
     for stale in parent.glob(".part-*"):
         shutil.rmtree(stale, ignore_errors=True)
     return final
@@ -376,7 +391,7 @@ def from_copy(settings, world):
     target.mkdir()
     try:
         _copy_plain(good, target)
-        verify(target)
+        verify(target, good)
     except (OSError, WorldError) as exc:
         shutil.rmtree(target, ignore_errors=True)
         raise WorldError("The safe copy could not be opened. Reason: " + str(exc)) from None

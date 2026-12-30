@@ -23,7 +23,7 @@ function room({provider='vast',failures=1,failAct=false}={}){
       }
       if(kind==='act'&&c.name==='Leo'){
         acts.push(c.task)
-        if(failAct)throw Error('Eye picture expired before inference.')
+        if(failAct)throw Error(typeof failAct==='string'?failAct:'Eye picture expired before inference.')
         return {steps:[{do:'turn',degrees:30}],then:'finished'}
       }
       return {mode:'pass'}
@@ -79,15 +79,25 @@ test('a manual stop outlasts the shortened failure cooldown',async()=>{
   assert.equal(acts.length,0)
 })
 
-test('a failed host order remains manual when the free-choice cooldown ends',async()=>{
+test('an expired order picture is retried and the order remains active',async()=>{
   const {s,life,acts,advance}=room({failAct:true})
   s.settings.auto=false
   life.order('Leo',{text:'Look toward the door'})
   await advance(12)
-  assert.deepEqual(acts,['Look toward the door'])
+  assert.ok(acts.length>1)
+  const row=s.minds.Leo.tasks.find(task=>task.text==='Look toward the door')
+  assert.equal(row?.status,'active')
+  assert.equal(row?.manual,undefined)
+})
+
+test('an incomplete host answer becomes manual after the third failure',async()=>{
+  const {s,life,advance}=room({failAct:'Incomplete model decision.'})
+  s.settings.auto=false
+  life.order('Leo',{text:'Look toward the door'})
+  await advance(12)
   const row=s.minds.Leo.tasks.find(task=>task.text==='Look toward the door')
   assert.equal(row?.manual,true)
-  assert.match(row.result,/Eye picture expired/)
+  assert.match(row.result,/Incomplete model decision/)
 })
 
 test('local choice failures retain their ordinary rest',async()=>{

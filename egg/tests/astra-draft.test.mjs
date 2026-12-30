@@ -83,7 +83,7 @@ test('a pending Ask cannot follow a change of recipient or privacy',async t=>{
   }
   const names=['Leo','Nia'],minds=Object.fromEntries(names.map(n=>[n,{tasks:[],book:[],mood:{}}]))
   const current={isolated:true,provider:'local',ready:true,generation:2,label:'Fixture'}
-  const sent=[],calls=[]
+  const sent=[],calls=[],voice=[]
   let pending,callbacks
   function api(path){
     calls.push(path)
@@ -102,7 +102,8 @@ test('a pending Ask cannot follow a change of recipient or privacy',async t=>{
       return {reviewDraft:()=>false,update:noop}
     }},
     'pixel-controller.js':{createPixelController:()=>({reset:noop,observe:()=>false}),viewerBuffer:noop},
-    'mic.js':{bindLiveMic:()=>({connection:noop,destination:noop,sent:noop,pushToTalk:noop}),createMic:noop}
+    'mic.js':{bindLiveMic:()=>({connection:noop,destination:noop,sent:noop,pushToTalk:noop,world:noop,
+      talked:()=>voice.push('talked'),halted:who=>voice.push(['halted',who])}),createMic:noop}
   }
   const old=new Map()
   t.mock.timers.enable({apis:['setTimeout','setInterval']})
@@ -143,10 +144,26 @@ test('a pending Ask cannot follow a change of recipient or privacy',async t=>{
     pending.resolve(current)
     await sending
     assert.deepEqual(sent,[],change)
+    assert.deepEqual(voice,[],change)
     assert.equal($('say').value,change==='text'?'Revised question':draft)
   }
   pending=null
   await submit()
   assert.deepEqual(sent,[['chat','Nia','Revised question','Nia','ask']])
+  assert.equal($('say').value,'')
+  assert.ok(voice.length>0&&voice.every(event=>event==='talked'))
+
+  // With delivery receipts the microphone should only hear about an accepted Ask.
+  voice.length=0
+  $('say').value='Follow-up question'
+  room.deliver=async()=>false
+  await submit()
+  assert.equal($('say').value,'Follow-up question')
+  assert.equal(sent.length,1)
+  assert.deepEqual(voice,[])
+  room.deliver=async(...args)=>room.send(...args)
+  await submit()
+  assert.deepEqual(sent.slice(1),[['chat','Nia','Follow-up question','Nia','ask']])
+  assert.deepEqual(voice,['talked'])
   assert.equal($('say').value,'')
 })

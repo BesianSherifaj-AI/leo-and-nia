@@ -23,6 +23,8 @@ const questionErrors=new Map([
   ['The model changed during this decision.','ModelChanged'],
   ['Superseded decision','Superseded'],
   ['The model took too long.','Timeout'],
+  ['The model took too long. It stopped sending.','Silent'],
+  ['Model request stopped. The model program stopped during this turn.','ProgramStopped'],
   ['Not connected','Disconnected']
 ])
 

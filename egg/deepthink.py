@@ -85,7 +85,7 @@ def finish(value, maximum=1100):
 def think(context):
     prompt = messages(context)
     timeout = context.get("timeout", 150)
-    timeout = max(.001, min(150, float(timeout))) if isinstance(timeout, (int, float)) else 150
+    timeout = max(.001, min(300, float(timeout))) if isinstance(timeout, (int, float)) else 150
     answer = inference.complete(prompt, temperature=.65, tokens=2500, timeout=timeout, rank=9, thinking=True)
     result = finish(answer)
     if not result:

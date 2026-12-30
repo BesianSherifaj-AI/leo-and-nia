@@ -9,6 +9,38 @@ import {createScreenLease} from './desklease.js'
 import {compactDesk} from './deskmodel.js'
 import {t as translate} from './lang.js'
 
+// The mean colour of a screen lights its desk. Reading pixels that lie on the graphics card
+// waits until all its work is done, also for new shaders. A small worker does that waiting.
+export function meanReader(make=()=>new Worker(new URL('./screen-mean-worker.js',import.meta.url),{type:'module'})){
+  let worker,bad=false,serial=0
+  const jobs=new Map()
+  function fail(){
+    bad=true;worker?.terminate();worker=null
+    const waiting=[...jobs.values()];jobs.clear()
+    for(const no of waiting)no.no(Error('No worker for the screen'))
+  }
+  return {get bad(){return bad},read:bitmap=>new Promise((ok,no)=>{
+    const id=++serial;jobs.set(id,{ok,no})
+    try{
+      if(!worker){
+        worker=make()
+        worker.onmessage=({data})=>{const job=jobs.get(data.id);jobs.delete(data.id);job?.ok(data.data)}
+        worker.onerror=fail
+      }
+      worker.postMessage({id,bitmap},[bitmap])
+    }catch{bitmap.close();fail()}
+  })}
+}
+const reader=meanReader()
+// Gives the 12 by 7 pixels of a canvas. Only without a worker does the page itself read them.
+export async function screenPixels(image,context,away=reader){
+  const small=()=>createImageBitmap(image,{resizeWidth:12,resizeHeight:7,resizeQuality:'low'})
+  if(!away.bad)try{return await away.read(await small())}catch(e){if(!away.bad)throw e}
+  const img=await small(),ctx=context()
+  ctx.drawImage(img,0,0);img.close()
+  return ctx.getImageData(0,0,12,7).data
+}
+
 // One draw for all keycaps. Upload only the vertices of keys that actually move.
 function keyboard(nodes,root,keep,shadow){
   const pos=[],uv=[],normals=[],indices=[],spans=new Map()
@@ -72,14 +104,12 @@ export function createDesk({holder,keep,pc='leo',assetHeaders,model=deskModel(ke
   let setupRequired=false
   const fans=[],sample=document.createElement('canvas');sample.width=12;sample.height=7
   const ctx=sample.getContext('2d',{willReadFrequently:true})
-  // Asynchronous downsampling avoids a full GPU readback on the render thread.
   function measure(t){
     if(!light||reading||nextRead>t||typeof createImageBitmap!=='function')return
     reading=true;nextRead=t+1.5
-    createImageBitmap(main.image,{resizeWidth:12,resizeHeight:7,resizeQuality:'low'}).then(img=>{
-      ctx.drawImage(img,0,0);img.close()
+    screenPixels(main.image,()=>ctx).then(data=>{
       if(disposed)return
-      const data=ctx.getImageData(0,0,12,7).data,v=new T.Color()
+      const v=new T.Color()
       mean.setRGB(0,0,0)
       for(let i=0;i<data.length;i+=4)mean.add(v.setRGB(data[i]/255,data[i+1]/255,data[i+2]/255,T.SRGBColorSpace))
       mean.multiplyScalar(1/84)

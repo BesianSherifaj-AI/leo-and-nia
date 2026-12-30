@@ -23,7 +23,7 @@ export function modelPicture(canvas,piece){
   const cells=Array.isArray(piece?.cells)?piece.cells.slice(0,430):[]
   if(!canvas||!cells.length)return null
   canvas.width=640;canvas.height=448
-  const g=canvas.getContext('2d'),have=new Set(cells.map(c=>c.slice(0,3).join(','))),size=10
+  const g=canvas.getContext('2d',{willReadFrequently:true}),have=new Set(cells.map(c=>c.slice(0,3).join(','))),size=10
   g.fillStyle='#fff';g.fillRect(0,0,canvas.width,canvas.height)
   const face=(pts,color)=>{g.beginPath();pts.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();g.fillStyle=color;g.fill();g.strokeStyle='#27323a';g.lineWidth=.65;g.stroke()}
   const shade=(color,factor)=>{
@@ -63,12 +63,12 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
   }
   async function bounded(promise,job,deadline){
     const left=deadline-now()
-    if(left<=0)throw Error('Longer thought reached its 150 second limit.')
+    if(left<=0)throw Error('Longer thought reached its '+job.seconds+' second limit.')
     return Promise.race([promise,new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>{
         if(job.timer===timer)job.timer=null
         job.cancel=null
-        reject(Error('Longer thought reached its 150 second limit.'))
+        reject(Error('Longer thought reached its '+job.seconds+' second limit.'))
       },left)
       job.timer=timer
       const cancel=reason=>{clearTimeout(timer);job.timer=null;job.cancel=null;reject(Error(reason||'Longer thought cancelled.'))}
@@ -91,16 +91,16 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
     const deadline=job.deadline
     let lane
     try{
-      if(now()>=deadline)throw Error('Longer thought reached its 150 second limit while queued.')
+      if(now()>=deadline)throw Error('Longer thought reached its '+job.seconds+' second limit while queued.')
       if(job.request.picture!=='none'&&!canSee(name,model()))throw Error('The loaded model cannot see pictures. No focus was spent.')
-      lane=reserve?.()
+      lane=reserve?.(name)
       if(lane){
         // Later residents may already be marked busy while waiting for us.
         await bounded(lane.ready,job,deadline)
         if(cancelled(job))throw Error(job.reason||'Longer thought cancelled.')
-        if(now()>=deadline)throw Error('Longer thought reached its 150 second limit while queued.')
+        if(now()>=deadline)throw Error('Longer thought reached its '+job.seconds+' second limit while queued.')
       }else while(ready()&&(busy()||[]).some(at=>now()-at>=10000)){
-        if(now()>=deadline)throw Error('Longer thought reached its 150 second limit while other answers were open.')
+        if(now()>=deadline)throw Error('Longer thought reached its '+job.seconds+' second limit while other answers were open.')
         await wait(Math.min(250,deadline-now()),job)
       }
       if(!ready())return void queue.unshift(job)
@@ -116,8 +116,8 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
       }
       job.paid=paid.cost
       if(cancelled(job))throw Error(job.reason||'Longer thought cancelled.')
-      if(now()>=deadline)throw Error('Longer thought reached its 150 second limit.')
-      const raw=await bounded(send(name,job.request,image,Math.max(0,deadline-now())),job,deadline)
+      if(now()>=deadline)throw Error('Longer thought reached its '+job.seconds+' second limit.')
+      const raw=await bounded(send(name,job.request,image,Math.max(0,deadline-now())),job,deadline+3000)
       if(cancelled(job))throw Error(job.reason||'Longer thought cancelled.')
       const answer=sentence(raw)
       if(!answer)throw Error('The model returned no complete longer thought.')
@@ -137,7 +137,8 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
     try{req=request(value)}catch(error){failed(name,{question:'',picture:'none'},error.message);return false}
     const queue=queues.get(name)||[]
     if(queue.length+(active.has(name)?1:0)>=queueLimit){failed(name,req,'Six longer thoughts are already queued.');return false}
-    queue.push({id:++serial,name,request:req,deadline:now()+150000,paid:0,stopped:false,timer:null})
+    const seconds=model()?.provider==='local'?300:150
+    queue.push({id:++serial,name,request:req,seconds,deadline:now()+seconds*1000,paid:0,stopped:false,timer:null})
     queues.set(name,queue)
     void run(name)
     changed()

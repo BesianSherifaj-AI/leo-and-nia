@@ -7,7 +7,7 @@ import {voiceRequest} from './voicesettings.js'
 
 export function hostPhone(s){
   const c=callOf(s,host)
-  return {names:names(s).slice(1),messages:mailbox(s,host),call:c?{...c,lines:c.live.includes(host)?c.lines:[]}:null}
+  return {names:names(s).slice(1),owners:Object.fromEntries(Object.entries(s.minds).map(([n,m])=>[n,m.residentId])),messages:mailbox(s,host),call:c?{...c,lines:c.live.includes(host)?c.lines:[]}:null}
 }
 export function hostInput(s,speak){
   // Runtime caps each command at 12k characters. A cancelled upload expires
@@ -16,6 +16,9 @@ export function hostInput(s,speak){
   return function input(r={}){
     initPhones(s)
     const {action,to,text,id}=r
+    // The phone roster and the main scene can arrive in different frames.
+    if(r.owners&&Object.entries(r.owners).some(([n,owner])=>!owner||s.minds[n]?.residentId!==owner))
+      return fail('That resident has left.')
     if(action==='part'){
       for(const [k,v] of chunks)if(s.time-v.at>60)chunks.delete(k)
       if(typeof id!=='string'||id.length>48||typeof text!=='string'||text.length>9000||!Number.isInteger(r.index))return fail('Invalid picture part.')
@@ -38,6 +41,8 @@ export function hostInput(s,speak){
       speak(m,host);return ok('')
     }
     if(action==='talk'){
+      const c=callOf(s,host)
+      if(r.live&&(r.live.join()!==c?.live.join()||r.at!==c?.at))return fail('Nobody has answered yet.')
       if(typeof text!=='string'||!text.trim()||text.length>400)return fail('Use a short line.')
       return callLine(s,host,text)?ok(''):fail('Nobody has answered yet.')
     }
@@ -53,7 +58,7 @@ export function phoneBridge(s,{eyes,drawing,api,post}){
       let r=await api('speak',voiceRequest(s.cast?.[m.from],{id,who:m.from,text:m.text}))
       if(r.pending)r=await api('speak',{continuation:r.retry||id})
       if(!r.ok)throw Error('Voice unavailable.')
-      if(listener===host)post('H',{host:{phoneClip:id}})
+      if(listener===host)post('D',{host:{phoneClip:id}})
       else {s.phoneClip={id,at:s.time,who:listener};changed(s)}
     }catch{post('H',{note:'Voice note audio unavailable. The text is saved.'})}
   }
@@ -65,7 +70,8 @@ export function phoneBridge(s,{eyes,drawing,api,post}){
   const receive=hostInput(s,speak)
   return {input:r=>{
     const out=receive(r)
-    if(!out.ok)post('H',{note:out.text})
+    if(!out.ok)post('D',{note:out.text})
+    return out.ok
   },view:()=>hostPhone(s),displays:()=>phoneDisplays(s),
   crop(n,context){
     if(!context.phone)return

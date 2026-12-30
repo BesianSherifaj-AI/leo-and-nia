@@ -20,8 +20,10 @@ function timing({samples,meanModelMs}={}){
 export function mindState(status){
   if(!status)return {title:'Mind status unknown',badge:'Mind unknown'}
   const p=status.provider
+  if(p==='manual'&&status.link?.trying)return {title:'Taking up the same link again · Quick orders available',badge:'Mind reconnecting',mode:'trying'}
   if(status.ready!==true){
     if(status.demo===true)return {title:'Demo mode · Quick orders available',badge:'Mind offline',mode:'demo'}
+    if(p==='manual'&&status.manualOrders===false)return {title:'Link lost · Orders wait for a model',badge:'Mind offline',mode:'lost'}
     if(p==='manual')return {title:'Manual mode · Quick orders available',badge:'Mind offline',mode:'manual'}
     if(provider(p))return {title:names[p]+' · disconnected'+(label(status.detail)?' · '+label(status.detail):''),badge:'Mind offline',mode:'disconnected'}
     return {title:(label(status.detail)||'Offline')+' · Quick orders available',badge:'Mind offline',mode:'offline'}
@@ -34,6 +36,8 @@ export function mindState(status){
 
 export function orderHelp(status){
   if(!status)return 'Mind status unknown. Ask needs a connected model.'
+  if(status.link?.trying)return 'The link to the model is being taken up again. Ask needs a connected model.'
+  if(!status.ready&&status.manualOrders===false)return 'Messages wait for a model. Choose manual mode to use built-in controls for new orders.'
   return status.ready?'Order gives an instruction. Ask lets them decide. Both use the active model.':
     'Offline. Ask needs a connected model. Use Order for built-in controls.'
 }
@@ -51,13 +55,23 @@ function readList(result,p){
 export function mindPicker(c,app){
   const {room}=app
   let tab='vast',choice=null,request=null,connection=room.connection,opened=false
-  let results={},previous,drawn,notice='',switching=null,generation=app.status()?.generation
+  let results={},previous,drawn,notice='',switching=null,relinking=false,generation=app.status()?.generation
   const attachment=app.mindEpoch
   const host=()=>app.mindMode==='providers'&&attachment===app.mindEpoch&&room.live&&room.role==='host'&&connection===room.connection
   const active=h('strong.mind-name',{dir:'auto'}),spec=h('small'),detail=note()
   const disconnect=button(msg('Disconnect'),()=>commit(true),'quiet')
   const latency=h('small.mind-latency')
-  const current=group(['Active provider',h('span',null,'Both residents')],h('div.mind-current',{role:'status'},active,spec),latency,detail,disconnect)
+  const relinkBox=h('input',{type:'checkbox'}),relinkFeedback=h('small.mind-relink-feedback',{role:'status'}),relinkLog=h('div.mind-log')
+  relinkBox.onchange=async()=>{
+    const before=!!app.status()?.link?.again,checked=relinkBox.checked
+    relinking=true;relinkBox.disabled=true
+    text(relinkFeedback,'')
+    try{await room.api('relink',{again:checked});await app.poll()}
+    catch{relinkBox.checked=before;text(relinkFeedback,'The switch was not changed.')}
+    finally{relinking=false;relinkBox.disabled=!host()}
+  }
+  const relink=h('div.mind-relink',null,h('label.switch',null,relinkBox,h('span',null,'Take the link up again by itself',h('small',null,'Only the same, already loaded model on this PC. Nothing is loaded and no other model is chosen. A cloud model never comes back by itself.'))),relinkFeedback,relinkLog)
+  const current=group(['Active provider',h('span',null,'Both residents')],h('div.mind-current',{role:'status'},active,spec),latency,detail,disconnect,relink)
   current.classList.add('mind-live')
   const tabs=Object.keys(names).map(p=>{
     const summary=h('small')
@@ -162,8 +176,14 @@ export function mindPicker(c,app){
         state.mode==='manual'?'Manual mode is active. Ask needs a connected model; Order remains available.':
         state.mode==='disconnected'?'The '+names[status.provider]+' provider is selected but disconnected. '+(label(status.detail)||'Check its connection, then reconnect.'):
         'Only models already running can be selected.'))
-    disconnect.disabled=!host()||!!switching?.off||!!status&&!state.active&&!switching&&!request
-    text(disconnect,switching?.off?'Disconnecting…':'Disconnect')
+    disconnect.disabled=!host()||!!switching?.off||!!status&&!state.active&&state.mode!=='trying'&&state.mode!=='lost'&&!switching&&!request
+    text(disconnect,switching?.off?'Disconnecting…':state.mode==='trying'?'Stop trying':state.mode==='lost'?'Use manual mode':'Disconnect')
+    relink.hidden=!status?.link
+    if(status?.link){relinkBox.disabled=!host()||relinking;if(!relinking)relinkBox.checked=!!status.link.again
+      const logs=Array.isArray(status.link.log)?status.link.log.slice(-3).reverse():[]
+      relinkLog.replaceChildren(...logs.map(row=>h('div',null,textNode(row))))
+      relinkLog.hidden=!logs.length
+    }
     text(help,switching?'Wait for the provider change before sending.':orderHelp(status))
     for(const {p,b,summary} of tabs){
       const item=results[p],n=item?.models.length
@@ -210,3 +230,5 @@ export function mindPicker(c,app){
   c.bind(()=>{if(previous!==app.status()||connection!==room.connection||expire())render()})
   return [h('h2',null,msg('Mind')),current,picker,quick]
 }
+
+function textNode(row){const line=h('span');text(line,(label(row?.at)?row.at+' ':'')+label(row?.text));return line}

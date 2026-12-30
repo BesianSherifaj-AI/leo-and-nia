@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {registerHooks} from 'node:module'
 import {readFileSync} from 'node:fs'
+import {h} from '../web/ui.js'
 // In-memory DOM and boundary stubs adapted from audit-gui.test.mjs.
 
 class Element {
@@ -59,7 +60,8 @@ class Element {
     if(q.includes('] ')){const [outer,inner]=q.split(' ');return this.querySelectorAll(outer).flatMap(n=>n.querySelectorAll(inner))}
     return this.children.flatMap(n=>[...(n.matches(q)?[n]:[]),...n.querySelectorAll(q)])
   }
-  addEventListener(){}
+  addEventListener(type,fn){(this.listeners??={})[type]??=[];this.listeners[type].push(fn)}
+  dispatch(type,event){for(const fn of this.listeners?.[type]||[])fn(event)}
   showModal(){this.open=true}
   close(){this.open=false;this.onclose?.()}
   focus(){document.activeElement=this}
@@ -81,7 +83,7 @@ Object.assign(globalThis,{
     getElementById:$,querySelector:q=>root.querySelector(q),querySelectorAll:q=>root.querySelectorAll(q),createTreeWalker:()=>({nextNode:noop}),
     addEventListener:listen,removeEventListener:noop},
   addEventListener:listen,removeEventListener:noop,requestAnimationFrame:noop,cancelAnimationFrame:noop,ResizeObserver:class{observe(){}disconnect(){}},
-  setInterval:noop,setTimeout(fn,ms){timers.set(++i,{fn,ms});return i},clearTimeout:id=>timers.delete(id),
+  setInterval:()=>1,setTimeout(fn,ms){timers.set(++i,{fn,ms});return i},clearTimeout:id=>timers.delete(id),
   fetch:()=>{throw Error('Unexpected fetch')},sessionStorage:{getItem:noop,setItem:noop},localStorage:{getItem:k=>k==='egg'?'{"crew":false,"toured":true}':null,setItem:noop}
 })
 for(const [,tag,id] of readFileSync(new URL('../web/index.html',import.meta.url),'utf8').matchAll(/<(\w+)[^>]* id="([^"]+)"/g)){
@@ -90,7 +92,7 @@ for(const [,tag,id] of readFileSync(new URL('../web/index.html',import.meta.url)
 $('say').maxLength=1800;$('stage').append($('command'));$('command').append($('say'),$('private'),$('to'),$('send'))
 $('mind').append(el('i'),$('mindText'));$('side').append($('tabs'),$('panel'));$('menu').hidden=true
 for(const id of ['vram','ram']){const b=el('div');b.className='meter';b.append($(id));body.append(b)}
-const names=['Leo','Nia'],minds=Object.fromEntries(names.map(n=>[n,{tasks:[],book:[],mood:{}}]))
+const names=['Leo','Nia'],minds=Object.fromEntries(names.map(n=>[n,{residentId:n+"-id",tasks:[],book:[],mood:{}}]))
 const calls=[],errors=[],sent=[]
 let current={provider:'manual',ready:false,generation:0,isolated:true}
 const model={label:'Shared <model>',vision:true,slots:2,context:8192}
@@ -104,13 +106,14 @@ function api(path,data){
 const room={live:true,role:'host',connection:1,s:{minds,people:{Leo:{},Nia:{}},sky:{hour:2}},h:{settings:{},minds,chat:[],session:'fixture'},
   send(...args){if(!this.live)return false;sent.push(args);return true},api}
 const scene={ready:new Promise(noop),hear:noop,select:noop,setQuality:noop}
-let callbacks,mic,live
+let callbacks,mic,live,talks=0
+const halts=[]
 globalThis.guiFixtures={
   'remote.js':{between:noop,connect:(_,c)=>{callbacks=c;return room}},
   'scene.js':{createSceneAsync:async()=>scene},'picture-entry.js':{people:[]},
   'recorder.js':{watchViewer:()=>noop},'sound.js':{studioLive:noop,studioSource:noop,createSound:()=>({})},'curtain.js':{uncovered:noop,curtain:()=>new Promise(noop)},
-  'mic.js':{bindLiveMic:options=>{live=options;return {connection:noop,destination:noop,sent:noop,pushToTalk:noop}},createMic:options=>(mic=options)},
-  'phonepanel.js':{studioPhone:(_,__,before)=>{
+  'mic.js':{bindLiveMic:options=>{live=options;return {connection:noop,destination:noop,sent:noop,pushToTalk:noop,talked:()=>talks++,halted:(...a)=>halts.push(a),world:noop}},createMic:options=>(mic=options)},
+  'phonepanel.js':{sendPhone:()=>{},studioPhone:(_,__,before)=>{
     const button=el('button');before.before(button)
     return {reviewDraft:()=>false,update:noop}
   }},
@@ -129,7 +132,7 @@ $('command').requestSubmit=submit
 const old=console.error
 console.error=e=>errors.push(e.stack||String(e))
 await import('../web/app.js')
-const {mindState}=await import('../web/mind-picker.js')
+const {mindState,orderHelp}=await import('../web/mind-picker.js')
 hook.deregister()
 assert.deepEqual(errors,[])
 const {app}=window.egg
@@ -147,10 +150,20 @@ const choose=(i=0)=>{
 }
 const deferred=()=>Promise.withResolvers()
 
+function spokenRow(words){
+  for(const row of $('spoken').querySelectorAll('section')){
+    if(row.querySelector('.spoken-text').textContent===words)return row
+  }
+  assert.fail('Missing spoken row for '+words)
+}
+
 test('Mind status distinguishes manual, demo and disconnected provider states',()=>{
   const manual=mindState({provider:'manual',ready:false})
   assert.equal(manual.mode,'manual')
   assert.match(manual.title,/Manual mode/)
+  const lost={provider:'manual',ready:false,manualOrders:false}
+  assert.equal(mindState(lost).mode,'lost')
+  assert.match(orderHelp(lost),/wait/i)
   const demo=mindState({provider:'manual',ready:false,demo:true})
   assert.equal(demo.mode,'demo')
   assert.match(demo.title,/Demo mode/)
@@ -158,7 +171,34 @@ test('Mind status distinguishes manual, demo and disconnected provider states',(
   assert.equal(disconnected.mode,'disconnected')
   assert.match(disconnected.title,/Local · disconnected · Worker unavailable/)
   assert.match(mindState({provider:'vast',ready:true,label:'Fixture'}).title,/Vast · Fixture/)
+  assert.deepEqual(mindState({provider:'manual',ready:false,link:{trying:true}}),
+    {title:'Taking up the same link again · Quick orders available',badge:'Mind reconnecting',mode:'trying'})
+  assert.equal(orderHelp({provider:'manual',ready:false,link:{trying:true}}),
+    'The link to the model is being taken up again. Ask needs a connected model.')
 })
+
+test('relink controls send their switch, restore failures, and show newest safe log text',async()=>{
+  let status={provider:'manual',ready:false,generation:5,link:{again:false,trying:false,log:[
+    {at:'23:46:01',text:'old'}, {at:'23:46:02',text:'middle'}, {at:'23:46:03',text:'new'}, {at:'23:46:04',text:'latest'}]}}
+  const sent=[],room={connection:1,live:true,role:'host',api:async(path,data)=>{sent.push([path,data]);if(failRelink)throw Error('failed')}}
+  let failRelink=false,open,bind
+  const app={room,mindMode:'providers',mindEpoch:1,status:()=>status,poll:async()=>{},focusChat:noop}
+  const c={onOpen:fn=>open=fn,onClose:noop,bind:fn=>bind=fn}
+  const nodes=(await import('../web/mind-picker.js')).mindPicker(c,app)
+  const root=h('div',null,nodes);open()
+  const find=q=>root.querySelector(q),relink=find('.mind-relink'),box=relink.querySelector('input')
+  assert.deepEqual(find('.mind-log').children.map(n=>n.textContent),['23:46:04 latest','23:46:03 new','23:46:02 middle'])
+  box.checked=true;await box.onchange()
+  assert.deepEqual(sent.at(-1),['relink',{again:true}])
+  status.link.again=true;bind()
+  failRelink=true;box.checked=false;await box.onchange()
+  assert.equal(box.checked,true)
+  assert.match(relink.textContent,/The switch was not changed/)
+  status={provider:'manual',ready:false,generation:5}
+  bind()
+  assert.equal(find('.mind-relink').hidden,true)
+})
+
 
 test('compact layout keeps the stage and composer usable while the side rail opens or closes',()=>{
   const css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8')
@@ -191,7 +231,7 @@ test('optional GUI repair stylesheet is gated and contains the compact layout fa
   app.prefs.guiRepair=false;app.layoutRepair()
   assert.equal(root.hasAttribute('data-gui'),false)
   tab('settings').click()
-  const repair=panel('[data-en-label="Repaired layout"]')
+  const repair=panel('#layout-repair')
   assert.ok(repair)
   assert.equal(repair.querySelector('span').firstChild.textContent,'Repaired layout')
   repair.firstElementChild.checked=true;repair.firstElementChild.onchange()
@@ -445,6 +485,10 @@ test('loss of status, stale generations and non-host connections never grant sel
 test('offline Quick orders and chat controls keep their original handlers',async()=>{
   tab('chat').click();await tick()
   assert.match($('panel').textContent,/Offline/)
+  const commands=panel('.chips').querySelectorAll('[data-command]')
+  assert.deepEqual(commands.map(b=>b.getAttribute('data-command')),
+    ['Stop','Walk two steps forward','Turn right','Jump','Wave','Nod','Turn left','Turn around','Bow'])
+  assert.ok(commands.every(b=>typeof b.onclick==='function'&&!b.disabled))
   const wave=panel('.chips').querySelector('[data-command="Wave"]')
   assert.equal(wave.textContent,'Wave')
   const original=wave.onclick
@@ -501,13 +545,24 @@ test('a rejected switch reports the failure and restores the prior confirmed pro
 })
 
 test('a late microphone result cannot auto-send the private draft across a switch',async()=>{
-  const prior=sent.length
   mic.state('opening')
+  const route=live.route()
   sources()[1].click();check();await tick();choose();apply().click();await tick()
-  mic.done('synthetic transcript')
+  const prior=sent.length
+  if(live.onDraft){
+    mic.done('synthetic transcript')
+    live.onDraft()
+    assert.equal(sent.length,prior)
+    assert.match($('say').value,/Unsent fixture synthetic transcript/)
+    assert.equal($('private').checked,true)
+    return
+  }
+  mic.done('synthetic transcript',{},route)
+  assert.equal(sent.length,prior)
   live.form.requestSubmit()
   assert.equal(sent.length,prior)
-  assert.match($('say').value,/Unsent fixture synthetic transcript/)
+  assert.equal($('say').value,'Unsent fixture')
+  assert.equal($('spoken').textContent.includes('synthetic transcript'),true)
   assert.equal($('private').checked,true)
 })
 
@@ -621,7 +676,8 @@ test('offline Ask keeps private draft and history through explicit Connect Mind 
   await app.poll()
   assert.equal($('toast').classList.contains('on'),true)
   assert.equal($('toast').textContent,'Unrelated notice')
-  live.form.requestSubmit();await tick()
+  if(live.onDraft)live.onDraft();else live.form.requestSubmit()
+  await tick()
   assert.equal(sent.length,before)
   assert.deepEqual([$('say').value,$('to').value,$('private').checked],[draft,'Nia',true])
   assert.equal(room.h.chat[0].text,'existing')
@@ -733,3 +789,258 @@ test('Said scopes private pairs by channel and Room rows by exact author or host
     assert.doesNotMatch(log.textContent,/null/)
   }
 })
+
+test('To anyone cannot convert a private draft to a Room message',async()=>{
+  $('say').value=''
+  app.draft('Leo');$('say').value='private'
+  $('to').value='';$('to').onchange()
+  const count=sent.length
+  await submit()
+  assert.equal(sent.length,count)
+  assert.equal($('private').checked,true)
+  $('say').value=''
+})
+
+test('a new explicit private address unblocks an unaddressed draft',async()=>{
+  const original=room.h.settings.manner
+  try{
+    for(const manner of ['order','ask']){
+      room.h.settings.manner=manner
+      const before=sent.length
+      $('say').value=''
+      app.draft('Leo')
+      $('say').value='only Leo'
+      $('to').value='';$('to').onchange()
+      await submit()
+      assert.equal(sent.length,before)
+      app.draft('Leo')
+      await submit()
+      assert.deepEqual(sent.slice(before),[['chat','Leo','only Leo','Leo',manner]])
+    }
+  }finally{room.h.settings.manner=original}
+})
+
+test('a legacy draft cannot follow a reused name',async()=>{
+  $('say').value=''
+  const original=room.s.minds.Leo
+  room.s.minds.Leo={...original,residentId:'first'}
+  app.draft('Leo')
+  $('say').value='only the original Leo'
+  room.s.minds.Leo={...original,residentId:'next'}
+  const count=sent.length
+  await submit()
+  assert.equal(sent.length,count)
+  assert.equal($('say').value,'only the original Leo')
+  $('say').value=''
+  room.s.minds.Leo=original
+})
+
+// The Director fixture reuses the shared cases above. The separate spoken row is specific to Studio.
+if(!new URL(import.meta.url).searchParams.has('director')){
+assert.ok($('spoken'))
+test('spoken orders leave a typed draft unchanged and send with spoken metadata',()=>{
+  room.h.settings={manner:'order'};app.draft('Nia');$('private').checked=false
+  $('say').value='keep this exactly  '
+  const prior=sent.length
+  mic.done('raise both hands',{},live.route())
+  assert.equal($('say').value,'keep this exactly  ')
+  assert.deepEqual(sent.slice(prior).map(row=>row.slice(0,4)),[['chat','Room','raise both hands','Nia']])
+  assert.deepEqual(sent.at(-1)[4].spoken,true)
+  assert.match($('spoken').textContent,/raise both hands/)
+})
+
+test('private spoken targeting refuses another resident and routes a general order privately',()=>{
+  app.draft('Nia');$('private').checked=true
+  const prior=sent.length
+  mic.done('Leo, sit down',{},live.route())
+  assert.equal(sent.length,prior)
+  assert.match($('spoken').textContent,/Private is set to Nia, but you said Leo/)
+  mic.done('Sit down',{},live.route())
+  assert.deepEqual(sent.at(-1).slice(0,4),['chat','Nia','Sit down','Nia'])
+  assert.equal(sent.at(-1)[4].spoken,true)
+})
+
+test('live microphone submits the separate spoken input',()=>{
+  app.draft('Nia');$('say').value='typed draft';$('spoken-live').value='live words'
+  const prior=sent.length
+  live.form.requestSubmit()
+  assert.equal($('say').value,'typed draft')
+  assert.equal($('spoken-live').value,'')
+  assert.deepEqual(sent.slice(prior).map(row=>row.slice(0,4)),[['chat','Nia','live words','Nia']])
+  assert.equal(sent.at(-1)[4].spoken,true)
+})
+
+test('spoken Stop uses the spoken chat route and reports its heard recipients',()=>{
+  room.h.settings={manner:'order'};app.draft('Nia');$('private').checked=false
+  const prior=sent.length
+  mic.done('Nia, stop',{},live.route())
+  assert.deepEqual(sent.slice(prior).map(row=>row.slice(0,4)),[['chat','Room','Nia, stop','Nia']])
+  assert.equal(sent.slice(prior).some(row=>row[0]==='stop'),false)
+  app.draft('Nia');$('private').checked=true
+  const next=sent.length
+  mic.done('Leo, stop',{},live.route())
+  assert.deepEqual(sent.slice(next)[0].slice(0,4),['chat','Nia','Leo, stop','Nia'])
+  const ref=sent.at(-1)[4].ref
+  callbacks.change('host',{heard:{ref,did:'sent',who:['Nia'],unsure:false}})
+  assert.match($('spoken').textContent,/→ Nia/)
+  assert.equal($('say').value,'typed draft')
+})
+
+test('Enter submits live words once and blur resets held V',()=>{
+  room.h.settings={manner:'order'};app.draft('Nia');$('spoken-live').value='one line'
+  const prior=sent.length
+  const enter={key:'Enter',preventDefault(){this.prevented=true}}
+  $('spoken-live').dispatch('keydown',enter)
+  assert.equal(enter.prevented,true)
+  assert.equal(sent.length,prior+1)
+  assert.equal($('spoken-live').value,'')
+  let starts=0;mic.start=()=>{starts++};mic.stop=noop
+  const say=$('say');say.value='vvv'
+  const repeat={code:'KeyV',key:'v',target:say,repeat:true,ctrlKey:false,altKey:false,metaKey:false,defaultPrevented:false,preventDefault(){this.defaultPrevented=true}}
+  for(const handler of listeners.keydown)handler(repeat)
+  assert.equal(starts,1)
+  for(const handler of listeners.blur)handler()
+  say.value='vvv';repeat.defaultPrevented=false
+  for(const handler of listeners.keydown)handler(repeat)
+  assert.equal(starts,2)
+})
+
+test('every Stop tells the open microphone, so an order said before it stays behind',()=>{
+  const took=run=>{halts.length=0;run();return halts.map(a=>JSON.parse(JSON.stringify(a)))}
+  const last=sent.length
+  assert.deepEqual(took(()=>$('stopAll').click()),[['everyone',null]])
+  assert.deepEqual(took(()=>room.send('stop','Nia')),[['Nia',null]])
+  assert.deepEqual(sent.slice(last),[['stop','everyone'],['stop','Nia']])
+  assert.deepEqual(took(()=>room.send('chat','Room','Stop!')),[[null,{}]])
+  assert.deepEqual(took(()=>room.send('chat','Room','stop','Leo')),[[['Leo'],{}]])
+  assert.deepEqual(took(()=>room.send('chat','Room','Come here, please')),[])
+  // Words of the open microphone come in their order and hold nothing back.
+  assert.deepEqual(took(()=>room.send('chat','Room','Stop!',undefined,{spoken:true})),[])
+  assert.deepEqual(took(()=>mic.done('Nia, stop',{},live.route())),[[['Nia'],{held:true}]])
+  // An answer of the world about a sentence without a name is no new talk with them. A held V is.
+  const before=talks
+  callbacks.change('host',{heard:{ref:9999,did:'sent',who:['Nia']}})
+  assert.equal(talks,before)
+  mic.done('Sit down',{},live.route());assert.equal(talks,before+1)
+})
+
+test('KeyT stops everyone and V starts while the Private checkbox has focus',()=>{
+  room.live=true
+  for(const handler of listeners.blur)handler()
+  let starts=0;mic.start=()=>{starts++}
+  const dispatch=(code,target,repeat=false)=>{
+    const event={code,key:code==='KeyT'?'t':'v',target,repeat,ctrlKey:false,altKey:false,metaKey:false,defaultPrevented:false,preventDefault(){this.defaultPrevented=true}}
+    for(const handler of listeners.keydown)handler(event)
+    return event.defaultPrevented
+  }
+  const prior=sent.length,checkbox=$('private');checkbox.type='checkbox'
+  assert.equal(dispatch('KeyT',checkbox),true)
+  assert.deepEqual(sent.slice(prior),[['stop','everyone']])
+  assert.equal(dispatch('KeyV',checkbox),true)
+  assert.equal(starts,1)
+})
+
+test('V still records while the line to the world is down and the words wait on the screen',()=>{
+  room.live=true;for(const handler of listeners.blur)handler()
+  room.live=false
+  let starts=0;mic.start=()=>{starts++}
+  const event={code:'KeyV',key:'v',target:$('private'),repeat:false,ctrlKey:false,altKey:false,metaKey:false,defaultPrevented:false,preventDefault(){this.defaultPrevented=true}}
+  try{for(const handler of listeners.keydown)handler(event);assert.equal(starts,1)}
+  finally{room.live=true;for(const handler of listeners.blur)handler()}
+})
+
+test('a private spoken row keeps its route through offline retry and an explicit hold',()=>{
+  room.h.settings={manner:'order'};room.live=true;app.draft('Nia');$('private').checked=true
+  let prior=sent.length
+  mic.done('offline private words',{},live.route())
+  const ref=sent.at(-1)[4].ref
+  callbacks.change('host',{heard:{ref,did:'offline',who:[],unsure:false}})
+  $('private').checked=false
+  spokenRow('offline private words').querySelectorAll('button').find(b=>b.dataset.enLabel==='Send again').click()
+  assert.deepEqual(sent.slice(prior+1).at(-1).slice(0,4),['chat','Nia','offline private words','Nia'])
+
+  room.live=false;$('private').checked=true;prior=sent.length
+  mic.done('held private words',{},live.route())
+  $('private').checked=false;room.live=true
+  spokenRow('held private words').querySelectorAll('button')[0].click()
+  assert.deepEqual(sent.slice(prior).at(-1).slice(0,4),['chat','Nia','held private words','Nia'])
+  assert.match($('spoken').textContent,/private/)
+  assert.doesNotMatch($('spoken').textContent,/Viewers may see these words/)
+
+  app.draft('Nia');$('private').checked=false;const mark=live.route();$('private').checked=true;prior=sent.length
+  mic.done('spoken before private toggle',{},mark)
+  spokenRow('spoken before private toggle').querySelectorAll('button')[0].click()
+  assert.deepEqual(sent.slice(prior).at(-1).slice(0,4),['chat','Nia','spoken before private toggle','Nia'])
+})
+
+test('a private group recording and its retry cannot follow a new resident into the room',()=>{
+  const before=sent.length
+  $('to').value='everyone';$('private').checked=true;$('to').onchange()
+  const mark=live.route()
+  try{
+    room.s.minds.Ada={residentId:'new-member'}
+    mic.done('private group canary',{},mark)
+    assert.equal(sent.length,before)
+    const row=spokenRow('private group canary')
+    row.querySelectorAll('button')[0].click()
+    assert.equal(sent.length,before)
+    assert.match($('spoken').textContent,/recipient left|group changed/i)
+  }finally{
+    delete room.s.minds.Ada
+    app.draft('Nia');$('private').checked=false
+  }
+})
+
+test('pure spoken stops bypass busy and changed marks',()=>{
+  app.draft('Nia');$('private').checked=false;room.h.settings=null
+  const prior=sent.length
+  mic.done('Stop, stop!',{},'old route')
+  mic.done('Stop, Leo!',{},'another old route')
+  assert.deepEqual(sent.slice(prior).map(row=>row.slice(0,4)),[
+    ['chat','Room','Stop, stop!','Nia'],['chat','Room','Stop, Leo!','Nia']
+  ])
+})
+
+test('live words waiting at disconnect are parked before the next live request',async()=>{
+  room.live=true;room.h.settings={manner:'order'};app.draft('Nia');$('private').checked=false;$('spoken-live').value='waiting line'
+  const prior=sent.length
+  callbacks.closed();room.live=true;callbacks.state('live');await tick();room.h.settings={manner:'order'}
+  $('spoken-live').value+=' next';live.form.requestSubmit()
+  assert.deepEqual(sent.slice(prior).map(row=>row[2]),[' next'.trim()])
+  assert.equal($('spoken-live').value,'')
+  assert.match($('spoken').textContent,/waiting line/)
+})
+
+test('V repeat restores a typed draft and a single V remains typing',()=>{
+  room.live=true;for(const handler of listeners.blur)handler()
+  let starts=0;mic.start=()=>{starts++};const say=$('say');say.value='Tomorrow we will';document.activeElement=say
+  const dispatch=repeat=>{const e={code:'KeyV',key:'v',target:say,repeat,ctrlKey:false,altKey:false,metaKey:false,defaultPrevented:false,preventDefault(){this.defaultPrevented=true}};for(const handler of listeners.keydown)handler(e);return e}
+  dispatch(false);say.value='Tomorrow we willv';const repeat=dispatch(true)
+  assert.equal(repeat.defaultPrevented,true);assert.equal(say.value,'Tomorrow we will');assert.equal(starts,1)
+  for(const handler of listeners.keyup)handler({code:'KeyV'})
+  say.value='';dispatch(false);say.value='v';for(const handler of listeners.keyup)handler({code:'KeyV'})
+  assert.equal(starts,1);assert.equal(say.value,'v')
+})
+
+test('V held on in a draft does not start again or eat its last letters',()=>{
+  room.live=true;for(const handler of listeners.blur)handler()
+  let starts=0;mic.start=()=>{starts++};const say=$('say');say.value='Kiev'
+  const press=repeat=>{const e={code:'KeyV',key:'v',target:say,repeat,ctrlKey:false,altKey:false,metaKey:false,defaultPrevented:false,preventDefault(){this.defaultPrevented=true}};for(const handler of listeners.keydown)handler(e);if(!e.defaultPrevented)say.value+='v'}
+  press(false);for(let i=0;i<4;i++)press(true)
+  assert.equal(say.value,'Kiev');assert.equal(starts,1)
+  for(const handler of listeners.blur)handler()
+  say.value=''
+})
+
+test('open microphone words of a private route do not go to the Room when the box is taken off',()=>{
+  room.live=true;room.h.settings={manner:'order'};$('say').value='';app.draft('Nia');assert.equal($('private').checked,true)
+  $('spoken-live').value='the secret lion';const prior=sent.length
+  $('private').checked=false;$('private').onchange()
+  assert.equal($('spoken-live').value,'');$('spoken-live').value='open words';live.form.requestSubmit()
+  assert.deepEqual(sent.slice(prior).map(row=>row.slice(0,4)),[['chat','Room','open words','Nia']])
+  const row=spokenRow('the secret lion')
+  assert.match(row.textContent,/→ Nia · private/);assert.doesNotMatch(row.textContent,/Viewers may see/)
+  row.querySelectorAll('button')[0].click()
+  assert.deepEqual(sent.at(-1).slice(0,4),['chat','Nia','the secret lion','Nia'])
+})
+}

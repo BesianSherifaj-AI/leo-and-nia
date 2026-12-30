@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {existsSync,readFileSync,readdirSync} from 'node:fs'
+import {fileURLToPath} from 'node:url'
 import {createSound,mouthAt} from '../web/sound.js'
 import {createFace} from '../web/face.js'
 import {GLTFLoader} from '../web/vendor/GLTFLoader.js'
@@ -10,8 +11,27 @@ const primary='sil aa aa oh E RR ih ou oh aa oh aa aa RR nn SS CH TH FF DD kk PP
 const pose=(id,t=.12)=>mouthAt({seconds:.32,shapes:[[0,0],[.1,id],[.2,0]]},t)?.shapes||{}
 const fixtures=new URL('../../../share/voice/',import.meta.url)
 const pcm=(data,sampleRate=22050)=>({getChannelData:()=>data,sampleRate,duration:data.length/sampleRate})
+function fixtureAvailable(){
+  const path=fileURLToPath(fixtures)
+  if(process.permission?.has&&!process.permission.has('fs.read',path))return false
+  try{return existsSync(path)&&readdirSync(path).some(x=>x.endsWith('.json'))}catch{return false}
+}
+const recordedFixtures=fixtureAvailable()
 
-test('first audible PCM sample versus the rendered face channel',{skip:!existsSync(fixtures)},t=>{
+test('synthetic PCM onset versus rendered face at several frame rates',()=>{
+  const sampleRate=22050,onset=.05,samples=new Float32Array(sampleRate*.30)
+  for(let i=Math.floor(onset*sampleRate);i<samples.length;i++)samples[i]=.2
+  const audio=pcm(samples,sampleRate),id=8,key='viseme_'+primary[id],target=pose(id)[key]*.5
+  const line={seconds:audio.duration,shapes:[[0,0],[onset,id],[.22,0]]}
+  let drawn=0;const face=createFace({bones:{},shape(k,w){if(k===key)drawn=w}})
+  for(const fps of [24,30,60,120])for(let phase=0;phase<10;phase++){
+    let frame=phase/10
+    for(;frame/fps<.22;frame++){drawn=0;face.update({joints:{}},{alive:false,mouth:mouthAt(line,frame/fps,audio)});if(drawn>=target)break}
+    assert.ok(Math.abs(frame/fps-onset)<=.045,`${fps} Hz phase ${phase}`)
+  }
+})
+
+test('first audible PCM sample versus the rendered face channel',{skip:!recordedFixtures},t=>{
   let worst=0,count=0
   for(const file of readdirSync(fixtures).filter(x=>x.endsWith('.json'))){
     const {events,bytes}=JSON.parse(readFileSync(new URL(file,fixtures)))
@@ -19,7 +39,9 @@ test('first audible PCM sample versus the rendered face channel',{skip:!existsSy
     const samples=Float32Array.from(new Int16Array(wav.buffer,wav.byteOffset+44,bytes/2),x=>x/32768)
     const audio=pcm(samples),onset=samples.findIndex(x=>Math.abs(x)>.001)/audio.sampleRate
     const line={seconds:audio.duration,shapes:events.filter(e=>e[0]==='viseme').map(e=>[Number(e[2])/44100,e[6]])}
-    const id=line.shapes.find(e=>e[1])[1],key='viseme_'+primary[id],target=pose(id)[key]*(id===21?.98:.5)
+    const first=line.shapes.findIndex(e=>e[1])
+    assert.ok(first>=0&&onset>=0,file+' missing gesture or audible sample')
+    const [start,id]=line.shapes[first],key='viseme_'+primary[id],target=pose(id)[key]*(id===21?.98:.5)
     let drawn=0
     const face=createFace({bones:{},shape(k,w){if(k===key)drawn=w}})
     for(const fps of [30,60,120])for(let phase=0;phase<10;phase++){
@@ -29,7 +51,34 @@ test('first audible PCM sample versus the rendered face channel',{skip:!existsSy
         face.update({joints:{}},{alive:false,mouth:mouthAt(line,frame/fps,audio)})
         if(drawn>=target)break
       }
-      const error=Math.abs(frame/fps-onset)
+      assert.ok(drawn>=target,file+' missing first gesture')
+      let error=Math.abs(frame/fps-onset)
+      if(id===21){
+        // A 28 ms lead from silence can cross 98% up to 2.36 ms
+        // before the callback. Require the first frame on or after
+        // SAPI closure to be sealed, even if the approach already was.
+        const end=line.shapes[first+1]?.[0]??line.seconds
+        assert.ok(frame/fps>=start-.003&&frame/fps<=start+1/fps,file+' lip seal start')
+        assert.ok(frame/fps<end,file+' missed initial seal')
+        const sealed=at=>{
+          drawn=0
+          face.update({joints:{}},{alive:false,mouth:mouthAt(line,at,audio)})
+          assert.ok(drawn>=target,file+' broken first seal')
+        }
+        if(frame/fps<start){frame++;sealed(frame/fps)}
+        assert.ok(frame/fps<end,file+' late seal')
+        error=Math.abs(frame/fps-onset)
+        // Only a measured silent lead longer than the original tolerance
+        // can need a later frame. The same seal must then span audio onset.
+        if(onset-start>.040){
+          assert.ok(onset<end,file+' audio outside initial closure')
+          for(let f=frame+1;f/fps<=onset;f++){
+            sealed(f/fps)
+            error=Math.abs(f/fps-onset)
+          }
+          sealed(onset)
+        }
+      }
       assert.ok(error<=.040,`${file} at ${fps} Hz, error ${error}`)
       count++;worst=Math.max(worst,error)
     }
@@ -74,7 +123,7 @@ test('a fast vowel pair between lip seals survives a 30 Hz display',()=>{
 })
 
 // The recordings are shared test inputs, not shipped with the world.
-test('recorded SAPI events against real WAV sample positions',{skip:!existsSync(fixtures)},t=>{
+test('recorded SAPI events against real WAV sample positions',{skip:!recordedFixtures},t=>{
   const files=readdirSync(fixtures).filter(x=>x.endsWith('.json'))
   assert.ok(files.length)
   let worst=0,transitions=0,seals=0,rounded=0,laterals=0,dentals=0,jaws=0
@@ -243,19 +292,21 @@ test('caption clock, delayed decode, output latency, pause, mute, seek and hando
   sound.start();sound.update(s)
   s.caption={who:'Leo',key:'new',id:2,elapsed:.14}
   sound.update(s);await settle();sound.update(s)
-  assert.deepEqual(sources[0].args,[2,.14])
+  // A line that has only just begun is heard from its first word.
+  assert.deepEqual(sources[0].args,[2,0])
   release();await settle();sound.update(s)
   assert.equal(sources.length,1)
   assert.equal(sound.mouth('Nia'),null)
-  ac.currentTime=2.10;s.caption.elapsed=.24;sound.update(s)
+  ac.currentTime=2.24;s.caption.elapsed=.24;sound.update(s)
   assert.equal(sound.mouth('Leo').shapes.viseme_PP,1)
-  ac.getOutputTimestamp=()=>({contextTime:2.10,performanceTime:performance.now()})
+  ac.getOutputTimestamp=()=>({contextTime:2.24,performanceTime:performance.now()})
   assert.equal(sound.mouth('Leo').shapes.viseme_oh,pose(8).viseme_oh)
   s.paused=true;sound.update(s);assert.ok(sources[0].stopped)
   ac.currentTime=3
   assert.equal(sound.mouth('Leo').shapes.viseme_oh,pose(8).viseme_oh)
   s.paused=false;sound.update(s)
-  assert.deepEqual(sources[1].args,[3,.24])
+  assert.equal(sources[1].args[0],3)
+  assert.ok(Math.abs(sources[1].args[1]-.24)<1e-6)
   sources[0].onended();assert.equal(sources[1].stopped,undefined)
   sound.set('master',0);s.caption.elapsed=.36;sound.update(s)
   assert.ok(sources[1].stopped)

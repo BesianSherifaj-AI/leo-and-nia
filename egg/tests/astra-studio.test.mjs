@@ -46,14 +46,35 @@ test('Stop everyone wins over a Send still waiting for the Mind status check',as
     'A private request goes to Nia after Stop everyone and disappears from the draft box.')
 })
 
+// Check the complete wire sequence. Opening and listening both reserve the
+// speaker. Writing releases it, and the final off must not renew it.
+const openingToWriting=[['speaking',true],['speaking',false]]
+const listeningToWriting=[['speaking',true],...openingToWriting]
+function finishPrivate(words,mark){
+  const existing=new Set($('spoken').querySelectorAll('section'))
+  mic.done(words,{},mark)
+  mic.state('off')
+  // Several cases dictate the same words. An older Send button cannot
+  // establish that this recording survived and kept its private recipient.
+  const added=[...$('spoken').querySelectorAll('section')].filter(row=>!existing.has(row))
+  assert.equal(added.length,1)
+  const [row]=added
+  assert.equal(row.querySelector('.spoken-text').textContent,words)
+  assert.match(row.querySelector('.spoken-detail').textContent,/Nia.*private/)
+  assert.ok(row.querySelectorAll('button').some(b=>b.dataset.enLabel==='Send'))
+}
+
 test('typing during transcription keeps the new private draft for review',async()=>{
   await local()
   const before=sent.length
+  app.prefs.sayNow=true
+  const mark=mic.mark()
   mic.state('opening');mic.state('on');mic.state('writing')
   const draft=$('say').value='Still editing this private instruction'
-  mic.done('Walk forward.')
-  assert.ok(sent.length===before&&$('say').value.includes(draft),
-    'When speech recognition finishes, it sends the unfinished text typed in the meantime and empties the private draft.')
+  $('say').dispatch('input',{})
+  finishPrivate('Walk forward.',mark)
+  assert.deepEqual(sent.slice(before),listeningToWriting)
+  assert.deepEqual([$('say').value,$('to').value,$('private').checked],[draft,'Nia',true])
 })
 
 test('Save now waits for confirmation before claiming the world was saved',async t=>{
@@ -69,6 +90,8 @@ test('Save now waits for confirmation before claiming the world was saved',async
 
 test('a failed Save and close gives the host the controls back',async t=>{
   let socket
+  t.mock.method(globalThis,'setInterval',()=>1)
+  t.mock.method(globalThis,'clearInterval',()=>{})
   t.mock.method(globalThis,'fetch',async path=>{
     assert.equal(path,'/api/connect')
     return {json:async()=>({role:'host',url:'fixture'})}
@@ -78,7 +101,7 @@ test('a failed Save and close gives the host the controls back',async t=>{
     constructor(){socket=this}
     close(){}
   }
-  const link=connect('',{...callbacks,ready:undefined,studio:undefined})
+  const link=connect('',{...callbacks,ready:undefined,studio:undefined,feed:'D'})
   t.after(()=>{link.dispose();globalThis.WebSocket=old})
   await tick()
   socket.onmessage({data:JSON.stringify({full:true,engineId:'fixture',snap:{time:0}})})
@@ -139,11 +162,12 @@ test('individual Stop holds delayed speech and Ask for review',async()=>{
   room.h.settings.manner='order'
   $('say').value=''
   app.prefs.sayNow=true
+  const mark=mic.mark()
   mic.state('opening');mic.state('writing')
   stop.click()
-  mic.done('Walk forward.')
-  assert.equal($('say').value,'Walk forward.')
-  assert.deepEqual(sent.slice(before),[['stop','Nia'],['stop','Nia']])
+  finishPrivate('Walk forward.',mark)
+  assert.equal($('say').value,'')
+  assert.deepEqual(sent.slice(before),[['stop','Nia'],...openingToWriting,['stop','Nia']])
 })
 
 test('the warning has its own grid row and localized messages',()=>{
@@ -158,7 +182,7 @@ test('the warning has its own grid row and localized messages',()=>{
 test('Phone keeps a separate save alert through unrelated notices',async t=>{
   const url=new URL('../web/phonepage.js?alert',import.meta.url).href
   const stubs={
-    './phonepanel.js':'export const mountPhone=()=>({notice(){},update(){}})',
+    './phonepanel.js':'export const mountPhone=()=>({notice(){},update(){}}),sendPhone=()=>false',
     './remote.js':'export const connect=(key,c)=>{globalThis.phoneEvents=c;return {}}'
   }
   const hooks=registerHooks({resolve(name,ctx,next){
@@ -181,6 +205,15 @@ test('Phone keeps a separate save alert through unrelated notices',async t=>{
   assert.match(alert.textContent,/Disk is full/)
   phoneEvents.change('host',{saveError:''})
   assert.ok(alert.hidden)
+  // A separate phone receives only fixed save states from the P feed.
+  phoneEvents.change('host',{saved:'Save failed'})
+  assert.equal(alert.hidden,false)
+  assert.match(alert.textContent,/Save failed/)
+  assert.doesNotMatch(alert.textContent,/Disk is full/)
+  phoneEvents.change('host',{saved:'Saving…'})
+  assert.equal(alert.hidden,false)
+  phoneEvents.change('host',{saved:'Saved'})
+  assert.ok(alert.hidden)
 })
 
 test('a spoken draft cannot overtake a newer quick command',async()=>{
@@ -191,11 +224,13 @@ test('a spoken draft cannot overtake a newer quick command',async()=>{
   await submit()
   const before=sent.length
   app.prefs.sayNow=true
+  const mark=mic.mark()
   mic.state('opening');mic.state('writing')
   $('panel').querySelector('[data-command="Stop"]').click()
-  mic.done('Walk to the door.')
-  assert.deepEqual(sent.slice(before),[['chat','Nia','Stop','Nia','order']])
-  assert.equal($('say').value,'Walk to the door.')
+  finishPrivate('Walk to the door.',mark)
+  // The dedicated Stop is immediate and needs no model decision.
+  assert.deepEqual(sent.slice(before),[...openingToWriting,['stop','Nia']])
+  assert.equal($('say').value,'')
 })
 
 test('a Stop in the other window holds unfinished dictation for review',async()=>{
@@ -204,13 +239,14 @@ test('a Stop in the other window holds unfinished dictation for review',async()=
   await submit()
   const before=sent.length
   app.prefs.sayNow=true
+  const mark=mic.mark()
   mic.state('opening');mic.state('on');mic.state('writing')
   room.h.stops={Nia:7}
   callbacks.change('host',room.h)
   await tick()
-  mic.done('Walk to the door.')
-  assert.equal(sent.length,before)
-  assert.equal($('say').value,'Walk to the door.')
+  finishPrivate('Walk to the door.',mark)
+  assert.deepEqual(sent.slice(before),listeningToWriting)
+  assert.equal($('say').value,'')
 })
 
 test('the studio attaches Ask and Order to the actual chat packet',async()=>{
@@ -232,10 +268,29 @@ test('Do this now carries the displayed age and cancels a pending private record
   await tick()
   const before=sent.length
   app.prefs.sayNow=true
+  const mark=mic.mark()
   mic.state('opening');mic.state('writing')
   const button=[...$('panel').querySelectorAll('button')].find(b=>b.title==='Do this now')
   button.click()
-  mic.done('Walk to the door.')
-  assert.deepEqual(sent.slice(before),[['task','Nia','now','j5',12]])
-  assert.equal($('say').value,'Walk to the door.')
+  finishPrivate('Walk to the door.',mark)
+  assert.deepEqual(sent.slice(before),[...openingToWriting,['task','Nia','now','j5',12]])
+  assert.equal($('say').value,'')
+})
+
+test('a delayed private Ask stays in the box after a change of recipient and Stop',async()=>{
+  await local()
+  room.h.settings.manner='ask'
+  const check=Promise.withResolvers(),before=sent.length
+  const text=$('say').value='Would you check the courtyard?'
+  room.api=path=>{assert.equal(path,'status');return check.promise}
+  try{
+    const pending=submit()
+    assert.equal($('send').getAttribute('aria-busy'),'true')
+    $('to').value='Leo';$('to').onchange()
+    $('toolbarStop').click()
+    check.resolve(app.status())
+    await pending
+    assert.deepEqual(sent.slice(before),[['stop','everyone']])
+    assert.deepEqual([$('say').value,$('to').value,$('private').checked],[text,'Leo',true])
+  }finally{room.api=api}
 })

@@ -8,6 +8,7 @@ import {nextTask} from './picture-tasks.js'
 import {skinBounce} from './skin-bounce.js'
 import {armFold} from './arm-fold.js'
 import {sportsHem} from './sports-hem.js'
+import {bindRigPasses} from './rig-fibres.js'
 import {bindFibres} from './fibres.js'
 import {fitPortrait,thighRoll,sportsLayer,restingArms} from './studio-body.js'
 import {createMuscles} from './muscles.js'
@@ -1013,6 +1014,7 @@ export async function loadHuman(who,look={},options={}){
     o.material=materials.get(id)
     sportsLayer(o)
     bindFibres(o,muscles.values)
+    if(rig)bindRigPasses(o,muscles.values,release)
     skinParts.get(id)?.meshes.push(o)
     // SkeletonUtils makes one copy per primitive. Share the palette of identical skins.
     const s=o.skeleton,shared=skeletons.get(s.bones[0])

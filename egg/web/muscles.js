@@ -18,11 +18,14 @@ const indices=(i,side)=>side==='both'?[i,i+N]:[side==='left'?i:i+N]
 
 // The renderer has the final IK chains. The headless worker uses the solved
 // contact points and segment lengths from the motor, including its joint limits.
-function chain(bones,k){
+function chain(skeleton,k){
+  const {byName:bones,marks}=skeleton||{}
   if(!bones)return null
   const links=['upperarm','lowerarm','hand','thigh','calf','foot'].map(name=>bones[name+k])
   if(!links.every(b=>b?.matrixWorld?.elements))return null
   const points=links.map(()=>({x:0,y:0,z:0}))
+  const mark=marks?.['palm'+k]
+  if(Array.isArray(mark)&&mark.length===3&&mark.every(Number.isFinite))points.push({x:0,y:0,z:0})
   return ()=>{
     links[2].updateWorldMatrix(true,false)
     links[5].updateWorldMatrix(true,false)
@@ -30,18 +33,34 @@ function chain(bones,k){
       const e=links[i].matrixWorld.elements,p=points[i]
       p.x=e[12];p.y=e[13];p.z=e[14]
     }
+    if(points[6]){
+      const e=links[2].matrixWorld.elements,[x,y,z]=mark,p=points[6]
+      p.x=e[0]*x+e[4]*y+e[8]*z+e[12]
+      p.y=e[1]*x+e[5]*y+e[9]*z+e[13]
+      p.z=e[2]*x+e[6]*y+e[10]*z+e[14]
+    }
     return points
   }
 }
 // Project the moment onto the hinge. A load can require extension instead
 // of flexion, e.g. with the upper arm held overhead. At full extension the
 // hinge plane is ambiguous, so use the horizontal lever for bracing.
-function bend(a,b,c,hinge){
+function bend(a,b,c,hinge,grip){
   const x=b.x-a.x,y=b.y-a.y,z=b.z-a.z,u=c.x-b.x,v=c.y-b.y,w=c.z-b.z
   const dot=x*u+y*v+z*w,lower=u*u+v*v+w*w,square=(x*x+y*y+z*z)*lower
   if(hinge){
     const cross=Math.sqrt(Math.max(0,square-dot*dot))
-    hinge.lever=cross>.001?(v*dot-y*lower)/cross:Math.hypot(u,w)
+    // A nearly straight elbow can change the sign of its inferred hinge
+    // axis in a single frame. Fade from bracing into the signed projection
+    // between about 1 and 7 degrees, independent of the wearer's stature.
+    const s=square>1e-12?unit((cross/Math.sqrt(square)-.02)/.10):0
+    const blend=s*s*(3-2*s),factor=blend?blend/cross:0
+    hinge.lever=factor*(v*dot-y*lower)+(1-blend)*Math.hypot(u,w)
+    // The wrist defines the axis even when the loaded hand turns.
+    if(grip){
+      const dx=grip.x-b.x,dy=grip.y-b.y,dz=grip.z-b.z
+      hinge.grip=factor*(v*(x*dx+y*dy+z*dz)-y*(u*dx+v*dy+w*dz))+(1-blend)*Math.hypot(dx,dz)
+    }
   }
   return square>1e-12?Math.acos(Math.max(-1,Math.min(1,dot/Math.sqrt(square)))):0
 }
@@ -55,7 +74,7 @@ export function createMuscles({who,skeleton}={}){
   // The skin responds to ordinary movement with only part of the fitted lift.
   const contraction=new Float32Array(2*N)
   const demand=new Float32Array(2*N),intent=new Float32Array(2*N),time=new Float64Array(2*N)
-  const chains=[chain(skeleton?.byName,'_l'),chain(skeleton?.byName,'_r')]
+  const chains=[chain(skeleton,'_l'),chain(skeleton,'_r')]
   const socket={x:0,y:0,z:0},hinge={lever:0}
   const previous=new Float32Array(16)
   let ready=false
@@ -86,7 +105,8 @@ export function createMuscles({who,skeleton}={}){
     const aim=gazeAngles(p),turn=aim.headYaw-yaw-num(j.torsoYaw)*rad
     const neck=aim.headPitch-num(j.torsoPitch)*rad,look=Math.atan2(Math.sin(turn),Math.cos(turn))
     const support=num(feet?.left?.support)+num(feet?.right?.support)
-    const selected=a?.op==='muscle'?muscleNames.indexOf(a.muscle):-1
+    const projected=a?.op==='muscle'&&a.muscle===undefined&&Number.isInteger(a.muscleIndex)&&a.muscleIndex>=0&&a.muscleIndex<N
+    const selected=projected?a.muscleIndex:a?.op==='muscle'?muscleNames.indexOf(a.muscle):-1
     for(let k=0;k<2;k++){
       const side=sides[k],sign=k?1:-1,i=N*k,h=m[side]||{},foot=feet?.[side]
       const kg=Math.max(0,Number.isFinite(load?.[side])?load[side]:num(h.load))
@@ -102,18 +122,19 @@ export function createMuscles({who,skeleton}={}){
       // Gravitational moments in Nm about the shoulder and elbow. Count
       // upper arm and forearm at their centres and the object at the grip.
       const upper=bodyKg*.028,lower=bodyKg*.022,gravity=G*(1-unit(num(h.support)))
-      const front=gravity*((kg+.5*lower)*hf+.5*(lower+upper)*ef)/46
-      const outer=gravity*((kg+.5*lower)*hr+.5*(lower+upper)*er)/46
+      const contact=bones?.[6],gf=contact?forward(contact)-sf:hf,gr=contact?sign*(right(contact)-sr):hr
+      const front=gravity*(kg*gf+.5*lower*hf+.5*(lower+upper)*ef)/46
+      const outer=gravity*(kg*gr+.5*lower*hr+.5*(lower+upper)*er)/46
       socket.x=num(p.x)+sr*cs+sf*sn
       socket.y=num(p.y)+.925+.49*Math.cos(pitch)-crouch-num(m.drop)
       socket.z=num(p.z)+sr*sn-sf*cs
       hinge.lever=Math.hypot(hf-ef,hr-er)
-      const flexion=point(elbow)&&point(palm)?bend(shoulder??socket,elbow,palm,hinge):angle
+      const flexion=point(elbow)&&point(palm)?bend(shoulder??socket,elbow,palm,hinge,contact):angle
       // Palm and elbow contacts alone do not specify the solved hinge.
       // Where there is no rig, use only an explicitly supplied joint angle.
       const curl=unit(((bones?flexion:angle)-.36)/1.96)
       shortening[k]+=(curl*curl*(3-2*curl)-shortening[k])*(1-Math.exp(-24*dt))
-      const elbowNm=gravity*(kg+.5*lower)*hinge.lever
+      const elbowNm=gravity*(kg*(contact?hinge.grip:hinge.lever)+.5*lower*hinge.lever)
       const v=8*k
       const curlRate=speed(v,flexion,dt),sweep=speed(v+1,ef/.29,dt),raise=speed(v+2,er/.29,dt)
       const flex=unit(elbowNm/27)+.52*unit(curlRate),extend=unit(-elbowNm/31)+.53*unit(-curlRate)
@@ -135,7 +156,7 @@ export function createMuscles({who,skeleton}={}){
       demand[i+10]=.32*grip+.47*unit(-wristRate)+.24*unit(-wrist)
       demand[i+11]=.6*flex+.45*grip
       const rotation=sign*(twist+.42*speed(v+4,twist,dt)),sideLoad=sign*bank
-      const backMoment=G*(bodyKg*.54*.30*Math.sin(pitch)+kg*(sf+hf-hipF))/130
+      const backMoment=G*(bodyKg*.54*.30*Math.sin(pitch)+kg*(sf+gf-hipF))/130
       demand[i+12]=.52*Math.abs(pitch)+.48*unit(-backMoment)+.17*effort
       demand[i+13]=unit(rotation)+unit(-sideLoad)+.25*Math.abs(backMoment)
       demand[i+14]=unit(-rotation)+unit(sideLoad)+.19*Math.abs(backMoment)
@@ -184,7 +205,7 @@ export function createMuscles({who,skeleton}={}){
       const k=i%N,physical=unit(num(demand[i]))
       const commanded=k===selected&&(a.side==='both'||a.side===sides[+(i>=N)])
       if(commanded)intent[i]=time[i]=0
-      const voluntary=commanded?unit(num(a.level)):intent[i]
+      const voluntary=commanded?unit(num(projected?a.muscleLevel:a.level)):intent[i]
       const target=Math.max(physical,voluntary)
       // A loaded muscle may be working hard without a deliberate display.
       // A raised chin has a much smaller range of motion than the limbs.

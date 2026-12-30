@@ -242,14 +242,15 @@ export function createPrivateEyeMemory(s,eyes,{now=()=>performance.now(),stitch=
   // Four views, readback and stitching fit in two seconds; two residents stay under 260/min.
   const windowSeconds=2,period=465,maxFrames=20
   const rings=new Map()
-  let chars=0,captures=0,cost=0,errors=0,lastStart=-Infinity
+  let chars=0,captures=0,cost=0,errors=0,lastStart=-Infinity,busy=null,took=0,launched=0,measured=0
   function pop(r){chars-=r.rows.shift().image.length}
   function clear(n){
     if(n===undefined){
-      for(const q of rings.values())q.rows.length=0
+      for(const q of rings.values()){q.rows.length=0;q.wake?.()}
       rings.clear();chars=0;lastStart=-Infinity;return
     }
     const r=rings.get(n)
+    r?.wake?.()
     if(r)while(r.rows.length)pop(r)
     rings.delete(n)
   }
@@ -316,7 +317,29 @@ export function createPrivateEyeMemory(s,eyes,{now=()=>performance.now(),stitch=
     }
     return found
   }
-  // One launch per worker step, one outstanding readback per resident.
+  // A slow read started just before contact can occupy the entire clap.
+  // Leave the slot open only for a nearby viewer who can use it. Check
+  // visibility again at contact, since either person may have turned.
+  function clapSoon(awake,ms){
+    const speed=worldSpeed(s)
+    if(!(speed>0)||(took+20)*speed<200)return false
+    for(const name of awake){
+      const p=s.people[name],a=p.action
+      if(a?.op!=='emote'||a.target!=='clap'||!(a.t>=0&&a.t<.22))continue
+      const until=(.22-a.t)*1000/speed
+      // Allow up to two worker ticks between completion and the next start.
+      if(until>150||until+200/speed>took+40)continue
+      for(const n of awake){
+        const q=s.people[n],r=rings.get(n)
+        if(n===name||r.pending||ms<r.extra||ms<r.retry||!(Math.hypot(p.x-q.x,p.z-q.z)<=6))continue
+        if(sightLine(s,n).sees({x:p.x,y:(p.y||0)+1.3,z:p.z},name))return true
+      }
+    }
+    return false
+  }
+  // One launch per worker step, one outstanding readback per resident. Fetching a finished picture
+  // while a peer's is already queued would wait for that one too and stop the world. So a peer waits
+  // for it, but not long: 240 ms, or twice what this card last needed. A stalled one blocks nobody.
   // Carry fractional tick error forward, but never replay missed samples.
   function tick(names){
     if(!eyes||!names.length||s.paused){clear();return}
@@ -331,39 +354,79 @@ export function createPrivateEyeMemory(s,eyes,{now=()=>performance.now(),stitch=
     for(const n of names){
       const r=ring(n,ms)
       if(!r)continue
+      if(r.wake&&ms>=r.deadline)r.wake()
       const phase=period*awake.indexOf(n)/awake.length
       if(r.due===undefined)r.due=ms+phase
       if(r.pending||ms<r.retry)continue
       const actions=clearGestures(n,r),timed=actions.length>0&&ms>=r.extra
       if(!timed&&ms<r.due)continue
-      if(!next||timed&&!next.timed||timed===next.timed&&r.due<next.r.due)next={n,r,timed,actions}
+      // After a whole missed interval, the oldest slot outranks a gesture.
+      const priority=ms-r.due>=period?2:timed?1:0
+      if(!next||priority>next.priority||priority===next.priority&&r.due<next.r.due)next={n,r,actions,priority}
     }
     if(!next||ms-lastStart<Math.min(30,100/awake.length))return
-    const {n,r,actions}=next,f=mark(ms)
+    if(busy&&ms>=busy.ms&&ms-busy.ms<Math.min(20000,Math.max(240,2*took)))return
+    if(next.priority===0&&ms-lastStart<period&&next.r.waiting===undefined&&clapSoon(awake,ms))return
+    const {n,r,actions}=next,f=mark(ms),order=++launched
     for(const a of actions)r.looks.set(a,'shot')
     r.pending=f;lastStart=ms
     if(ms<r.due){r.extra=ms+1000;r.due=ms+period}
     else r.due=Math.max(r.due+period,ms+period*.8)
     function finish(image){
+      if(busy===f)busy=null
       if(current(n)!==r||r.pending!==f)return
-      r.pending=null
-      if(image===undefined)return
+      r.pending=null;r.wake?.()
+      // The view is still being made ready. That is no failure: keep the rows and ask again soon.
+      if(image===undefined){
+        for(const a of actions)if(r.looks.get(a)==='shot')r.looks.set(a,'seen')
+        r.waiting??=ms
+        r.retry=now()+60;r.due=Math.min(r.due,r.retry)
+        return
+      }
+      r.waiting=undefined
       if(!jpeg(image)){
         while(r.rows.length)pop(r)
         errors++;r.retry=now()+1000;return
       }
+      // Learn the duration even if the first read crossed the 240 ms
+      // stall guard and the peer already claimed the slot.
+      // A late completion must not overwrite a faster, newer sample.
+      if(order>measured){measured=order;took=now()-f.ms}
       append(r,f,image);captures++
     }
     try{
-      const image=eyes(n)
-      if(image?.then)image.then(finish,()=>finish(null))
+      const image=eyes(n,r.waiting!==undefined&&ms-r.waiting>20000)
+      if(image?.then){busy=f;image.then(finish,()=>finish(null))}
       else finish(image)
     }catch{finish(null)}
     cost+=now()-ms
   }
+  // During movement or speech, share the next regular read if it
+  // should finish soon. Never launch an extra capture or delay the worker.
+  // A timer releases the decision even if the worker stops ticking.
+  function nextFrame(r){
+    // Allow 300 ms of picture age before a further 1.7 s in the model queue.
+    const ms=now(),limit=120,start=r.pending?.ms??r.due
+    if(!(r.person.walk||r.person.speaking)||ms-r.rows.at(-1).ms<300||
+       !(took>0&&took<limit)||r.waiting!==undefined||ms<r.retry||
+       !Number.isFinite(start)||ms-start>=limit||start+took>ms+limit)return
+    if(!r.wake){
+      r.deadline=ms+limit
+      r.ready=new Promise(resolve=>{
+        r.wake=()=>{clearTimeout(timer);r.wake=r.ready=undefined;resolve()}
+        const timer=setTimeout(r.wake,limit)
+      })
+    }
+    return r.ready
+  }
   async function recent(n,since=-Infinity){
     const r=current(n),o=motionSettings(s)
     if(!r?.rows.length||!visual(o))return {}
+    const ready=nextFrame(r)
+    if(ready){
+      await ready
+      if(current(n)!==r||!r.rows.length)return {}
+    }
     const seen=new Set(),rows=[]
     for(let i=r.rows.length-1;i>=0;i--){
       const f=r.rows[i]
@@ -374,11 +437,12 @@ export function createPrivateEyeMemory(s,eyes,{now=()=>performance.now(),stitch=
     const last=rows.at(-1),valid=()=>current(n)===r&&r.rows.includes(last)
     const latest=()=>valid()?{image:last.image,capturedAt:last.capturedAt,...(last.stamp?{legend:'Eye view at '+last.stamp+'.'}:{})}:{}
     if(typeof document==='undefined'&&stitch===stitchEyes)return latest()
-    // The oldest row can expire while the sheet is stitched, leaving one picture instead of four.
-    const selected=rows.slice(-4)
+    // Keep the four-frame private camera default for older worlds. The
+    // selected limit never extends the two-second window or repeats a view.
+    const selected=rows.slice(-(s.settings?.motion?.tiles==null?4:o.tiles))
     let result=latest()
     try{
-      if(selected.length>1)result=await stitch(selected,{...o,tiles:4})
+      if(selected.length>1)result=await stitch(selected,o)
       // The moment camera returns raw pixels. Restore the resident's normal
       // instrument border once, around the complete decision picture.
       if(stitch===stitchEyes&&typeof createImageBitmap==='function'&&valid()){

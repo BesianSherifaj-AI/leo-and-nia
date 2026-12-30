@@ -1,0 +1,60 @@
+"""Compare both expanded runtime tables, including every nested rule and pattern."""
+import json
+from pathlib import Path
+import subprocess
+import unittest
+
+from egg.public_view import _SCHEMA, public_view
+
+
+class PublicSchema(unittest.TestCase):
+    def test_browser_and_relay_hold_identical_rules(self):
+        # public-view.js expands the imported rules when the module loads.
+        js = """
+          import './public-view.js'
+          import schema from './public-schema.js'
+          process.stdout.write(JSON.stringify(schema))
+        """
+        browser = subprocess.check_output(
+            ["node", "--input-type=module", "-e", js],
+            cwd=Path(__file__).resolve().parents[1] / "web",
+        )
+        self.assertEqual(json.loads(browser), _SCHEMA)
+
+    def test_relay_preserves_public_fields_and_rejects_neighbouring_secrets(self):
+        for kind, body, expected in [
+            ('A', {'snap': {'voiceCut': {'Nia': 4, 'Leo': 'SECRET', 'You': {'words': 'SECRET'}},
+                            'session': 'SECRET', 'heard': {'ref': 4, 'text': 'SECRET'}}},
+                  {'snap': {'voiceCut': {'Nia': 4}}}),
+            ('A', {'snap': {'people': {
+                'Leo': {'action': {'op': 'muscle', 'muscle': 'biceps', 'muscleIndex': 6, 'muscleLevel': .82, 'level': .82,
+                                   'side': 'both', 'text': 'SECRET'}},
+                'Nia': {'action': {'op': 'muscle', 'muscle': 'SECRET', 'muscleIndex': 'SECRET', 'muscleLevel': {'x': 'SECRET'}}}
+            }}}, {'snap': {'people': {
+                'Leo': {'action': {'op': 'muscle', 'muscleIndex': 6, 'muscleLevel': .82, 'side': 'both'}},
+                'Nia': {'action': {'op': 'muscle'}}
+            }}}),
+            ('A', {'snap': {
+                'engine': {'label': 'Manual'}, 'clothPanel': {'rev': 1, 'broken': [3]},
+                'events': [{'kind': 'thanks', 'text': 'Sam'}, {'kind': 'chat', 'text': 'SECRET'}],
+                'people': {'Leo': {'joints': {'eyeYaw': 4, 'other': 'SECRET'}}},
+                'cast': {'Leo': {'look': {'face': [.2], 'wear': {'colours': {'cap': '#123456'}}}}},
+                'phoneDisplays': {'one': {'buzz': 1, 'image': 'SECRET'}},
+                'work': {'solids': {'draft': {'name': 'SECRET'}, 'arch': {'name': 'Arch'}}},
+                'musicKeys': [{'source': '123.4'}, {'source': 'SECRET'}]
+            }}, {'snap': {
+                'engine': {'label': 'Manual'}, 'clothPanel': {'rev': 1, 'broken': [3]},
+                'events': [{'kind': 'thanks', 'text': 'Sam'}, {'kind': 'chat'}],
+                'people': {'Leo': {'joints': {'eyeYaw': 4}}},
+                'cast': {'Leo': {'look': {'face': [.2], 'wear': {'colours': {'cap': '#123456'}}}}},
+                'phoneDisplays': {'one': {'buzz': 1}}, 'musicKeys': [{'source': '123.4'}, {}],
+                'work': {'solids': {'arch': {'name': 'Arch'}}}
+            }}),
+            ('S', {'host': {'damaged': ['Damaged entry', 'SECRET']}}, {'host': {'damaged': ['Damaged entry']}}),
+            ('P', {'host': {'phone': {'call': {'next': 4, 'lines': ['SECRET']}}}},
+                  {'host': {'phone': {'call': {'next': 4, 'lines': []}}}}),
+            ('H', {'note': 'Ask recorded in chat only. Mind is offline. Connect a model and send again for a reply.'},
+                  {'note': 'Ask recorded in chat only. Mind is offline. Connect a model and send again for a reply.'}),
+        ]:
+            with self.subTest(kind=kind):
+                self.assertEqual(json.loads(public_view(kind, json.dumps(body))), expected)

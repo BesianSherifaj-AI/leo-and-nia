@@ -1,3 +1,4 @@
+import {playOnce} from './voicefloor.js'
 import {host,thread,validPicture} from './messages.js'
 import {style} from './phonestyle.js'
 import {createMic} from './mic.js'
@@ -59,19 +60,25 @@ async function picture(file){
 export function sendPhoto(send,to,text,data){
   if(!validPicture(data))throw failure(msg('Select a smaller picture.'))
   const id=crypto.randomUUID(),count=Math.ceil(data.length/9000)
-  for(let index=0;index<count;index++)send({action:'part',id,index,text:data.slice(index*9000,(index+1)*9000)})
-  send({action:'send',to,text,id,count})
+  for(let index=0;index<count;index++){
+    if(send({action:'part',id,index,text:data.slice(index*9000,(index+1)*9000)})===false)return false
+  }
+  return send({action:'send',to,text,id,count})
 }
 
-export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,popout,online=()=>true}){
+export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,popout,online=()=>true,note}){
   const shadow=root.shadowRoot||root.attachShadow({mode:'open'})
   const main=el('main'),nav=el('nav'),top=el('div','top'),title=el('div','title'),name=el('b','name'),sub=el('div','sub')
   const callBar=el('aside'),log=el('div','log'),footer=el('footer'),form=el('form'),field=el('textarea'),status=el('div','status'),file=el('input'),preview=el('div','preview')
   const picker=el('dialog'),viewer=el('dialog','viewer')
   let data={names:[],messages:[]},to=[],attachment,voice=false,lastClip,active=true,lastRead='',previous,recordTo
   const drafts=new Map()
-  let talking=false
-  const composeKey=()=>talking?'call':keyOf(to)
+  let talking=false,needsRecipient=false,sending=false
+  const callKey=call=>call?.live.includes(host)&&call.live.length>1?JSON.stringify([call.at,call.live]):''
+  const audience=()=>talking?data.call.live.filter(n=>n!==host):to
+  const identities=()=>Object.fromEntries(audience().map(n=>[n,data.owners?.[n]]))
+  const composeKey=()=>JSON.stringify([talking?callKey(data.call):keyOf(to),identities()])
+  let attempt
   function saveDraft(){drafts.set(keyOf(to),{text:field.value,attachment,voice})}
   function restoreDraft(){
     const draft=talking?null:drafts.get(keyOf(to))
@@ -82,6 +89,7 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
     if(isMessage(text))localize(status,text)
     else{clearMessage(status);status.textContent=text}
   }
+  const chooseRecipient=()=>notice(msg('Choose a resident for this private message.'))
   const sendCall=names=>{if(!names.length)return;enable();send({action:'call',to:names})}
   const all=button(msg('Call everybody'),'all',()=>sendCall(data.names),'call',msg('Call everybody'))
   const dial=button(msg('Call'),'circle',()=>sendCall(to),'call')
@@ -98,11 +106,12 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
     if(attachment||voice)preview.append(button(msg('Remove attachment'),'circle',()=>{attachment=null;voice=false;updatePreview()},'close'))
   }
   function choose(users){
-    if(!users.length)return
-    if(to.length&&!talking)saveDraft()
+    if(!users.length||users.some(n=>!data.names.includes(n)))return
+    if(to.length&&!talking&&!needsRecipient)saveDraft()
     nav.hidden=true
     to=users.slice().sort()
-    if(!talking)restoreDraft()
+    if(!talking&&!needsRecipient)restoreDraft()
+    needsRecipient=false
     notice('');lastRead='';render(true)
   }
   function makeGroup(){
@@ -169,7 +178,7 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
   nav.hidden=true
   function render(jump=false){
     const c=data.call,incoming=c?.ringing.includes(host),connected=c?.live.includes(host)&&c.live.length>1
-    if(!to.length&&data.names.length)to=[data.names[0]]
+    if(!needsRecipient&&!to.length&&data.names.length)to=[data.names[0]]
     if(talking!==!!connected){
       // A private draft must never become speech when someone answers.
       if(connected)saveDraft()
@@ -237,26 +246,36 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
     }
     read()
   }
-  const mic=api&&createMic({api,button:record,fail:notice,state:t=>{
+  const mic=api&&createMic({echoCancellation:true,api,button:record,fail:notice,state:t=>{
     if(t==='opening')recordTo=composeKey()
+    if(t==='off')recordTo=null
+    if(needsRecipient)return chooseRecipient()
     record.setAttribute('aria-pressed',String(t==='on'))
     notice(t==='on'?msg('Listening · press again to stop'):t==='writing'?msg('Transcribing locally…'):'')
   },done:text=>{
+    if(needsRecipient&&!talking){
+      field.value=(field.value.trim()?field.value+' ':'')+text
+      voice=true
+      resize();updatePreview()
+      return chooseRecipient()
+    }
     if(recordTo!==composeKey())return notice(msg('Chat changed. Voice note discarded.'))
     voice=!talking;field.value=text.slice(0,300);resize();updatePreview()
   }})
   file.type='file';file.accept='image/png,image/jpeg,image/webp';file.hidden=true
   file.onchange=async()=>{
-    const dest=keyOf(to)
+    const dest=composeKey()
     try{
       const data=await picture(file.files[0])
-      if(talking||dest!==keyOf(to))return
+      if(talking||dest!==composeKey())return
       attachment=data;updatePreview();notice('')
     }catch(e){notice(e.uiMessage||e.message)}finally{file.value=''}
   }
-  form.onsubmit=e=>{
+  form.onsubmit=async e=>{
     e.preventDefault()
+    if(sending)return
     const text=field.value.trim()
+    if(needsRecipient)return chooseRecipient()
     if(!to.length||!text&&!attachment)return
     if(!online())return notice(msg('Disconnected. Draft saved here.'))
     if(voice&&text.length>300)return notice(msg('Keep voice notes under 301 characters.'))
@@ -264,9 +283,22 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
     if(c?.live.includes(host)&&c.live.length>1){
       if(attachment||voice)return notice(msg('Finish the call to send this attachment.'))
       if(text.length>400)return notice(msg('Use up to 400 characters on the call.'))
-      send({action:'talk',text})
-    }else if(attachment)sendPhoto(send,to,text,attachment)
-    else send({action:'send',to,text,voice})
+    }
+    const dest=composeKey(),photo=attachment
+    if(!attempt||attempt.dest!==dest||attempt.text!==text||attempt.photo!==photo||attempt.voice!==voice)
+      attempt={dest,text,photo,voice,id:crypto.randomUUID()}
+    const owners=identities()
+    const submitPart=request=>send(request.action==='part'||!data.owners?request:{...request,owners,receipt:attempt.id})
+    sending=true
+    let ok
+    try{
+      ok=talking?submitPart({action:'talk',text,live:c.live,at:c.at}):photo?sendPhoto(submitPart,to,text,photo):submitPart({action:'send',to,text,voice})
+      if(ok?.then)ok=await ok
+    }catch{ok=false}
+    finally{sending=false}
+    if(ok===false)return notice(msg('Disconnected. Draft saved here.'))
+    attempt=null
+    if(dest!==composeKey()||field.value.trim()!==text||photo!==attachment)return
     if(!talking)drafts.delete(keyOf(to))
     field.value='';attachment=null;voice=false;resize();updatePreview();notice('');field.focus()
   }
@@ -276,11 +308,12 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
   submit.type='submit';log.setAttribute('role','log');localize(nav,msg('Conversations'),'aria-label')
   status.setAttribute('role','status');title.append(name,sub);top.append(contacts,portrait,title,dial,more)
   form.append(attach,field,smile,record,submit,file);footer.append(status,preview,form)
-  main.append(top,nav,callBar,log,footer,picker,viewer)
+  main.append(top,nav,...(note?[el('small','viewer-note',note)]:[]),callBar,log,footer,picker,viewer)
   shadow.replaceChildren(el('style','',style+`
     :host(:dir(rtl)) .smile{margin-inline-start:-46px;margin-inline-end:7px}
     :host(:dir(rtl)) form:has(.smile:not([hidden])) textarea{padding-inline:13px 42px}
     :host(:dir(rtl)) nav .all{margin-inline:auto 0}
+    .viewer-note{padding:7px 22px;font-size:12px;color:#7a1f3b;background:#fbeef1;border-bottom:1px solid var(--line)}
   `),main)
   const events=new AbortController()
   log.addEventListener('scroll',read,{signal:events.signal,passive:true})
@@ -288,18 +321,32 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
   render();resize()
   return {notice,read,update(h){
     if(h.phone&&h.phone!==previous){
+      const old=data
       previous=data=h.phone
-      if(to.some(n=>!data.names.includes(n)))to=[]
+      const gone=n=>!data.names.includes(n)||old.owners?.[n]!==data.owners?.[n]
+      for(const key of drafts.keys())if(key.split(',').some(n=>n!==host&&gone(n)))drafts.delete(key)
+      if(talking&&(callKey(old.call)!==callKey(data.call)||old.call.live.some(n=>n!==host&&gone(n)))){
+        if(field.value.trim())notice(String(msg('Draft changed. Review it before sending.'))+' '+field.value)
+        field.value='';recordTo=null;attempt=null
+      }
+      if(to.some(gone)){
+        attempt=null
+        if(!talking&&(field.value.trim()||attachment||voice||recordTo===composeKey())){
+          needsRecipient=true
+          chooseRecipient()
+        }
+        to=[]
+      }
       render()
     }
     if(h.phoneClip&&lastClip!==h.phoneClip){
       lastClip=h.phoneClip
-        new Audio('/voice/'+encodeURIComponent(lastClip)+'.wav?k='+encodeURIComponent(key)).play().catch(()=>notice(msg('Enable audio to hear this voice note.')))
+        playOnce(lastClip,()=>new Audio('/voice/'+encodeURIComponent(lastClip)+'.wav?k='+encodeURIComponent(key)).play()).catch(()=>notice(msg('Enable audio to hear this voice note.')))
     }
   },dispose(){active=false;events.abort();mic?.stop();shadow.replaceChildren()}}
 }
 
-export function studioPhone(room,key,anchor){
+export function studioPhone(room,key,anchor,{note}={}){
   const dialog=el('dialog'),root=el('div'),open=button(msg('Phone'),'bare',()=>{dialog.showModal();panel.read()},'chat',msg('Phone'))
   dialog.style.cssText='width:min(445px,96vw);height:min(805px,96dvh);border:0;padding:0;border-radius:24px;box-shadow:0 25px 100px #0004'
   root.style.height='100%'
@@ -307,8 +354,12 @@ export function studioPhone(room,key,anchor){
   close.style.cssText='position:absolute;top:20px;inset-inline-start:10px;width:32px;height:32px;color:#174a42;border:0;background:#fff;display:grid;place-items:center;padding:6px'
   close.firstChild.style.cssText='width:20px;fill:none;stroke:currentColor;stroke-width:2'
   dialog.append(root,close);document.body.append(dialog);anchor.before(open)
-  const panel=mountPhone(root,{key,api:room.api,online:()=>room.live,send:r=>room.send('phone',r),visible:()=>dialog.open,
-    popout:()=>{if(window.open('/phone.html','egg-phone','width=425,height=820'))dialog.close()}})
+  const panel=mountPhone(root,{key,note,api:room.api,online:()=>room.live,send:r=>sendPhone(room,r),visible:()=>dialog.open,
+    popout:()=>{
+      // An opener would copy the Director's sessionStorage into the phone.
+      window.open('/phone.html'+(note?'?viewers=1':'')+'#'+key,'egg-phone','noopener,width=425,height=820')
+      dialog.close()
+    }})
   root.shadowRoot.append(el('style','','.top{padding-inline-start:48px}'))
   dialog.addEventListener('keydown',e=>e.stopPropagation())
   dialog.addEventListener('close',()=>open.focus())
@@ -321,4 +372,10 @@ export function studioPhone(room,key,anchor){
     update(h)
   }
   return panel
+}
+
+export function sendPhone(room,request){
+  if(request.receipt&&room.deliverWithId)return room.deliverWithId(request.receipt,'phone',request)
+  if(room.deliver&&['send','talk'].includes(request.action))return room.deliver('phone',request)
+  return room.send('phone',request)
 }

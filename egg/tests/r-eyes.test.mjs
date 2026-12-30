@@ -33,7 +33,7 @@ async function rig(t,{make,model={ready:true,sees:true},during,store,packet}={})
       constructor(){socket=this}
       send(value){
         if(value.startsWith('T'))received.push(JSON.parse(value.slice(1)))
-        else if(packet&&/^[AH]/.test(value))packet(value[0],JSON.parse(value.slice(1)))
+        else if(packet&&/^[AHD]/.test(value))packet(value[0],JSON.parse(value.slice(1)))
       }
     },
     async fetch(path,opts){

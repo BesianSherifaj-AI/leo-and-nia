@@ -54,8 +54,6 @@ class ContinueCopiesTest(unittest.TestCase):
         for folder in (previous, self.world):
             self.assertEqual((folder / self.memory).read_bytes(), record)
 
-    # Deletion failures can silently leave more than five copies.
-    @unittest.expectedFailure
     def test_failed_rotation_cannot_silently_accumulate_copies(self):
         stamps = [f"20261230-13000{i}-000000" for i in range(7)]
         with patch.object(worlds, "_stamp", side_effect=stamps):
@@ -91,8 +89,6 @@ class ContinueCopiesTest(unittest.TestCase):
                         "Start reported a safe copy even though the entire memory archive was skipped")
         self.assertEqual((copied / self.memory).read_bytes(), (self.world / self.memory).read_bytes())
 
-    # Clock rollback can make rotation delete the newest copy.
-    @unittest.expectedFailure
     def test_clock_rollback_keeps_the_copy_just_announced(self):
         # Five starts in the first 02:00 hour, then a sixth after summer time ends.
         stamps = [f"20261025-025{i}00-000000" for i in range(5)] + ["20261025-020300-000000"]
@@ -106,6 +102,52 @@ class ContinueCopiesTest(unittest.TestCase):
         recovered = worlds.from_copy(self.settings, self.world)
         self.assertEqual((recovered / self.memory).read_bytes(), (self.world / self.memory).read_bytes(),
                          "Recovery after a clock change opened a session without Leo's newest memory")
+
+    def test_copy_and_recovery_refuse_missing_complete_memory_rows(self):
+        archive.Archive(self.world / "archive").append("Leo", [{"text": "A second memory."}])
+        original = (self.world / self.memory).read_bytes()
+        copy = shutil.copy2
+
+        def short_copy(source, dest):
+            result = copy(source, dest)
+            if source.name == "memories.jsonl":
+                dest.write_bytes(original.splitlines(keepends=True)[0])
+            return result
+
+        with self.subTest("first copy"), patch.object(shutil, "copy2", short_copy):
+            with self.assertRaises(worlds.WorldError):
+                self.copy()
+            self.assertFalse(worlds.copies(self.settings, self.world))
+        good = self.copy()
+        with self.subTest("recovery"), patch.object(shutil, "copy2", short_copy):
+            with self.assertRaises(worlds.WorldError):
+                worlds.from_copy(self.settings, self.world)
+        for folder in (good, self.world):
+            self.assertEqual((folder / self.memory).read_bytes(), original)
+
+    def test_partial_creation_does_not_fill_the_live_vault(self):
+        vault = archive.Vault(self.world / "vault")
+        first = vault.pack_state({"world": [{"id": "one"}]})
+        complete = vault.path.read_bytes()
+        torn = complete + b'{"unfinished":"' + b'x' * 512
+        vault.path.write_bytes(torn)
+        backup = self.copy()
+        self.assertEqual(vault.path.read_bytes(), torn)
+        vault.LIMIT = len(torn)
+        second = vault.pack_state({"world": [{"id": "two"}]})
+        reopened = archive.Vault(vault.folder)
+        for state, name in ((first, "one"), (second, "two")):
+            self.assertEqual(reopened.restore_state(state)["world"][0]["id"], name)
+        self.assertEqual((backup / "vault" / "creations.jsonl").read_bytes(), complete)
+
+    def test_unterminated_complete_record_is_kept_at_the_same_offset(self):
+        vault = archive.Vault(self.world / "vault")
+        first = vault.pack_state({"world": [{"id": "one"}]})
+        vault.path.write_bytes(vault.path.read_bytes().rstrip(b"\n"))
+        second = vault.pack_state({"world": [{"id": "two"}]})
+        reopened = archive.Vault(vault.folder)
+        self.assertEqual(reopened.restore_state(first)["world"][0]["id"], "one")
+        self.assertEqual(reopened.restore_state(second)["world"][0]["id"], "two")
 
 
 if __name__ == "__main__":

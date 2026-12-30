@@ -19,6 +19,7 @@ import {createCabinet} from './garmentCabinet.js';
 import {fitting} from './garmentState.js'
 import {gazeAngles} from './express.js';
 import {captureField,verticalField} from './sight.js';
+import {readTarget} from './eye-read.js';
 import {eyeSize,eyeLayout,eyeInfo,paintEyeFrame,zoomFov} from './eyeframe.js'
 import {buildHouse} from './conservatory.js';
 import {finishProps} from './house-details.js';
@@ -1216,15 +1217,16 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   let momentAt
   const buffer=new Uint8Array(512*360*4),out=document.createElement('canvas');
   out.width=512;out.height=360;
-  const ctx=out.getContext('2d'),pixels=ctx.createImageData(512,360);
+  // Reading a canvas back from the graphics card waits for all its work, also for new shaders. Keep these in main memory.
+  const ctx=out.getContext('2d',{willReadFrequently:true}),pixels=ctx.createImageData(512,360);
   const eyeSurfaces=new Map()
   function eyeSurface(size){
     if(eyeSurfaces.has(size))return eyeSurfaces.get(size)
     const layout=eyeLayout(size),target=keep(new T.WebGLRenderTarget(layout.view.w,layout.view.h,{samples:0,colorSpace:T.SRGBColorSpace}))
     const canvas=document.createElement('canvas');canvas.width=layout.view.w;canvas.height=layout.view.h
-    const viewContext=canvas.getContext('2d'),viewPixels=viewContext.createImageData(layout.view.w,layout.view.h)
+    const viewContext=canvas.getContext('2d',{willReadFrequently:true}),viewPixels=viewContext.createImageData(layout.view.w,layout.view.h)
     const image=document.createElement('canvas');image.width=layout.width;image.height=layout.height
-    const surface={layout,target,canvas,viewContext,viewPixels,image,context:image.getContext('2d',{alpha:false})}
+    const surface={layout,target,canvas,viewContext,viewPixels,image,context:image.getContext('2d',{alpha:false,willReadFrequently:true})}
     eyeSurfaces.set(size,surface)
     return surface
   }
@@ -1306,18 +1308,22 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       }
     },aspect)
   }
-  function capture(s,name,scope,tags){
+  // With `later` the picture comes as a promise. Without it the page waits for the card in this step.
+  function capture(s,name,scope,tags,later){
     const momentRequest=tags?.view==='moment',phoneRequest=!!scope?.phone,size=eyeSize(s.settings?.eyes)
     const surface=momentRequest||phoneRequest?null:eyeSurface(size),layout=surface?.layout
     const aspect=momentRequest||phoneRequest?512/360:layout.view.w/layout.view.h
     return behind(s,name,scope,tags,(camera,turn)=>{
       if(tags?.view==='moment'){
+        if(tags.sample&&!tags.urgent&&picture.linking(scene,camera)){
+          picture.focus(scene,camera)?.catch(()=>{})
+          return undefined
+        }
         const now=performance.now(),elapsed=momentAt===undefined?30:(now-momentAt)/1000
         momentAt=now
         picture.render(scene,camera,elapsed,frame)
         const bytes=new Uint8Array(512*360*4)
-        return gl.readRenderTargetPixelsAsync(frame,0,0,512,360,bytes).then(()=>{
-          if(gl.getContext().isContextLost())throw Error('Eye frame unavailable')
+        return readTarget(gl,frame,bytes).then(()=>{
           for(let y=0;y<360;y++)pixels.data.set(bytes.subarray(y*2048,(y+1)*2048),(359-y)*2048)
           ctx.putImageData(pixels,0,0)
           return out.toDataURL('image/jpeg',.88)
@@ -1343,12 +1349,17 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       }
       picture.render(scene,camera,1/60,surface.target)
       const bytes=new Uint8Array(layout.view.w*layout.view.h*4)
+      const info=eyeInfo(s,name)
+      const finish=()=>{
+        if(gl.getContext().isContextLost())throw Error('Eye frame unavailable')
+        eyePixels(surface,bytes)
+        if(scope){surface.viewContext.fillStyle='#000';surface.viewContext.beginPath();surface.viewContext.rect(0,0,layout.view.w,layout.view.h);surface.viewContext.arc(layout.view.w/2,layout.view.h/2,layout.view.h/2-2,0,TAU,true);surface.viewContext.fill('evenodd')}
+        paintEyeFrame(surface.context,surface.canvas,info,size)
+        return surface.image.toDataURL('image/jpeg',.88)
+      }
+      if(later)return readTarget(gl,surface.target,bytes).then(finish)
       gl.readRenderTargetPixels(surface.target,0,0,layout.view.w,layout.view.h,bytes)
-      if(gl.getContext().isContextLost())throw Error('Eye frame unavailable')
-      eyePixels(surface,bytes)
-      if(scope){surface.viewContext.fillStyle='#000';surface.viewContext.beginPath();surface.viewContext.rect(0,0,layout.view.w,layout.view.h);surface.viewContext.arc(layout.view.w/2,layout.view.h/2,layout.view.h/2-2,0,TAU,true);surface.viewContext.fill('evenodd')}
-      paintEyeFrame(surface.context,surface.canvas,eyeInfo(s,name),size)
-      return surface.image.toDataURL('image/jpeg',.88)
+      return finish()
     },aspect)
   }
   const ray=new T.Raycaster(),input=new AbortController(),at2=new T.Vector2();ray.layers.enable(1);
@@ -1459,12 +1470,12 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     prepareStage:()=>stageView.prime(picture.prepare),
     // Everybody who should have a real body has put it on.
     dressed:s=>!bodies||!lifelike(s)||Object.keys(people).every(n=>s.people[n]?.away||bodies.ready(n)),
-    setQuality(ratio,pixels,shadow){
+    setQuality(ratio,pixels,shadow,surface){
       if(typeof ratio==='string')picture.setQuality(ratio);
       else{
         options.ratio=ratio;options.pixels=pixels;
         picture.setQuality(shadow>=4096?'cinema':shadow>=2048?'high':shadow>=1536?'medium':'low');
       }
-      surfaces(picture.info().ceiling);width=0;
+      surfaces(surface||picture.info().ceiling);width=0;
     },info:()=>({...gl.info,...picture.info()}),boardCanvas:white.image,showBoard:board,probe};
 }

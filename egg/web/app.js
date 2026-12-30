@@ -1,3 +1,4 @@
+import {publicView} from './public-view.js'
 // The host's studio: the world in the middle, residents on the left, every control on the
 // right and the tools of a god below. Nothing here runs the world. It only sends requests.
 import {installStudio,portrait,focusOf,glyph} from './studiopanel.js'
@@ -12,6 +13,7 @@ import {stageShot} from './stagecast.js'
 import {arenaShot} from './arenaStream.js'
 import {createDirector,lensOf} from './director.js'
 import {createSound} from './sound.js'
+import {createFloor} from './voicefloor.js'
 import {voiceOffer} from './voiceoffer.js'
 import {curtain} from './curtain.js'
 import {mindState,orderHelp} from './mind-picker.js'
@@ -25,13 +27,19 @@ import {boardSpots} from './places.js'
 import {createHud} from './hud.js'
 import {createPictureGate} from './picture-gate.js'
 import {bindLiveMic,createMic} from './mic.js'
+import {openWords} from './micguard.js'
 import {checkForm,frameOf} from './forms.js'
 import {Vector3} from './vendor/three.module.min.js'
+import {resolveGraphics,startQuality,createGraphics,adopt,sizes as quality} from './graphics.js'
+import {graphicsPanel} from './graphicspanel.js'
 import {createLayout,createRefreshGate} from './layout.js'
 import {saveMessage,showSaveWarning,closeFailure} from './save-status.js'
 import {clearMessage,dateMessage,languagePicker,localize,msg,startLanguage} from './lang.js'
 import {navigationMap,rememberPanel} from './panel-nav.js'
 import {createPixelController,viewerBuffer} from './render29/pixel-controller.js'
+import {stopping,stopTargets} from './spoken.js'
+import {createSpokenLine} from './spokenline.js'
+import {createSpokenSend} from './spokensend.js'
 
 void startLanguage()
 $('language').append(languagePicker())
@@ -39,23 +47,22 @@ const box=(kind,k,v)=>{try{return v===undefined?kind.getItem(k):kind.setItem(k,v
 // The key arrives in the address fragment, which browsers never send anywhere.
 const key=location.hash.slice(1)||box(sessionStorage,'studio')||''
 box(sessionStorage,'studio',key);history.replaceState(null,'','/')
-const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true,liveMic:false,liveMicDelay:3000,guiRepair:false}
-try{Object.assign(prefs,JSON.parse(box(localStorage,'egg')||'{}'))}catch{}
+const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true,liveMic:false,liveMicDelay:0,guiRepair:false}
+try{Object.assign(prefs,publicView('preferences',JSON.parse(box(localStorage,'egg')||'{}')))}catch{}
 prefs.liveMic=false // The microphone opens only by a click in this window, even if an old setting says true.
 prefs.guiRepair=prefs.guiRepair===true
 if(prefs.guiRepair)document.documentElement.dataset.gui='2'
 
 let mindMode='pending',status=null,view='Orbit',loading=false,room,toastTimer
 const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),4200)}
-const quality={low:[1,1_300_000,1024],mid:[1.5,2_600_000,2048],high:[2,5_600_000,4096]}
-let repaint=true,editing=false
+let repaint=true,editing=false,brakes=true
 function redraw(){repaint=true}
-const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:({low:'low',high:'cinema'})[prefs.quality]||'high',people,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:{'X-Room-Key':key},hover:e=>{mouse=e}})
+const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:startQuality(prefs),people,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:{'X-Room-Key':key},hover:e=>{mouse=e}})
 const shown=curtain(building,()=>room?.s,$('stage'))
 const scene=await building
 const pixelController=createPixelController()
 let pixelBase=quality[prefs.quality]||quality.mid
-const director=createDirector(),sound=createSound(key,{music:0})
+const director=createDirector(),sound=createSound(key,{music:0},createFloor('studio'))
 // The lips of the realistic bodies follow the voice that is really playing.
 scene.hear(sound.mouth)
 let mouse=null
@@ -66,7 +73,7 @@ const app={
   get room(){return room},
   eggPc:'leo',pickEggPc(pc,switchInput=true){app.eggPc=pc;if(switchInput)room.send('pcInput',pc,'egg');show('code')},
   scene,get view(){return view},
-  keep(){box(localStorage,'egg',JSON.stringify({...prefs,liveMic:undefined}))},
+  keep(){box(localStorage,'egg',JSON.stringify(publicView('preferences',prefs)))},
   layoutRepair(){if(prefs.guiRepair===true)document.documentElement.dataset.gui='2';else document.documentElement.removeAttribute('data-gui');app.keep();layout.apply(false)},
   async copyStream(options={}){
     if(!status?.liveUrl)return toast(msg('The stream link is not ready yet.'))
@@ -81,13 +88,14 @@ const app={
   get mindEpoch(){return mindEpoch},
   focusChat(){if(layout.state('side')==='full')shut(true);$('say').focus()},
   openVoices(){show('voices')},
+  openGraphics(){show('graphics')},
   voiceClipURL:id=>'/voice/'+encodeURIComponent(id)+'.wav?k='+encodeURIComponent(key),
   tone(n){const l=room?.s.cast?.[n]?.look;return n==='You'?'#7d97e0':l?.tag||l?.shirt||'#7d97e0'},
   select(n,open=true){app.who=n;scene.select(n);if(!$('say').value.trim()){if(n)$('to').value=n;else if(!['','everyone'].includes($('to').value))$('to').value='';secret()}if(open&&(n||current==='person'))show('person');else if(current==='person')show('person');refresh()},
   renamed(old,name){if(app.who===old){app.who=name;setTimeout(()=>app.select(name),700)}},
   draft(n){
     const message=$('say')
-    if(message.value.trim()){
+    if(message.value.trim()&&!(n&&$('private').checked&&!$('to').value)){
       toast(msg('Finish the current draft before starting a new one.'))
       return message.focus()
     }
@@ -95,7 +103,7 @@ const app={
     if(n)app.select(n,false)
     $('to').value=n||'everyone'
     $('private').checked=!!n
-    secret();message.focus()
+    draftOwner=recipientId();secret();message.focus()
   },
   canSendChat,setManner,
   cancelDraft(n){
@@ -103,11 +111,13 @@ const app={
   },
   stop(n){app.cancelDraft(n);room.send('stop',n)},
   order(words,quick=false,delayed=false){
+    if(words==='Stop')return app.stop($('to').value||'everyone')
     if(!canSendChat())return false
     const to=$('to').value
-    if($('private').checked&&!Object.hasOwn(room.s.minds,to)){toast(msg('Choose a resident for this private message.'));return false}
+    if(($('private').checked||to&&to!=='everyone')&&!Object.hasOwn(room.s.minds,to)){toast(msg('Choose a resident for this private message.'));return false}
     const sent=room.send('chat',$('private').checked?to:'Room',words,to||undefined,manner(),...(delayed?[stopClock()]:[]))
     if(sent&&quick)$('command').cancelPending()
+    if(sent!==false)liveMic.talked()
     return sent
   },
   arm(tool){app.tool=tool;app.brush.corner=null;hint();refresh()},
@@ -125,12 +135,22 @@ const app={
     catch(e){if(epoch===mindEpoch)toast(e.message)}
     finally{if(epoch===mindEpoch){loading=false;await poll()}}
   },
-  quality(){pixelBase=quality[prefs.quality]||quality.mid;pixelController.reset();scene.setQuality(...pixelBase);viewerBuffer(scene,pixelBase[0],pixelBase[1],1)},
+  quality(){
+    if(adopt(prefs))app.keep()
+    const g=resolveGraphics(prefs)
+    pixelBase=g.base;brakes=g.auto;pixelController.reset()
+    scene.setQuality(...g.base,g.surfaces);viewerBuffer(scene,g.base[0],g.base[1],1)
+    redraw()
+    return scene.picture?.choose(g.picture,tellDetail)??{ok:true}
+  },
   volumes(){for(const k of ['voice','piano','effects','music'])sound.set(k,prefs[k]);sound.set('master',$('sound').getAttribute('aria-pressed')==='true'?prefs.master:0)},
   liveMicrophone(on){liveMic.set(on)},
-  liveMicDelay(value){liveMic.delay(value)},
+  liveMicSends:true,
+  liveMicDelay(value){if(value===0)parkLive('Press Send.');liveMic.delay(value)},
   refresh:()=>refresh()
 }
+function tellDetail(asked,drawn){toast(msg('Picture detail ×{asked} does not fit this window. Drawn at ×{drawn}.',{asked,drawn}))}
+app.graphics=createGraphics({prefs,save:()=>app.keep(),apply:()=>app.quality()})
 let panels,health
 // ---------- Frame of the page ----------
 let current=null
@@ -173,7 +193,7 @@ $('quit').onclick=()=>{
 
 // ---------- Residents ----------
 $('join').onclick=()=>app.join()
-$('stopAll').onclick=()=>{room.send('stop','everyone');$('command')?.cancelPending()};$('freeAll').onclick=()=>room.send('free','everyone')
+$('stopAll').onclick=()=>{$('command')?.cancelPending();if(room.send('stop','everyone'))toast(msg('Stopped: {names}',{names:Object.keys(room.s?.minds||{}).join(', ')}))};$('freeAll').onclick=()=>room.send('free','everyone')
 const handPaceItems=n=>['auto',1,5,10,20].map(v=>[v==='auto'?'Hand pace: Auto':'Hand pace: '+v+'×',()=>room.send('resident','edit',n,{pace:v})])
 const rows=new Map()
 function crew(){
@@ -218,7 +238,7 @@ function crew(){
 function syncRecipients(){
     const names=Object.keys(room.s.minds||{})
     const list=['','everyone',...names],box_=$('to');if(box_.dataset.id!==list.join()){const keep=box_.value;box_.dataset.id=list.join();box_.replaceChildren(h('option',{value:''},msg('To anyone')),h('option',{value:'everyone'},msg('To everyone')),...names.map(n=>h('option',{value:n},msg('To {name}',{name:n}))));box_.value=list.includes(keep)?keep:''
-    if(keep&&!box_.value&&$('private').checked&&$('say').value.trim()){
+    if(keep&&!box_.value&&$('say').value.trim()){
       box_.append(h('option',{value:keep,disabled:true},'Left · '+keep));box_.value=keep
       toast(msg('The recipient left. Choose a new recipient before sending.'))
     }
@@ -251,42 +271,56 @@ for(const [v,t,title] of [['order','Order','They do what you say'],['ask','Ask',
 // ---------- Speaking ----------
 $('mic').append(icon('mic'))
 // Keep unsent text and late transcripts for explicit review after any route change.
-let recordingRoute,recordingDraft,holdForReview=false,draftRevision=0
+let draftRevision=0
 const manner=()=>room?.h.settings?.manner||'order'
-let seenStops={},automaticSend=false
-const stopClock=()=>$('private').checked?room?.h.stops?.[$('to').value]||0:Math.max(0,...Object.values(room?.h.stops||{}))
-const speechRoute=()=>JSON.stringify([stopClock(),room?.connection,status?.generation,manner(),$('to').value,$('private').checked])
+let draftOwner
+const recipientId=()=>room?.s?.minds?.[$('to').value]?.residentId
+let seenStops={}
+const stopClock=()=>$('private').checked&&$('to').value!=='everyone'?room?.h.stops?.[$('to').value]||0:Math.max(0,...Object.values(room?.h.stops||{}))
+const spokenGroup=()=>$('to').value==='everyone'?JSON.stringify(Object.entries(room?.s?.minds||{}).map(([name,mind])=>[name,mind.residentId])):undefined
+const speechRoute=()=>JSON.stringify([room?.connection,status?.generation,manner(),$('to').value,$('private').checked,recipientId(),stopClock(),draftRevision,spokenGroup()])
+const target=()=>({to:$('to').value||undefined,secret:$('private').checked,owner:recipientId(),manner:manner(),group:spokenGroup()})
+// Open microphone words wait in their own field for the one who was chosen when he said them.
+let line=null,liveFor=target()
+function submitLive(){const input=$('spoken-live'),words=input.value.trim();if(words){input.value='';sendSpoken(words,{live:true});liveMic.sent()}}
+function parkLive(why){const input=$('spoken-live'),words=input.value.trim();if(!words)return;input.value='';liveMic.sent();line.hold(words,why,{live:true,...liveFor})}
 function holdDraft(){
-  recordingRoute=null
-  if($('say').value.trim())holdForReview=true
+  parkLive('The mind is not ready yet. Press Send in a moment.')
   liveMic.destination()
 }
-$('command').cancelPending=()=>{draftRevision++;holdDraft();if(prefs.liveMic)liveMic.escape()}
-$('say').addEventListener('input',()=>{draftRevision++;recordingRoute=null;if(!$('say').value.trim())holdForReview=false})
-function sendRecording(){
-  automaticSend=true
-  try{$('command').requestSubmit()}finally{automaticSend=false}
+$('command').cancelPending=()=>{draftRevision++;holdDraft()}
+$('say').addEventListener('input',()=>{draftRevision++})
+function showListening(now){
+  const head=$('open-mic-line'),atOnce=prefs.liveMicDelay===0
+  head.dataset.state=now.state
+  head.replaceChildren(...openWords(now).map(words=>{const part=document.createElement('span');text(part,words);return part}))
+  $('spoken-live').hidden=$('live-send').hidden=atOnce
 }
-const liveMic=bindLiveMic({key,room:()=>room,prefs,save:app.keep,refresh,notify:toast,caption:()=>sound.captions(room?.s||{}),
-  box:$('say'),form:{requestSubmit(){if(!holdForReview&&!selection&&status)sendRecording()}},button:$('live-mic'),preview:$('mic-partial'),countdown:$('mic-countdown'),
-  route:speechRoute})
-const mic=createMic({api:(...a)=>room.api(...a),button:$('mic'),fail:toast,
-  state(v){if(v==='opening'){recordingRoute=selection?null:speechRoute();recordingDraft=$('say').value}
-    liveMic.pushToTalk(v!=='off');$('mic').dataset.state=v;const on={opening:'Opening the microphone…',on:'Listening. Click again when you are done.',writing:'Writing down what you said…'}[v];localize($('say'),msg(on||'Tell them what to do, or just talk'),'placeholder')},
-  done(words){
-    const box=$('say'),all=(box.value.trim()?box.value.trim()+' ':'')+words
-    const sendNow=prefs.sayNow&&status&&!holdForReview&&recordingRoute===speechRoute()&&recordingDraft===box.value
-    if(sendNow&&mindMode==='providers'&&manner()==='ask'){
-      box.value=all
-      sendRecording()
-    }else if(sendNow&&app.order(all,false,true)){
-      box.value=''
-      toast($('private').checked?msg('Private message sent.'):msg('You said: {words}',{words:all}))
-    }else{box.value=all;holdForReview=true;box.focus()}
-  }})
+const liveMic=bindLiveMic({key,room:()=>room,prefs,save:app.keep,refresh:()=>{refresh();line?.showLive(prefs.liveMic)},notify:toast,caption:()=>sound.captions(room?.s||{}),
+  box:$('spoken-live'),form:{requestSubmit:submitLive},button:$('live-mic'),preview:$('mic-partial'),countdown:$('mic-countdown'),
+  route:speechRoute,names:()=>Object.keys(room?.s?.minds||{}),paused:()=>!!room?.s?.paused,sound:()=>sound.tap(),
+  say:(words,told)=>sendSpoken(words,{live:true,...told}),show:(words,why,told)=>sendSpoken(words,{live:true,...told,show:why}),
+  status:showListening})
+line=createSpokenLine({root:$('spoken'),live:$('spoken-live-wrap'),retry:(words,options={})=>{halting(words,options.to,{misheard:true});if(!options.unsure)liveMic.talked();sendSpoken(words,{...options,retry:true})}})
+line.showLive(prefs.liveMic)
+const sendSpoken=createSpokenSend({room:()=>room,line,route:speechRoute,target,busy:()=>!!(selection||!room?.h?.settings||pendingManner),sayNow:()=>prefs.sayNow})
+let heldSpeechRoom=null
+const mic=createMic({api:(...a)=>room.api(...a),button:$('mic'),fail:m=>line.fail(m),mark:speechRoute,
+  pauseLive:()=>liveMic.pushToTalk(true),
+  state(v){const now=v==='opening'||v==='on';sound.quiet?.(now);if(v!=='off')room?.send('speaking',now);
+    // Permission denial, early release and recorder errors skip the writing state.
+    else if(heldSpeechRoom===room)room?.send('speaking',false)
+    heldSpeechRoom=now?room:null
+    liveMic.pushToTalk(v!=='off');$('mic').dataset.state=v;line.showLive(prefs.liveMic);line.state(v)},
+  done(words,result,mark,explicit=true){halting(words,spokenTo(mark),{misheard:true,held:true});if(explicit&&!result?.unsure)liveMic.talked();sendSpoken(words,{mark,unsure:result?.unsure===true,...(!explicit?{show:'Press Send.'}:{})})}})
+$('spoken-live').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submitLive()}})
+$('live-send').onclick=submitLive
 
 // ---------- Talking ----------
 function draftLabel(){
+  const next=target()
+  if(next.to!==liveFor.to||next.secret!==liveFor.secret||next.owner!==liveFor.owner||next.manner!==liveFor.manner||next.group!==liveFor.group)parkLive('Who hears it has changed. Press Send.')
+  liveFor=next
   liveMic.destination()
   const n=$('to').value
   const privateNote=$('private').checked
@@ -298,8 +332,8 @@ function draftLabel(){
   for(const b of $('panel').querySelectorAll('.recipient'))pressed(b,privateNote&&b.value===n)
 }
 $('private').onchange=draftLabel
-function secret(){const named=!['','everyone'].includes($('to').value);$('private').disabled=!named;if(!named)$('private').checked=false;localize($('secret'),named?msg('Only {name} hears this. Hidden from the stream.',{name:$('to').value}):msg('Choose one resident to send a private message.'),'title');draftLabel()}
-$('to').onchange=()=>{secret();$('say').focus()}
+function secret(){if(!$('say').value.trim())draftOwner=recipientId();const named=!['','everyone'].includes($('to').value);localize($('secret'),named?msg('Only {name} hears this. Hidden from the stream.',{name:$('to').value}):msg('Choose one resident to send a private message.'),'title');draftLabel()}
+$('to').onchange=()=>{draftOwner=recipientId();secret();$('say').focus()}
 // Keep the route visible even when the chat log is full or the drawer is closed.
 $('connect-mind').onclick=()=>{
   show('mind')
@@ -309,7 +343,7 @@ $('connect-mind').onclick=()=>{
   if(target&&!target.disabled)target.focus()
   else $('mind').focus()
 }
-const offlineAskNotice='Ask not sent. Connect Mind and press Send for a reply. Use Order for quick controls.'
+const offlineAskNotice=String(msg('Ask not sent. Connect Mind and press Send for a reply. Use Order for quick controls.'))
 function chatGuide(){
   const notice=$('toast')
   if(status?.ready&&notice.textContent===offlineAskNotice){
@@ -349,7 +383,7 @@ function canSendChat(){
 let checkingAsk=false
 $('command').onsubmit=async e=>{
   e.preventDefault()
-  const input=$('say'),draft=input.value,words=draft.trim(),recorded=automaticSend
+  const input=$('say'),draft=input.value,words=draft.trim()
   if(!words||checkingAsk)return
   if(!canSendChat()){holdDraft();return}
   if(mindMode==='providers'&&manner()==='ask'){
@@ -367,8 +401,13 @@ $('command').onsubmit=async e=>{
       return
     }
   }
-  if(!app.order(words,false,recorded)){holdDraft();toast(msg('Message not sent. Your draft is still here.'));return}
-  input.value='';holdForReview=false;liveMic.sent()
+  const to=$('to').value,secret=$('private').checked
+  if((secret||to&&to!=='everyone')&&(!Object.hasOwn(room.s.minds,to)||draftOwner!==recipientId())){toast(msg('The recipient left. Choose a new recipient before sending.'));return}
+  const sent=room.deliver?await room.deliver('chat',secret?to:'Room',words,to||undefined,manner()):app.order(words)
+  if(!sent){holdDraft();toast(msg('Message not sent. Your draft is still here.'));return}
+  draftRevision++
+  if(input.value!==draft)return
+  input.value='';liveMic.talked()
 }
 
 // ---------- Camera ----------
@@ -533,9 +572,33 @@ function inside(){
 const held=new Set(),moveKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','KeyQ','KeyE'])
 const typing=e=>/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)&&!['range','checkbox','color'].includes(e.target.type)
 addEventListener('keydown',e=>{
-  if(!e.defaultPrevented&&e.key==='Escape'&&liveMic.escape()){e.preventDefault();return}
-  if(e.defaultPrevented||document.querySelector('dialog[open]')||e.target.shadowRoot||!room?.live)return
-  if(e.key==='Escape'){if(!$('menu').hidden){$('menu').hidden=true;return}if(document.body.classList.contains('clean'))return clean(false);if(typing(e))return e.target.blur();if(app.brush.corner){app.brush.corner=null;return hint()}return app.arm({kind:'select'})}
+  if(!e.defaultPrevented&&e.key==='Escape'&&liveMic.escape()){$('spoken-live').value='';e.preventDefault();return}
+  // The offer of voices stands beside the game and does not close it, so V and T still work then.
+  // V also records while the line to the world is down: the words then wait on the screen instead of being lost.
+  const always=e.code==='KeyV'||e.code==='KeyT'
+  if(e.defaultPrevented||document.querySelector(always?'dialog:modal':'dialog[open]')||e.target.shadowRoot||!room||!always&&!room.live)return
+  if(e.key==='Escape'){if(line.hasHeld()){line.dismissHeld();e.preventDefault();return}if(!$('menu').hidden){$('menu').hidden=true;return}if(document.body.classList.contains('clean'))return clean(false);if(typing(e))return e.target.blur();if(app.brush.corner){app.brush.corner=null;return hint()}return app.arm({kind:'select'})}
+  const textFocus=e.target.tagName==='TEXTAREA'||e.target.tagName==='SELECT'||(e.target.tagName==='INPUT'&&!['checkbox','radio','range'].includes(e.target.type))||e.target.isContentEditable
+  if(e.code==='KeyT'&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!textFocus){e.preventDefault();return $('stopAll').click()}
+  if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&e.code==='KeyV'){
+    if(e.target.isContentEditable)return
+    if(swallowV){e.preventDefault();return}
+    if(e.target===$('say')){
+      // The first V may be a letter. Held on, it is his voice: the draft goes back to what it was.
+      const say=e.target
+      if(e.isComposing)return
+      if(!e.repeat){draftV=[say.value,say.selectionStart,say.selectionEnd];return}
+      if(draftV){say.value=draftV[0];say.setSelectionRange?.(draftV[1],draftV[2]);draftV=null}
+      else say.value=say.value.replace(/v+$/i,'')
+      e.preventDefault();swallowV=true;speaking=performance.now();return mic.start()
+    }
+    const tag=e.target.tagName,control=/^(INPUT|TEXTAREA|SELECT)$/.test(tag),type=e.target.type
+    const allowed=!control||['checkbox','radio','range'].includes(type)||tag==='SELECT'
+    if(allowed){
+      if(e.repeat)return
+      e.preventDefault();swallowV=true;speaking=performance.now();return mic.start()
+    }
+  }
   if(typing(e)||e.target.matches('input,select,textarea,[contenteditable]'))return
   if(e.target.closest('#tabs,#menu')&&['ArrowUp','ArrowDown','Home','End'].includes(e.key)){
     e.preventDefault()
@@ -552,7 +615,6 @@ addEventListener('keydown',e=>{
   if(room?.s.people?.You?.ride&&['Minus','Equal','PageUp','PageDown'].includes(e.code)){e.preventDefault();held.add(e.code);return}
   if(moveKeys.has(e.code)){if(e.code.startsWith('Arrow'))e.preventDefault();held.add(e.code);if(room.h.inside)room.send('keys',[...held]);return}
   if(e.repeat)return
-  if(e.code==='KeyV'){e.preventDefault();speaking=performance.now();return mic.start()}
   if(e.code==='Space'){if(e.target.tagName==='BUTTON')return;e.preventDefault();return room.h.inside?room.send('jump'):room.send('pause',!room.s.paused)}
   if(e.key==='Enter'){if(e.target.tagName==='BUTTON')return;e.preventDefault();document.exitPointerLock?.();return $('say').focus()}
   if(/^Digit[1-6]$/.test(e.code))return choose(tools[Number(e.code[5])-1][0])
@@ -560,9 +622,9 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyF')return app.follow(app.who||Object.keys(room.s.minds)[0])
   if(e.code==='KeyH')return clean(!document.body.classList.contains('clean'))
 })
-let speaking=0
-addEventListener('keyup',e=>{if(e.code==='KeyV'&&speaking){speaking=0;mic.stop()}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
-addEventListener('blur',()=>{if(speaking){speaking=0;mic.stop()}if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
+let speaking=0,swallowV=false,draftV=null
+addEventListener('keyup',e=>{if(e.code==='KeyV'){draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop()}}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
+addEventListener('blur',()=>{draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop(false)}if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
 const repeatKeys=setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
 function clean(on){layout.clean(on);if(on)toast(msg('Press H to bring the panels back.'))}
 function drive(dt){
@@ -576,7 +638,7 @@ function drive(dt){
 const mindText=t=>text($('mindText'),t)
 function meter(id,used,limit){const width=Math.min(100,100*used/limit)+'%',bar=$(id),high=used>limit;if(bar.style.width!==width)bar.style.width=width;text($(id+'Text'),used.toFixed(1)+' / '+limit);const node=bar.closest('.meter');if(node.classList.contains('high')!==high)node.classList.toggle('high',high)}
 let lastPanelStatus=''
-const panelStatus=s=>JSON.stringify([s?.provider,s?.generation,s?.sees,s?.model,s?.latency?.meanModelMs,(s?.voices||[]).join('|'),s?.voiceSetup?.needed,s?.voiceSetup?.busy,!!s?.voiceSetup?.error,s?.current?.key,s?.current?.name,s?.current?.engine,s?.current?.gpu,s?.ready,s?.detail,s?.label,s?.engine,s?.device,s?.slots,s?.context,s?.minute,s?.speed,s?.busy,s?.memory?.ramLimit,s?.memory?.vramLimit,!!s?.liveUrl,s?.audience?.state,s?.audience?.channel,s?.audience?.active,s?.audience?.requests,s?.audience?.blocked,s?.windows?.stream,s?.stage?.enabled,s?.stage?.current?.id,s?.stage?.poll?.id,s?.stage?.poll?.options?.map(o=>o.votes),s?.stage?.queue?.map(q=>[q.id,q.status])])
+const panelStatus=s=>JSON.stringify([s?.provider,s?.generation,s?.sees,s?.model,s?.latency?.meanModelMs,(s?.voices||[]).join('|'),s?.voiceSetup?.needed,s?.voiceSetup?.busy,!!s?.voiceSetup?.error,s?.current?.key,s?.current?.name,s?.current?.engine,s?.current?.gpu,s?.ready,s?.detail,s?.label,s?.engine,s?.device,s?.slots,s?.context,s?.minute,s?.speed,s?.busy,s?.memory?.ramLimit,s?.memory?.vramLimit,!!s?.liveUrl,s?.audience?.state,s?.audience?.channel,s?.audience?.active,s?.audience?.requests,s?.audience?.blocked,s?.windows?.stream,s?.stage?.enabled,s?.stage?.current?.id,s?.stage?.poll?.id,s?.stage?.poll?.options?.map(o=>o.votes),s?.stage?.queue?.map(q=>[q.id,q.status]),s?.link])
 let polling=null,selection=null,generation=-1
 let mindEpoch=0,attachment,hostSnapshot
 // Keep the existing status poll as the only background request. Fence off
@@ -739,6 +801,8 @@ room=connect(key,{
     }
     show(current||prefs.panel,prefs.side);refresh()},
   change(kind,data){
+    if(kind==='host'&&data?.heard)line.result(data.heard)
+    liveMic.world()
     if(kind==='host'){
       if(data.stops){
         for(const [n,id] of Object.entries(data.stops))if(id>(seenStops[n]||0))app.cancelDraft(n)
@@ -771,14 +835,38 @@ room=connect(key,{
       resetMind()
     }
     liveMic.connection(v==='live')
+    line.showLive(prefs.liveMic)
     if(room)room.speech=prefs.speech
     $('cover').className=v==='live'?'off':''
     text($('coverText'),v==='denied'?msg('This window belongs to an earlier session. Close it and start the Egg again.'):v==='live'?'':why||msg('Reconnecting…'))
     if(v==='live'){if(current)panels?.visible(layout.visible('side'));poll()}
     else panels?.visible(false)
   },
-  closed(){resetMind();liveMic.connection(false);$('cover').className='';text($('coverText'),msg('Everything is saved. You can close this window.'));setTimeout(()=>window.close(),1500)}
+  closed(){resetMind();liveMic.connection(false);line.showLive(false);$('cover').className='';text($('coverText'),msg('Everything is saved. You can close this window.'));setTimeout(()=>window.close(),1500)}
 })
+// His Stop wins, whatever button or word it comes from: an order said before it is shown and not sent.
+const originalSend=room.send.bind(room)
+function halt(who,options){
+  liveMic.halted(who,options)
+  const input=$('spoken-live'),words=input.value.trim()
+  if(words){input.value='';line.hold(words,msg('You pressed Stop after you said this.'),{live:true,...liveFor})}
+}
+function spokenTo(mark){
+  try{return JSON.parse(mark)?.[3]||$('to').value}catch{return $('to').value}
+}
+function halting(words,to,{misheard=false,...options}={}){
+  const residents=Object.keys(room?.s?.minds||{}),stop=stopping(words,residents,{misheard})
+  if(!stop)return
+  const said=stopTargets(words,residents,stop)
+  const who=said.all||!said.names.length&&(!to||to==='everyone')?undefined:said.names.length?said.names:[to]
+  halt(who,options)
+}
+room.send=(...args)=>{
+  const [kind,...rest]=args
+  if(kind==='stop')halt(rest[0])
+  else if(kind==='chat'&&!rest[3]?.spoken)halting(rest[1],rest[2])
+  return originalSend(...args)
+}
 const stopPageRecorder=watchViewer(room,'studio')
 addEventListener('pagehide',stopPageRecorder,{once:true})
 import {studioPhone} from './phonepanel.js'
@@ -793,7 +881,16 @@ panels.make.computers=c=>{
   c.onOpen(()=>computers.setOpen(true));c.onClose(()=>computers.setOpen(false));c.bind(computers.sync)
   return [computers.root]
 }
+panels.make.graphics=c=>{
+  const root=h('div.graphics')
+  const place=graphicsPanel(root,{get:app.graphics.get,set:app.graphics.change,info:()=>scene.picture.info(),toast})
+  c.onOpen(place.open)
+  c.onClose(place.close)
+  c.bind(place.refresh)
+  return [root]
+}
 panels.list.splice(panels.list.findIndex(t=>t[0]==='code'),0,['computers','Computers','screen'])
+panels.list.push(['graphics','Graphics','eye'])
 health=installStudio(app,panels,actions)
 const navGroups=new Map()
 const navigation=navigationMap(panels.list.map(([panel])=>panel),panels.extra.map(([panel])=>panel))
@@ -808,7 +905,7 @@ for(const {id,group,groupLabel,entry,shortcut} of navigation.filter(item=>item.e
   const b=button('',()=>current===id&&prefs.side?shut(true):show(id),'',{value:id,role:'tab',title,'aria-keyshortcuts':shortcut||undefined});b.append(glyph(pic),localize(document.createTextNode(''),msg(label)));section.append(b)
 }
 shown.then(()=>panels.warm(['stream','stage','world','computers',...Object.keys(panels.make)]))
-app.quality();hint();cams()
+const initialGraphics=app.quality();if(!initialGraphics.ok)tellDetail(initialGraphics.asked,initialGraphics.drawn);hint();cams()
 
 let aspect=1
 const worldSize=new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height);redraw()})
@@ -835,8 +932,8 @@ function frame(now){
   animation=requestAnimationFrame(frame)
   const dt=Math.min(.1,(now-last)/1000);last=now
   if(document.hidden)return
-  pixelController.observe(dt*1000,now)
-  if(viewerBuffer(scene,pixelBase[0],pixelBase[1],pixelController.scale))repaint=true
+  if(brakes)pixelController.observe(dt*1000,now)
+  if(viewerBuffer(scene,pixelBase[0],pixelBase[1],brakes?pixelController.scale:1))repaint=true
   let s=room.view();if(!s.people)return
   drive(dt)
   if(view==='Walk'&&s.people.You&&!s.people.You.ride&&turn.on){

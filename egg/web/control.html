@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" class="director">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/icon.svg">
+<title>PRIVATE Director</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/stagepanel.css">
+<link rel="stylesheet" href="/studio.css">
+<link rel="stylesheet" href="/gui-repair.css">
+<link rel="stylesheet" href="/control.css">
+</head>
+<body>
+<header id="head">
+  <strong id="brand">PRIVATE Director</strong>
+  <button id="pause" type="button" aria-pressed="false" data-i18n="text">Pause</button>
+  <button id="stopAll" type="button" data-i18n="text">Stop everyone</button>
+  <button id="freeAll" type="button" data-i18n="text">Set everyone free</button>
+  <span id="clock" data-i18n="title" title="Time in the world"></span>
+  <button id="mind" class="bare" type="button" aria-controls="panel" data-i18n="title" title="The model they think with"><i class="dot"></i><span id="mindText" aria-live="polite" aria-atomic="true" data-i18n="text">Connecting…</span></button>
+  <button id="messages" type="button" data-i18n="text">Messages</button>
+  <span id="phone-place"></span>
+  <button id="quit" type="button" data-i18n="text">Save and close</button>
+  <div id="meters"><div class="meter" data-i18n="title" title="Graphics memory used on this PC in GB"><span>GPU</span><b id="vramText">–</b><i><u id="vram"></u></i></div><div class="meter" data-i18n="title" title="Memory used by this app in GB"><span>RAM</span><b id="ramText">–</b><i><u id="ram"></u></i></div></div>
+</header>
+<div id="stage-line"><span id="stage-state" data-i18n="text">Game screen not open</span><button id="open-stage" type="button" data-i18n="text">Open the game screen</button></div>
+<div id="alert" role="alert" hidden></div>
+<div id="cards"><button id="join" type="button" data-i18n="text">Add</button></div>
+<nav id="tabs" role="tablist" data-i18n="aria-label" aria-label="Controls"></nav>
+<div id="panel-scroll"><main id="panel" role="tabpanel"></main></div>
+<form id="command">
+  <p id="kept" role="status" hidden></p>
+  <p id="route"><b id="route-mark" hidden></b><span id="route-text"></span></p>
+  <div id="ask-guide" hidden><span id="ask-note" role="status" aria-atomic="true"></span><button id="connect-mind" data-i18n="text" type="button" aria-controls="panel">Connect Mind</button></div>
+  <div id="manner" class="segments" role="group" data-i18n="aria-label" aria-label="How your words count"></div>
+  <select id="to" data-i18n="aria-label" aria-label="Who should hear this"></select>
+  <div id="say-wrap"><input id="say" maxlength="1800" autocomplete="off" data-i18n="placeholder aria-label" placeholder="Message…" aria-label="Message"><div id="mic-partial" aria-hidden="true" hidden><span></span><span></span></div><div id="mic-countdown" data-i18n="title" title="Draft changed. Review it before sending." aria-hidden="true" hidden></div></div>
+  <label id="secret" data-i18n="title" title="Each recipient hears this alone. Hidden from the stream."><input type="checkbox" id="private"><span data-i18n="text">Private</span></label>
+  <button type="button" id="mic" data-i18n="title" title="Speak instead of typing. Click to start and stop, or hold V"></button>
+  <button type="button" id="live-mic" role="switch" aria-checked="false" data-i18n="title text" title="Transcribe while you speak">Live microphone</button>
+  <button id="send" class="main" data-i18n="text">Send</button>
+</form>
+<div id="menu" role="menu" hidden></div>
+<dialog id="join-box"></dialog>
+<dialog id="messages-box"></dialog>
+<dialog id="help-box"></dialog>
+<div id="toast" role="alert"></div>
+<div id="cover"><p id="coverText" data-i18n="text">Reconnecting…</p></div>
+<script type="module" src="/control-app.js"></script>
+</body>
+</html>

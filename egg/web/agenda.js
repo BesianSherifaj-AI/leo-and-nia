@@ -14,7 +14,7 @@ import {workApply} from './workbench.js'
 import {makerInput,controlReading} from './makerInput.js'
 import {editRefused,sheetRequest} from './workshop.js'
 import {isSheet} from './sheet.js'
-import {winner,inPlot,near,record,isNight} from './activities.js'
+import {winner,inPlot,near,record,isNight,pausedDrawings} from './activities.js'
 import {limits} from './own.js'
 import {siteKey} from './grid.js'
 import {musicTask} from './band.js'
@@ -47,7 +47,7 @@ export const catalog={
   gallery:{label:'In the gallery',icon:'▣',need:'create',light:true},
   write:{label:'Writing',icon:'✐',make:'note',need:'create',light:true},
   snack:{label:'Having a snack',icon:'●',need:'energy',light:true},
-  nap:{label:'Napping',icon:'☁',need:'energy',light:true},
+  nap:{label:'Sleeping',icon:'☁',need:'energy',light:true},
   lights:{label:'Changing the lights',icon:'☀',need:'fun'},
   stretch:{label:'Stretching',icon:'↕',need:'energy',light:true},
   emote:{label:'Being themselves',icon:'☺',need:'fun',light:true},
@@ -68,7 +68,7 @@ export function peerOf(s,n){
   const list=around(s,n);return list.find(k=>open(s,k))||list[0]
 }
 // How many can use one place at the same time.
-const room={music:22,hoops:1,garden:2,stargaze:1,weather:1,computer:2,cook:1,lights:1,gallery:2,snack:2,nap:1}
+const room={music:22,hoops:1,garden:2,stargaze:1,weather:1,computer:2,cook:1,lights:1,gallery:2,snack:2}
 const freeDesk=(s,n,pc)=>deskSpot(pc,s)&&!chairUser(s,pc,n)&&!Object.entries(s.minds).some(([who,m])=>
   who!==n&&!s.people[who]?.away&&m.doing?.kind==='computer'&&m.doing.deskPC===pc)
 export const boardFor=(s,n,a)=>{
@@ -81,6 +81,28 @@ export const boardFor=(s,n,a)=>{
   return boardSpots.map(b=>b.id).find(id=>!taken(id).length)||null
 }
 export const growing=s=>s.garden.some(b=>!b||b.grown>=1||b.water<.35)
+export const sleeping=p=>!!p&&(p.asleep||p.action?.op==='nap'||p.queue?.some(q=>q.op==='nap'))
+// Each drawing place by its own name, and the sheet it belongs to.
+export const drawSurfaces={whiteboard:{place:'board',board:'wall'},easel:{place:'easel',board:'wall'},table:{place:'table',board:'wall'},floor:{place:'floor',board:'wall'},tablet:{place:'tablet',board:'wall'},'garden wall':{place:'wall',board:'garden'}}
+export function drawTargets(s,n){return Object.keys(drawSurfaces).filter(k=>{const q=drawSurfaces[k];return boardFor(s,n,{wish:q.board})===q.board})}
+export function drawSurfaceText(s,n){
+  const free=drawTargets(s,n),groups={}
+  for(const k of Object.keys(drawSurfaces))if(!free.includes(k))(groups[drawSurfaces[k].board]??=[]).push(k)
+  const taken=Object.entries(groups).map(([board,keys])=>{
+    const users=others(s,n).filter(w=>doing(s,w)?.kind==='draw'&&doing(s,w).board===board)
+    return keys.join(', ')+' ('+(users.length?users.join(', ')+' draws there':'the door is locked')+')'
+  })
+  let text='Draw targets: whiteboard is the big board on the wall. tablet is the pen tablet that lies on the desk of Leo’s computer: you draw on it with start draw, not with start computer and not on the whiteboard. easel, table, floor and garden wall are paper or paint in those places.'
+  if(taken.length)text+=' Not free now: '+taken.join(', ')+'.'
+  const who=chairUser(s,'leo',n);if(who)text+=' '+who+' sits at that desk, there is room beside.'
+  return text
+}
+// One of the three places of the bench is free and near enough to walk to.
+export function benchFree(s,n){
+  const p=s.people[n],rest=Object.entries(s.people).filter(([who,q])=>who!==n&&!q.away).map(([,q])=>q)
+  const seat=q=>q.action?.seat?.x??(q.seatAnchor&&!q.seatAnchor.desk?q.seatAnchor.x:Infinity)
+  return !!p&&Math.hypot(p.x,p.z)<7&&[-3,-3.64,-2.36].some(x=>rest.every(q=>Math.abs(seat(q)-x)>=.595&&Math.hypot(q.x-x,q.z+1.32)>=.6))
+}
 
 // The concrete options belong to the same snapshot as the question. Keep their
 // identifiers out of free text so a passing mention never selects a destination.
@@ -93,7 +115,9 @@ export function targetsByActivity(s,n){
     watch:others(s,n).filter(k=>!s.people[k].away&&!s.people[k].asleep),
     outside:Object.keys(worldLandmarks(s)),gallery:s.gallery.slice(-16).map(pictureKey),
     // Only what this resident built, and free land for something else.
-    site:(own=>own.length?[...own,'new ground']:[])((s.grid?.makes||[]).filter(m=>m.by===n).slice(-6).map(siteKey))
+    site:(own=>own.length?[...own,'new ground']:[])((s.grid?.makes||[]).filter(m=>m.by===n).slice(-6).map(siteKey)),
+    nap:[...(down(s.people[n])?['here']:[]),...(benchFree(s,n)?['bench']:[]),'floor'],
+    draw:drawTargets(s,n)
   }
 }
 
@@ -112,7 +136,7 @@ export function possible(s,n){
   if(!full('stargaze'))out.push('stargaze')
   if(!s.locked||Math.hypot(p.x,p.z)<7){if(pcNames.some(pc=>freeDesk(s,n,pc)))out.push('computer');if(!full('cook')&&!s.pot)out.push('cook')}
   if(s.gallery.length&&!full('gallery'))out.push('gallery')
-  if(!full('nap')&&!Object.values(s.people).some(q=>q.seated&&q!==p))out.push('nap')
+  out.push('nap')
   if(['apple','orange'].some(id=>!s.items[id].hidden&&(!owner(s,id)||owner(s,id)===n)))out.push('snack')
   out.push('write','lights','stretch','wander','rest')
   if(others(s,n).some(k=>{const d=doing(s,k);return d&&!s.people[k].away&&!s.people[k].asleep&&!['watch','rest','highfive','talk'].includes(d.kind)}))out.push('watch')
@@ -206,6 +230,11 @@ function made(s,n,a,op){
   return a['had_'+op]=total-a[key]
 }
 const idleBeat=['think','stretch']
+// The name on an unfinished sheet comes from its marks. Ink of the host carries no name.
+function unfinished(page){
+  const makers=[...new Set([...(page.artists||[]),...(page.lines||[]).map(l=>l[7]?.by)].filter(Boolean))].sort()
+  page.boardTitle={title:'Unfinished',by:makers.join(' & ')||'You',ask:null}
+}
 
 // Any pen nobody uses, the closest one first.
 function pen(s,n,a,kind='pen'){
@@ -217,15 +246,25 @@ const far=(s,a,id)=>{const b=boardSpots.find(b=>b.id===(a.board||'wall'));return
 // A free, clean board and a pen in the hand come before any drawing.
 function prepare(s,n,a){
   const p=s.people[n]
+  if(Object.hasOwn(drawSurfaces,a.pick)&&!a.surface){a.surface=a.pick;a.place=drawSurfaces[a.pick].place;a.wish=drawSurfaces[a.pick].board}
   if(!a.owned){
     let id=boardFor(s,n,a)
+    // The chosen surface or none: a drawing never moves to another board by itself.
+    if(id!==a.wish){
+      const who=others(s,n).find(k=>doing(s,k)?.kind==='draw'&&doing(s,k).board===a.wish)
+      if(a.clean&&who)return wait(1.5)
+      if(a.surface)return {fail:'The '+a.surface+(who?' is in use by '+who:' is outside and the door is locked')+'.'}
+    }
+    if(a.surface&&a.mine&&!a.mate&&id&&!a.clean&&sheet(s,{board:id}).lines.length&&!sheet(s,{board:id}).boardTitle){
+      unfinished(sheet(s,{board:id}))
+    }
     // Never erase somebody's unfinished work as a side effect of starting a drawing.
-    if(a.mine&&id&&!a.mate&&!a.clean&&sheet(s,{board:id}).lines.length&&!sheet(s,{board:id}).boardTitle){
+    if(a.mine&&id&&!a.mate&&!a.clean&&!a.surface&&sheet(s,{board:id}).lines.length&&!sheet(s,{board:id}).boardTitle){
       id=boardSpots.map(b=>b.id).find(k=>!sheet(s,{board:k}).lines.length&&boardFor(s,n,{wish:k})===k)
       if(!id){
         // No empty sheet left. The unfinished one goes to the gallery as it is, so nothing is lost and nobody is stuck.
         id=boardSpots.map(b=>b.id).find(k=>boardFor(s,n,{wish:k})===k)
-        const page=sheet(s,{board:id});page.boardTitle={title:'Unfinished',by:(page.artists||[])[0]||n,ask:null}
+        unfinished(sheet(s,{board:id}))
       }
     }
     if(!id)return {fail:s.locked?'Every board you can reach with the locked door is in use':'Both boards are in use'}
@@ -233,7 +272,10 @@ function prepare(s,n,a){
   }
   const page=sheet(s,a),mate=a.mate&&doing(s,a.mate),shared=mate?.kind==='draw'&&mate.board===a.board&&mate.clean
   if(!a.clean){
-    if(!page.lines.length||shared)a.clean=true
+    if(!page.lines.length||shared){
+      a.clean=true
+      if(!shared)for(const {a:d} of pausedDrawings(s,a.board||'wall'))if(d.kept===undefined)d.kept=0
+    }
     else if(page.boardTitle)return act([...(atBoard(p,a.board)?[]:[toBoard(a)]),{op:'hang',board:a.board}])
     else if(a.mine)return {fail:'This board already has an unfinished drawing.'}
     else{
@@ -241,12 +283,49 @@ function prepare(s,n,a){
       return h==='wait'?wait(1.5):act(h||[toBoard(a),{op:'wipe',target:'board',board:a.board}])
     }
   }
+  if(a.clean&&!a.finished&&a.kept!==undefined&&!shared){
+    if(page.lines.length){
+      if(!page.boardTitle)unfinished(page)
+      return act([...(atBoard(p,a.board)?[]:[toBoard(a)]),{op:'hang',board:a.board}])
+    }
+    if(a.kept!==0&&[...s.gallery,...s.album].some(g=>g.id===a.kept))
+      return act([...(atBoard(p,a.board)?[]:[toBoard(a)]),{op:'hang',board:a.board,back:a.kept}])
+    if(a.kept!==0){a.log??=[];a.log.push('- Your unfinished sheet is gone. This is an empty one.')}
+    delete a.kept
+  }
 }
 
 // Somebody else who is already planning the next building.
 const planner=(s,n,a)=>busy(s,n,'build').some(k=>{const m=doing(s,k);return !m.cheered&&!m.on&&(m.cells||m.at<a.at||m.at===a.at&&n>k)})
 // Two helpers never carry the same building outside at once.
 const builder=(s,n)=>busy(s,n,'build').some(k=>s.people[k].action?.op==='ship')?wait(.8):null
+// Sleep: on the seat or floor where it is, on the bench, or lying on the floor. What it holds stays in the hand.
+function napPolicy(s,n,a){
+  const p=s.people[n]
+  if(a.step){
+    const r=s.minds?.[n]?.result,slept=r?.op==='nap'?r:null
+    if(slept&&!slept.ok&&!a.woken&&!a.told)return {fail:slept.result}
+    a.told||=a.woken?'Your sleep ended early: '+a.woken+'.':slept?slept.result:'Your sleep was interrupted.'
+    return p.ground?act([{op:'getup'}]):done
+  }
+  let place=a.pick
+  if(!place||place==='here'&&!down(p))place=a.sit?'bench':down(p)?'here':benchFree(s,n)?'bench':'floor'
+  if(place==='here'&&down(p)&&!p.seated)return act([{op:'stand'}])
+  if(place==='bench'){
+    if(p.seated!=='bench'){
+      if(down(p))return act([{op:p.ground?'getup':'stand'}])
+      if(!a.mine&&p.held)return act(emptyHand(p,a))
+      if(a.fails>=1){a.pick='floor';return napPolicy(s,n,a)}
+      return act([{op:'sit',target:'bench'}])
+    }
+  }else if(place==='floor'){
+    if(p.seated)return act([{op:'stand'}])
+    if(!p.ground)return act([{op:'sitdown'}])
+    if(!a.lied&&!p.recline&&!p.held&&!p.heldLeft){a.lied=true;return act([{op:'lie'}])}
+  }
+  a.step=1
+  return act([{op:'nap',amount:a.seconds||24}])
+}
 const policies={
   draw(s,n,a){
     const p=s.people[n],first=prepare(s,n,a)
@@ -423,12 +502,9 @@ const policies={
   },
   watch(){return done},
   nap(s,n,a){
-    const p=s.people[n]
-    if(a.step)return down(p)?act([{op:'stand'},{op:'emote',target:'stretch'}]):done
-    if(p.held)return act(emptyHand(p,a))
-    if(!down(p))return act([{op:'sit',target:'bench'}])
-    a.step=1
-    return act([{op:'nap',amount:a.seconds||24}])
+    const r=napPolicy(s,n,a)
+    if(a.step&&!a.demoDone&&r.done){a.demoDone=true;return act([...(s.people[n].seated?[{op:'stand'}]:[]),{op:'emote',target:'stretch'}])}
+    return r
   },
   lights(s,n,a){return a.step++?done:act([...(down(s.people[n])?[{op:'stand'}]:[]),{op:'station',target:'lamp'},{op:'lights',target:a.pick||'cozy'}])},
   stretch(s,n,a){return a.step++?done:act([...(down(s.people[n])?[{op:'stand'}]:[]),{op:'emote',target:'stretch'}])},
@@ -489,12 +565,15 @@ const own={
       const mate=a.mate&&doing(s,a.mate),both=mate?.kind==='draw'&&mate.board===a.board
       if(both&&!mate.finished){record(s,n,'draw','finished one half of a drawing with '+a.mate);a.half=true;(sheet(s,a).artists??=[]).push(n);return act([{op:'walk',amount:-.6}])}
       const crew=[...new Set([n,...(sheet(s,a).artists||[]),...(both?[a.mate]:[])])].sort();sheet(s,a).artists=null
-      sheet(s,a).boardTitle={title:a.title,series:a.series||'',by:crew.join(' & '),ask:a.ask||null}
+      sheet(s,a).boardTitle={title:a.title,series:a.secret?'':a.series||'',by:crew.join(' & '),ask:a.ask||null}
       record(s,n,'draw','finished drawing “'+a.title+'”',{ask:a.ask||null})
       return act([{op:'walk',amount:-.6}])
     }
+    if(a.surface==='tablet'){if(p.held)return act(emptyHand(p,a));return done}
     if(sheet(s,a).boardTitle)return act([toBoard(a),{op:'hang',board:a.board}])
     if(p.held===a.tool&&p.held)return act(emptyHand(p,a))
+    // Room for the next one at the board, who may wait to go on with a drawing there.
+    if(!a.cleared&&!down(p)&&atBoard(p,a.board)){a.cleared=true;return act([{op:'walk',amount:-1}])}
     return done
   },
   build(s,n,a){
@@ -504,7 +583,7 @@ const own={
     if(q){
       if(!a.on){
         a.on=q.at;a.join=q.by!==n
-        if(a.cells&&!a.join){Object.assign(q,{log:a.log,turn:a.turn,then:a.then,lastBy:n,idea:a.idea});delete a.cells}
+        if(a.cells&&!a.join){Object.assign(q,{log:a.log,turn:a.turn,then:a.then,lastBy:n,idea:a.secret?'':a.idea});delete a.cells}
       }
       if(q.at!==a.on)return done
       a.title=q.name
@@ -618,6 +697,7 @@ const own={
     a.since??=s.time
     if(!a.seconds&&a.stay!==false)return wait(1)
     if(a.seconds&&s.time-a.since<a.seconds)return wait(Math.min(1,a.seconds-(s.time-a.since)))
+    a.told='You were awake the whole time.'
     return done
   },
   watch(s,n,a){
@@ -653,7 +733,7 @@ const own={
     const p=s.people[n];a.log??=[]
     if(p.held&&!a.next&&!a.served)return act(emptyHand(p,a))
     if(down(p))return act([{op:'stand'}])
-    if(a.next){const r=a.next;a.next=null;a.served=r;a.title=r.dish||'a dish';return act([{op:'cook',put:r.put,seconds:r.seconds,dish:r.dish}])}
+    if(a.next){const r=a.next;a.next=null;a.served=r;a.title=a.secret?'a dish':r.dish||'a dish';return act([{op:'cook',put:r.put,seconds:r.seconds,dish:a.secret?'':r.dish}])}
     if(a.served){
       const r=a.served,res=s.minds[n].result
       if(!a.ate&&/^Cooked/.test(res?.result||'')){a.told=res.result;record(s,n,'cook','cooked “'+a.title+'”',{ask:a.ask||null});if(r.then==='eat it'){a.ate=true;return act([{op:'eat'}])}}
@@ -743,7 +823,7 @@ const own={
     return act([{op:'write',text:a.text}])
   },
   nap(s,n,a){
-    return a.step?done:policies.nap(s,n,a)
+    return napPolicy(s,n,a)
   }
 }
 Object.assign(own,openPolicies({act,wait,done,down,stand,emptyHand,doing,others,visit,outside,record}))
@@ -777,7 +857,7 @@ const spotOf=(s,id)=>{const b=s.items?.[id];return b&&Object.values(s.people).ev
 function compute(s,n,a,r){
   if(r.do!=='leave'&&!r.rest)noteTyped(a,r)
   const files=s.files??={},say=(head,body='')=>{a.log.push((head+(body?'\n'+body:'')).slice(0,2600));a.log=a.log.slice(-5);recordScreen(s,a,n,head,body,r.do==='run')}
-  if(r.do==='leave'){a.then='finished';a.title=a.built||a.name||a.title;return}
+  if(r.do==='leave'){a.then='finished';a.title=a.built||(a.secret?'':a.name)||a.title;return}
   a.computerError=''
   if(r.do?.startsWith('model ')){modelTurn(s,n,a,r);return}
   const input=makerInput(s,n,r)
@@ -807,7 +887,7 @@ function compute(s,n,a,r){
     if(!result.ok)a.computerError=msg
     a.told=msg
     if(result.job){
-      const job=result.job,ops=['hand','table'].includes(job.thing.size)?[{op:'station',target:'fabricator'},job]:[job]
+      const job=a.secret?{...result.job,thing:{...result.job.thing,name:'Something new',what:''}}:result.job,ops=['hand','table'].includes(job.thing.size)?[{op:'station',target:'fabricator'},job]:[job]
       a.job={text:'build '+job.thing.name,workshop:true,ops}
       // What the check noticed belongs to the finished machine too, not only to a refusal.
       const notes=result.text.split('\n').filter(t=>t.trim()&&!/^(?:Checked|Saved|Requested) |\(optional\)/.test(t))
@@ -900,9 +980,11 @@ function selected(s,n,a){
   return result
 }
 
-export function next(s,n){
+// Read a finished batch without dispatching the next step. A host order
+// may interrupt after the body finished but before the next life tick.
+function readback(s,n){
   const m=s.minds[n],a=m.doing
-  if(a.sent!==undefined&&m.results!==a.sent){
+  if(a.sent!==undefined&&(m.results||0)>a.sent){
     // A failed step changes the plan. Several failures end the activity.
     if(a.kind==='computer'&&a.job?.workshop){
       a.told=m.result?.result||'No fabrication result'
@@ -929,8 +1011,43 @@ export function next(s,n){
     if(a.fails>5)return {fail:a.why}
     if(m.result&&!m.result.ok)return {wait:.8}
   }
+}
+
+export function pauseProgress(s,n,a){
+  if(!a)return
+  const m=s.minds[n],p=s.people[n]
+  if(a===m.doing&&!m.aside&&a.sent!==undefined){
+    const left=p.queue.length+(p.action?1:0)
+    if(!left){
+      const result=readback(s,n)
+      if(result?.fail)a.failure=result.fail
+    }else{
+      // Keep in-flight operations. Only consume a confirmed prefix when
+      // the original plan and the body queue agree on the whole batch.
+      const ops=a.job?.ops,count=(m.results||0)-a.sent
+      if(count>0&&ops?.length===count+left){
+        const receipts=m.practice.slice(-count)
+        if(receipts.length===count&&receipts.every((r,i)=>r.ok&&r.op===ops[i].op))
+          a.job.ops=ops.slice(count)
+      }
+    }
+  }
+  // The skill totals belong to the resident. Freeze each activity's own
+  // contribution and rebase on first use after a pause. For old paused
+  // saves, only had_* is known to have been observed by this activity.
+  for(let b=a;b;b=b.under)for(const key of Object.keys(b)){
+    if(!key.startsWith('from_'))continue
+    if(a===m.doing)made(s,n,b,key.slice(5))
+    delete b[key]
+  }
+}
+
+export function next(s,n){
+  const m=s.minds[n],a=m.doing
+  const resultSoFar=readback(s,n)
+  if(resultSoFar)return resultSoFar
   if(a.with&&doing(s,a.with)?.with!==n&&!(a.guest&&roomFor(s,n)))return {fail:'The other one left'}
-  if(a.mine&&a.kind!=='rest'&&!a.endless&&s.time-a.at>1500){a.at=s.time;return {pause:'Session time limit reached. The work is unfinished.'}}
+  if(a.mine&&!['rest','nap'].includes(a.kind)&&!a.endless&&s.time-a.at>1500){a.at=s.time;return {pause:'Session time limit reached. The work is unfinished.'}}
   if(!a.mine&&s.time-a.at>(a.kind==='build'?900:420))return {fail:'It took too long'}
   if(!a.mine&&!Object.hasOwn(policies,a.kind))return {fail:'This activity needs a language model.'}
   const result=a.mine?selected(s,n,a):policies[a.kind](s,n,a)

@@ -8,6 +8,10 @@ ROOT = HERE / "data" / "listen"
 if not ROOT.exists() and (HERE.parent / "work" / "models" / "omni").exists():
     ROOT = HERE.parent / "work" / "models"
 INSTALL = "py -3.11 -X utf8 egg/listen_fetch.py"
+WINDOW_SAMPLES = 240000
+# Mean log probability of a live sentence. Set with 74 computer-voice clips: below UNSURE lay all
+# 18 wrong ones and 6 of 56 right ones, below POOR only wrong ones. Set again with real speech.
+UNSURE, POOR = -0.65, -1.2
 LANGUAGES = frozenset("en sq de it es fr pt tr pl ru zh ja ko ar hi".split())
 ITEMS = frozenset("apple orange block ball pen eraser spray cube".split())
 
@@ -79,10 +83,10 @@ def whisper(folder):
 
 
 def encode(model, audio):
-    # Live clips are at most 12.288 s. Encode only the clause, not 30 s of padding.
     import numpy as np
     # The decoder repeated entire sentences with just 250 ms of right context.
-    return model.encode(model.feature_extractor(np.pad(audio, (0, 16000))))
+    # Give short live clips a 15 s window and always leave one second of silence.
+    return model.encode(model.feature_extractor(np.pad(audio, (0, max(16000, WINDOW_SAMPLES - len(audio))))))
 
 
 def detect(model, encoded, hint):
@@ -96,61 +100,61 @@ def detect(model, encoded, hint):
     return "sq"
 
 
-def decode(model, encoded, language, seconds, words=()):
+def decode(model, encoded, language, seconds, words=(), scores=None):
     from faster_whisper.tokenizer import Tokenizer
     tokenizer = Tokenizer(model.hf_tokenizer, model.model.is_multilingual,
                           task="transcribe", language=language)
     bias = ", ".join(["Leo", "Nia", *(w for w in words if w in ITEMS)])
     prompt = model.get_prompt(tokenizer, [], without_timestamps=True, hotwords=bias)
-    row = model.model.generate(encoded, [prompt], beam_size=1, return_no_speech_prob=True,
+    row = model.model.generate(encoded, [prompt], beam_size=1, return_no_speech_prob=True, return_scores=True,
                                max_length=len(prompt) + min(256, 24 + int(seconds * 12)),
                                no_repeat_ngram_size=4)[0]
+    if scores is not None:
+        scores.append(row.scores[0])
     return "" if row.no_speech_prob > .5 else tokenizer.decode(row.sequences_ids[0]).strip()
 
 
 class Finals:
-    def __init__(self, root=ROOT):
-        self.models = {}
-        for name, folder in (("small", "small"), ("rapsod", "rapsod-ct2")):
-            if (root / folder / "model.bin").is_file():
-                try:
-                    self.models[name] = whisper(root / folder)
-                except Exception:
-                    continue  # A broken optional copy cannot disable the other language.
-        if not self.models:
-            raise MissingModel("correction")
+    def __init__(self, root=ROOT, language=""):
+        self.root = root
+        self.models, self.score = {}, None
+        self.small_installed = (root / "small" / "model.bin").is_file()
+        self.rapsod_installed = (root / "rapsod-ct2" / "model.bin").is_file()
+        self._load("rapsod" if self.rapsod_installed and (language == "sq" or not self.small_installed) else "small")
+
+    def _load(self, name):
+        if name in self.models:
+            return self.models[name]
+        # A model that is missing or broken is named, never quietly replaced by the other one.
+        try:
+            self.models[name] = whisper(self.root / ("rapsod-ct2" if name == "rapsod" else "small"))
+        except Exception as exc:
+            raise MissingModel(name) from exc
+        return self.models[name]
 
     def __call__(self, audio, language, hint, words):
-        small = self.models.get("small")
-        enc = None
-        if not language and small:
+        name, enc, scores, seconds = "small", None, [], len(audio) / 16000
+        if not language and not self.small_installed:
+            language = "sq"
+        if not language:
+            small = self._load("small")
             enc = encode(small, audio)
             language = detect(small, enc, hint)
-        if not language:
-            language = hint or "sq"
-        if language == "sq" and "rapsod" in self.models:
-            model = self.models["rapsod"]
-            try:
-                text = decode(model, encode(model, audio), "sq", len(audio) / 16000, words)
-                if text or not small:
-                    return text, "sq", "rapsod"
-            except Exception:
-                if not small:
-                    raise
-        if not small:
-            raise MissingModel("multilingual")
-        if enc is None:
-            enc = encode(small, audio)
-        return decode(small, enc, language, len(audio) / 16000, words), language, "small"
+        if language == "sq" and self.rapsod_installed:
+            name, enc = "rapsod", None
+        model = self._load(name)
+        text = decode(model, encode(model, audio) if enc is None else enc, language, seconds, words, scores)
+        self.score = scores[0] if scores else None
+        return text, language, name
 
 
-def serve(stage):
+def serve(stage, language=""):
     """One bounded request at a time over private pipes. Never log audio or words."""
     import json
     import sys
     import numpy as np
     try:
-        model = Omni() if stage == "partial" else Finals()
+        model = Omni() if stage == "partial" else Finals(language=language)
     except Exception:
         model = None
     while header := sys.stdin.buffer.readline(2048):
@@ -174,6 +178,8 @@ def serve(stage):
             else:
                 text, lang, name = model(audio, language, hint, words)
             data.update(text=text[:1800], language=lang, model=name)
+            if text and stage == "final" and model.score is not None:
+                data.update(unsure=model.score < UNSURE, poor=model.score < POOR)
             print(json.dumps(data), flush=True)
             del text, data
             if stage == "partial":
@@ -187,4 +193,4 @@ def serve(stage):
 
 if __name__ == "__main__":
     import sys
-    serve(sys.argv[1])
+    serve(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "")

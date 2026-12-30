@@ -81,14 +81,25 @@ class EngineNetwork(unittest.TestCase):
             self.assertEqual(attempt.kwargs["service_workers"], "block")
             self.assertTrue(attempt.kwargs["headless"])
 
-    def run_engine(self, fail=False):
+    def test_blank_profile_error_still_tries_the_fresh_profile(self):
         engine = runtime.Runtime.__new__(runtime.Runtime)
+        engine.room = Mock(data=Path("fixture"))
+        pw, fresh = Mock(), Mock()
+        launch = pw.chromium.launch_persistent_context
+        launch.side_effect = [OSError(), fresh]
+        with patch("builtins.print") as report:
+            self.assertIs(engine.browser(pw, runtime.FLAGS), fresh)
+        self.assertEqual([call.args[0] for call in launch.call_args_list], [str(Path("fixture") / "engine"), ""])
+        self.assertEqual(report.call_args.args[-1], "OSError")
+
+    def run_engine(self, fail=False, watch_error=None):
+        engine = self.engine = runtime.Runtime.__new__(runtime.Runtime)
         engine.room = Mock(data=Path("fixture"), origin=HTTP, server_port=19123)
         engine.ws = Mock()
         engine.ws.socket.getsockname.return_value = ("127.0.0.1", 49231)
         engine.url, engine.worker_key, engine.restarts = WS, "fixture", 0
-        engine.watch, engine.closed = Mock(), Mock()
-        engine.closed.is_set.side_effect = [False, False, True] if fail else [False, True]
+        engine.watch, engine.closed = Mock(side_effect=watch_error), Mock()
+        engine.closed.is_set.side_effect = [False, False, True] if fail or watch_error is not None else [False, True]
         api, sockets = MagicMock(), MagicMock()
         blocked = sockets.socket.return_value.__enter__.return_value
         blocked.getsockname.return_value = ("127.0.0.1", 49232)
@@ -116,6 +127,11 @@ class EngineNetwork(unittest.TestCase):
         context.close.assert_called_once()
         sockets.socket.return_value.__exit__.assert_called_once()
         return page
+
+    def test_blank_watch_error_keeps_restart_backoff(self):
+        self.run_engine(watch_error=OSError())
+        self.assertIn("Reason: OSError", self.engine.trouble)
+        self.engine.closed.wait.assert_called_once_with(2)
 
     def test_routes_installed_before_worker_boot(self):
         page = self.run_engine()

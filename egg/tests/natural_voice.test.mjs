@@ -4,6 +4,9 @@ import {createWorld} from '../web/engine.js'
 import {createLife} from '../web/life.js'
 import {createSpeech} from '../web/speech.js'
 import {acoustics} from '../web/voiceplay.js'
+// The release suite runs this file by name, so what the player does is checked with it.
+import './voiceplay.test.mjs'
+import './voicefloor.test.mjs'
 
 test('only a chosen overlap runs two independent lines, then promotes the longer line', async()=>{
   const s=createWorld()

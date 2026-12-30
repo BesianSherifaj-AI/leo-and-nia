@@ -25,11 +25,15 @@ class StartWindowTest(unittest.TestCase):
             written[path.name] = text
 
         with patch.object(server, "Room", return_value=room), patch.object(server, "running", return_value=None), \
-                patch.object(server, "main_window", return_value=object() if lock else None, create=True), \
+                patch.object(server, "hold") as hold, \
+                patch.object(server, "main_window", return_value=object() if lock else None) as main_window, \
                 patch.object(server.threading, "Thread"), patch.object(server, "open_window", return_value=None) as window, \
                 patch.object(Path, "write_text", write), patch.object(Path, "unlink"), patch("builtins.print"), \
                 patch.object(sys, "argv", ["server", "--data", str(WORLD), "--settings", str(SETTINGS), *args]):
             self.assertEqual(server.main(), 0)
+        hold.assert_called_once_with(WORLD / ".writer.lock")
+        hold.return_value.close.assert_called_once_with()
+        main_window.assert_called_once_with(SETTINGS, WORLD)
         return room, window.call_args.args[1], written
 
     def test_a_normal_start_remembers_a_saved_world_at_once(self):
@@ -62,9 +66,10 @@ class StartWindowTest(unittest.TestCase):
     def test_a_running_game_is_shown_again_in_its_own_window_folder(self):
         kept = json.dumps({"studio": "studio", "window": str(WORLD)})
         with patch.object(server, "running", return_value=18960), patch.object(Path, "read_text", return_value=kept), \
-                patch.object(server, "Room") as made, patch.object(server, "open_window") as window, patch("builtins.print"), \
+                patch.object(server, "hold") as hold, patch.object(server, "Room") as made, patch.object(server, "open_window") as window, patch("builtins.print"), \
                 patch.object(sys, "argv", ["server", "--data", str(WORLD), "--settings", str(SETTINGS)]):
             self.assertEqual(server.main(), 0)
+        hold.assert_not_called()
         made.assert_not_called()
         self.assertEqual(window.call_args.args[1], WORLD)
 

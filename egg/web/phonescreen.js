@@ -161,6 +161,8 @@ function picture(g,img,x,y,w,h){
 export function screenImage(d){
   if(!d?.on||typeof document==='undefined')return
   const canvas=document.createElement('canvas')
+  // Read back at once: main memory, decided by the first context.
+  canvas.getContext('2d',{willReadFrequently:true})
   drawScreen(canvas,d)
   return canvas.toDataURL('image/jpeg',.84)
 }

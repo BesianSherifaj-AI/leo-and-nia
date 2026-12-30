@@ -3,7 +3,7 @@ const binMs=16, leading=32, binsPerFrame=16, maxClips=48
 const taps=new WeakMap()
 
 function tapPlayback(env){
-  const clips=new Map(), voiceWavs=new WeakSet(), voiceBuffers=new WeakSet(), undo=[]
+  const clips=new Map(), audible=new Map(), voiceWavs=new WeakSet(), voiceBuffers=new WeakSet(), undo=[]
   function wrap(target,key,handler){
     const original=target?.[key]
     if(typeof original!=='function')return
@@ -47,21 +47,38 @@ function tapPlayback(env){
       const offset=args[1]||0
       const end=at+Math.min(buffer.duration-offset,args[2]??Infinity)
       if(clips.size>=maxClips)clips.delete(clips.keys().next().value)
-      clips.set(node,{context:node.context,at,offset,end,buffer})
+      const now=env.performance.now(),startMs=now+(at-heardAt(node.context,now,now))*1000
+      const clip={context:node.context,at,offset,end,buffer,startMs}
+      clips.set(node,clip);audible.set(node,{start:startMs,end:startMs+(end-at)*1000})
+      while(audible.size>96)audible.delete(audible.keys().next().value)
       return started
     })
     wrap(env.AudioBufferSourceNode?.prototype,'stop',(original,node,args)=>{
       const stopped=original.apply(node,args)
       const clip=clips.get(node)
-      if(clip)clip.end=Math.min(clip.end,Math.max(node.context.currentTime,args[0]||0))
+      if(clip){clip.end=Math.min(clip.end,Math.max(node.context.currentTime,args[0]||0));const span=audible.get(node);if(span)span.end=Math.min(span.end,clip.startMs+(clip.end-clip.at)*1000)}
       return stopped
+    })
+    wrap(env.HTMLMediaElement?.prototype,'play',(original,el,args)=>{
+      let path=''
+      try{path=new URL(el.currentSrc||el.src,env.location?.href||'http://localhost').pathname}catch{}
+      if(!/^\/voice\/[^/]+\.wav$/.test(path))return original.apply(el,args)
+      const key={},span={start:env.performance.now(),end:Infinity}
+      audible.set(key,span)
+      const done=()=>{span.end=env.performance.now();for(const event of ['pause','ended','error','emptied'])el.removeEventListener(event,done)}
+      try{for(const event of ['pause','ended','error','emptied'])el.addEventListener(event,done,{once:true})}catch{}
+      try{
+        const pending=original.apply(el,args)
+        if(pending?.then)pending.catch(done)
+        return pending
+      }catch(e){done();throw e}
     })
   }catch{
     // Audio keeps working in browsers that don't allow method instrumentation.
     for(const restore of undo.reverse())restore()
     undo.length=0
   }
-  return {clips,users:0,close(){
+  return {clips,audible,users:0,close(){
     for(const restore of undo.reverse())restore()
     clips.clear()
   }}
@@ -84,6 +101,13 @@ export function createPlaybackEcho(env=globalThis){
   tap.users++
   let closed=false
   return {
+    voices(){
+      if(closed)return []
+      const now=env.performance.now(),out=[]
+      for(const [node,span] of tap.audible){if(span.end<now-20000)tap.audible.delete(node);else out.push([span.start,span.end])}
+      while(tap.audible.size>96)tap.audible.delete(tap.audible.keys().next().value)
+      return out
+    },
     frame(at){
       if(closed||!tap.clips.size||!Number.isFinite(at))return null
       const now=env.performance.now(), power=new Float64Array(leading+binsPerFrame)

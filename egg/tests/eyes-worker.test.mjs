@@ -140,7 +140,8 @@ test('private frames reach only the current decision and route while viewer is d
   await input('model',status(4,'vast'))
   rig.resumeCapture(jpeg('stale'));await flush()
   assert.equal(questions().length,2)
-  // The order survives the cancelled readback, the frame does not.
+  // A changed route retires the stale picture and preserves both unanswered orders.
+  assert.deepEqual(['Leo','Nia'].map(n=>s.minds[n].orders.map(q=>q.text)),[['cancelled fixture'],['fixture']])
   await tick(15)
   const [retry,,context,route]=questions().at(-1)
   assert.deepEqual([questions().length,context.text,context.private,route],[3,'cancelled fixture',true,4])

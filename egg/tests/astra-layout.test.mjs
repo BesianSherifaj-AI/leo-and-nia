@@ -2,11 +2,12 @@
 // No browser, sockets, graphics context, hardware, model, storage or timers.
 import assert from 'node:assert/strict'
 import {test,beforeEach} from 'node:test'
+import {publicView} from '../web/public-view.js'
 import {registerHooks} from 'node:module'
 import {readFileSync} from 'node:fs'
 // In-memory document and boundary stubs adapted from gui-mind.test.mjs.
 const noop=()=>{}
-let stored,serial=0,root,body,$,app,repair,tab,listeners,room,sent,tick
+let stored,serial=0,root,body,$,app,repair,tab,listeners,room,sent,voice,tick
 Object.defineProperty(globalThis,'sessionStorage',{value:{},writable:true,configurable:true})
 class Element {
   constructor(tag){
@@ -94,9 +95,10 @@ async function loadStudio(){
   $('say').maxLength=1800;$('stage').append($('command'));$('command').append($('say'),$('private'),$('to'),$('send'))
   $('mind').append(el('i'),$('mindText'));$('side').append($('tabs'),$('panel'));$('menu').hidden=true
   for(const id of ['vram','ram']){const b=el('div');b.className='meter';b.append($(id));body.append(b)}
-  $('crew').append($('guide'),$('health'),$('people'),$('meters'))
+  const footer=el('footer');footer.append($('stopAll'),$('freeAll'))
+  $('crew').append($('guide'),$('health'),$('people'),$('meters'),footer)
   const names=['Leo','Nia'],minds=Object.fromEntries(names.map(n=>[n,{tasks:[],book:[],mood:{}}]))
-  const sent=[]
+  const sent=[],voice=[]
   const current={provider:'manual',ready:false,generation:0,isolated:true}
   function api(path){
     if(path==='status')return current
@@ -104,13 +106,14 @@ async function loadStudio(){
   }
   const room={live:true,role:'host',connection:1,s:{minds,people:{Leo:{},Nia:{}},sky:{hour:2}},h:{settings:{},minds,chat:[],session:'fixture'},
     send(...args){if(!this.live)return false;sent.push(args);return true},api}
-  const scene={ready:new Promise(noop),hear:noop,select:noop,setQuality:noop}
+  const scene={ready:new Promise(noop),hear:noop,select:noop,setQuality:noop,picture:{info:()=>({pictures:0}),choose:()=>({ok:true})}}
   let callbacks
   globalThis.guiFixtures={
     'remote.js':{between:noop,connect:(_,c)=>{callbacks=c;return room}},
     'scene.js':{createSceneAsync:async()=>scene},'picture-entry.js':{people:[]},
     'recorder.js':{watchViewer:()=>noop},'sound.js':{studioLive:noop,studioSource:noop,createSound:()=>({})},'curtain.js':{uncovered:noop,curtain:()=>new Promise(noop)},
-    'mic.js':{bindLiveMic:()=>({connection:noop,destination:noop,sent:noop,pushToTalk:noop}),createMic:()=>({})},
+    'mic.js':{bindLiveMic:()=>({connection:noop,destination:noop,sent:noop,pushToTalk:noop,world:noop,
+      talked:()=>voice.push('talked'),halted:who=>voice.push(['halted',who])}),createMic:()=>({})},
     'phonepanel.js':{studioPhone:(_,__,before)=>{
       const button=el('button');before.before(button)
       return {reviewDraft:()=>false,update:noop}
@@ -138,11 +141,11 @@ async function loadStudio(){
   await tick()
   const group=$('panel').querySelector('h3[data-en-label="This window"]').parentElement
   const repair=group.querySelectorAll('.switch').at(-1).firstElementChild
-  return {root,body,$,app,repair,tab,listeners,room,sent,tick}
+  return {root,body,$,app,repair,tab,listeners,room,sent,voice,tick}
 }
 beforeEach(async()=>{
   stored=JSON.stringify({crew:true,side:true,toured:true})
-  ;({root,body,$,app,repair,tab,listeners,room,sent,tick}=await loadStudio())
+  ;({root,body,$,app,repair,tab,listeners,room,sent,voice,tick}=await loadStudio())
 })
 function enable(width=390){
   globalThis.innerWidth=width
@@ -239,6 +242,12 @@ test('F4 Help can still start the tour and show its navigation at phone width',(
     'At 390px Take the short tour closes Help but hides the entire tour including Next and Skip')
 })
 
+test('shared layout storage only takes finite widths and valid panel states',()=>{
+  const expected={crewState:'closed',sideState:'full',crewWidth:224,sideWidth:321}
+  assert.deepEqual(publicView('preferences',expected),expected)
+  assert.equal(publicView('preferences',{crewState:'private',sideState:'draft',crewWidth:Infinity,sideWidth:'note'}),null)
+})
+
 test('F5 both panel resize and reset handles remain available at tablet width',()=>{
   enable(900)
   const handles=['crew','side'].map(which=>panelState(which,'normal').querySelector('.resize-grip'))
@@ -249,6 +258,8 @@ test('F5 both panel resize and reset handles remain available at tablet width',(
   }
   assert.equal(JSON.parse(stored).crewWidth,216)
   assert.equal(JSON.parse(stored).sideWidth,370)
+  assert.equal(JSON.parse(stored).crewState,'normal')
+  assert.equal(JSON.parse(stored).sideState,'normal')
   assert.ok(!rules(innerWidth,960).some(r=>r.selector==='body .layout-edge .resize-grip'&&r.style.display==='none'),
     'At 900px both resize handles disappear, including double-click to restore the saved panel widths')
 })
@@ -347,7 +358,7 @@ test('original controls, rail, catalog, camera and step-in buttons survive switc
   const sets={
     pace:'0 1 3 10',manner:'order ask',cams:'Orbit Live Top follow eyes Scope',
     tools:'select move build dig use walk Materials',
-    tabs:'chat person stage world animals recorder build things boards computers code stream mind settings more'
+    tabs:'chat person stage world animals recorder build things boards computers code stream mind settings graphics more'
   }
   const catalog='build things boards mind dressing phone materials editor models machines vehicles arena computers code voices music recorder'
   const values=n=>n.querySelectorAll('button').map(b=>b.value||b.textContent).sort()
@@ -359,6 +370,9 @@ test('original controls, rail, catalog, camera and step-in buttons survive switc
     for(const [id,list] of Object.entries(sets))assert.deepEqual(values($(id)),list.split(' ').sort(),id)
     assert.deepEqual($('body').querySelectorAll('button').map(b=>b.dataset.enLabel),
       ['Put down','Use what I hold','Take what is offered','Sit','Stand up','Get off','Jump','Leave'])
+    tab('graphics').click()
+    assert.equal($('panel').dataset.id,'graphics')
+    assert.ok($('panel').textContent.includes('Picture detail'))
     tab('more').click()
     assert.deepEqual(values($('panel').querySelector('.catalog')),catalog.split(' ').sort())
     tab('settings').click()
@@ -382,6 +396,11 @@ test('the original resident menu, Stop, Space, H and an unsent message survive l
       'Follow with the camera','See through their eyes','Pick up','Send somewhere'])
     menu[2].click()
     assert.deepEqual(sent.at(-1),['stop','Leo'])
+    assert.equal($('crew').hidden,false)
+    assert.equal($('crew').querySelector('footer').children.length,2)
+    $('stopAll').click()
+    $('freeAll').click()
+    assert.deepEqual(sent.slice(-2),[['stop','everyone'],['free','everyone']])
     $('toolbarStop').click()
     assert.deepEqual(sent.at(-1),['stop','everyone'])
     key('Space')
@@ -391,6 +410,7 @@ test('the original resident menu, Stop, Space, H and an unsent message survive l
     key('KeyH')
     assert.ok(!body.classList.contains('clean'))
     assert.equal($('say').value,'Unsent draft')
+    assert.deepEqual(voice.splice(0),[['halted','Leo'],['halted','everyone'],['halted','everyone']])
     panelState('side','normal')
   }
 })

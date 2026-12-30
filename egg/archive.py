@@ -50,6 +50,10 @@ def _prepare_append(path, raw):
         if raw:
             path.parent.mkdir(parents=True, exist_ok=True)
         return 0, 0, raw
+    if raw:
+        # Never repair on open or lookup. Under the writer lock reclaim
+        # only an incomplete record before applying the archive ceiling.
+        _repair_tail(path)
     with path.open("rb") as file:
         size = file.seek(0, 2)
         if size and raw:

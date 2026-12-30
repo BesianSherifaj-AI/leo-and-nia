@@ -109,7 +109,7 @@ export function placeCommand(s,who,c){
     if(op==='check'||op==='preview'){
       if(op==='preview'){
         if(s.preview&&s.preview.by!==who&&who!=='You')return no('Another maker is showing a plan. Check yours privately or wait.')
-        s.preview={name,by:who,forms,report};bump(s)
+        s.preview={name:c.quiet?'Something new':name,by:who,forms,report};bump(s)
       }
       return reply(!why,report+'\n'+inspectPlan(forms),{warnings,bounds})
     }
@@ -119,20 +119,20 @@ export function placeCommand(s,who,c){
     if(loose.length)return no(loose.length+' pieces hang in the air, starting at line '+loose[0].line+'. Add supports before building.')
     if(op==='hand'&&who==='You')return no('For hand building, a resident must choose hand. Use print to send a drone.')
     const [x,,z]=bounds.lo.map(v=>Math.floor(v*2)),w=Math.ceil(bounds.hi[0]*2)-x,d=Math.ceil(bounds.hi[2]*2)-z
-    const site={id:s.grid.makeId=Math.max(s.grid.makeId||0,...s.grid.makes.map(m=>m.id))+1,name,by:who,x,z,w,d,at:Math.round(s.time||0),printed:op==='build',open:true,log:[],turn:0,idea:'',ask:null,plan:true}
+    const publicName=c.quiet?'Something new':name,site={id:s.grid.makeId=Math.max(s.grid.makeId||0,...s.grid.makes.map(m=>m.id))+1,name:publicName,by:who,x,z,w,d,at:Math.round(s.time||0),printed:op==='build',open:true,log:[],turn:0,idea:'',ask:null,plan:true}
     s.grid.makes.push(site);s.heavy=(s.heavy||0)+1
     if(s.preview?.by===who){s.preview=null;bump(s)}
     if(op==='hand'){
       forms.sort((a,b)=>frameOf(a).lo[1]-frameOf(b).lo[1])
       return yes('Ready to build by hand.',{hand:forms,make:site.id})
     }
-    const job=startPrint(s,{name,by:who,site,cells:[],forms})
+    const job=startPrint(s,{name:publicName,by:who,site,cells:[],forms})
     return yes('Queued build '+site.id+' for the flying printer. '+report,{make:site.id,total:job.total})
   }catch(e){return no(e.message)}
 }
 // The outside-build activity already has a log, a queue for hand work and an explicit site.
-export function siteEditor(s,who,q,cmd,jobs){
-  const c={...cmd}
+export function siteEditor(s,who,q,cmd,jobs,quiet=false){
+  const c={...cmd};delete c.quiet;if(quiet)c.quiet=true
   if(c.source&&!findPlan(s,who,c)){
     c.x??=(q.x+q.w/2)*.5;c.z??=(q.z+q.d/2)*.5
   }

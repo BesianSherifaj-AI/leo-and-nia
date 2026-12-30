@@ -38,7 +38,7 @@ for(const [amount,load] of [[40,0],[30,24]])test('F6 a clear '+amount+' metre wa
   assert.ok(r?.ok&&Math.abs(p.z-15-amount)<.01,'Leo stops after '+(p.z-15).toFixed(2)+' of '+amount+' clear metres. '+r?.result)
 })
 
-test('F8 an exact target inside the table reports the furniture blocking it',{todo:'The blocked route does not name the table.'},()=>{
+test('F8 an exact target inside the table reports the furniture blocking it',()=>{
   const s=createWorld()
   s.people.You.away=true
   const {x,z}=surfaces.table
@@ -47,14 +47,14 @@ test('F8 an exact target inside the table reports the furniture blocking it',{to
   assert.match(r.result,/table/i,'The host cannot tell the table is in the way. '+r.result)
 })
 
-test('F8 a destination occupied by Nia names her when Leo cannot get there',{todo:'The timeout does not name Nia.'},()=>{
+test('F8 a destination occupied by Nia names her when Leo cannot get there',()=>{
   const s=field(),p=s.people.Leo
   Object.assign(s.people.Nia,{x:0,z:18})
   const r=run(s,{op:'go',to:{x:0,z:18}})
   assert.ok(r&&!r.ok&&/Nia/.test(r.result),'Nia occupies the destination. After '+s.time.toFixed(1)+' seconds Leo reports '+(r?.result||'nothing')+' at '+p.x+', '+p.z)
 })
 
-test('F8 following someone through a locked door reports the lock',{todo:'The failed follow does not report the locked door.'},()=>{
+test('F8 following someone through a locked door reports the lock',()=>{
   const s=field()
   s.locked=true
   const r=run(s,{op:'follow',to:'Nia',seconds:2})
@@ -62,18 +62,54 @@ test('F8 following someone through a locked door reports the lock',{todo:'The fa
   assert.match(r.result,/locked/i,'Leo could not follow but the host never learns the door was locked. '+r.result)
 })
 
-for(const reload of [false,true])test('F5 moving the apple invalidates the old table destination'+(reload?' across reload':''),{todo:'Moving the apple leaves the old destination active.'},()=>{
+for(const reload of ['', 'reload', 'legacy reload'])test('F5 moving the apple invalidates the old table destination'+(reload?' across '+reload:''),()=>{
   let s=createWorld()
   s.people.You.away=true
   enqueue(s,'Leo',[{op:'go',to:'apple'}])
   tick(s,.4)
   assert.ok(s.people.Leo.action?.edge)
   god(s).item('apple',{x:0,z:16})
+  if(reload==='legacy reload')delete s.people.Leo.action.edgeItem
   if(reload)s=upgrade(JSON.parse(JSON.stringify(s)))
   const p=s.people.Leo
   for(let i=0;i<450&&p.action;i++)tick(s,.1)
   const apple=s.items.apple,r=s.minds.Leo.result,d=Math.hypot(apple.x-p.x,apple.z-p.z)
-  assert.ok(r&&(!r.ok||d<1.5),'Leo reports “'+r?.result+'” with the apple '+d.toFixed(1)+' metres away')
+  assert.ok(r?.ok&&d<1.5,'Leo reports “'+r?.result+'” with the apple '+d.toFixed(1)+' metres away')
+})
+
+test('F8 a short follow cannot claim success at a locked door before retries run out',()=>{
+  const s=field()
+  s.locked=true
+  const r=run(s,{op:'follow',to:'Nia',seconds:.05})
+  assert.equal(r?.ok,false)
+  assert.match(r.result,/locked/i)
+})
+
+test('F8 a temporary obstruction does not spoil a later successful follow',()=>{
+  const s=field(),p=s.people.Leo
+  s.locked=true
+  enqueue(s,'Leo',[{op:'follow',to:'Nia',seconds:1}])
+  tick(s,.05)
+  assert.match(p.action.walkFailure,/locked/i)
+  s.locked=false
+  for(let i=0;i<16&&p.action;i++)tick(s,.1)
+  assert.ok(s.minds.Leo.result?.ok)
+  assert.ok(p.z<15)
+})
+
+test('F8 separate door closures do not accumulate failed attempts while following',()=>{
+  const s=field(),p=s.people.Leo
+  Object.assign(p,{z:18,yaw:0})
+  enqueue(s,'Leo',[{op:'follow',to:'Nia',seconds:3}])
+  for(let i=0;i<7;i++){
+    const z=p.z
+    s.locked=true;tick(s,.025)
+    assert.match(p.action?.walkFailure||'',/locked/i,'closure '+(i+1))
+    s.locked=false;tick(s,.1)
+    assert.ok(p.z<z,'no movement after closure '+(i+1))
+  }
+  for(let i=0;i<70&&p.action;i++)tick(s,.05)
+  assert.ok(s.minds.Leo.result?.ok,s.minds.Leo.result?.result)
 })
 
 test('F4 a single circle cannot dodge forever when Nia occupies its starting point',()=>{

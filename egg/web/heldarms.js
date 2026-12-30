@@ -1,0 +1,294 @@
+import {jointLimits} from './joints.js'
+import {feelIt} from './senses.js'
+
+const sides=['right','left']
+const suffixes=['Shoulder','ShoulderOut','Elbow','Wrist','Hand','Thumb','Index','Middle','Ring','Pinky']
+
+// Return the arm side named by an arm or hand joint.
+export function armKey(key){return sides.find(side=>suffixes.some(end=>key===side+end))||null}
+
+// Map a joint name to the pose group that controls it.
+export function jointGroup(key){
+  const side=armKey(key)
+  if(side)return /(?:Hand|Thumb|Index|Middle|Ring|Pinky)$/.test(key)?side+'Hand':side
+  if(/^(head|eye)/.test(key))return 'head'
+  if(/^torso/.test(key))return 'lean'
+  if(/(?:Hip|Knee|Ankle)$/.test(key))return 'legs'
+  return ''
+}
+
+// Is the resident carrying out the host's word right now? Only that makes or ends a hold.
+export function byHost(s,n){
+  const mind=s.minds?.[n]
+  if(mind?.aside)return false
+  const a=mind?.doing
+  if(!a)return false
+  if(a.host||a.must||a.data?.must)return true
+  const id=a.row??a.data?.row
+  if(id==null)return false
+  const row=(s.minds?.[n]?.tasks||[]).find(task=>task.id===id)
+  return row?.from==='You'
+}
+
+// Identify actions that occupy or briefly use a resident's arm.
+export function armUse(p,side){
+  const a=p.action
+  if(!a)return ''
+  const op=a.op
+  if(op==='body')return 'own'
+  if(op==='point'||op==='control')return a.side===side?op==='point'?'own':'brief':''
+  if(op==='pose')return String(a.joint||'').startsWith(side)?'work':''
+  if([
+    'go','follow','circle','walk','sidestep','turn','jump','crouch','look','face','gaze',
+    'tilt','sit','stand','sitdown','getup','approach','search','hold','station','lean',
+    'posture','animal','kick','dribble'
+  ].includes(op))return ''
+  if(op==='arena')return 'work'
+  if(['raise','wave','salute'].includes(op))return (a.target==='left'?'left':'right')===side?'brief':''
+  if(['emote','move','muscle'].includes(op))return 'brief'
+  if(['greet','press','fire','lights','highfive','examine','handover','phone'].includes(op)){
+    const leftEmpty=op==='greet'&&a.kind!=='hug'&&side==='left'
+    const otherEmpty=op!=='greet'&&op!=='phone'&&side==='left'
+    return leftEmpty||otherEmpty?'':'brief'
+  }
+  if(['take','drop'].includes(op))return a.both||(a.hand||'right')===side?'work':''
+  if(['catch','give','accept','stow','retrieve','throw'].includes(op))return side==='right'?'work':''
+  if(['toss','eat','place'].includes(op))return (p.held?'right':p.heldLeft?'left':'right')===side?'work':''
+  return 'work'
+}
+
+const handItem=(p,side)=>side==='right'?p.held:p.heldLeft
+
+// Report whether an existing hold cannot move safely.
+export function blocked(p,side){
+  const h=p.armsHeld?.[side],item=handItem(p,side)
+  return !!(
+    p.fall||p.asleep||p.recline||p.ride||p.brace||p.sharedGrip||
+    side==='right'&&(p.offer||p.lower)||/^phone\d+$/.test(item||'')||
+    item!=null&&item!==h?.item
+  )
+}
+
+// Check whether an arm is free to return to its held pose.
+export function resting(p,side){
+  const h=p.armsHeld?.[side]
+  return !!h&&armUse(p,side)===''&&!blocked(p,side)&&h.wait==null
+}
+
+// Return whether a queued action needs a held arm to lower before it starts.
+export function lowering(p,side){
+  return !p.action&&!!p.queue.length&&resting(p,side)&&['work','brief'].includes(armUse({...p,action:p.queue[0]},side))
+}
+
+// How far a sinking arm has come on its last 40 degrees, 0 to 1.
+export function landing(p,side){
+  const h=p.armsHeld?.[side]
+  if(!h||!h.drop&&!lowering(p,side))return 0
+  return Math.max(0,1-Math.max(...['Shoulder','ShoulderOut','Elbow'].map(end=>Math.abs(h.now[side+end]||0)))/40)
+}
+
+// Apply held joint angles before calculating the resident's palms.
+export function wearArms(p){
+  for(const side of sides)if(resting(p,side)){
+    p.joints??={}
+    Object.assign(p.joints,p.armsHeld[side].now)
+  }
+}
+
+const clear=(p,side)=>{
+  for(const key of Object.keys(p.joints||{}))if(armKey(key)===side)delete p.joints[key]
+}
+
+// Release arms that a new action must use, or suspend borrowed arms briefly.
+export function beginArms(s,n,p,action){
+  for(const side of sides){
+    const h=p.armsHeld?.[side]
+    if(!h)continue
+    const use=armUse(p,side)
+    if(!use||use==='own')continue
+    clear(p,side)
+    if(use==='work'&&byHost(s,n)){
+      delete p.armsHeld[side]
+      feelIt(s,n,'My '+side+' arm came down, I need it for '+action.op)
+    }else{
+      h.now={}
+      h.wait=true
+      delete h.free
+    }
+  }
+  if(p.armsHeld&&!Object.keys(p.armsHeld).length)delete p.armsHeld
+}
+
+// Advance held arms and return the sides whose joints changed this tick.
+export function stepArms(s,n,p,dt){
+  const wrote=[]
+  for(const side of sides){
+    const h=p.armsHeld?.[side]
+    if(!h)continue
+    const use=armUse(p,side)
+    if(h.wait){
+      if(!use&&!blocked(p,side)){
+        h.free=(h.free||0)+dt
+        const duration=s.minds?.[n]?.doing&&!byHost(s,n)?10:.5
+        if(h.free>=duration){delete h.wait;delete h.free;h.now={}}
+      }else h.free=0
+      continue
+    }
+    if(blocked(p,side)||use==='work'||use==='brief'){
+      clear(p,side)
+      h.now={}
+      h.wait=true
+      continue
+    }
+    if(use==='own'){
+      h.now=Object.fromEntries(Object.keys(h.goal).filter(key=>Number.isFinite(p.joints?.[key])).map(key=>[key,p.joints[key]]))
+      continue
+    }
+    let done=true
+    const low=lowering(p,side)
+    for(const key of suffixes.map(end=>side+end)){
+      const goal=h.drop||low?0:(h.goal[key]||0),now=h.now[key]||0,d=goal-now
+      const rate=Math.min(150,8*Math.abs(d)+10)
+      const value=Math.abs(d)<=.05?goal:now+Math.sign(d)*Math.min(Math.abs(d),rate*dt)
+      if(Math.abs(goal-value)>.05)done=false
+      if(Math.abs(value)<.05)delete h.now[key]
+      else h.now[key]=value
+    }
+    if(h.drop&&done){
+      clear(p,side)
+      delete p.armsHeld[side]
+      continue
+    }
+    p.joints??={}
+    for(const [key,value] of Object.entries(h.now))p.joints[key]=value
+    wrote.push(side)
+  }
+  if(p.armsHeld&&!Object.keys(p.armsHeld).length)delete p.armsHeld
+  return wrote
+}
+
+// Save arm poses as holds. Whoever calls this has checked that it is the host's word.
+export function holdArms(s,p,which,joints,names){
+  p.armsHeld??={}
+  for(const side of which){
+    const old=p.armsHeld[side],goal={}
+    for(const key of Object.keys(joints||{})){
+      const structural=key.endsWith('Shoulder')||key.endsWith('ShoulderOut')||key.endsWith('Elbow')
+      if(armKey(key)===side&&Number.isFinite(joints[key])&&(structural||joints[key]!==0))goal[key]=joints[key]
+    }
+    const same=old&&JSON.stringify(old.goal)===JSON.stringify(goal)
+    if(old?.drop)delete p.armsHeld[side]
+    const now=Object.fromEntries(
+      Object.keys(goal).filter(key=>Number.isFinite(p.joints?.[key])).map(key=>[key,p.joints[key]])
+    )
+    p.armsHeld[side]={
+      goal,now,name:names?.[side]||'held',at:s.time,item:handItem(p,side),
+      ...(same?{at:old.at}:{})
+    }
+  }
+}
+
+// End the holds of these arms. Whoever calls this has checked that it is the host's word.
+export function letArms(p,which){
+  if(!p.armsHeld)return
+  for(const side of which)delete p.armsHeld[side]
+  if(!Object.keys(p.armsHeld).length)delete p.armsHeld
+}
+
+// Begin a smooth drop of all held arms.
+export function dropArms(p){
+  for(const side of sides){
+    const h=p.armsHeld?.[side]
+    if(h){
+      if(h.wait)delete p.armsHeld[side]
+      else{h.drop=true;delete h.wait;delete h.free}
+    }
+  }
+  if(p.armsHeld&&!Object.keys(p.armsHeld).length)delete p.armsHeld
+}
+
+// Return joints currently protected by held arms.
+export function heldJoints(p,side){
+  const out={}
+  for(const s of side?[side]:sides){
+    const h=p.armsHeld?.[s]
+    if(h&&!h.drop&&!h.wait)Object.assign(out,h.goal)
+  }
+  return out
+}
+
+// Settle arm hold and finger changes on the last frame of a body action.
+export function settleArms(s,n,p,a){
+  if(!byHost(s,n)&&!a.host)return
+  const names={}
+  for(const side of sides){
+    const last=[...a.frames].reverse().find(frame=>frame.named?.[side]!=null)
+    if(last)names[side]=last.named[side]
+  }
+  if(a.relax===true){
+    // The arms come down. Only an arm that waves, or that the same answer names again just as it is held, stays:
+    // the real model adds relax to "crouch down a little" while it repeats that both arms are up.
+    letArms(p,sides.filter(side=>names[side]!=='wave'&&(!names[side]||names[side]!==p.armsHeld?.[side]?.name)))
+    return
+  }
+  for(const [side,name] of Object.entries(names)){
+    // A wave is a movement and no position: the arm goes back to where it was held before.
+    if(name==='wave')continue
+    if(name==='rest')letArms(p,[side])
+    else if(a.hold)holdArms(s,p,[side],a.goal,names)
+  }
+  if(!Object.keys(names).length&&a.hold){
+    const last=a.frames.at(-1)
+    for(const side of sides)if(last.keep?.includes(side+'Hand')===false&&p.armsHeld?.[side]){
+      for(const key of Object.keys(p.armsHeld[side].goal)){
+        const structural=['Shoulder','ShoulderOut','Elbow','Wrist'].some(end=>key===side+end)
+        if(key.startsWith(side)&&!structural)delete p.armsHeld[side].goal[key]
+      }
+      for(const [key,value] of Object.entries(last.joints)){
+        const structural=['Shoulder','ShoulderOut','Elbow','Wrist'].some(end=>key===side+end)
+        if(key.startsWith(side)&&!structural)p.armsHeld[side].goal[key]=value
+      }
+    }
+  }
+}
+
+// Describe a resident's current held arms in plain language.
+export function armsText(s,n){
+  const p=s.people[n]
+  const hs=sides.filter(side=>p?.armsHeld?.[side]&&!p.armsHeld[side].drop)
+  if(!hs.length)return ''
+  const word={
+    up:'up',forward:'stretched forward',side:'stretched out to the side',bent:'bent',
+    'on hip':'on the hip','to face':'at the face','to head':'at the head',
+    'behind back':'behind the back','point ahead':'pointing ahead',wave:'raised'
+  }
+  const age=side=>Math.max(0,Math.floor(s.time-(p.armsHeld[side].at||s.time)))
+  const desc=side=>(word[p.armsHeld[side].name]||'held')+' and stay so, for '+age(side)+' s now'
+  if(hs.length===2&&p.armsHeld.right.name===p.armsHeld.left.name&&!hs.some(side=>p.armsHeld[side].wait)){
+    const note=' Your host asked for this: keep them until your host says otherwise.'
+    return 'Your arms are '+desc('right')+'.'+note
+  }
+  return hs.map(side=>{
+    const h=p.armsHeld[side]
+    if(h.wait)return 'Your '+side+' arm is busy and goes back up afterwards.'
+    const note=' Your host asked for this: keep it until your host says otherwise.'
+    return 'Your '+side+' arm is '+(word[h.name]||'held')+' and stays so, for '+age(side)+' s now.'+note
+  }).join(' ')
+}
+
+// Validate and clamp held arm data restored from a save.
+export function restoreArms(p){
+  if(!p.armsHeld||typeof p.armsHeld!=='object'||Array.isArray(p.armsHeld)){delete p.armsHeld;return}
+  for(const side of sides){
+    const h=p.armsHeld[side]
+    if(!h||typeof h!=='object'){delete p.armsHeld[side];continue}
+    if(!h.goal||typeof h.goal!=='object'||!Object.keys(h.goal).some(key=>armKey(key)===side&&Number.isFinite(h.goal[key]))){delete p.armsHeld[side];continue}
+    const clampJoints=values=>Object.fromEntries(
+      Object.entries(values).filter(([key,value])=>armKey(key)===side&&Number.isFinite(value)&&jointLimits[key])
+        .map(([key,value])=>[key,Math.max(jointLimits[key][0],Math.min(jointLimits[key][1],value))])
+    )
+    h.goal=clampJoints(h.goal)
+    h.now=clampJoints(h.now||{})
+  }
+  if(!Object.keys(p.armsHeld).length)delete p.armsHeld
+}

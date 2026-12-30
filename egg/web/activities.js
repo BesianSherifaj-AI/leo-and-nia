@@ -23,10 +23,11 @@ export const activityOps=['station','hang','blueprint','lay','ship','perform','d
 export const seatedOps=['nap','write','eat']
 // Free text and generated arrays are bounded here, before they reach the simulation.
 export function activityStep(a){
-  const step={op:a.op,target:String(a.target||'').slice(0,24),amount:Number.isFinite(a.amount)?clamp(a.amount,-360,360):0}
+  const step={op:a.op,target:String(a.target||'').slice(0,24),amount:Number.isFinite(a.amount)?clamp(a.amount,-360,a.op==='nap'?1800:360):0}
   if(a.board)step.board=String(a.board).slice(0,16)
   if(a.text)step.text=String(a.text).replace(/\s+/g,' ').trim().slice(0,260)
   if(a.ask)step.ask=String(a.ask).slice(0,40)
+  if(a.op==='hang'&&Number.isFinite(a.back))step.back=a.back
   if(a.op==='blueprint'){
     const ok=v=>Array.isArray(v)&&v.length===4&&v.slice(0,3).every(n=>Number.isInteger(n)&&n>=0&&n<plot.cells)&&/^#[0-9a-f]{6}$/i.test(v[3])
     if(!Array.isArray(a.cells)||!a.cells.length||a.cells.length>1000||!a.cells.every(ok))throw Error('Invalid blueprint.')
@@ -48,6 +49,14 @@ export function activityStep(a){
     step.throw={power:clamp(power,0,100),arc:clamp(arc,30,75),aim:clamp(aim,-20,20)}
   }
   return step
+}
+// Drawings somebody put aside unfinished on this sheet. Once the sheet hangs in the gallery the drawing
+// keeps its number there (kept), 0 when none of its marks were on it, and takes it back when it goes on.
+export function pausedDrawings(s,board){
+  const out=[]
+  for(const [who,m] of Object.entries(s.minds||{}))for(const row of m.tasks||[])for(let a=row.state;a;a=a.under)
+    if(a.kind==='draw'&&a.clean&&!a.finished&&(a.board||'wall')===board)out.push({who,a})
+  return out
 }
 export const wins=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]]
 
@@ -152,18 +161,33 @@ export function activity(s,n,p,a,dt,end,k){
     case 'hang':{
       const page=k.sheet(s,a),from=k.standAt(boardSpots.find(b=>b.id===(a.board||'wall')))
       if(Math.hypot(p.x-from.x,p.z-from.z)>3)return fail('Approach board first')
-      if(!page.lines.length)return fail('There is no drawing to hang')
+      if(!page.lines.length&&!Number.isFinite(a.back))return fail('There is no drawing to hang')
       turn(from.yaw)
       const u=envelope(1.7,.4)
       pose('right',.42,1.62,.52,u);pose('left',.42,1.62,.52,u)
       if(a.t<1.7)return
+      if(a.back!==undefined){
+        if(page.lines.length)return fail('Another drawing is on the sheet')
+        const pic=[...s.gallery,...s.album].find(g=>g.id===a.back)
+        if(!pic)return fail('That drawing is gone')
+        page.lines=Array.isArray(pic.lines)?pic.lines.map(l=>Array.isArray(l)?[...l]:l):[]
+        page.boardTitle=null;page.artists=pic.artists||null
+        s.gallery=s.gallery.filter(g=>g.id!==a.back);s.album=s.album.filter(g=>g.id!==a.back);s.heavy++
+        for(const m of Object.values(s.minds||{})){
+          for(const row of m.tasks||[])for(let d=row.state;d;d=d.under)if(d.kind==='draw'&&d.kept===a.back)delete d.kept
+          for(let d=m.doing;d;d=d.under)if(d.kind==='draw'&&d.kept===a.back)delete d.kept
+        }
+        return end(true,'Put the unfinished drawing back on the sheet')
+      }
       const used=new Set(s.gallery.map(g=>g.slot)),slot=gallerySlots.findIndex((_,i)=>!used.has(i))
       const old=slot<0?s.gallery.shift():null
       const lines=page.lines.some(l=>l[7]?.shape)?page.lines.slice():page.lines.filter(l=>l[4]!=='#ffffff'||l[5]>.03||l[6]).map(l=>[...l.slice(0,4).map(v=>Math.round(v*1000)/1000),...l.slice(4)])
       s.gallery.push({id:++s.serial,slot:old?old.slot:slot,title:a.text||page.boardTitle?.title||'Untitled',
-        by:page.boardTitle?.by||n,ask:page.boardTitle?.ask||null,at:round(s.time),series:page.boardTitle?.series||'',lines})
+        by:page.boardTitle?.by||n,ask:page.boardTitle?.ask||null,at:round(s.time),series:page.boardTitle?.series||'',lines,...(page.artists?.length?{artists:[...page.artists]}:{})})
+      const hung=s.gallery.at(-1)
+      for(const {who,a:d} of pausedDrawings(s,a.board||'wall'))if(d.kept===undefined)d.kept=lines.some(l=>l[7]?.by===who)?hung.id:0
       // The wall has six places. The album keeps every drawing.
-      s.album.push({...s.gallery.at(-1),slot:undefined});if(s.album.length>120)s.album.shift()
+      s.album.push({...hung,slot:undefined});if(s.album.length>120)s.album.shift()
       page.lines=[];page.boardTitle=null;page.artists=null;s.heavy++
       feel(s,n,{create:6})
       record(s,n,'gallery','hung “'+s.gallery.at(-1).title+'” in the gallery')
@@ -495,12 +519,19 @@ export function activity(s,n,p,a,dt,end,k){
       return end(true,'Wrote a note')
     }
     case 'nap':{
-      if(!p.seated)return fail('Sit down first')
-      const length=clamp(a.amount||20,5,60),j=p.joints??={},u=envelope(length,1)
+      if(!p.seated&&!p.ground)return fail('Sit or lie down first')
+      const length=clamp(a.amount||20,5,1800),j=p.joints??={},u=envelope(length,1)
+      a.limit=length+10
       j.headPitch=-24*u;p.asleep=u>.8;k.rest(p)
+      // The proof of real sleep, written only while the eyes are shut.
+      const m=p.asleep&&s.minds?.[n]
+      if(m){
+        if(a.sleepSince===undefined){a.sleepSince=s.time;m.slept={since:s.time}}
+        m.slept.at=s.time;m.slept.seconds=Math.round((s.time-m.slept.since)*10)/10
+      }
       if(a.t<length)return
       p.asleep=false;j.headPitch=0
-      return end(true,'Woke up from a nap')
+      return end(true,'Slept '+Math.round(length)+' seconds and woke up')
     }
     case 'eat':{
       // Keep the other grip intact, and never switch food halfway through a bite.

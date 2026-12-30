@@ -17,6 +17,7 @@ import ability_animals
 import ability_powers
 import make
 import mind
+from mind import excerpt
 from hands import INK, CARE, name, number, obj, one, some, words
 import ability_together
 from safety import speech, tidy
@@ -27,7 +28,7 @@ HEADS = ["straight", "down", "up", "left", "right", "nod", "shake"]
 LEGS = ["stand", "crouch", "jump", "lift left", "lift right", "step forward", "step back", "step left", "step right"]
 LEANS = ["none", "forward", "back", "twist left", "twist right"]
 GREET = ["handshake", "high five", "fist bump", "hug", "hold hands"]
-START = ["draw", "build", "outside build", "computer", "invent", "football", "music", "dance", "hoops", "tic-tac-toe", "garden", "cook", "telescope", "talk", "nap", "snack", "gallery", "lights", "walk", "rest", "watch"]
+START = ["draw", "build", "outside build", "computer", "invent", "football", "music", "dance", "hoops", "tic-tac-toe", "garden", "cook", "telescope", "talk", "sleep", "snack", "gallery", "lights", "walk", "rest awake", "watch"]
 FACING = ["north", "east", "south", "west", "up", "down"]
 PIECES = ["box", "ball", "tube", "cone", "wheel", "ring", "gear", "propeller", "tyre", "rim", "spring", "pipe", "elbow", "seat", "wing", "fin", "antenna", "dish", "lens", "screen", "button", "lever", "handle", "engine", "exhaust", "tank", "grille", "bolt", "chain", "hook", "bell", "bulb", "horn", "mask", "crystal", "sail"]
 SHAPES = ["box", "ball", "tube", "cone", "pyramid", "dome", "ramp", "roof", "stairs", "arch", "ring"]
@@ -36,20 +37,31 @@ SHADES = ["white", "cream", "red", "orange", "yellow", "green", "mint", "teal", 
 ZOOM = {"wide": 25, "middle": 8, "strong": 1, "strongest": .1}
 TOPS = ["table", "piano", "computer", "kitchen", "game table", "bench", "big board", "floor"]
 POWERS = ["fly", "foam", "bubbles", "confetti", "water", "firework", "light", "motor", "tone", "jump"]
-POSE = {"right_arm": one(ARMS), "left_arm": one(ARMS), "fingers": one(FINGERS), "head": one(HEADS), "lean": one(LEANS), "legs": one(LEGS)}
+# both_arms comes first: an answer form fixes the order of fields, and a mind that began with left_arm could no longer write right_arm.
+POSE = {"both_arms": one(ARMS), "right_arm": one(ARMS), "left_arm": one(ARMS), "fingers": one(FINGERS), "head": one(HEADS), "lean": one(LEANS), "legs": one(LEGS)}
+
+
+def pose_form():
+    """One form for each part a pose can begin with. That part is required: with every part optional the real model
+    often named none, nothing moved, and the order counted as done. Beside both_arms no single arm is offered: the
+    model wrote both_arms up for "put your left hand down"."""
+    parts = list(POSE)
+    rest = {k: parts[i + 1:] for i, k in enumerate(parts)} | {"both_arms": parts[3:]}
+    return {"anyOf": [{**obj(**{k: POSE[k] for k in (first, *more)}, tenths=number(2, 30)), "required": [first]} for first, more in rest.items()]}
+
 
 RULES = """Your body acts through steps, done in the order you give. Afterwards you learn what really happened. These are all of them:
-go: to a person or place, or "home" via the door. Run with run true. Detours add time. circle: go around, given count. follow: stay with someone, seconds 0 until stopped. walk: metres forward and right, negative for back and left. Set either to 0 for one axis. turn: degrees, positive is right. jump: so many times. {"do":"sit"} goes to the bench. {"do":"sit on the ground"} sits where you are. stand: get up. lie down: recline on the floor. catch: try for a moving ball or fruit with a free hand. look, point: at something or someone.
-body: move your own limbs, one pose after the other, tenths of a second for each. For waving, miming, signs, dancing on the spot.
+go: to a person or place, or "home" via the door. When your host says "come here" or "to me", that is go to You, not to another resident. Run with run true. Detours add time. circle: go around, given count. follow: walk behind someone who moves, seconds 0 until stopped. walk: metres forward and right, negative for back and left. Set either to 0 for one axis. turn: degrees, positive is right. jump: so many times. {"do":"sit"} goes to the bench. {"do":"sit on the ground"} sits where you are. stand: get up. lie down: recline on the floor. catch: try for a moving ball or fruit with a free hand. look, point: at something or someone.
+body: move your own limbs, one pose after the other, tenths of a second for each. Every pose names at least one part that moves, the others stay as they are. both_arms, or right_arm or left_arm alone. When your host asked for it, the arms stay in the last pose until your host says otherwise, also while you walk or sit. By your own choice they sink back afterwards. The arm pose rest lowers them. hold hand at exact height: one hand, a height in centimetres, then it comes down again. Without a number, hands and arms go up with body. For waving, miming, signs, dancing on the spot.
 greet: a handshake, high five, fist bump, hug or holding hands with a person. It walks there and offers it, the other one decides.
 take: pick up. give: bring to a person. put on: lay on furniture or the floor, where it stays. drop, throw, kick (power 0 to 100). use: press a switch or door, or use a gadget, at a target if it needs one. eat: the food in your hand. examine: go close and feel, smell and study something. put in chest, take from chest. set text: words on a sign, a program on a chip.
 ride: get on a vehicle, then drive it to a target, then get off.
 say: words out loud or brackets. Say only what is true by then. ask: ask another resident for something, they decide. write: a note in your notebook. wait: seconds.
-start: a longer activity of your own. draw (drawing and painting), build (small model on the rug), outside build (houses and designing, printing, collecting, placing and testing custom blocks), computer (Egg apps, Python, printer, machine workshop and optional Arch Linux), invent (a quick ready gadget), football, music (instruments, songs and arrangements), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
-take, give, greet, use, kick, throw and ride walk there by themselves. Use only names from the lists. The host is You. Left and right are your own. For exact limits use help."""
-ORDER = "Host Order. Fulfil exactly the request now, including its counts, timing and sequence. No extra acknowledgment is owed. How you feel is yours."
+start: a longer activity of your own. draw (drawing and painting), build (small model on the rug), outside build (houses and designing, printing, collecting, placing and testing custom blocks), computer (Egg apps, Python, printer, machine workshop and optional Arch Linux), invent (a quick ready gadget), football, music (instruments, songs and arrangements), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, sleep (real sleep, eyes shut), snack, gallery, lights, walk (outside), rest awake (a pause, no sleep), watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
+take, give, greet, use, kick, throw and ride walk there by themselves. Use only names from the lists. The host is You. In an order, Me and here mean your host, the person named You. Left and right are your own. For exact limits use help."""
+ORDER = 'Host Order. Fulfil exactly the request now, including its counts, timing and sequence. No extra acknowledgment is owed. How you feel is yours. Me and here in it mean your host, the person named You: "come here" is go to You.'
 POSTURE = ["keep", "sit", "stand"]
-START_KEYS = {"outside build": "site", "tic-tac-toe": "game", "telescope": "stargaze", "walk": "outside"}
+START_KEYS = {"outside build": "site", "tic-tac-toe": "game", "telescope": "stargaze", "walk": "outside", "sleep":"nap", "rest awake":"rest"}
 
 
 def activity_key(c, value):
@@ -109,6 +121,8 @@ def menu(c):
         details = {"draw": "pictures and diagrams", "music": "instruments and songs",
                    "dance": "perform, create or teach moves", "talk": "face-to-face with a peer"}
         lines.append("start · activity: " + ", ".join(f"{v} ({details[v]})" if v in details else v for v in starts))
+    if "sleep" in starts:
+        lines.append('sleep (real sleep, eyes shut): wakes after your minutes, by Stop or by an order. rest awake (a pause, no sleep): stay awake and do nothing.')
     if "computer" in starts:
         lines.append('computer · screen "linux" for the terminal, web, files or Blender. '
                      'screen "egg" for machines, printing, blocks, music or Egg Python games.')
@@ -199,10 +213,14 @@ def _activities(c, options=START, field="together"):
             lines.append("Take: " + ("hands full" if c.get("full") else ", ".join(_display(c, name) for name in loose) or "none in view") + ".")
         lines.append("Do wear with outfit " + ", ".join(OUTFITS) +
                      ', or style, hair, roots. Wait "help wear".')
-        if c.get("explicitPause"):
-            lines.append("For start rest include minutes (1–30, or 0 to stay indefinitely).")
+        if c.get("explicitPause") and "sleep" in options:
+            lines.append("start sleep is the only real sleep: use it for sleep, nap, go to bed or lie down and sleep, with minutes 1–30, also while others sit. rest awake never sleeps, minutes 1–30 or 0 to stay.")
+        elif c.get("explicitPause") and "rest awake" in options:
+            lines.append("For start rest awake include minutes (1–30, or 0 to stay indefinitely).")
     elif "own steps" in options:
         lines.append("Own steps opens movement, looking, handling things, machine controls, changing clothes or hair and asking a peer.")
+    if c.get("drawNote") and any(activity_key(c, value) == "draw" for value in options):
+        lines.append(c["drawNote"])
     pairs = [v for v in options if activity_key(c, v) in DUO]
     people = _partners(c)
     if pairs and people and not c.get("private"):
@@ -218,26 +236,6 @@ def _text(c, key, n):
 
 def compact(c):
     return c.get("_room", 48000) < 7000
-
-
-def excerpt(text, limit):
-    if len(text) <= limit:
-        return text
-    marker = "[partial view]"
-    half = max(0, (limit - len(marker) - 2) // 2)
-    if not half:
-        return marker if limit >= len(marker) else "…"
-    first, last = text[:half], text[-half:]
-    # Keep whole rows of reports and source. A single long line breaks at words.
-    if "\n" in first:
-        first = first.rpartition("\n")[0]
-    elif not text[half].isspace():
-        first = re.sub(r"\S+$", "", first)
-    if "\n" in last:
-        last = last.partition("\n")[2]
-    elif not text[-half-1].isspace():
-        last = re.sub(r"^\S+", "", last)
-    return "\n".join(filter(None, (first.rstrip(), marker, last.rstrip())))
 
 
 def _rows(c, key, n, limit=200):
@@ -359,18 +357,24 @@ def steps_schema(c, *, listed=False):
                 fields["target"] = one(list(ids))
             if c.get("agency") == 2:
                 fields["posture"] = one(POSTURE)
-            if c.get("explicitPause") and "rest" in options:
-                rows.append({**obj(**{**fields, "activity": one(["rest"]), "minutes": number(0, 30)}),
+            if c.get("explicitPause") and "rest awake" in options:
+                rows.append({**obj(**{**fields, "activity": one(["rest awake"]), "minutes": number(0, 30)}),
                              "required": ["do", "activity", "minutes"]})
-                options = [v for v in options if v != "rest"]
+                options = [v for v in options if v != "rest awake"]
+                fields["activity"] = one(options)
                 if not options:
                     continue
+            if c.get("explicitPause") and "sleep" in options:
+                rows.append({**obj(**{**fields, "activity": one(["sleep"]), "minutes": number(1, 30)}), "required": ["do", "activity", "minutes"]})
+                options = [v for v in options if v != "sleep"]
+                if not options: continue
                 fields["activity"] = one(options)
-            rows.append({**obj(**fields), "required": ["do", "activity"]})
-    add("body", poses=some(obj(**POSE, tenths=number(2, 30)), 1, 6))
+            required = ["do", "activity"] + (["target"] if any(activity_key(c, value) == "draw" for value in options) and ids else [])
+            rows.append({**obj(**fields), "required": required})
+    rows.append({**obj(do=one(["body"]), poses=some(pose_form(), 1, 6)), "required": ["do", "poses"]})
     if c.get("clock") or c.get("timedBeat"):
         add("clap")
-        add("raise hand", hand=one(["left", "right"]), centimetres=number(60, 197))
+        add("hold hand at exact height", hand=one(["left", "right"]), centimetres=number(60, 197))
     add("look", at=one(anything))
     add("point", at=one(anything), seconds=number(1, 20))
     usable = names("usable")
@@ -668,6 +672,12 @@ def _observations(c):
     return evidence
 
 
+def verification_hint(evidence):
+    if not evidence:
+        return ""
+    return " If already satisfied, cite the reading in verified (" + ", ".join(evidence) + ", in order shown)."
+
+
 def _needs_receipt(c):
     return c.get("explicitPause") and not c.get("stepSucceeded", bool(c.get("done")))
 
@@ -712,7 +722,7 @@ def request(kind, c):
             text += "\nNo successful step recorded. Words alone cannot finish physical work."
             if evidence:
                 fields["verified"] = one(list(evidence))
-                text += " If already satisfied, cite the reading in verified (" + ", ".join(evidence) + ", in order shown)."
+                text += verification_hint(evidence)
         return menu(c) + phone + ability_drive.menu(c), text + ability_phone.screen(c), fields, dict(temperature=.45 if order else .8, tokens=2100)
     if kind == "choose":
         options = [tidy(k, 90) for k in c.get("options") or []][:60]
@@ -797,8 +807,7 @@ def request(kind, c):
                 ("display name off or " + ", ".join(pc["displays"]) if pc.get("displays") else "") +
                 ("\nFiles: " + _text(c, "files", 400) if c.get("files") else "") +
                 ("\nChips: " + ", ".join(chips) if chips else "") +
-                ("\nCurrent program" + (" " + _text(c, "file", 40) if c.get("file") else "") + ":\n" +
-                 excerpt(str(c["program"]), 600 if compact(c) else 2400) if c.get("program") else "\nNo program open."))
+                (mind.editor_program(c) if c.get("program") else "\nNo program open."))
         fields = dict(do=one(does), think=words(200), program=words(6000), name=words(36), chip=one(chips or ["none"]))
         return manual.program(c.get("app") or "home",
                               compact=compact(c)), text, fields, dict(temperature=.45, tokens=2600, timeout=150)
@@ -928,8 +937,8 @@ def checked(kind, c, r, said):
             if op == "start":
                 if "screen" in step and step["activity"] != "computer":
                     raise ValueError("A screen can only be chosen when starting the computer.")
-                if c.get("explicitPause") and step["activity"] == "rest" and "minutes" not in step:
-                    raise ValueError("Choose rest minutes, including 0 only for an open-ended pause.")
+                if c.get("explicitPause") and activity_key(c, step["activity"]) in ("rest", "nap") and "minutes" not in step:
+                    raise ValueError("Choose minutes for sleep or rest awake.")
                 check_target(c, step["activity"], step)
                 _partner(c, step["activity"], step, "together")
                 if "idea" in step:

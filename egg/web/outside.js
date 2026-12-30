@@ -17,6 +17,7 @@ import {modelObject} from './modellerView.js'
 import {printGeometry} from './printslice.js'
 import {onBed} from './printer.js'
 import {machineView} from './workview.js'
+import {spotLamp} from './lamps.js'
 import {isMachine} from './things.js'
 import {createMadeView} from './imports-view.js'
 // The open land around the Egg: pitch, pond, fire pit, quarry, the garden board, the
@@ -232,7 +233,7 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
       if(isMachine(t)){
         let v=models.get(t.id)
         if(!v?.update||v.ref!==t.ref){
-          forget(t.id);v=attach(()=>machineView(gear,t,s.work?.solids||s.work?.shelf))
+          forget(t.id);v=attach(()=>machineView(gear,t,s.work?.solids||s.work?.shelf,{spot:spotLamp}))
           v.ref=t.ref;models.set(t.id,v)
         }
         const p=t.big?g:s.items[t.id]

@@ -39,6 +39,15 @@ assert.equal(errors.at(-1)[2],'The loaded model cannot see pictures. No focus wa
 assert.equal(calls.filter(row=>row[0]==='spend').length,1)
 seeing=true
 
+for(const [provider,seconds] of [['local',300],['vast',150]]){
+  const localCalls=[]
+  const job=create({model:()=>({provider,ready:true,sees:true}),spend:()=>({ok:true,cost:8}),done:()=>{},
+    send:async(...args)=>{localCalls.push(args);return 'Done.'}})
+  job.submit('Leo',{question:'How long?',picture:'none'})
+  await new Promise(resolve=>setTimeout(resolve,0))
+  assert.equal(localCalls[0][3],seconds*1000)
+}
+
 const short=create({spend:()=>({ok:false,cost:10,missing:3,seconds:30})})
 short.submit('Leo',{question:'Why?',picture:'eyes'})
 await new Promise(resolve=>setTimeout(resolve,0))

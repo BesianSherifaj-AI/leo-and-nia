@@ -1,0 +1,125 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {publicView} from '../web/public-view.js'
+import {connect} from '../web/remote.js'
+import {realWorker} from './screen-rig.mjs'
+import {personSnapshot} from '../web/snapshot.js'
+import {muscleNames} from '../web/muscles.js'
+
+test('Stage receives numeric muscle effort without command text or private fields',()=>{
+  const action={op:'muscle',muscle:'biceps',level:.82,side:'both',cmd:'tense',text:'PRIVATE',thought:'PRIVATE'}
+  const send=p=>publicView('A',{snap:{people:{Leo:p}}}).snap.people.Leo.action
+  const expected={op:'muscle',muscleIndex:muscleNames.indexOf('biceps'),muscleLevel:.82,side:'both'}
+  assert.deepEqual(send(personSnapshot({action})),expected)
+  assert.deepEqual(send({action:expected}),expected)
+  assert.equal(action.muscleIndex,undefined)
+  for(const secret of ['PRIVATE',{name:'PRIVATE'},['PRIVATE'],true,Infinity]){
+    assert.deepEqual(send({action:{op:'muscle',muscle:secret,muscleIndex:secret,muscleLevel:secret,level:secret}}),{op:'muscle'})
+  }
+})
+
+const ink=[0,1,2,3,'#ffeedd',.2,'ink',{layer:'main',pressure:[.2,.5],tool:'ink',fill:'blue',pattern:'plain',paper:'wall',place:'easel',trace:[1,2,3,4]}]
+const form={id:'shape',shape:'custom',make:5,role:'frame',ref:'arch',finish:'wood',line:2}
+const solid={ref:'arch',data:{root:'one',nodes:[{id:'one',op:'form',shape:'box'}]}}
+const asset={kind:'mesh',hash:'a'.repeat(64),bytes:300,format:'mesh',bounds:[1,.2,.3],triangles:3,sourceSize:1,surface:1}
+const desk={app:'printer',rev:1,by:'Leo',at:1,screen:8,doc:{points:[{name:'Door',x:1,z:4,kind:'place'}]},ui:{theme:'Forest',max:true,position:[3,4],quiet:false,off:false,wh:1,watts:42,slide:1}}
+const pc={gesture:{by:'Leo',at:2,until:3,mouse:false,rate:8,count:3},desk,screen:{by:'Leo',at:1,id:8,off:false},
+  monitor:{w:320,h:180,bg:'#fff',serial:1,frames:2,by:'Leo',running:true,graphic:true,visual:3,ms:9,ops:[],tones:[[1,220,.2]]}}
+const title={by:'Nia',title:'Dawn',series:'Skies'}
+const scene={
+  sky:{light:7,planets:[{name:'Mars',mag:-1}]},scope:{ra:12,dec:3,fov:8},clothPanel:{rev:3,pos:[.1],broken:[12]},
+  engine:{ready:false,label:'Scripted demo, no AI'},minds:{Leo:{label:'Drawing',icon:'✎'},Nia:{label:'Deciding what to do'}},
+  people:{Leo:{brace:'left',recline:.4,pointing:'ball',flying:true,edgeTilt:.2,lastTransfer:{from:'Leo',to:'Nia',item:'ball',at:1},posture:{relax:.5},pedals:{press:.2},goals:{leftElbow:{x:1},right:{palm:'up'}},joints:{headYaw:5},knees:{left:{x:2}},elbows:{right:{y:1}},
+    lean:{left:1},fall:{at:5},teleportEffect:{until:4,from:{z:2}},face:{v:{jawOpen:.3},pulls:{mouthSmileLeft:.5},skin:{blush:.3,tears:.2},breath:true},
+    action:{op:'scope',begin:2,on:1,arrived:true,nib:'front',seconds:4,az:2,alt:3,fov:5}}},
+  cast:{Leo:{look:{body:'man',face:{jaw:.1,age:.3},makeup:{lids:'#223344'},wear:{colours:{shirt:{color:'#112233',pattern:'checks',sleeve:'short',print:'art',lines:[ink]},hat:'#abcdef'}}}},
+    Nia:{look:{face:[.3,.4]}}},
+  pcs:{leo:pc,nia:pc},desk,screen:pc.screen,monitor:pc.monitor,
+  phoneDisplays:{phone:{background:'sand',app:'Map',map:[{id:'Door',x:0,z:4}],silent:true,buzz:12,time:'11:00'}},
+  wildlife:{list:[{trust:{You:2},learned:['sit']}],food:[{available:true}],events:[{id:1,kind:'cluck',animal:'hen',at:2,egg:3,food:'seed'}]},
+  garden:[{grown:.1,water:.5}],game:{score:{Leo:3,draw:1},last:{cell:3}},soccer:{lost:0,teams:{Leo:'red',Nia:'blue'}},
+  arena:{league:{game:'race',closed:true,rows:[{name:'Leo',points:1,diff:1,played:1,out:false}]},votes:{race:2},cheers:[1,0],
+    match:{id:2,players:['Leo','Nia'],game:'tennis',phase:'play',left:2,round:1,rounds:3,score:[0,1],event:3,note:'Point',winner:1,cue:{sound:'hit'},ball:{vx:2,vy:3,vz:4,seat:1,age:.2,bounced:true},route:[{x:0}],leg:[1,0],rebound:{at:3},grid:['a'],gear:[{side:1,blade:.2,tech:'guard'}]}},
+  gear:{car:{brake:true,throttle:.5,signal:'left',lights:true,wipers:true,doors:{1:.7},boot:true,belts:{'-1':true},bounce:.1,damage:.2,horn:3,warning:'tree',trailer:{x:1}},
+    machine:{massKg:2,centreM:[0,1,2],pose:{wheel:{angle:.1,qx:0,qy:0,qz:0,qw:1}},damage:{lamp:true},physics:'running',readings:{wheel:{radSec:3}},faults:[{part:'wheel',port:'shaft',code:'stall'}],smoke:{motor:2},controls:{dial:1},signals:{led:{on:true,phase:.3,lit:.5,lumens:4,smoke:false,plus:2}},display:{part:'panel',frame:pc.monitor}}},
+  things:[{ref:'rig',tone:3,seat:[1,0,0],chassis:{single:true,two:false,cabin:true,kW:3,kg:4,thrust:1,paint:'red',hip:.5},body:'arch',components:[{ratings:{grip:1}}],assembly:'drive',bodyKg:5,what:'ride as driver or passenger',rider:'Leo',passenger:'Nia',madePaint:'#114488',printSpan:.4,printed:{span:.4,assets:{arch:solid}},parts:[{glow:true}],made:asset,madeSound:asset,madeSize:2,appearance:'frame',half:[1,2,3],kg:4,links:[]}],
+  madeAssets:{one:asset},madeSoundEvent:{asset},printer:{more:2,next:[{f:form}]},fabrication:{queue:[{remaining:3,cost:1,paused:false}]},
+  printPiece:{kind:'solid',ref:'arch',assets:{arch:solid},span:1,unit:1,large:true,block:'a',model:true,thing:{id:'toy'}},
+  work:{solids:{arch:solid}},types:{arch:{form:'custom',version:1,at:1,parent:'old',rules:[{when:'powered',seconds:1}],base:{drawing:3,colors:{a:'#112233'},paths:[{cx:2,cy:4,stroke:'red','stroke-width':2}]},ref:'arch',litColor:'blue',glow:true,faces:{north:{color:'red'}},assets:{arch:solid}}},
+  materials:{bronze:{clear:.2,grain:.3,sheen:.1,scatter:0,iris:1,heat:5,conductivity:3,conducts:true,slippery:false,burns:false,breaks:true,ior:1,wear:.1,density:2,strength:3,friction:.4,coat:.8,brush:1,bumps:2,floats:false,family:'metal',process:'alloy',group:'metal'}},
+  materialSample:{recipe:{color:'red'}},paint:[{nx:1,ny:2,nz:3}],forms:[form],gallery:[{slot:1,series:'Sky',lines:[ink]}],
+  makes:[{plan:true}],boardTitle:title,gardenTitle:title,plot:{helpers:['Nia']},poll:{options:[{kind:'dance'}]},
+  events:[{kind:'thanks',text:'Jo · gift',ask:'Jo'},{kind:'garden',text:'planted a carrot'},{kind:'game',text:'won'}],
+  musicKeys:[{midi:61,velocity:12,source:'1234.5'}],musicIndex:{songs:[{author:'Nia',version:3}]},
+  tune:{author:'Leo',meter:'4/4',studio:true,device:'piano',radio:false,players:['Leo'],instruments:['piano'],credits:[{by:'Leo'}],levels:{piano:.2},notes:[[{bar:2,pedal:.2,patch:{attack:.1,release:.2}}]]}
+}
+
+test('full and delta packets survive worker and window with all public fields intact',()=>{
+  const packets=[
+    ...['Music','Radio','Timer','Alarm','Calendar','Torch','Silent','Case','Background','Settings','Charge'].map(app=>['A',{snap:{phoneDisplays:{one:{app}}}}]),
+    ['A',{full:true,snap:scene,sheets:{wall:[ink]}}],
+    ['A',{snap:{time:5},forms:[[form],['gone']],blocks:[['1,1,1',['stone']]],inks:{garden:[ink]},inkTail:{wall:[0,[ink]]}}],
+    ['A',{closed:true}],['S',{host:{damaged:['Damaged entry']}}],
+    ['P',{host:{phone:{names:['Leo'],call:{live:['Leo'],ringing:['You'],from:'Leo',at:1,next:5,lines:[]}}}}],
+    ...['Stop first.','Ask recorded in chat only. Mind is offline. Connect a model and send again for a reply.',
+      'Activity unavailable while offline. Use a built-in order or Stage.','Planning is offline. Use a built-in order or Stage.',
+      'Chat only. No residents are here.',
+      'Chat only. The recipient and the address disagree. Check both before sending an order.',
+      'Chat only. Try “walk two steps forward”, “turn right” or “jump”. Ask needs a connected model.',
+      'Order could not start. Check the resident panel.',
+      'Message not sent. Check the text and recipient.',
+      'Sounded the horn.','Signalling left.','Signalling right.','Indicators off.','Dents repaired.','No boot fitted.','No wipers fitted.',
+      'lights on.','lights off.','wipers on.','wipers off.','boot on.','boot off.'].map(note=>['H',{note}])
+  ]
+  for(const [kind,body] of packets){
+    assert.deepEqual(publicView(kind,body),body)
+    assert.deepEqual(publicView(kind,publicView(kind,body)),body)
+  }
+})
+
+test('private data beside restored fields stays out of the public feed',()=>{
+  const secret='Orchid778'
+  const packets=[
+    ['A',{snap:{sky:{lat:secret},clothPanel:{broken:[{secret}]},engine:{label:secret},people:{Leo:{action:{text:secret,script:secret},face:{pulls:{jaw:secret}}}},
+      cast:{Leo:{look:{wear:{colours:{hat:{photo:secret}}}}}},phoneDisplays:{one:{screen:secret,app:secret,image:secret,chat:secret,rows:[secret],ringing:secret}},
+      minds:{Leo:{icon:secret,label:secret,doing:{title:secret}}},events:[{kind:'chat',text:secret},{kind:'game',text:secret},{kind:'garden',text:secret},{kind:'thanks',secret:true,text:secret}],
+      wildlife:{list:[{learned:[secret]}]},musicKeys:[{source:secret}],things:[{what:secret,made:{source:secret}}],types:{a:{chip:secret}},
+      monitor:{ops:[secret],out:secret},screen:{program:secret,text:secret},pcs:{nia:{gesture:{text:secret},desk:{app:'messages',doc:{summary:secret,messages:[secret]},ui:{notices:[secret]}}}},
+      work:{solids:{draft:{name:secret}}},pcCaps:{leo:secret},deskPhotos:[secret],fileIndex:[{preview:secret}],notes:{a:secret},future:secret}}],
+    ['H',{note:'Ask recorded in chat only. Mind is offline. '+secret}],['S',{host:{damaged:[secret]}}],
+    ['P',{host:{phone:{messages:[secret],call:{next:secret,lines:[secret]}}}}]
+  ]
+  for(const [kind,body] of packets){
+    assert.ok(!JSON.stringify(publicView(kind,body)).includes(secret))
+  }
+})
+
+test('paused Director gets a single complete update per heartbeat, Stage only gets the damage warning',t=>realWorker(t,async r=>{
+  r.s.damaged={'private title':{}}
+  r.s.minds.Leo.feeling='private feeling'
+  await r.input('pause',true)
+  await r.input('attach')
+  await r.tick(201)
+  const read=k=>r.packets.filter(p=>p[0]===k).map(p=>JSON.parse(p.slice(1)))
+  for(const k of 'ASD')assert.equal(read(k).length,3,k)
+  assert.deepEqual(read('S')[0].host.damaged,['Damaged entry'])
+  assert.deepEqual(read('D')[0].host.damaged,['private title'])
+  assert.ok(read('D').every(p=>p.privateScene.minds.Leo.feeling==='private feeling'&&p.host.settings))
+  assert.ok(!r.packets.some(p=>'ASPH'.includes(p[0])&&p.includes('private ')))
+}))
+
+test('Director applies both halves before callback and keeps intervening scene deltas',async t=>{
+  let socket,observed
+  t.mock.method(globalThis,'fetch',async()=>({json:async()=>({role:'host',url:'fixture'})}))
+  const saved=globalThis.WebSocket
+  globalThis.WebSocket=class{constructor(){socket=this}close(){}}
+  const room=connect('fixture',{feed:'D',change:k=>{if(k==='host')observed=[room.s.minds.Leo.feeling,room.h.saved]}})
+  t.after(()=>{room.dispose();globalThis.WebSocket=saved})
+  for(let i=0;i<10;i++)await Promise.resolve()
+  const give=p=>socket.onmessage({data:JSON.stringify(p)})
+  give({full:true,snap:{time:1,minds:{Leo:{}}}})
+  give({host:{saved:'Saved'},privateScene:{minds:{Leo:{feeling:'private'}}}})
+  assert.deepEqual(observed,['private','Saved'])
+  give({privateScene:{phoneDisplays:{p:{screen:'private'}}}})
+  assert.equal(room.s.phoneDisplays.p.screen,'private')
+})

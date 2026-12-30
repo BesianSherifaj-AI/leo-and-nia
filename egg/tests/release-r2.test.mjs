@@ -155,3 +155,10 @@ test('two different accepted invitations also both take place, by free choice',a
   }
   for(const n of ['Leo','Nia'])assert.ok(r.count(n,'choose')>1,n+' is asked what to do next')
 })
+import {god} from '../web/god.js'
+for(const [channel,words] of [['Leo','Leo, stop!'],['Room','Leo, stop!'],['Leo','stop']])test('Stop immediately in '+channel+' for '+words,()=>{
+  const s={session:'a',serial:0,time:0,chat:[],minds:{Leo:{},Nia:{}},drafts:{},settings:{manner:'order'}}
+  const calls=[]
+  god(s,{stop:n=>calls.push('stop '+n),hear:n=>calls.push('hear '+n),express(){}}).chat(channel,words,'Leo',true)
+  assert.deepEqual(calls,['stop Leo'])
+})

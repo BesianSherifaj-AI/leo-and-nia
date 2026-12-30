@@ -2,6 +2,7 @@
 // stay outside the scene so they cannot hide ink or identify a hidden object.
 import * as T from './vendor/three.module.min.js'
 import {frameImage} from './eyeframe.js'
+import {readTarget} from './eye-read.js'
 
 const W=512,H=360,STRIDE=8 // Separate IDs enough to tolerate readback rounding.
 const rad=Math.PI/180
@@ -78,10 +79,7 @@ export function captureField(gl,scene,picture,camera,request,frame,keep){
   const result=eyeSheet(camera,{...request,width,height},(cam,i)=>{
     picture.render(scene,cam,i?0:1/60,target)
     const bytes=new Uint8Array(width*height*4)
-    return gl.readRenderTargetPixelsAsync(target,0,0,width,height,bytes).then(()=>{
-      if(gl.getContext().isContextLost())throw Error('Eye frame unavailable')
-      return bytes
-    })
+    return readTarget(gl,target,bytes)
   })
   if(!request.frameInfo)return result
   return Promise.resolve(result).then(image=>frameImage(image,request.frameInfo,request.frameSize))

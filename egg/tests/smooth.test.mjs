@@ -111,3 +111,50 @@ test('camera follow eases by real dt and keeps authored shots exact',()=>{
   assert.deepEqual([shot.target.x,shot.target.y,shot.target.z],[2.35,1.15,7.68])
   assert.equal(shot.fov,47.2)
 })
+
+test('paired and tripled snapshots keep walking and stopping in step with the worker',()=>{
+  for(const hz of [30,60])for(const step of [30,45])for(const batch of [2,3]){
+    const clock=createPresentationClock(),frames=[]
+    let shown=null,current=null,packet=1,stopped=null,lag=0
+    // 1 m/s until Stop at 4.5 s. Events arrive together when the last one is due.
+    for(let f=0;f<=6*hz;f++){
+      const now=f/hz
+      while(Math.ceil(packet/batch)*batch*step<=now*1000+1e-6){
+        const arrival=Math.ceil(packet/batch)*batch*step/1000
+        const time=packet++*step/1000
+        current={time,people:{Leo:{x:Math.min(time,4.5),y:0,z:0,action:time<=4.5?{op:'go'}:null}}}
+        appendFrame(frames,current,shown)
+        clock.receive(time,arrival)
+      }
+      if(frames.length<2)continue
+      const span=(current.time-frames[0].time)/(frames.length-1)
+      const at=clock.at(now,Math.max(.085,2.4*span),current.time)
+      const next=selectFrame(frames,at,current,shown)
+      if(shown)assert.ok(next.time>=shown.time)
+      shown=next
+      if(now>1)lag=Math.max(lag,current.time-shown.time)
+      if(!shown.people.Leo.action)stopped??=now
+    }
+    assert.ok(stopped>=4.5&&stopped<4.8,'stale action after Stop')
+    assert.equal(shown.people.Leo.x,4.5,'stale position after Stop')
+    assert.ok(lag<.3,'presentation clock fell behind the snapshot buffer')
+  }
+})
+
+test('a backlog draining in one or two bursts cannot multiply playback speed',()=>{
+  for(const batch of [10,20]){
+    const clock=createPresentationClock()
+    let shown
+    for(let i=0;i<=6;i++){
+      clock.receive(i*.03,1+i*.03)
+      shown=clock.at(1+i*.03)
+    }
+    let packet=7
+    for(let f=1;f<=12;f++){
+      for(let i=0;packet<=26&&i<batch;i++)clock.receive(packet++*.03,1.18+(f-1)/60)
+      const next=clock.at(1.18+f/60)
+      assert.ok(next>=shown&&next-shown<.032)
+      shown=next
+    }
+  }
+})

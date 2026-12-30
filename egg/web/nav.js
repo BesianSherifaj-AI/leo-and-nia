@@ -52,14 +52,18 @@ export function plan(s,n,p,goal,near,free,limit=5200,exact=free){
   const push=q=>{let i=heap.push(q)-1;while(i){const u=(i-1)>>1;if(heap[u].f<=q.f)break;heap[i]=heap[u];i=u}heap[i]=q}
   const pop=()=>{const top=heap[0],q=heap.pop();if(heap.length){let i=0;for(;;){let c=2*i+1;if(c>=heap.length)break;if(c+1<heap.length&&heap[c+1].f<heap[c].f)c++;if(heap[c].f>=q.f)break;heap[i]=heap[c];i=c}heap[i]=q}return top}
   start.f=dist(p,goal);push(start)
-  let end=null,close=start,count=0
+  let end=null,close=start,count=0,appendGoal=near<.2
   while(heap.length&&count++<limit){
     const here=pop(),d=dist(here,goal)
     if(here.g>best.get(id(here.i,here.j))+1e-9)continue
     if(far)best.set(id(here.i,here.j),-1) // Don't reopen settled cells on a long detour.
     if(d<dist(close,goal))close=here
-    // An exact place beside something may lie between the squares. It counts when the last step to it is free.
-    if(d<=Math.max(near,size*.75)||near<.2&&d<size*1.7&&straight(s,n,here,goal,exact,here.y||0)){end=here;break}
+    if(d<=Math.max(near,size*.75)){end=here;break}
+    // A 20 cm approach can fall between cells beside a corner. Keep the last
+    // waypoint and append the target only when the remaining step is clear.
+    if(near<=.2&&d<size*1.7&&straight(s,n,here,goal,exact,here.y||0)){
+      end=here;appendGoal=true;break
+    }
     for(let di=-1;di<=1;di++)for(let dj=-1;dj<=1;dj++){
       if(!di&&!dj)continue
       const i=here.i+di,j=here.j+dj,x=mid(i),z=mid(j),g=here.g+Math.hypot(di,dj)*size,k=id(i,j)
@@ -74,7 +78,7 @@ export function plan(s,n,p,goal,near,free,limit=5200,exact=free){
   }
   if(!end)return {path:null,close}
   const chain=[];for(let q=end;q.up;q=q.up)chain.unshift(q)
-  if(near<.2)chain.push({x:goal.x,z:goal.z,y:chain.at(-1)?.y||0})
+  if(appendGoal)chain.push({x:goal.x,z:goal.z,y:chain.at(-1)?.y||0})
   // Cut corners where the straight way is just as free.
   const path=[];let from=start
   while(chain.length){

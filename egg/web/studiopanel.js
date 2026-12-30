@@ -207,7 +207,7 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     const alert=(label,action,fn,missing=false)=>cards.push(h(missing?'section.missing-model':'section',null,note(label),button(action,fn,'bare')))
     if(room.h.saved==='Save failed')alert(msg('Save failed. Keep the studio open.'),msg('Try saving again'),()=>room.send('save'))
     if(damaged)alert(msg('{count} damaged entries kept aside.',{count:damaged}),msg('Review'),()=>display(msg('Save recovery'),note(msg('The affected entries are set aside. Keep the original backup before resetting anything.')),...room.h.damaged.map(k=>note(String(k))),button(msg('Open save controls'),()=>{close();jump('settings','Save')})))
-    if(near)alert(msg('GPU memory near limit.'),msg('Use light graphics'),()=>{prefs.quality='low';app.keep();app.quality();app.toast(msg('Light graphics enabled in this window.'))})
+    if(near)alert(msg('GPU memory near limit.'),msg('Use light graphics'),()=>{app.graphics.step('low');app.toast(msg('Light graphics enabled in this window.'))})
     if(s&&!s.ready)alert(s.demo?msg('Demo mode is active.'):msg('Residents need a model to think.'),msg('Choose a model'),()=>show('mind'),true)
     $('health').replaceChildren(...cards)
   }

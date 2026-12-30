@@ -148,7 +148,7 @@ test('echo does not start a clause and a coincident host phrase keeps its own wo
   assert.deepEqual(heard,[])
   for(const tag of [2,0,0])await frame(tag)
   assert.equal(starts,1)
-  assert.deepEqual(heard,[[1,'That phrase is mine',[],false],[1,'That phrase is mine',[],true]])
+  assert.deepEqual(heard,[[1,'That phrase is mine',['That phrase is mine'],false],[1,'That phrase is mine',['That phrase is mine'],true]])
 })
 
 test('a slow failed correction can finish as soon as its pending partial becomes available',async t=>{

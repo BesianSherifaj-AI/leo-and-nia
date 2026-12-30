@@ -100,7 +100,7 @@ test('a bare stop ends the work and the host message is asked once more, not los
   assert.equal(hears[1].text,'What do you see right now?')
   // A second bare stop is taken as the answer: nobody is asked for ever.
   const s2=fresh(),r2=runWorld(s2,()=>({kind:'stop'}))
-  r2.life.hear('Leo','Leo','Stop.','Leo')
+  r2.life.hear('Leo','Leo','Draw a star.','Leo')
   await r2.until(()=>r2.calls.length===2)
   for(let i=0;i<200;i++){tick(s2,.05);r2.life.step(.05);await new Promise(resolve=>setImmediate(resolve))}
   assert.equal(r2.calls.length,2)

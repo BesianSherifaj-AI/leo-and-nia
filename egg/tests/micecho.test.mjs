@@ -30,6 +30,7 @@ const clip=await env.fetch('/voice/leo.wav?test')
 const source=new Source(await context.decodeAudioData(await clip.arrayBuffer()))
 source.start(1.256,1)
 assert.equal(source.started,true)
+assert.deepEqual(tap.voices(),[[1256,3256]])
 assert.equal(requests,2)
 assert.equal(tap.frame(1000),null)
 
@@ -40,6 +41,7 @@ assert.deepEqual([...first.slice(0,32)],Array(32).fill(0))
 // The scheduled one-second skip starts on the louder section of the same clip.
 assert.deepEqual([...first.slice(-16)],Array(16).fill(241))
 source.stop(1.640)
+assert.deepEqual(tap.voices(),[[1256,1640]])
 now=1768
 const second=tap.frame(now)
 assert.deepEqual([...second.slice(-16)],Array(8).fill(241).concat(Array(8).fill(0)))

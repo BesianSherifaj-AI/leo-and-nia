@@ -1,0 +1,106 @@
+/* The private Director window. It uses the look of today's studio, but none of its places: every rule here
+   starts with html.director so that it wins over the old layout rules, also those for small windows. */
+html.director{color-scheme:dark;height:100%;overflow:hidden}
+html.director body{box-sizing:border-box;display:flex;flex-direction:column;width:100%;height:100dvh;min-height:0;margin:0;overflow:hidden;background:var(--bg)}
+html.director body *{box-sizing:border-box}
+html.director body [hidden]{display:none!important}
+html.director body button{min-height:32px}
+
+/* Head */
+html.director body #head{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid var(--line)}
+html.director body #brand{display:flex;align-items:center;gap:6px;margin-inline-end:auto;font-size:16px;white-space:nowrap}
+html.director body #clock{min-width:0}
+html.director body #mind{max-width:min(300px,100%);min-width:32px}
+html.director body #phone-place{display:contents}
+html.director body #meters{display:flex;gap:10px;flex:none}
+html.director body #meters .meter{display:grid;width:92px;font-size:11px}
+html.director body #stage-line{display:flex;flex:none;align-items:center;gap:10px;padding:4px 10px;color:var(--soft);font-size:13px}
+html.director body #stage-line button{margin-inline-start:auto}
+html.director body #alert{flex:none;margin:4px 10px;padding:7px 10px;border:1px solid #d0604f;border-radius:8px;background:#4a1f1a;color:#ffe1da;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+
+/* Leo and Nia, always in sight */
+html.director body #cards{display:flex;flex:none;flex-wrap:wrap;align-items:stretch;gap:6px;padding:4px 10px;max-height:38dvh;overflow:auto}
+html.director body .resident-card{display:flex;flex:1 1 340px;flex-wrap:wrap;gap:4px;min-width:0;padding:5px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+html.director body .resident-card>button{flex:1 1 auto;padding:3px 7px}
+html.director body .resident-card>.resident-pick{flex:1 1 100%;display:grid;grid-template-columns:36px minmax(0,1fr) auto;grid-template-areas:"face name tasks" "face doing doing" "face mood mood";column-gap:8px;align-items:center;min-width:0;padding:4px 6px;text-align:start}
+html.director body .resident-pick>:first-child{grid-area:face;width:34px;height:34px}
+html.director body .resident-pick>:nth-child(2){grid-area:name}
+html.director body .resident-pick>:nth-child(3){grid-area:doing;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.director body .resident-pick>:nth-child(4){grid-area:mood;min-width:0;font-weight:400;color:var(--soft)}
+html.director body .resident-pick>:nth-child(5){grid-area:tasks;font-weight:400;color:var(--soft)}
+html.director body .resident-pick[aria-pressed=true]{background:#213934;color:var(--ink)}
+
+/* Sections: one line of tabs, two columns where there is room */
+html.director body #tabs{order:0;display:flex;flex:none;flex-flow:row wrap;gap:4px;padding:4px 10px;border:0;border-bottom:1px solid var(--line);background:none;overflow:visible}
+html.director body #tabs button{display:block;flex:0 1 auto;width:auto;min-width:0;height:auto;min-height:34px;margin:0;padding:5px 12px;font-size:13px}
+html.director body #tabs button[aria-selected=true]{color:#fff;background:#285b50}
+html.director body #panel-scroll{flex:1 1 auto;min-height:120px;overflow:auto}
+html.director body #panel{order:0;display:block;width:auto;height:auto;min-height:0;max-height:none;overflow:visible;padding:10px;visibility:visible}
+html.director body #panel>h2,html.director body #panel>.segments{column-span:all}
+html.director body #panel>.group{min-width:0;break-inside:avoid}
+html.director body #panel[data-id=chat]{display:flex;flex-direction:column;height:100%;min-height:260px}
+html.director body #panel .old-only,html.director body .beside,html.director body #panel .viewer-note,html.director body #panel .mic-note,html.director body #panel .kept-row{display:block;font-size:12px;font-weight:400}
+html.director body #panel .old-only{color:#e8b878}
+html.director body .beside{flex:1 1 100%;color:#ffa394}
+html.director body #panel .kept-row{color:#e8b878;margin-top:4px}
+html.director body .director-order .order-mark{display:none}
+html.director body[data-private] .director-order .order-mark{display:inline-block;align-self:center;padding:2px 6px;border-radius:4px;color:#fff;background:#a42e50;font-size:11px;font-weight:700}
+
+/* The message box. Red and the word PRIVATE while the box is ticked, never in between. */
+html.director body #command{position:relative;inset:auto;z-index:2;flex:none;display:grid;grid-template-columns:auto auto minmax(90px,1fr) auto auto auto auto;align-items:stretch;gap:6px;width:100%;max-width:none;min-height:0;height:auto;margin:0;padding:7px 10px 9px;border:0;border-top:3px solid var(--line);border-radius:0;background:var(--card);box-shadow:none}
+html.director body #command>*{grid-row:auto;grid-column:auto;order:0;width:auto;max-width:none;min-width:0;margin:0}
+html.director body #command>:is(#kept,#route,#ask-guide){grid-column:1/-1}
+html.director body #command #route{font-size:13px;color:var(--soft)}
+html.director body #command #kept{padding:5px 8px;border-radius:6px;background:#4b3a17;color:#ffe9b8}
+html.director body #command #route-mark{display:inline-block;margin-inline-end:7px;padding:2px 7px;border-radius:4px;color:#fff;background:#a42e50}
+html.director body #command #ask-guide{position:static;display:flex;align-items:center;justify-content:space-between;gap:8px;height:auto;padding:2px 0;border:0;background:none}
+html.director body #command #to{width:auto;max-width:170px}
+html.director body #command #say{width:100%;height:100%;min-width:0;min-height:36px}
+html.director body #command #secret{display:flex;align-items:center;gap:6px;padding:0 10px;white-space:nowrap}
+html.director body #command #send{min-width:110px;max-width:none;white-space:nowrap}
+html.director body[data-private] #command#command{border-top-color:#c43a63;background:#2b1a24;box-shadow:none}
+html.director body[data-private] #command #secret{border-color:#c43a63;background:#a42e50;color:#fff}
+html.director body[data-private] #command #send{background:#c43a63;color:#fff}
+
+/* Above everything */
+html.director body #toast{top:48px;z-index:45}
+html.director body #cover{position:fixed;z-index:40;inset:0;display:grid;place-items:center;background:#101317ed}
+html.director body #cover.off{display:none}
+html.director body dialog{max-width:min(560px,calc(100vw - 20px));max-height:85dvh;overflow:auto}
+
+@media(min-width:900px){
+  html.director body #panel:not([data-id=chat],[data-id=computers],[data-id=editor],[data-id=code],[data-id=more],[data-id=recorder],.settings-full){columns:2;column-gap:14px}
+}
+/* Below 800 the words get a line of their own. */
+@media(max-width:800px){
+  html.director body #command{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:5px 8px 7px}
+  html.director body #command>#manner{grid-column:1/3}
+  html.director body #command>#to{grid-column:3/5}
+  html.director body #command>#say-wrap{grid-column:1/5}
+  html.director body #command :is(#secret,#live-mic,#send){min-width:0;padding:4px;font-size:12px;white-space:normal;justify-content:center}
+}
+@media(max-width:620px){
+  html.director body #head{gap:4px;padding:5px 8px}
+  html.director body #head button{flex:1 1 auto;padding:4px 7px}
+  html.director body #brand{flex:1 1 auto;font-size:14px}
+  html.director body #meters{gap:6px}
+  html.director body #meters .meter{display:flex;gap:4px;width:auto;white-space:nowrap}
+  html.director body #meters .meter i{display:none}
+  html.director body #stage-line{padding:2px 8px}
+  html.director body #cards{gap:4px;padding:3px 8px}
+  html.director body .resident-card{flex:1 1 100%;gap:3px;padding:3px}
+  html.director body .resident-card>button{padding:3px 4px;font-size:12px}
+  html.director body .resident-card>.resident-pick{grid-template-columns:30px auto minmax(0,1fr) auto;grid-template-areas:"face name doing tasks" "face mood mood mood";padding:2px 6px}
+  html.director body .resident-pick>:first-child{width:28px;height:28px}
+  html.director body #join{flex:1 1 100%;min-height:28px;padding:2px}
+  html.director body #tabs{gap:2px;padding:3px 8px}
+  html.director body #tabs button{padding:4px 6px;min-height:32px;font-size:12px}
+}
+/* A low window scrolls as a whole, so nothing can fall off its edge. */
+@media(max-height:640px),(max-width:620px) and (max-height:820px){
+  html.director{height:auto;overflow:auto}
+  html.director body{height:auto;min-height:100dvh;overflow:visible}
+  html.director body #cards{max-height:none}
+  html.director body #panel-scroll{flex:none;min-height:260px;max-height:none}
+  html.director body #command#command{position:sticky;inset:auto 0 0}
+}

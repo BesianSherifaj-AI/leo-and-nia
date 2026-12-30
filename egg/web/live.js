@@ -17,6 +17,7 @@ import {curtain} from './curtain.js'
 import {createDirector,lensOf} from './director.js'
 import {protectedAreas,fov} from './framing.js'
 import {createSound} from './sound.js'
+import {createFloor} from './voicefloor.js'
 import {nowPlaying} from './stagebeat.js'
 import {Vector3} from './vendor/three.module.min.js'
 import {createPixelController,viewerBuffer} from './render29/pixel-controller.js'
@@ -48,7 +49,7 @@ if(q.get('follow'))scene.track(q.get('follow'))
 scene.setQuality(...tiers[tier])
 const pixelController=createPixelController({targetMs:1000/Math.min(fps,60)})
 const director=createDirector({aspect:viewport,canBlur:()=>['high','cinema'].includes(scene.picture.info().quality),style:q.get('style'),focus:q.get('focus')!=='off'})
-const sound=createSound(viewer,{voice:amount('voice',1),piano:amount('piano',.75),effects:amount('effects',.6),music:amount('music',.18)})
+const sound=createSound(viewer,{voice:amount('voice',1),piano:amount('piano',.75),effects:amount('effects',.6),music:amount('music',.18)},q.get('sound')==='1'?null:createFloor('guest'))
 scene.hear(sound.mouth)
 const muted=q.get('sound')==='0'
 if(!muted){sound.start();addEventListener('pointerdown',()=>sound.start())}
@@ -76,8 +77,6 @@ const text=(node,value)=>{if(isMessage(value))localize(node,value);else{clearMes
 const el=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)text(n,value);if(cls)n.className=cls;return n}
 const sky={clear:'Clear',rain:'Rain',snow:'Snow',fireflies:'Fireflies',aurora:'Aurora'}
 const hints=[['!draw a fox',msg('Suggest a drawing')],['!build a castle',msg('Suggest a build')],['!make a flying machine',msg('Share an invention')],['!football',msg('Suggest a match')],['!play something calm',msg('Request music')],['!ask anything',msg('Ask a question')],['!weather snow',msg('Change the sky')],['!plant tulips',msg('Suggest a flower')],['!dance',msg('Request a dance')],['!game',msg('Suggest a game')]]
-// A short feeling fills the second line when an activity has no title.
-const feeling=m=>m?.energy<28?msg('Low energy'):''
 const plates=Object.create(null)
 let shown=[],chosenAt=-99
 // With a big crew only four of them fit. The camera's subject and whoever speaks come first.
@@ -136,8 +135,8 @@ function slow(s){
     if(p.root.hidden)return
     const shared=crew.length>1
     text(p.name,shared?crew.join(' & '):n)
-    text(p.label,m.thinking&&!d?msg('Thinking'):m.label==='Free'?msg('Free time'):m.label)
-    text(p.title,d?.ask?msg('{activity} for {request}',{activity:building?s.plot.name:d?.title||'',request:d.ask}):(building?s.plot.name:d?.title||'')||m.feeling&&m.feeling[0].toUpperCase()+m.feeling.slice(1)||feeling(m.mood))
+    text(p.label,m.thinking&&!d?msg('Thinking'):m.label==='Free'?msg('Free time'):m.label||d?.kind||msg('Free time'))
+    text(p.title,d?.ask?msg('{activity} for {request}',{activity:building?s.plot.name:d?.title||'',request:d.ask}):(building?s.plot.name:d?.title||'')||'')
     // What they think of their own work, in their own words.
     const speaker=shared?crew.find(n=>n===director.subject)||crew[0]:n,voice=s.minds[speaker]
     const thought=voice.doing?.thought||voice.thought||''
@@ -160,7 +159,7 @@ function slow(s){
   }
   const newest=s.events.at(-1)?.id||0
   if(seen!==null)for(const e of s.events)if(e.id>seen){
-    if(e.kind==='thanks'){const [who,what]=e.text.split(' · ');alerts.push([msg('Thank you, {name}!',{name:who}),what||''])}
+    if(e.kind==='thanks'){const [who,what]=(e.text||'').split(' · ');alerts.push([msg('Thank you, {name}!',{name:who}),what||''])}
     if(e.kind==='world'||e.kind==='gallery'){
       const item=e.kind==='world'?s.world?.find(w=>w.lot===e.lot):s.gallery?.at(-1)
       const maker=item?.by||e.who,title=item?.title||item?.name

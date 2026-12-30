@@ -583,7 +583,7 @@ export function reviewImage(s,n){
   const canvas=document.createElement('canvas'),cols=Math.min(4,frames.length)
   const w=176,h=242
   canvas.width=cols*w;canvas.height=h*Math.ceil(frames.length/cols)
-  const c=canvas.getContext('2d')
+  const c=canvas.getContext('2d',{willReadFrequently:true})
   if(!c)return
   c.fillStyle='#f6f8fb';c.fillRect(0,0,canvas.width,canvas.height)
   c.font='bold 14px sans-serif';c.textAlign='center';c.lineCap='round'

@@ -30,7 +30,7 @@ class Stage:
             return (ROOT / "omni/model.int8.onnx").is_file() and (ROOT / "omni/tokens.txt").is_file()
         return any((ROOT / d / "model.bin").is_file() for d in ("small", "rapsod-ct2"))
 
-    def start(self):
+    def start(self, language=""):
         with self.changed:
             if self.process and self.process.poll() is None:
                 return self.process
@@ -43,7 +43,7 @@ class Stage:
                        OMP_WAIT_POLICY="PASSIVE", KMP_BLOCKTIME="0", OPENBLAS_NUM_THREADS="1",
                        TOKENIZERS_PARALLELISM="false")
             script = Path(__file__).with_name("listen_models.py")
-            proc = subprocess.Popen([sys.executable, "-X", "utf8", "-u", str(script), self.name],
+            proc = subprocess.Popen([sys.executable, "-X", "utf8", "-u", str(script), self.name, language],
                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                     creationflags=flags, env=env)
             self.process = proc
@@ -78,7 +78,7 @@ class Stage:
             raise ListenBusy("The live microphone is still processing a clause.")
         try:
             with self.changed:
-                proc = self.start()
+                proc = self.start(language)
                 self.deadline = monotonic() + (60 if self.cold else 15)
                 self.cold = False
                 self.changed.notify_all()

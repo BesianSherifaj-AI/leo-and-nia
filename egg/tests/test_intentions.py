@@ -91,7 +91,7 @@ class IntentTest(unittest.TestCase):
         self.assertTrue(resident._fits(dict(do="nothing", minutes=3, target="bench"),
                         act.choice_schema(dict(agency=2, explicitPause=True, targetsByActivity={"nothing":["bench"]}),
                                           {**schema["properties"], "target":act.one(["bench"])})))
-        start = dict(do="start", activity="rest")
+        start = dict(do="start", activity="rest awake")
         self.assertFalse(resident._fits(start, act.steps_schema(dict(explicitPause=True))))
         self.assertTrue(resident._fits(dict(start, minutes=3), act.steps_schema(dict(explicitPause=True))))
 

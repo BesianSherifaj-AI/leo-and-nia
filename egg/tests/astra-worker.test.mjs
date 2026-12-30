@@ -11,7 +11,7 @@ import {createWorld} from '../web/engine.js'
 // Send real host commands to worker.js. Only the browser, transport, storage
 // and rendering boundaries are fixtures. No model answers are required.
 let serial=0
-async function worker(t,{legacy=false}={}){
+async function worker(t,{legacy=false,saveReply}={}){
   const url=new URL('../web/worker.js?astra='+(++serial),import.meta.url).href
   const stubs={
     './scene.js':'export const createSceneAsync=()=>new Promise(()=>{})',
@@ -42,6 +42,7 @@ async function worker(t,{legacy=false}={}){
       requests.push(path)
       if(path==='/api/save'){
         saves.push(JSON.parse(options.body))
+        if(saveReply)return saveReply(saves.at(-1),saves.length)
         return {ok:false,json:async()=>({error:'Revision conflict',conflict:true})}
       }
       const status={isolated:true,provider:'local',ready:true,sees:false,generation:7,room:16384}
@@ -62,8 +63,8 @@ async function worker(t,{legacy=false}={}){
     Object.defineProperty(globalThis,key,{value,configurable:true,writable:true})
   }
   await import(url)
-  async function boot(){
-    await window.boot('','')
+  async function boot(options){
+    await window.boot('','',options)
     const {s}=window.egg
     Object.assign(s.settings,{auto:false,manner:'order',voice:false})
     for(const m of Object.values(s.minds))m.initiative=false
@@ -123,6 +124,25 @@ test('named Stop cancels the right outstanding model request without cancelling 
   assert.ok(!s.chat.some(row=>row.text==='Stale response'))
 })
 
+test('after a lost save reply the next edit is written before confirming and closing',async t=>{
+  const r=await worker(t,{saveReply(row,count){
+    if(count===1)throw Error('Reply lost after commit')
+    const ack={revision:row.revision+1}
+    if(count===2)Object.assign(ack,{duplicate:true,writeId:row.writeId})
+    return {ok:true,json:async()=>ack}
+  }}),s=await r.boot()
+  await r.send('save')
+  s.settings.title='after the lost reply'
+  await r.send('quit')
+  assert.deepEqual(r.saves.map(x=>x.revision),[17,17,18])
+  const [lost,duplicate,fresh]=r.saves
+  assert.ok(lost.writeId)
+  assert.equal(duplicate.writeId,lost.writeId)
+  assert.notEqual(fresh.writeId,lost.writeId)
+  assert.equal(fresh.state.settings.title,'after the lost reply')
+  assert.ok(r.requests.includes('/api/quit'))
+})
+
 test('a save conflict prevents further writes, decisions and quit on a stale revision',async t=>{
   const r=await worker(t),s=await r.boot()
   await r.send('save')
@@ -137,9 +157,11 @@ test('a save conflict prevents further writes, decisions and quit on a stale rev
   assert.ok(!r.requests.includes('/api/quit'))
 })
 
-test('a rejected migration cannot expose an old world for play',{todo:'Production migrates in memory and pauses on the first failed write instead of rejecting boot.'},async t=>{
+// Normal play upgrades in memory (next test). Strict callers require a
+// confirmed write before opening a socket or exposing the migrated state.
+test('a rejected strict migration cannot expose an old world for play',async t=>{
   const r=await worker(t,{legacy:true})
-  await assert.rejects(r.boot(),/Revision conflict/)
+  await assert.rejects(r.boot({requireMigrationSave:true}),/Revision conflict/)
   assert.deepEqual(r.saves.map(row=>row.revision),[17])
   assert.equal(r.connected(),false)
 })
@@ -154,4 +176,68 @@ test('an older world opens without a write, and its first refused save stops it'
   await r.send('save')
   assert.deepEqual(r.saves.map(row=>row.revision),[17])
   assert.equal(s.time,at)
+})
+
+test('a spoken private order keeps the recorded manner, acknowledges privately and leaves only a numeric audio cutoff on Stage',async t=>{
+  const r=await worker(t),s=await r.boot()
+  await r.send('attach')
+  s.settings.manner='ask'
+  const words='Inspect the private gate.',id=crypto.randomUUID()
+  const packet=['chat','Nia',words,'Nia',{spoken:true,manner:'order',ref:72,recordedAt:0}]
+  for(let i=0;i<2;i++)await r.send('deliver',id,{Nia:s.minds.Nia.residentId},packet)
+  assert.deepEqual(r.questions().map(([,kind,c])=>[kind,c.name,c.quick.heard.map(q=>q.text),c.private,c.must]),[['quick','Nia',[words],true,true]])
+  const feed=k=>r.packets.filter(p=>p.startsWith(k)).map(p=>JSON.parse(p.slice(1)))
+  assert.deepEqual(feed('D').flatMap(p=>p.host?.heard?[p.host.heard]:[]),[{ref:72,did:'sent',who:['Nia'],unsure:false}])
+  assert.deepEqual(feed('H').filter(p=>p.receipt===id).map(p=>p.ok),[true,true])
+  await r.send('stop','Nia')
+  await r.tick()
+  const cut=feed('A').at(-1)?.snap.voiceCut
+  assert.equal(typeof cut?.Nia,'number')
+  for(const kind of ['A','S','P','H'])assert.doesNotMatch(JSON.stringify(feed(kind)),/Inspect the private gate|"heard":/)
+  const stale=crypto.randomUUID()
+  await r.send('deliver',stale,{Nia:s.minds.Nia.residentId},packet)
+  assert.equal(feed('H').find(p=>p.receipt===stale)?.ok,false)
+  assert.equal(r.questions().length,1)
+  await r.send('save')
+  assert.equal(Object.hasOwn(r.saves.at(-1).state,'voiceCut'),false)
+  assert.equal(s.voiceCut.Nia,cut.Nia)
+})
+
+test('Stop after inference and before the continuation prevents a stale reply without clearing a newer command',async t=>{
+  const r=await worker(t),s=await r.boot()
+  await r.send('chat','Nia','Check the first gate.','Nia',{spoken:true,manner:'order',ref:1,recordedAt:0})
+  const [[old]]=r.questions()
+  // thought resolves the worker promise synchronously. Send Stop and a fresh order before its microtask runs.
+  await Promise.all([
+    r.send('thought',old,{way:'talk',wants:'words',kind:'talk',reply:'STALE_REPLY',remember:'STALE_MEMORY'}),
+    r.send('stop','Nia'),
+    r.send('chat','Nia','Check the second gate.','Nia','order')
+  ])
+  assert.ok(!r.packets.includes('C'+old),'The first inference had already returned.')
+  assert.deepEqual(r.questions().map(([,kind,c])=>[kind,c.name,kind==='quick'?c.quick.heard[0].text:c.text]),[
+    ['quick','Nia','Check the first gate.'],['hear','Nia','Check the second gate.']
+  ])
+  const next=r.questions()[1][0]
+  assert.notEqual(old,next)
+  await r.send('thought',old,{kind:'talk',reply:'STALE_DUPLICATE'})
+  await r.send('thought',next,{kind:'talk',reply:'FRESH_REPLY'})
+  await r.tick()
+  assert.doesNotMatch(JSON.stringify([s.chat,s.caption,s.minds.Nia]),/STALE_/)
+  assert.ok(s.chat.some(row=>row.text==='FRESH_REPLY'))
+})
+
+test('reconnecting restores private speech and diagnostics only to the host',async t=>{
+  const r=await worker(t),s=await r.boot()
+  await r.send('attach');await r.tick()
+  await r.send('chat','Nia','PRIVATE_TRANSCRIPT','Nia',{spoken:true,manner:'order',ref:5})
+  await r.send('detach')
+  s.minds.Nia.error='PRIVATE_DIAGNOSTIC'
+  const start=r.packets.length
+  await r.send('attach');await r.tick()
+  const after=r.packets.slice(start)
+  const host=after.filter(p=>p[0]==='D').join('')
+  assert.match(host,/PRIVATE_TRANSCRIPT/)
+  assert.match(host,/PRIVATE_DIAGNOSTIC/)
+  for(const channel of ['A','S','P'])assert.ok(after.some(p=>p[0]===channel),channel)
+  assert.doesNotMatch(after.filter(p=>/^[ASPH]/.test(p)).join(''),/PRIVATE_TRANSCRIPT|PRIVATE_DIAGNOSTIC|"heard":/)
 })

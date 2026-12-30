@@ -2,9 +2,26 @@ import * as T from './vendor/three.module.min.js'
 import {createLight,litRender} from './light.js'
 import {createPost} from './post.js'
 import {castAs,createPreparation} from './picture-prepare.js'
+import {detailFits,detailSize,pictureTier} from './graphics.js'
 
 import {governor,tiers} from './frame-governor.js'
 export {governor,tiers}
+
+export function growThin(direct,getGrow){
+  return function(camera,scene,geometry,material,object,group){
+    const k=getGrow()
+    if(k===1||!((object.isPoints&&material.isPointsMaterial)||(object.isLine&&material.isLineBasicMaterial&&material.transparent)))
+      return direct.call(this,camera,scene,geometry,material,object,group)
+    if(object.isPoints&&material.isPointsMaterial){
+      const oldSize=material.size
+      try{material.size=oldSize*k;return direct.call(this,camera,scene,geometry,material,object,group)}
+      finally{material.size=oldSize}
+    }
+    const oldOpacity=material.opacity
+    try{material.opacity=Math.min(1,oldOpacity*k);return direct.call(this,camera,scene,geometry,material,object,group)}
+    finally{material.opacity=oldOpacity}
+  }
+}
 
 // Read only completed GPU queries on later frames. Never finish/readPixels in
 // a timing loop. Each query belongs to exactly one non-overlapping section.
@@ -130,12 +147,68 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
   gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFShadowMap
   const light=createLight(gl),post=createPost(gl),control=governor(eyes?'low':quality)
   const prep=createPreparation(gl,light,post,eyes)
-  const timer=timers(gl,ms=>{if(auto)control.measure(ms)},!eyes)
+  let choice=null,asked=1,works=1,drawn=1,told=null,pictures=0
+  // What this card took and refused, in points, and the canvas it was asked for.
+  let proved=0,refused=Infinity,checkedW,checkedH,checkedTier
+  const timer=timers(gl,ms=>{if((!choice||choice.auto)&&auto)control.measure(ms)},!eyes)
   const shadows=gl.shadowMap.render
   const interval=1000/fps
-  let main=false,renderStats={},lastW,lastH,lastRatio
+  let main=false,grow=1,renderStats={},lastW,lastH,lastRatio,cardSide=null
   let opening,nextCheck=0,testing=false,measureAfter=0,shownAt=0,disposed=false
   let warming,bufferKey='',bufferMs=0
+  function side(){
+    if(cardSide!==null)return cardSide
+    const ctx=gl.getContext(),viewport=ctx.getParameter(ctx.MAX_VIEWPORT_DIMS)
+    cardSide=Math.min(gl.capabilities.maxTextureSize,ctx.getParameter(ctx.MAX_RENDERBUFFER_SIZE),...viewport)
+    return cardSide
+  }
+  const originalDirect=gl.renderBufferDirect
+  gl.renderBufferDirect=growThin(originalDirect,()=>grow)
+  function tryDetail(n){
+    if(n===1){post.release();return true}
+    const ctx=gl.getContext()
+    if(ctx.isContextLost())return false
+    for(let i=0;i<32&&ctx.getError()!==ctx.NO_ERROR;i++);
+    const {width,height}=gl.domElement,[w,h]=detailSize(width,height,n)
+    try{
+      const targets=post.buffers(width,height,pictureTier(tiers,control.tier,control.ceiling,choice),[w,h])
+      const old=gl.getRenderTarget()
+      try{
+        for(const target of targets)gl.initRenderTarget(target)
+        for(const target of [targets[0],targets.at(-1)]){
+          gl.setRenderTarget(target)
+          if(ctx.checkFramebufferStatus(ctx.FRAMEBUFFER)!==ctx.FRAMEBUFFER_COMPLETE)return false
+        }
+        post.warmFine()
+        return ctx.getError()===ctx.NO_ERROR&&!ctx.isContextLost()
+      }finally{gl.setRenderTarget(old)}
+    }catch{return false}
+  }
+  function choose(next,tell){
+    const had=choice!==null
+    choice=next
+    told=tell
+    asked=next?.detail||1
+    if(!next&&!had){works=1;drawn=1;return {ok:true,asked:1,drawn:1}}
+    proved=0
+    refused=Infinity
+    works=drawn=fit(gl.domElement.width,gl.domElement.height)
+    checkedW=gl.domElement.width
+    checkedH=gl.domElement.height
+    checkedTier=control.tier
+    return {ok:drawn===asked,asked,drawn}
+  }
+  function fit(w,h){
+    for(let n=asked;n>=2;n--){
+      const points=w*h*n
+      if(!detailFits(w,h,n,{side:side()})||points>=refused)continue
+      if(points<=proved)return n
+      if(tryDetail(n)){proved=points;return n}
+      refused=Math.min(refused,points)
+    }
+    tryDetail(1)
+    return 1
+  }
   function cover(gate){
     if(disposed)return
     opening=gate;control.cover(!!gate);prep.cover(!!gate)
@@ -163,16 +236,23 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
     gl.setDrawingBufferSize(w,h,ratio)
   }
   async function warmBuffers(){
-    const {width,height}=gl.domElement,tier=control.tier,key=width+'/'+height+'/'+tier
+    const {width,height}=gl.domElement
+    const tier=control.tier
+    const q=pictureTier(tiers,tier,control.ceiling,choice)
+    const [iw,ih]=choice&&drawn>1?detailSize(width,height,drawn):[width,height]
+    const key=width+'/'+height+'/'+tier+'/'+drawn+'/'+choice?.shadows
     if(bufferKey===key||warming?.key===key||!width||!height)return
     const job=warming={key}
     try{
-      for(const target of post.buffers(width,height,tiers[tier]))await prep.upload(()=>{
-        if(warming!==job||disposed)return
-        const start=performance.now()
-        gl.initRenderTarget(target)
-        bufferMs=Math.max(bufferMs,performance.now()-start)
-      })
+      const targets=post.buffers(width,height,q,choice&&drawn>1?[iw,ih]:null)
+      for(const target of targets){
+        await prep.upload(()=>{
+          if(warming!==job||disposed)return
+          const start=performance.now()
+          gl.initRenderTarget(target)
+          bufferMs=Math.max(bufferMs,performance.now()-start)
+        })
+      }
     }catch(e){console.warn('Picture buffers:',e.message)}finally{
       if(warming===job){warming=null;bufferKey=key}
     }
@@ -181,42 +261,69 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
     if(opening&&!dest)warmBuffers()
     if(prep.initial(scene,camera,dest)||opening&&!dest&&warming)return
     const began=opening&&performance.now()
-    const before=gl.getRenderTarget(),q=tiers[dest?'low':control.tier]
-    const w=dest?.width??gl.domElement.width,h=dest?.height??gl.domElement.height
-    const input=post.frame(w,h,q,!!dest)
-    if(auto&&!dest&&!eyes){const now=performance.now();if(shownAt)control.pace(now-shownAt,interval);shownAt=now}
+    const before=gl.getRenderTarget()
+    const tier=dest?'low':control.tier
+    const q=dest?tiers.low:pictureTier(tiers,tier,control.ceiling,choice)
+    const w=dest?.width??gl.domElement.width
+    const h=dest?.height??gl.domElement.height
+    let n=dest?1:works
+    if(!dest&&choice&&asked>1&&(w!==checkedW||h!==checkedH||tier!==checkedTier)){
+      const tierChanged=tier!==checkedTier
+      checkedW=w
+      checkedH=h
+      checkedTier=tier
+      if(tierChanged){proved=0;refused=Infinity}
+      works=drawn=fit(w,h)
+      if(drawn!==n&&drawn<asked)told?.(asked,drawn)
+      n=drawn
+    }
+    const [iw,ih]=detailSize(w,h,n)
+    const input=post.frame(iw,ih,q,!!dest)
+    if((!choice||choice.auto)&&auto&&!dest&&!eyes){
+      const now=performance.now()
+      if(shownAt)control.pace(now-shownAt,interval)
+      shownAt=now
+    }
     if(performance.now()>=measureAfter)timer.begin()
     prep.begin()
     try{
       litRender(()=>{
         const exposure=light.prepare(scene,camera,dt,q,timer.run)
         timer.run('geometry',()=>{
-          gl.setRenderTarget(input);main=true
-          try{light.draw(camera,()=>gl.render(scene,camera))}finally{main=false}
+          gl.setRenderTarget(input)
+          main=true
+          grow=!dest&&n>1?ih/h:1
+          try{light.draw(camera,()=>gl.render(scene,camera))}finally{main=false;grow=1}
           renderStats={...gl.info.render}
         })
-        post.finish(input,camera,q,exposure,dest,timer.run,light.focusDistance(camera,q))
+        post.finish(input,camera,q,exposure,dest,timer.run,light.focusDistance(camera,q),n>1?{w,h}:null)
       })
     }finally{
       prep.end()
       timer.end()
       gl.setRenderTarget(before)
     }
+    if(!dest)pictures++
     if(opening)opening.frame(performance.now()-began,prep.settledNow)
   }
   function info(){
-    const q=tiers[control.tier]
-    return {...prep.info(),quality:control.tier,ceiling:control.ceiling,render:renderStats,memory:{...gl.info.memory},bufferMs,
-      gpuMs:timer.last,post:post.info(),light:light.info(),shadowBytes:8*(q.shadow**2+q.far**2)}
+    const q=pictureTier(tiers,control.tier,control.ceiling,choice)
+    const [width,height]=detailSize(gl.domElement.width,gl.domElement.height,drawn)
+    return {
+      ...prep.info(),quality:control.tier,ceiling:control.ceiling,render:renderStats,
+      memory:{...gl.info.memory},bufferMs,gpuMs:timer.last,post:post.info(),light:light.info(),
+      shadowBytes:8*(q.shadow**2+q.far**2),pictures,detail:{asked,drawn,width,height,points:width*height}
+    }
   }
-  return {gl,light,post,render,resize,info,ready:light.ready,prepare:prep.prepare,focus:prep.focus,settled:prep.settled,
+  return {gl,light,post,render,resize,info,ready:light.ready,prepare:prep.prepare,focus:prep.focus,linking:prep.linking,settled:prep.settled,
     cover,due,idle:prep.idle,changeView:control.view,get loading(){return !!opening},
     async speed(draw,n){const timing=await timer.speed(draw,n);return {...info(),...timing}},
-    setQuality(name){control.set(eyes?'low':name)},
+    setQuality(name){control.set(eyes?'low':name)},choose,
     dispose(){
       if(disposed)return
       disposed=true
       opening?.dispose();opening=null
+      gl.renderBufferDirect=originalDirect
       prep.dispose();timer.dispose();light.dispose();post.dispose();gl.dispose()
     }}
 }

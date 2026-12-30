@@ -115,7 +115,8 @@ function moving(node,kind,shapes,own,actual){
 
 // All points are in metres, including port offsets. A physics pose already contains
 // the part rotation. Applying the assembly yaw twice would separate the axle and tyre.
-export function machineView(parent,t,solids={}){
+// In the world `spot` is a shared lamp, so that one more machine does not rebuild every shader.
+export function machineView(parent,t,solids={},{spot=(...a)=>new T.SpotLight(...a)}={}){
   const resources=new Set(),own=g=>{resources.add(g);return g}
   const root=new T.Group(),records=new Map(),errors=[],cache=new Map()
   const shapes={case:own(easedBox(1,1,1,.085)),tube:own(new T.CylinderGeometry(.5,.5,1,24)),ball:own(new T.SphereGeometry(.5,20,12))}
@@ -173,7 +174,7 @@ export function machineView(parent,t,solids={}){
   }
   const delta=new T.Vector3()
   const emitters=[...records.values()].filter(r=>lights.has(r.part.kind))
-  const light=emitters.length?new T.SpotLight(0xffdfa5,0,3,1.28,.58):null
+  const light=emitters.length?spot(0xffdfa5,0,3,1.28,.58):null
   if(light)root.add(light,light.target)
   function contact(){
     for(const a of ports.values())a.point.set(...a.port.at).applyQuaternion(a.r.node.quaternion).add(a.r.node.position)
@@ -258,6 +259,7 @@ export function machineView(parent,t,solids={}){
   parent.add(root);update(t)
   function dispose(){
     root.removeFromParent()
+    light?.dispose()
     for(const g of resources)g.dispose()
     resources.clear()
   }

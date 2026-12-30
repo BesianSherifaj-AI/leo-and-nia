@@ -95,6 +95,7 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
 .group h3{font-size:13px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:8px}
 .group h3 span{color:var(--soft);font-weight:500}
 .note,.group small{color:var(--soft);font-size:12px;line-height:1.4}
+.mind-log{font-size:11px;line-height:1.35;color:var(--soft)}
 .row{display:flex;gap:6px;align-items:center}.row>input,.row>select,.row>.field{flex:1;min-width:0}
 .field{display:grid;gap:4px}.field>span{color:var(--soft);display:flex;justify-content:space-between;font-size:12px}.field>span b{color:var(--ink);font-variant-numeric:tabular-nums}
 .switch{display:flex;gap:9px;cursor:pointer}.switch small{display:block}

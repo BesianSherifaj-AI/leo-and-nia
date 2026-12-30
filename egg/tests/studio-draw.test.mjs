@@ -59,6 +59,11 @@ test('only owned marks can change. Rejected turns and failed edits leave the she
   assert.equal(s.lines,original);assert.deepEqual(s.minds.Leo.sketchbook.notes,['Mine'])
   const context=seeDrawing(s,'Leo',a,(l,k,o)=>o.grid?'grid':'plain',()=> 'first person')
   assert.equal(context.reference,'first person');assert.equal(context.image,'grid')
+  assert.ok(Number.isSafeInteger(context.referenceAt))
+  const stored=seeDrawing(s,'Leo',{...a,studyPage:s.minds.Leo.sketchbook.pages[0].title},
+    (l,k,o)=>o?'grid':'page',()=>assert.fail('a saved page does not need the camera'))
+  assert.equal(stored.reference,'page')
+  assert.equal(stored.referenceAt,undefined)
   assert.equal(paint.read(s).lines,s.lines)
 })
 function simulate(place,speed=1){
@@ -99,7 +104,7 @@ test('contact is exact on each changed frame including fills, pen lifts and hori
 })
 
 import {mind,rig} from './life-rig.js'
-import {goalFor} from '../web/life.js'
+import {createLife,goalFor} from '../web/life.js'
 test('resident motor, measured second look, edits and hanging preserve author, series and geometry',async()=>{
   const m=mind({stroke:c=>c.turn?{strokes:[{d:'guides off'},{d:'text 94 90 5 Nia',part:'signature'}],title:'Paper',series:'Studies',then:'finished'}:
     {strokes:[{d:'line 5 55 95 55',layer:'guide'},{d:'circle 50 45 8',part:'ring',color:'coral'}],grid:true,paper:'sketch',then:'keep going'}})
@@ -153,4 +158,30 @@ test('outdoor wall uses an available garden board and rejects an occupied one',(
   drawTurn(s,'Leo',a,r,()=> 'garden')
   assert.equal(a.ops[0].board,'garden')
   assert.equal(a.ops[0].strokes.paper,'wall')
+})
+
+test('a live drawing reference has its own capture time and expires without losing the sheet',async()=>{
+  const s=createWorld(),calls=[],sheet='data:image/jpeg;base64,AA==',look='data:image/jpeg;base64,AQ=='
+  s.settings.auto=false
+  let captured
+  const life=createLife(s,{ready:()=>true,model:()=>({ready:true,sees:true,generation:1}),demo:()=>false,
+    picture:()=>sheet,sampleEyes:()=>null,eyes:async()=>{captured=Date.now();return look},
+    engaged:()=>false,changed(){},speak(){},
+    async brain(kind,c,first,timeout,generation,stamp){
+      if(kind!=='stroke')return {then:'finished',steps:[]}
+      calls.push({image:c.image,reference:c.reference,stamp,live:c.liveReference})
+      if(calls.length===1)return {strokes:[{d:'circle 50 45 8',part:'ring'}],observe:true,then:'keep going'}
+      if(calls.length===2)throw Error('Eye picture expired before inference.')
+      return {strokes:[],then:'finished'}
+    }})
+  life.direct('Nia',goalFor('draw','a study',{host:true}))
+  for(let i=0;i<900&&calls.length<3;i++){tick(s,.05);life.step();await null}
+  assert.equal(calls.length,3)
+  assert.equal(calls[1].reference,look)
+  assert.ok(Number.isSafeInteger(calls[1].stamp)&&calls[1].stamp<=captured)
+  assert.equal(calls[1].live,true)
+  assert.equal(calls[2].image,sheet)
+  assert.equal(calls[2].reference,undefined)
+  assert.equal(calls[2].stamp,undefined)
+  assert.ok(!calls[2].live)
 })

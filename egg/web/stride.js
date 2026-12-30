@@ -693,6 +693,11 @@ export function stepFeet(s,n,dt,correction,before){
     const hang=chair?Math.max(0,1-(s.cast?.[n]?.look?.size||1))*smooth(seat):0
     for(const side of sides){
       const sign=side==='left'?-1:1,yaw=chair?(chair.yaw??Math.PI):p.yaw
+      if(chair?.desk&&seat>=1&&g.seatFeet){
+        const base=g.seatFeet[side],stand=neutral(side)
+        if(Math.hypot(base.x-stand.x,base.z-stand.z)>.15||Math.abs(base.y-p.y)>.01)
+          g.seatFeet[side]=land(s,p,neutral(side))
+      }
       const progress=chair?0:fall?m.fall:unit(p.crouch/.62)
       // Keep one foot loaded as the other folds out, then reverse the
       // transfer on rising. Square root converts the ballistic drop to time.
@@ -702,14 +707,16 @@ export function stepFeet(s,n,dt,correction,before){
       const foot=point(chair||p,yaw,sign*(floor?.203:.103),surfaces.bench.top*hang,
         floor?(fall?.50:.542)+sign*.07:.012-.485*hang)
       foot.yaw=yaw+sign*(floor?.275:.055)
+      const nominal={...foot}
       let deskSwing=false
       if(chair&&g.seatFeet&&!hang){
         const base=g.seatFeet[side]
         if(chair.desk){
-          // The chair is stationary. Step one foot at a time under the
-          // keys, then retrace those footprints on standing.
+          // Keep both shoes under the desk as the captured stride settles.
           const t=smooth(unit((seat-(sign<0?.015:.51))/.475))
-          Object.assign(foot,point(base,yaw,0,t===1?0:.054*Math.sin(t*Math.PI),.417*t))
+          const under=point(p,yaw,sign*.103,0,.429)
+          foot.x=base.x+(under.x-base.x)*t;foot.z=base.z+(under.z-base.z)*t
+          foot.y=base.y+(p.y-base.y)*t+(t===1?0:.054*Math.sin(t*Math.PI))
           foot.yaw=base.yaw+wrap(yaw+sign*.055-base.yaw)*t
           deskSwing=t>0&&t<1
         }else Object.assign(foot,base)
@@ -734,6 +741,22 @@ export function stepFeet(s,n,dt,correction,before){
         const extended=point(p,yaw,sign*.14,0,.894)
         foot.x+=(extended.x-foot.x)*recline;foot.z+=(extended.z-foot.z)*recline
         foot.yaw-=sign*.14*recline
+      }
+      if(chair&&seat>=1&&!m.stool&&!recline&&!hang){
+        const hip=point(p,yaw,sign*.103,.91-p.crouch-m.drop,0)
+        const vertical=hip.y-foot.y-ankleHeight
+        const reach=Math.sqrt(Math.max(0,maxReach**2-vertical**2))
+        const distance=Math.hypot(hip.x-foot.x,hip.z-foot.z)
+        if(distance>reach){
+          const corrected=chair.desk?point(p,yaw,sign*.103,0,.429):nominal
+          Object.assign(foot,corrected)
+          g.seatFeet[side]=land(s,p,{...corrected,yaw:foot.yaw})
+          g.seatFixes=(g.seatFixes||0)+1
+          if(!g.seatWarn){
+            g.seatWarn=true
+            console.warn(n+' sat too low: the '+side+' foot was '+distance.toFixed(2)+' m from the hips. Put back in front of the seat.')
+          }
+        }
       }
       p.feet[side]=sole(foot,deskSwing||hang||u>0&&u<1||recline||m.stool&&(seat<1||foot.y>p.y+.005)?0:1,1.1*recline,-.058)
       const hip=point(p,yaw,sign*.103,.91-p.crouch-m.drop,0)
@@ -1078,7 +1101,7 @@ export function stepFeet(s,n,dt,correction,before){
     g.flat??={};g.flat.right=p.feet.right
     p.feet.right=sole(resting(p.feet.right),1,-.23*push,.145)
   }
-  if(!chair)delete g.seatFeet
+  if(!chair){delete g.seatFeet;delete g.seatWarn}
   if(!floor&&g.floorFeet)delete g.floorFeet
   if(!sample&&g.lastDrop){
     g.lastDrop*=Math.exp(-dt*16)

@@ -6,19 +6,16 @@ import {palette} from './build.js'
 import {compile} from './strokes.js'
 export {lookBack as picture,drawTurn,seeDrawing} from './sketchbook.js'
 import {drawWork,prepareWork} from './workview.js'
+import {encodePicture} from './picture-encoder.js'
 
-// The worker asks for this crop only when the resident can see the computer.
-let crop
+// The worker asks for this picture only when the resident can see the computer.
 export async function workImage(view){
   if(!view||view.vision===false||typeof document==='undefined')return ''
   if(!await prepareWork(view))return ''
-  if(!crop){
-    crop=document.createElement('canvas')
-    crop.width=960;crop.height=600
-  }
+  const crop=document.createElement('canvas');crop.width=960;crop.height=600
   const status=drawWork(crop.getContext('2d'),view,crop.width,crop.height)
   if(status?.opening||!status?.ok)return ''
-  return crop.toDataURL('image/jpeg',.92)
+  return encodePicture(crop,.92)
 }
 
 export const limits={draw:16,build:14,music:7,dance:4,hoops:10,garden:5,talk:16,task:20,football:44,invent:3,computer:24,stargaze:7,cook:2}

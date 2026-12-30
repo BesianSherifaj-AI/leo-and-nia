@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/icon.svg">
+<script type="module" src="/picture-entry.js"></script>
+<link rel="modulepreload" href="/screen-app.js">
+<link rel="modulepreload" href="/scene.js">
+<title>The Egg</title>
+<link rel="stylesheet" href="/screen.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="world" tabindex="0" data-i18n="aria-label" aria-label="The world in 3D. Drag to turn, right-drag to move, scroll to zoom."></canvas>
+  <i id="tube" hidden><span></span></i>
+  <i id="cross" hidden></i>
+  <div id="near"></div>
+  <header id="top">
+    <div id="left" class="island"></div>
+    <div id="middle" class="island"></div>
+    <div id="right" class="island"></div>
+  </header>
+  <section id="eyes" class="island" hidden></section>
+  <div id="cards"></div>
+  <footer id="bottom">
+    <div id="body" class="island" hidden></div>
+    <div id="brush" class="island" hidden></div>
+    <div id="bars"><div id="cams" class="island"></div><div id="tools" class="island"></div></div>
+  </footer>
+  <p id="caption" hidden></p>
+  <div id="notes"><p id="popup" role="status" hidden></p><p id="hint" hidden></p></div>
+  <section id="card" class="island" hidden></section>
+  <div id="menu" class="island" role="menu" hidden></div>
+  <div id="cover"><p id="coverText" role="status"></p></div>
+</main>
+<script type="module" src="/screen-app.js"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 import {feelIt,eyePoint} from './senses.js'
 import {resolveArena,siteAt} from './arenaSite.js'
-import {initPhones} from './messages.js'
+import {initPhones,retireAddresses} from './messages.js'
 import {recoverSaved} from './recovery.js'
 import {releaseTracking,stanceInConversation} from './motion/conversation.js'
 import {playHands} from './motion/keys.js'
@@ -47,12 +47,14 @@ import {clockStamp} from './clock.js'
 import {beforeTogether,afterTogether} from './together.js'
 import {initAnimals,stepAnimals} from './animals.js'
 import {upgradePowers,stepPowers,spend,refusal} from './powers.js'
+import {wearArms,beginArms,stepArms,restoreArms,lowering,landing} from './heldarms.js'
 export function upgrade(s){
   recoverSaved(s)
   restoreCloth(s)
   for(const p of Object.values(s.people||{})){
     if(p.sharedCube){p.sharedGrip={...p.sharedCube,id:'cube',both:true,r:width.cube,spread:depth.cube*.67};delete p.sharedCube}
     p.poseCut??=1
+    restoreArms(p)
     restoreFootContacts(p)
     const a=p.action
     if(a?.prev&&a.index>0&&a.inkPiece==null)a.inkLegStart=a.prev.slice()
@@ -66,6 +68,36 @@ export function upgrade(s){
   s.settings??={}
   s.settings.eyes=['small','normal','large'].includes(s.settings.eyes)?s.settings.eyes:'normal'
   for(const m of Object.values(s.minds||{})){upgradeMind(m);if(m.reviewPending){m.reviewPending=false;delete m.reviewPendingDay;m.reviewAttemptDay=''}m.pace??='auto'}
+  retireAddresses(s)
+  for(const [n,m] of Object.entries(s.minds)){
+    if(!m.residentId){
+      m.residentId=crypto.randomUUID()
+      delete m.privateArchiveRecall
+      delete m.archiveRecall
+    }
+    // A legacy note can be waiting for a pen, already queued, or mid-stroke.
+    const person=s.people[n]
+    function recoverWriting(activity,secret=false){
+      const chain=[]
+      for(let a=activity;a;a=a.under){chain.push(a);secret||=a.secret}
+      if(!secret)return
+      for(const a of chain)if(a.kind==='write'){
+        const keep=text=>{
+          m.book??=[]
+          if(text&&!m.book.some(row=>row.secret&&row.text===text))m.book.push({text,at:s.time,secret:true})
+        }
+        keep(a.text)
+        if(person.action?.op==='write'){keep(person.action.text);person.action=null}
+        person.queue=(person.queue||[]).filter(op=>{
+          if(op.op!=='write')return true
+          keep(op.text);return false
+        })
+        if(a.text){delete a.text;a.step=1}
+      }
+    }
+    recoverWriting(m.doing)
+    for(const task of m.tasks||[])recoverWriting(task.state,task.secret)
+  }
   workshop.init(s)
   initPhones(s)
   initAnimals(s)
@@ -123,7 +155,7 @@ export function body(x,z,yaw){
     hand:pos(x,1,z),left:pos(x,1,z),action:null,queue:[],offer:null,touch:'',speaking:false,joints:{},seated:null,seatContact:null,sitProgress:0,air:false}
 }
 // A fresh staging session waits for requests even after the explicit model load.
-export const mind=()=>({map:{},heard:[],practice:[],corrections:[],guidance:'',requests:{},episodes:{Room:[],direct:[]},initiative:false,vision:true,hearing:true,assist:true,pace:'auto',rev:0})
+export const mind=()=>({residentId:crypto.randomUUID(),map:{},heard:[],practice:[],corrections:[],guidance:'',requests:{},episodes:{Room:[],direct:[]},initiative:false,vision:true,hearing:true,assist:true,pace:'auto',rev:0})
 export function createWorld(options={}){
   const s={version:1,time:0,serial:0,session:crypto.randomUUID(),cast:freshCast(),people:{Leo:body(-1.35,.15,1.31),Nia:body(1.35,.15,-1.31),You:body(0,5.6,0)},
     items:Object.fromEntries(Object.entries(homes).map(([id,v])=>[id,pos(...v)])),
@@ -154,11 +186,12 @@ function offset(origin,yaw,r,u,f){
   return pos(origin.x+Math.cos(yaw)*r+Math.sin(yaw)*f,origin.y+u,origin.z+Math.sin(yaw)*r-Math.cos(yaw)*f)
 }
 const ease=x=>x*x*(3-2*x)
-function arms(p){
+function arms(p,who=sides){
   const j=p.joints||{}
   const yaw=p.yaw+(j.torsoYaw||0)*rad,pitch=(j.torsoPitch||0)*rad
-  delete p.elbows
-  for(const side of sides){
+  if(who.length===sides.length)delete p.elbows
+  for(const side of who){
+    if(p.elbows)delete p.elbows[side]
     const sign=side==='left'?-1:1
     if(side==='right'&&p.offer)continue
     if(!j[side+'Shoulder']&&!j[side+'ShoulderOut']&&!j[side+'Elbow']&&!pitch&&!j.torsoYaw)continue
@@ -180,9 +213,20 @@ function rest(p){
   }
   if(!p.offer)p.hand=p.held?local(p,.31,1.05,.36):restPalm(p,1)
   p.left=p.heldLeft?local(p,-.31,1.05,.36):restPalm(p,-1)
-  arms(p)
+  wearArms(p);arms(p)
   if(!p.offer&&/^phone\d+$/.test(p.held))p.hand=local(p,.13,1.37,.36)
   if(/^phone\d+$/.test(p.heldLeft))p.left=local(p,-.13,1.37,.36)
+}
+// The last degrees of a sinking arm lead to where the hand rests: in the lap, or in front with a thing in it.
+function landArms(p,who){
+  for(const side of who){
+    const near=landing(p,side),sign=side==='left'?-1:1,point=grips[side].point
+    if(!near||side==='right'&&p.offer)continue
+    const to=p[grips[side].slot]?local(p,.31*sign,1.05,.36):restPalm(p,sign),from=p[point]
+    p[point]=mix(from,to,ease(near))
+    const elbow=p.elbows?.[side]
+    if(elbow)for(const axis of ['x','y','z'])elbow[axis]+=(p[point][axis]-from[axis])/2
+  }
 }
 // Rebase a spawn or teleport without advancing a clock or taking an action.
 export function snapPose(s,n){
@@ -453,6 +497,9 @@ function finish(s,n,ok,why){
   if(way&&way!==n&&s.minds?.[way])feelIt(s,way,n+' wanted to get past you and could not. You stand in the way')
   if(!m)return
   const row={at:round(s.time),op:a.op,target:a.target,ok,result:why,...(a.joint?{joint:a.joint}:{}),
+    ...(a.op==='eat'&&ok&&a.food?{food:a.food}:{}),
+    ...(a.op==='go'&&ok&&typeof a.to==='string'?{to:a.to,how:a.run||a.runEnded?'run':a.how||'walk'}:{}),
+    ...(a.op==='circle'&&ok&&a.orbit?{orbit:a.orbit,laps:Math.floor(a.sum/(2*Math.PI)),run:!!a.run}:{}),
     ...(a.searched?{scanned:true}:{}),...(a.release?{item:a.release.item,support:a.release.confirmed||null}:{}),
     ...(a.hand?{hand:a.hand,right:p.held,left:p.heldLeft}:{}),
     ...(a.reach?{reach:a.reach}:{}),
@@ -527,6 +574,7 @@ function blocked(s,n,x,z,y,ghost){
   if(s.items.cube&&dist(s.items.cube,{x,z})<.51&&y<.5&&!owner(s,'cube'))return 'cube'
   return ''
 }
+export {blocked as obstacleAt}
 // Two people who have been in each other's way for a while squeeze past.
 const passing=(s,me,q)=>me&&(me.pass>s.time||Math.hypot(q.x-me.x,q.z-me.z)<.5)
 function outdoors(s,n,x,z,y,ghost){
@@ -974,10 +1022,21 @@ function paintStroke(s,a,u,v){
 
 const libraryAction=a=>a.op==='move'&&['review','keep','teach','learn'].includes(a.cmd)
 const whileSeated=new Set(['sit','stand','gaze','wave','salute','raise','pose','hold','rest','tilt','look','type','point','body','fire','face','move','posture','muscle',...seatedOps])
+// Physics runs before the next life step. Consult the current orders before
+// each walking substep, including the first frame after a pause or edit.
+const walkHolds=new WeakMap(),onFoot=new Set(['station','walk','sidestep','go','approach','follow','circle'])
+export function setWalkHold(s,waiting){walkHolds.set(s,waiting)}
 function act(s,n,p,dt){
+  const step=p.action||p.queue[0]
+  if(step&&s.minds[n]?.orders?.length&&onFoot.has(step.op)&&walkHolds.get(s)?.(n)){
+    p.walk=0
+    if(step.paceNow)step.paceNow=0
+    return
+  }
   if(!p.action&&p.queue.length){
     // From the desk chair the body gets up by itself for a step that needs its legs, as it does from the floor.
     if(p.seatAnchor?.desk&&p.sitProgress&&!whileSeated.has(p.queue[0].op))p.queue.unshift({op:'stand',target:'',amount:0,points:[]})
+    if(sides.some(side=>lowering(p,side)&&['Shoulder','ShoulderOut','Elbow'].some(end=>Math.abs(p.armsHeld[side].now?.[side+end]||0)>6)))return
     if(p.offer&&p.queue[0].op!=='handover'&&!libraryAction(p.queue[0])){p.offer=null;p.touch='Offer withdrawn'}
     delete p.lower
     if(['turn','walk','sidestep','jump','approach','sit','search','look','give'].includes(p.queue[0].op)&&p.joints){
@@ -989,6 +1048,7 @@ function act(s,n,p,dt){
     if(activityOps.includes(p.queue[0].op)&&!p.sitProgress)p.joints={}
     const next=p.queue.shift(),point=grips[next.hand||'right'].point
     p.action={...next,t:0,start:coords(p),yaw:p.yaw,pitch:p.pitch,bend:p.crouch,origin:{...p[point]}}
+    beginArms(s,n,p,p.action)
   }
   const a=p.action
   if(!a||!dt)return
@@ -999,8 +1059,12 @@ function act(s,n,p,dt){
   a.t+=dt
   if(op==='muscle')return // Complete after measuring this tick's solved pose and loads.
   const f=clamp(a.t/.55,0,1)
-  if(a.t>(a.walkAllowance||0)+(a.limit||(op==='wipe'?60:op==='nap'?70:openOps.includes(op)?90:24)))
-    return fail(a.scan?'Search timed out for '+id:a.walkFailure||'Movement timed out')
+  if(a.t>(a.walkAllowance||0)+(a.limit||(op==='wipe'?60:op==='nap'?70:openOps.includes(op)?90:24))){
+    // Name whoever still occupies the destination, never a passer-by from an earlier step.
+    const destination=op==='go'&&a.legs?.at(-1)
+    const obstacle=destination&&blocked(s,n,destination.x,destination.z,p.y)
+    return fail(a.scan?'Search timed out for '+id:a.walkFailure||'Movement timed out'+(obstacle?'. Blocked by '+obstacle:''))
+  }
   if(op==='arena'){const r=arenaCommand(s,n,a.command);return end(r.ok,r.text)}
   if(a.rising){if(!p.fall)end(true,'Back on my feet');return}
   if(libraryAction(a))return moves.advanceMove(s,n,p,a,dt,kit,end)
@@ -1009,7 +1073,7 @@ function act(s,n,p,dt){
     a.rising=requestRise(p)
     return
   }
-  if(p.recline&&op!=='getup'&&!['lie','hold','gaze','look','tilt'].includes(op))
+  if(p.recline&&op!=='getup'&&!['lie','hold','gaze','look','tilt','nap'].includes(op))
     return fail('Get up before moving')
   if(op==='lean'){
     const goal=clamp(amount,-.58,.78)
@@ -2149,6 +2213,7 @@ export function tick(s,seconds,stage){
           p.crouch=bend;rest(p)
         }
       }
+      if(p.armsHeld){const changed=stepArms(s,n,p,dt);if(changed.length){arms(p,changed);landArms(p,changed)}}
       if(constrainJoints(p))arms(p)
       moves.resolveGoals(p)
       stanceInConversation(s,n,p,dt)

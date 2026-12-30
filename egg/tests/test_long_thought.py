@@ -47,7 +47,7 @@ class Local(unittest.TestCase):
         self.server = p.Borrowed(self.router, self.room, self.server.choice)
         inf._server = self.server
         self.router.detail = p.SELECTED
-        self.router.detail_name = None
+        self.router.failed = {}
         self.room.notify_model.reset_mock()
         self.router.generation += 1
         return self.server
@@ -99,7 +99,7 @@ class LongThought(Local):
             self.assertTrue(self.server.alive())
             self.room.notify_model.assert_not_called()
             self.assertIn(name, self.router.detail)
-            self.assertIn("Only this turn failed. The model stays selected.", self.router.detail)
+            self.assertRegex(self.router.detail, r"Only th(is turn|ese turns) failed\. The model stays selected\.$")
             self.assertEqual(self.exchange.call_count, i * 2 + 1)
             _, good = self.run_turn("Nia" if name == "Leo" else "Leo")
             self.assertEqual(good[2]["answer"], "A clear answer.")
@@ -166,7 +166,7 @@ class LongThought(Local):
                   "Incomplete model decision."),
                  ("empty", {"instance": asdict(self.server.choice.profile), "turnError": "empty"},
                   "Empty model decision."),
-                 ("crash", None, "The model program stopped during this turn."),
+                 ("crash", None, "Model request stopped. The model program stopped during this turn."),
                  ("timeout", None, "The model took too long.")]
         for i in range(50):
             self.router.choose_pause.clear()
@@ -178,7 +178,7 @@ class LongThought(Local):
             self.assertEqual(sent[3], reason)
             self.assertTrue(self.server.alive())
             self.room.notify_model.assert_not_called()
-            self.assertIn("Only this turn failed. The model stays selected.", self.router.detail)
+            self.assertRegex(self.router.detail, r"Only th(is turn|ese turns) failed\. The model stays selected\.$")
             self.assertIn(name + "'s answer", self.router.detail)
             self.assertEqual(self.exchange.call_count, i * 2 + 1)
             self.router.choose_pause.clear()
@@ -199,7 +199,7 @@ class LongThought(Local):
         self.assertEqual(self.router.detail, p.SELECTED)
         self.router.disconnect(self.room)
         self.assertEqual(self.router.detail, p.MANUAL)
-        self.assertIsNone(self.router.detail_name)
+        self.assertEqual(self.router.failed, {})
 
     def test_vast_free_text_limit_is_recoverable_but_exchange_failure_disconnects(self):
         profile = Bag()

@@ -18,7 +18,7 @@ function finder(s,n){
   }
 }
 const still={right_arm:'rest',left_arm:'rest',fingers:'open',head:'straight',lean:'none',legs:'stand',tenths:6}
-const poses=(...list)=>({do:'body',poses:list.map(p=>({...still,...p}))})
+const poses=(...list)=>({do:'body',relax:true,host:true,poses:list.map(p=>({...still,...p}))})
 const moves={
   wave:()=>poses({right_arm:'wave',tenths:20}),nod:()=>poses({head:'nod',tenths:12}),bow:()=>poses({lean:'forward',head:'down',tenths:9},{lean:'forward',head:'down',tenths:6}),
   'shake your head':()=>poses({head:'shake',tenths:12}),'thumbs up':()=>poses({right_arm:'forward',fingers:'thumb up',tenths:16}),
@@ -57,6 +57,15 @@ function clause(raw,find,n){
     ||is('kick '+the+'(?:foot|soccer )?ball (?:to|at|towards|into) (.+)',v=>known(v,o=>[{do:'kick',to:o,power:/goal/.test(o)?70:35}]))
     ||is('throw (?:it|'+the+'(.+?)) (?:to|at) (.+)',(a,v)=>known(v,o=>[...(a?[{do:'take',what:find(a)||a}]:[]),{do:'throw',at:o,power:50}]))
     ||is('(?:press|use|pull|flip|open|close) '+the+'(.+)',v=>known(v,o=>[{do:'use',what:o,at:'nothing'}]))
+}
+// A single, explicitly counted request. Read the same grammar as quick commands,
+// but leave every choice of body action to the resident.
+export function countedCircle(s,n,text){
+  if(!/\b(?:around|round|circle|rotate)\b/i.test(text))return null
+  const countWord=text.toLowerCase().replace(/[.!\s]+$/, '').match(new RegExp(times+'$'))?.[1]
+  if(!countWord||!Number.isSafeInteger(count(countWord))||/^0+$/.test(countWord))return null
+  const steps=quick(s,n,text)?.steps
+  return steps?.length===1&&steps[0].do==='circle'&&steps[0].times===count(countWord)?steps[0]:null
 }
 export function quick(s,n,text){
   if(text.length>160||/\?/.test(text)||/\b(?:not|don't|don’t|never|if|when|until|while|because|both)\b/i.test(text))return null

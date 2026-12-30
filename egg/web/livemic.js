@@ -105,6 +105,8 @@ export function reduceLiveMic(previous,event={}){
     const changed=nextRoute!==previous.routeKey
     return result(changed?invalidate(previous,nextRoute):previous,{invalidated:changed})
   }
+  // A spoken Stop separates the completed draft from the active recording.
+  if(event.type==='cancel-countdown')return result({...state,pending:null,lastSpeechAt:null})
   if(event.type==='explicit-send')return result(invalidate(state),{invalidated:true})
   if(event.type==='escape'||event.type==='hidden'||event.type==='disconnect'||event.type==='restart'){
     return result(invalidate(state),{cancelled:true,invalidated:true})

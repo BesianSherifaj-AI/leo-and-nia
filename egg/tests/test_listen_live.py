@@ -122,6 +122,7 @@ class LiveTests(unittest.TestCase):
         final = models.Finals.__new__(models.Finals)
         small, rapsod = Mock(), Mock()
         final.models = {"small": small, "rapsod": rapsod}
+        final.rapsod_installed = final.small_installed = True
         x = np.zeros(4096)
         with patch.object(models, "encode", return_value="features"), \
              patch.object(models, "decode", return_value="spoken") as decode, \
@@ -130,10 +131,10 @@ class LiveTests(unittest.TestCase):
                 result = final(x, lang, "sq" if lang != "sq" else "en", ())
                 self.assertEqual(result[1], lang)
                 self.assertIs(decode.call_args.args[0], rapsod if lang == "sq" else small)
-            final.models.pop("rapsod")
+            final.rapsod_installed = False
             self.assertEqual(final(x, "sq", "", ())[2], "small")
 
-    def test_each_stage_survives_failure_of_the_other(self):
+    def test_a_missing_model_is_named_and_not_replaced_by_the_other(self):
         pcm = bytes(8192)
         with patch.object(listen, "_has_speech", return_value=True), \
              patch.object(stages.preview, "installed", return_value=True), \
@@ -142,11 +143,14 @@ class LiveTests(unittest.TestCase):
             with self.assertRaises(models.MissingModel):
                 listen.live_request("partial", pcm, {}, {})
             self.assertEqual(listen.live_request("final", pcm, {}, {})["text"], "fixture")
+            # The rough early model never answers in the place of the missing one.
             ctc.side_effect = None
             ctc.return_value = {"text": "live fixture"}
+            ctc.reset_mock()
             final.side_effect = models.MissingModel("final")
-            self.assertEqual(listen.live_request("final", pcm, {}, {})["text"], "live fixture")
-            ctc.assert_called_with(pcm, "")
+            with self.assertRaises(models.MissingModel):
+                listen.live_request("final", pcm, {}, {})
+            ctc.assert_not_called()
         self.assertNotIn("fixture", json.dumps(stages.counts()))
         self.assertTrue(all(type(v) in (int, float) for row in stages.counts().values() for v in row.values()))
 
@@ -190,6 +194,67 @@ class LiveTests(unittest.TestCase):
             clear.assert_called_once()
             self.assertIsNone(listen._reaper)
             self.assertFalse(listen._vad_ready)
+
+
+class LiveListenerTest(unittest.TestCase):
+    def setUp(self):
+        self.old_id, self.old_seen = listen._listen_id, listen._listen_id_seen
+        listen._listen_id = None
+        listen._listen_id_seen = 0
+
+    def tearDown(self):
+        listen._listen_id, listen._listen_id_seen = self.old_id, self.old_seen
+
+    def test_listener_id_rejects_old_and_accepts_new_then_expires(self):
+        clock=[100]
+        with patch.object(listen, 'monotonic', side_effect=lambda:clock[0]), \
+             patch.object(listen, 'live_activity', return_value={'speech':False}):
+            listen.live_request('activity', bytes(8192), {}, {'X-Listen-Id':'1000'})
+            with self.assertRaisesRegex(ValueError, 'Another window is listening now'):
+                listen.live_request('activity', bytes(8192), {}, {'X-Listen-Id':'999'})
+            listen.live_request('activity', bytes(8192), {}, {'X-Listen-Id':'1001'})
+            clock[0]=131
+            listen.live_request('activity', bytes(8192), {}, {'X-Listen-Id':'999'})
+
+    def test_live_warm_starts_only_correction(self):
+        calls=[]
+        import types
+        vad=types.ModuleType('faster_whisper.vad')
+        vad.get_vad_model=lambda:None
+        package=types.ModuleType('faster_whisper')
+        package.__path__=[]
+        with patch.dict(sys.modules, {'faster_whisper':package,'faster_whisper.vad':vad}), \
+             patch.object(listen, '_schedule_expiry'), \
+             patch.object(listen, 'available', return_value=True), \
+             patch.object(stages.correction, 'installed', return_value=True), \
+             patch.object(stages.correction, 'start', side_effect=lambda language='':calls.append(('final',language))), \
+             patch.object(stages.preview, 'start', side_effect=lambda *args:calls.append(('partial',args))):
+            listen.warm(True, 'en')
+            listen.warm(True, 'no language')
+        self.assertEqual(calls,[('final','en'),('final','')])
+
+    def test_final_never_reads_preview_when_correction_fails(self):
+        raw=bytes(8192*2)
+        with patch.object(listen, '_has_speech', return_value=True), \
+             patch.object(stages, 'options', return_value=('en','',())), \
+             patch.object(stages.correction, 'read', side_effect=ValueError('correction failed')), \
+             patch.object(stages.preview, 'read', side_effect=AssertionError('preview called')):
+            with self.assertRaisesRegex(ValueError, 'correction failed'):
+                listen.live_request('final', raw, {}, {})
+
+    def test_sentences_say_how_sure_the_recogniser_was(self):
+        import io
+        rows = {}
+        for score in (-.3, -.8, -1.5):
+            call = type("F", (), {"score": score, "__call__": lambda self, *a: ("words", "en", "small")})
+            pcm = bytes(4096)
+            out = io.StringIO()
+            with patch.object(models, "Finals", return_value=call()), patch("sys.stdout", out), \
+                 patch("sys.stdin", SimpleNamespace(buffer=BytesIO(json.dumps([4096, "en", "", []]).encode() + b"\n" + pcm))):
+                models.serve("final")
+            rows[score] = json.loads(out.getvalue())
+        self.assertEqual([(rows[s]["unsure"], rows[s]["poor"]) for s in (-.3, -.8, -1.5)],
+                         [(False, False), (True, False), (True, True)])
 
 
 if __name__ == "__main__":

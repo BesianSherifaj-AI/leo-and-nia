@@ -115,60 +115,97 @@ function message({role, content}) {
   return {role, content: text.join('\n'), frames};
 }
 
-async function run({op, instance, payload}, {LMStudioClient, Chat}, signal) {
+async function run({op, instance, payload}, {LMStudioClient, Chat}, signal, limits = {list: 20_000, first: 75_000, gap: 30_000}) {
   signal.throwIfAborted();
   const client = new LMStudioClient({baseUrl: 'ws://127.0.0.1:1234'});
-  const rows = await loaded(client.llm);
-  signal.throwIfAborted();
-  if (op === 'list') return rows.map(row => row.handle);
+  if (op === 'list') return (await loaded(client.llm)).map(row => row.handle);
   check(op === 'generate' && payload.model === instance.ident && typeof instance.vision === 'boolean');
-  const matches = rows.filter(({handle}) => Object.keys(handle).every(k => handle[k] === instance[k]));
-  if (matches.length !== 1) return {turnError: 'changed'};
-  const {model, handle} = matches[0];
-  const opts = options(payload, signal);
-  const chat = Chat.empty();
-  check(Array.isArray(payload.messages) && payload.messages.length > 0);
-  const messages = payload.messages.map(message);
-  if (!instance.vision) check(messages.every(row => row.frames.length === 0));
-  for (const {role, content, frames} of messages) {
-    const images = [];
-    for (const raw of frames) {
-      signal.throwIfAborted();
-      images.push(await client.files.prepareImageBase64('frame.jpg', raw));
+  let timer, prediction, seen = false, done;
+  const silent = new Promise(resolve => { done = resolve; });
+  const arm = ms => {
+    clearTimeout(timer);
+    timer = setTimeout(() => done(true), ms);
+  };
+  const alive = () => { arm(seen ? limits.gap : limits.first); };
+  try {
+    arm(limits.list ?? limits.first);
+    const listing = Promise.resolve().then(() => loaded(client.llm));
+    listing.catch(() => {});
+    const listed = await Promise.race([listing.then(rows => ({rows})), silent.then(() => ({silent: true}))]);
+    if (listed.silent) return {instance, turnError: 'silent'};
+    const rows = listed.rows;
+    signal.throwIfAborted();
+    arm(limits.first);
+    const matches = rows.filter(({handle}) => Object.keys(handle).every(k => handle[k] === instance[k]));
+    if (matches.length !== 1) return {turnError: 'changed'};
+    const {model, handle} = matches[0];
+    const opts = options(payload, signal);
+    const chat = Chat.empty();
+    check(Array.isArray(payload.messages) && payload.messages.length > 0);
+    const messages = payload.messages.map(message);
+    if (!instance.vision) check(messages.every(row => row.frames.length === 0));
+    for (const {role, content, frames} of messages) {
+      const images = [];
+      for (const raw of frames) {
+        signal.throwIfAborted();
+        const preparing = Promise.resolve().then(() => client.files.prepareImageBase64('frame.jpg', raw));
+        preparing.catch(() => {});
+        const prepared = await Promise.race([preparing.then(image => ({image})), silent.then(() => ({silent: true}))]);
+        if (prepared.silent) return {instance, turnError: 'silent'};
+        images.push(prepared.image);
+      }
+      chat.append({role, content, images});
     }
-    chat.append({role, content, images});
-  }
-  signal.throwIfAborted();
-  // listLoaded returns a specific LLM. Never resolve by name after image preparation.
-  if (!(specific(model, handle.instanceReference) && model.vision === handle.vision &&
-        model.identifier === handle.ident && model.modelKey === handle.key)) return {turnError: 'changed'};
-  const result = await model.respond(chat, opts);
-  signal.throwIfAborted();
-  const {modelInfo: info, stats, nonReasoningContent: content} = result;
-  check(info);
-  if (info.instanceReference !== handle.instanceReference || info.identifier !== handle.ident ||
-      info.modelKey !== handle.key || info.vision !== handle.vision ||
-      info.contextLength !== undefined && info.contextLength !== handle.context ||
-      stats.usedDraftModelKey || stats.stopReason === 'modelUnloaded') return {turnError: 'changed'};
-  check(!result.error && !stats.error);
-  // Only a verified prediction may fail just this turn. Never return partial text.
-  if (['maxPredictedTokensReached', 'contextLengthReached'].includes(stats.stopReason)) {
-    return {instance: handle, turnError: 'limit'};
-  }
-  check(['eosFound', 'stopStringFound'].includes(stats.stopReason));
-  check(typeof content === 'string' && Buffer.byteLength(content) <= MAX_OUTPUT);
-  if (!content.trim()) return {instance: handle, turnError: 'empty'};
-  if (opts.structured) {
-    let value;
-    try { value = JSON.parse(content); }
-    catch (error) { if (!(error instanceof SyntaxError)) throw error; }
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      return {instance: handle, turnError: 'invalid'};
+    signal.throwIfAborted();
+    // listLoaded returns a specific LLM. Never resolve by name after image preparation.
+    if (!(specific(model, handle.instanceReference) && model.vision === handle.vision &&
+          model.identifier === handle.ident && model.modelKey === handle.key)) return {turnError: 'changed'};
+    arm(limits.first);
+    opts.onPromptProcessingProgress = alive;
+    opts.onFirstToken = () => { seen = true; alive(); };
+    opts.onPredictionFragment = () => { seen = true; alive(); };
+    prediction = model.respond(chat, opts);
+    const pending = Promise.resolve(prediction);
+    // Attach rejection handling before racing: a cancelled SDK prediction may reject after this helper returns.
+    pending.catch(() => {});
+    const outcome = await Promise.race([pending.then(value => ({value})), silent.then(() => ({silent: true}))]);
+    if (outcome.silent) {
+      try { prediction?.cancel?.(); } catch {}
+      let waitTimer;
+      await Promise.race([pending.catch(() => {}), new Promise(resolve => { waitTimer = setTimeout(resolve, 50); })]);
+      clearTimeout(waitTimer);
+      return {instance: handle, turnError: 'silent'};
     }
+    const result = outcome.value;
+    signal.throwIfAborted();
+    const {modelInfo: info, stats, nonReasoningContent: content} = result;
+    check(info);
+    if (info.instanceReference !== handle.instanceReference || info.identifier !== handle.ident ||
+        info.modelKey !== handle.key || info.vision !== handle.vision ||
+        info.contextLength !== undefined && info.contextLength !== handle.context ||
+        stats.usedDraftModelKey || stats.stopReason === 'modelUnloaded') return {turnError: 'changed'};
+    check(!result.error && !stats.error);
+    // Only a verified prediction may fail just this turn. Never return partial text.
+    if (['maxPredictedTokensReached', 'contextLengthReached'].includes(stats.stopReason)) {
+      return {instance: handle, turnError: 'limit'};
+    }
+    check(['eosFound', 'stopStringFound'].includes(stats.stopReason));
+    check(typeof content === 'string' && Buffer.byteLength(content) <= MAX_OUTPUT);
+    if (!content.trim()) return {instance: handle, turnError: 'empty'};
+    if (opts.structured) {
+      let value;
+      try { value = JSON.parse(content); }
+      catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return {instance: handle, turnError: 'invalid'};
+      }
+    }
+    // Keep the original string for Egg's strict duplicate-key and full schema checks.
+    return {model: handle.ident, choices: [{finish_reason: 'stop', message: {role: 'assistant', content}}],
+      usage: {completion_tokens: stats.predictedTokensCount, prompt_tokens: stats.promptTokensCount}};
+  } finally {
+    clearTimeout(timer);
   }
-  // Keep the original string for Egg's strict duplicate-key and full schema checks.
-  return {model: handle.ident, choices: [{finish_reason: 'stop', message: {role: 'assistant', content}}],
-    usage: {completion_tokens: stats.predictedTokensCount, prompt_tokens: stats.promptTokensCount}};
 }
 
 function main(loadSdk) {

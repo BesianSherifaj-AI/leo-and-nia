@@ -17,16 +17,16 @@ export function studioLive(midi,velocity,instrument='piano',options={}){
   return (studio??createSound('')).live(midi,velocity,instrument,options)
 }
 
-export function createSound(key,levels={}){
+export function createSound(key,levels={},floor){
   const beat=createBeat()
   let keySerial=0,keySession
   const level={master:.9,voice:1,piano:.75,effects:.6,music:0,...levels}
-  let ac,out,bus={},started=false,rack,schedule,backRack,effectRack,last={},seen=null,heard=null,back=null,noise,world,roomLevel,duck
+  let ac,out,ending,heardBy,low=false,bus={},started=false,rack,schedule,backRack,effectRack,last={},seen=null,heard=null,back=null,noise,world,roomLevel,duck
   function start(){
     if(started){ac.resume();return}
     started=true
     ac=new AudioContext({latencyHint:'interactive'})
-    const limit=limiter(ac)
+    const limit=ending=limiter(ac)
     out=ac.createGain();out.connect(limit)
     duck=ac.createGain();duck.connect(out)
     bus.duck=on=>duck.gain.setTargetAtTime(on?.36:1,ac.currentTime,on?.018:.28)
@@ -47,7 +47,7 @@ export function createSound(key,levels={}){
   }
   function apply(){
     if(!ac)return
-    out.gain.setTargetAtTime(level.master,ac.currentTime,.05)
+    out.gain.setTargetAtTime(level.master*(low?.1:1),ac.currentTime,low?.03:.05)
     for(const k of ['voice','piano','effects','music'])bus[k].gain.setTargetAtTime(level[k],ac.currentTime,.08)
   }
   function live(midi,velocity,instrument='piano',options={}){
@@ -78,14 +78,15 @@ export function createSound(key,levels={}){
     kick:()=>{tap(170,60,.12,.6);hush(700,1,.05,.3)},thump:()=>{tap(120,70,.11,.4,'square');hush(500,1,.06,.2)},boing:()=>tap(160,520,.24,.24)
   }
   const chime=(notes,gap=.11)=>notes.forEach((m,i)=>note(ac.currentTime+.02+i*gap,m,.3,.5,bus.effects,true))
-  const voice=createVoice(key,level,()=>ac,bus)
+  const voice=createVoice(key,level,()=>ac,bus,()=>!!floor&&!floor.mine())
   function mouth(name,camera){world?.move(camera);return voice.mouth(name,camera)}
-  const phoneNotes=createVoice(key,level,()=>ac,bus)
+  const phoneNotes=createVoice(key,level,()=>ac,bus,()=>!!floor&&!floor.mine())
   // Call once per animation frame with the current state.
   let lastTone=-1
   let madeEvent,madeLoad,madeVoice
   const horns=new Map()
   function update(s){
+    floor?.want(!!ac&&ac.state==='running'&&level.master>0&&level.voice>0)
     voice.speech(s)
     const noteClip=s.phoneClip
     if(noteClip)phoneNotes.speech({...s,caption:{...noteClip,key:noteClip.id,until:noteClip.at+60}})
@@ -158,6 +159,14 @@ export function createSound(key,levels={}){
     }
 
   }
-  return studio={start,update,mouth,live,captions:s=>[...voice.captions([s.caption,s.caption?.other]),...phoneNotes.captions([s.phoneClip])],
+  // Everything this window plays, for the open microphone that has to know its own sound. Made only when asked for.
+  function monitorOutput(){
+    if(!started)return null
+    if(!heardBy){heardBy=ac.createMediaStreamDestination();ending.connect(heardBy)}
+    return heardBy.stream
+  }
+  // While he holds the key and speaks, the loudspeakers go down so that only his voice reaches the microphone.
+  function quiet(on){if(low!==!!on){low=!!on;apply()}}
+  return studio={start,update,quiet,mouth,live,tap:monitorOutput,captions:s=>[...voice.captions([s.caption,s.caption?.other]),...phoneNotes.captions([s.phoneClip])],
     allOff(){rack?.silence()},set(k,v){level[k]=v;apply()},get running(){return ac?.state==='running'},level}
 }

@@ -26,6 +26,7 @@ import {bagText,storeAt,contents} from './store.js'
 import {chairUser,deskLabel,deskSolid,eggDesk,pcForStation,seatPC} from './deskstations.js'
 import {scheduleStep} from './together.js'
 import {animalFacts,animalNames,animalsElsewhere,animalsNear,findAnimal} from './animals.js'
+import {armsText} from './heldarms.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
@@ -40,17 +41,26 @@ const arms={rest:[5,8,10],forward:[88,0,4],side:[8,88,5],up:[168,8,4],bent:[20,1
 const fingers={open:{},fist:{Hand:90,Thumb:80,Index:90,Middle:90,Ring:90,Pinky:90},'thumb up':{Index:90,Middle:90,Ring:90,Pinky:90},peace:{Thumb:75,Ring:90,Pinky:90},point:{Thumb:62,Middle:90,Ring:90,Pinky:90}}
 const heads={straight:[0,0],down:[0,-28],up:[0,26],left:[-46,0],right:[46,0],nod:[0,-22],shake:[34,0]}
 const leans={none:[0,0],forward:[-32,0],back:[16,0],'twist left':[0,-34],'twist right':[0,34]}
+const legs=new Set(['stand','crouch','jump','lift left','lift right','step forward','step back','step left','step right'])
 export function pose(p){
-  const j={}
+  if(p.both_arms!=null)p={...p,right_arm:p.right_arm??p.both_arms,left_arm:p.left_arm??p.both_arms}
+  const j={},named={};let keep=[]
   for(const side of ['right','left']){
-    const name=arms[p[side+'_arm']]?p[side+'_arm']:'rest',[lift,out,elbow]=arms[name]
+    const field=side+'_arm',provided=p[field]!=null,name=arms[p[field]]?p[field]:'rest'
+    if(provided)named[side]=name;else keep.push(side,side+'Hand')
+    if(!provided)continue
+    const [lift,out,elbow]=arms[name]
     Object.assign(j,{[side+'Shoulder']:lift,[side+'ShoulderOut']:out,[side+'Elbow']:elbow})
     const hand=name==='point ahead'?'point':name==='wave'||name==='rest'?'open':p.fingers
+    if(hand==null){keep.push(side+'Hand');continue}
     for(const [k,v] of Object.entries(fingers[hand]||{}))j[side+k]=v
   }
-  const head=heads[p.head]||heads.straight,lean=leans[p.lean]||leans.none,time=clamp((p.tenths||6)/10,.15,3),legs=p.legs
-  Object.assign(j,{headYaw:head[0],headPitch:head[1],torsoPitch:lean[0],torsoYaw:lean[1]})
-  const body={joints:j,time,crouch:legs==='crouch'?.42:0,jump:legs==='jump'}
+  if(p.fingers!=null&&!named.right&&!named.left){for(const side of ['right','left'])for(const [k,v] of Object.entries(fingers[p.fingers]||{}))j[side+k]=v;keep=keep.filter(x=>!x.endsWith('Hand'))}
+  if(p.head==null)keep.push('head');else{const head=heads[p.head]||heads.straight;Object.assign(j,{headYaw:head[0],headPitch:head[1]})}
+  if(p.lean==null)keep.push('lean');else{const lean=leans[p.lean]||leans.none;Object.assign(j,{torsoPitch:lean[0],torsoYaw:lean[1]})}
+  const time=clamp((p.tenths||6)/10,.15,3),legs=p.legs
+  const body={joints:j,time,...(legs==null?{}:{crouch:legs==='crouch'?.42:0}),jump:legs==='jump',named,keep}
+  if(legs==null)keep.push('legs')
   if(legs==='lift left')Object.assign(j,{leftHip:68,leftKnee:76})
   if(legs==='lift right')Object.assign(j,{rightHip:68,rightKnee:76})
   const step={'step forward':['step',.45],'step back':['step',-.45],'step left':['side',-.45],'step right':['side',.45]}[legs]
@@ -157,7 +167,7 @@ export function doingText(s,n){
   if(p.asleep)return 'asleep'
   const ride=p.ride&&byId(s,p.ride);if(ride&&!a)return 'sitting on '+ride.name
   if(!a)return p.seated?'sitting':'doing nothing special'
-  const names={draw:'drawing',build:'building on the rug',site:'building outside',invent:'making a gadget',football:'playing football',task:'',music:'at the piano',computer:'at the computer',cook:'cooking',stargaze:'at the telescope',dance:'dancing',hoops:'throwing at the hoop',game:'playing tic-tac-toe',garden:'gardening',talk:'talking',rest:'doing nothing',nap:'napping',outside:'out for a walk',watch:'watching'}
+  const names={draw:'drawing',build:'building on the rug',site:'building outside',invent:'making a gadget',football:'playing football',task:'',music:'at the piano',computer:'at the computer',cook:'cooking',stargaze:'at the telescope',dance:'dancing',hoops:'throwing at the hoop',game:'playing tic-tac-toe',garden:'gardening',talk:'talking',rest:'doing nothing',nap:'sleeping',outside:'out for a walk',watch:'watching'}
   const idea=a.secret?'':a.title||a.idea||'',label=names[a.kind]??a.kind
   return a.kind==='task'?(idea?'busy: '+idea:'busy'):label+(idea?' “'+text(idea,60)+'”':'')
 }
@@ -221,7 +231,7 @@ export function whereText(s,n){
     spot+=' (home about '+metres+' m, '+seconds+' s on foot'+(s.locked?', door locked':'')+')'
   }
   return 'You are '+(ride?'sitting on '+ride.name+', ':p.seated==='computer'?'sitting at '+deskLabel(seatPC(p))+', ':p.seated?'sitting on the bench, ':p.ground?'sitting on the ground, ':'standing ')+spot+(p.y>.6?', '+p.y.toFixed(1)+' m above the ground':'')+'. It is '+dateText(s)+', '+clockStamp(s)+' o’clock, '+season(s)+'. '+skyText(s)+' Weather outside: '+s.sky.weather+'. '+
-    (hold.length?'You hold '+hold.join(' and ')+'.':'Your hands are empty.')+(away.length?' You carry '+away.join(', ')+'.':'')
+    (hold.length?'You hold '+hold.join(' and ')+'.':'Your hands are empty.')+(away.length?' You carry '+away.join(', ')+'.':'')+((t=>t?' '+t:'')(armsText(s,n)))
 }
 function helpState(s,n,id,around){
   const p=s.people[n],name=String(id).toLowerCase()
@@ -401,9 +411,18 @@ export function compile(s,n,step){
       return job('lie down on the floor',p.ground?[{op:'lie'}]:[{op:'sitdown'},{op:'lie'}])
     case 'catch':up();return job('catch '+step.what,[{op:'catch',target:ref(step.what),amount:2}])
     case 'greet':up();return job('offer '+step.who+' a '+step.how,[{op:'greet',to:named(step.who),kind:step.how,seconds:14}])
-    case 'body':return job('move the body, '+step.poses.length+' poses',[{op:'body',frames:movement(step.poses)}])
+    case 'body':{
+      const valid=p=>[
+        Object.hasOwn(arms,p.both_arms),Object.hasOwn(arms,p.right_arm),Object.hasOwn(arms,p.left_arm),
+        Object.hasOwn(heads,p.head),Object.hasOwn(leans,p.lean),legs.has(p.legs),Object.hasOwn(fingers,p.fingers)
+      ].some(Boolean)
+      if(!Array.isArray(step.poses)||!step.poses.length||step.poses.some(p=>!p||!valid(p)))
+        return {text:'move the body',ops:[],result:'That pose names no part of the body. Name both_arms, right_arm, left_arm, head, lean, legs or fingers.',bad:true}
+      return job('move the body, '+step.poses.length+' poses',[{op:'body',frames:movement(step.poses),relax:step.relax===true,hold:step.relax!==true,host:step.host===true}])
+    }
     case 'clap':return job('clap once',[{op:'emote',target:'clap',amount:1}])
-    case 'raise hand':return job('raise the '+step.hand+' hand',[{op:'raise',target:step.hand,amount:step.centimetres/100}])
+    case 'raise hand': // the old name, in plans of older saves
+    case 'hold hand at exact height':return job('raise the '+step.hand+' hand',[{op:'raise',target:step.hand,amount:step.centimetres/100}])
     case 'look':{const to=ref(step.at);return {...job('look at '+step.at,[{op:'face',to,seconds:1.2}]),look:{name:named(step.at),to}}}
     case 'point':return job('point at '+step.at,[{op:'point',to:ref(step.at),seconds:clamp(step.seconds||2,1,20)}])
     case 'take':{up();const f=find(step.what),kept=!f.id&&storeAt(s,'egg').things.find(t=>t.name.toLowerCase()===named(step.what).toLowerCase())
@@ -471,7 +490,7 @@ export function compile(s,n,step){
   }
   return {text:text(step.do,20),ops:[],result:'I do not know how to do that',bad:true}
 }
-export const begins={draw:'draw',build:'build','outside build':'site',invent:'invent',football:'football',music:'music',dance:'dance',hoops:'hoops','tic-tac-toe':'game',garden:'garden',talk:'talk',nap:'nap',snack:'snack',telescope:'stargaze',stargaze:'stargaze',computer:'computer',cook:'cook',lights:'lights',walk:'outside',gallery:'gallery',rest:'rest',watch:'watch'}
+export const begins={draw:'draw',build:'build','outside build':'site',invent:'invent',football:'football',music:'music',dance:'dance',hoops:'hoops','tic-tac-toe':'game',garden:'garden',talk:'talk',nap:'nap',sleep:'nap',snack:'snack',telescope:'stargaze',stargaze:'stargaze',computer:'computer',cook:'cook',lights:'lights',walk:'outside',gallery:'gallery',rest:'rest','rest awake':'rest',watch:'watch'}
 
 // ---------- Jobs: one step after another, each with its measured result ----------
 // Everything that happened in an activity, for its owner to read. The number only grows, the list stays short.

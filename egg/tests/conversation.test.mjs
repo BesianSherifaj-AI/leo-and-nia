@@ -262,7 +262,8 @@ console.log('20 turns plus 4 departures, 6 consenting participants, 19 clips, fa
   const problem='That answer was unclear. Nothing was done.'
   const {s,life,run,clips}=rig(()=>({mode:'pass',problem}))
   life.hear('Leo','Room','Check the board.','Leo')
-  await run(1)
+  // An order rests only after the third unclear answer.
+  await run(8)
   assert.equal(s.minds.Leo.error,problem)
   assert.ok(s.minds.Leo.tasks.some(row=>row.result?.includes(problem)))
   assert.deepEqual(clips,[])

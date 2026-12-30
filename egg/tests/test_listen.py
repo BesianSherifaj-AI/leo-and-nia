@@ -111,5 +111,44 @@ class ListenTest(unittest.TestCase):
             listen._lock.release()
 
 
+class FinalsLoadingTest(unittest.TestCase):
+    """Only the model of his language is loaded, and none ever steps in for another."""
+    def setUp(self):
+        import listen_models
+        self.models, self.loaded, self.there = listen_models, [], {"small", "rapsod-ct2"}
+        for patcher in (patch.object(Path, "is_file", lambda path: path.parent.name in self.there),
+                        patch.object(listen_models, "whisper", side_effect=lambda path: self.loaded.append(path.name) or path.name),
+                        patch.object(listen_models, "encode", return_value="encoded"),
+                        patch.object(listen_models, "decode", side_effect=lambda model, *a: model)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_chosen_language_loads_one_model(self):
+        for language, folder in (("sq", "rapsod-ct2"), ("en", "small"), ("", "small")):
+            self.loaded.clear()
+            self.models.Finals(Path("models"), language)
+            self.assertEqual(self.loaded, [folder])
+
+    def test_the_albanian_model_loads_with_the_first_albanian_sentence(self):
+        finals = self.models.Finals(Path("models"))
+        with patch.object(self.models, "detect", return_value="en"):
+            self.assertEqual(finals([], "", "", ()), ("small", "en", "small"))
+        self.assertEqual(self.loaded, ["small"])
+        with patch.object(self.models, "detect", return_value="sq"):
+            self.assertEqual(finals([], "", "", ()), ("rapsod-ct2", "sq", "rapsod"))
+        self.assertEqual(self.loaded, ["small", "rapsod-ct2"])
+
+    def test_a_broken_albanian_model_is_named(self):
+        finals = self.models.Finals(Path("models"))
+        with patch.object(self.models, "whisper", side_effect=OSError("broken")), \
+             patch.object(self.models, "detect", return_value="sq"), self.assertRaises(self.models.MissingModel):
+            finals([], "", "", ())
+
+    def test_without_the_albanian_model_small_writes_albanian_as_before(self):
+        self.there.discard("rapsod-ct2")
+        finals = self.models.Finals(Path("models"), "sq")
+        self.assertEqual(finals([], "sq", "", ()), ("small", "sq", "small"))
+
+
 if __name__ == "__main__":
     unittest.main()

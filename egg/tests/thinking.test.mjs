@@ -83,13 +83,15 @@ test('a falling object can interrupt action without forcing a response to the ne
   await r.step(2);await r.resolve(quiet);await r.step(5)
   assert.equal(r.calls.length,2);assert.deepEqual(r.clips,[])
 })
-test('a superseding host Order, cancellation and reset cannot replay an old answer or history',async()=>{
+test('a second host Order waits for the first answer, then cancellation and reset stay final',async()=>{
   const r=room({manner:'order'})
-  r.send('First');r.s.items.ball.x+=1.5;await r.step()
+  r.send('First');await r.step()
   r.send('New')
-  await r.resolve({...work,kind:'order'})
+  assert.equal(r.calls.length,1)
+  await r.resolve({kind:'cannot',reason:'Cannot carry that out.'})
   assert.equal(r.s.chat.length,0);assert.ok(!r.m.doing)
-  assert.equal(r.calls[1].c.text,'New')
+  await r.step()
+  assert.equal(r.calls[1].c.text,'New',JSON.stringify(r.calls.map(q=>[q.k,q.c.text])))
   r.life.stop('Leo');await r.resolve({kind:'talk',reply:'too late'})
   r.life.reset();await r.step()
   r.send('After reset')
@@ -114,9 +116,13 @@ test('stale work is bounded even if the scene never settles',async()=>{
     await r.resolve({kind:'order',steps:[{do:'walk',forward:1}],finished:true,reply:'Yes.'})
     await r.step()
   }
-  await r.step(90)
+  // Three looks in a row, then a pause. The order itself is not dropped: it is asked again later.
+  await r.step(1)
   assert.equal(r.calls.length,3);assert.equal(r.clips.length,0)
-  assert.ok(r.m.tasks.some(t=>t.must&&t.manual&&t.status==='paused'))
+  assert.equal(r.m.orders.length,1);assert.ok(r.m.orders[0].due>r.s.time)
+  await r.step(10)
+  assert.equal(r.calls.length,4);assert.equal(r.calls[3].k,'hear')
+  assert.ok(!r.m.tasks.some(t=>t.manual))
 })
 test('list mode avoids camera reads and disabled senses cannot reappear in memory',async()=>{
   let reads=0

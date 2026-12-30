@@ -20,8 +20,11 @@ const icons={
 }
 for(const [id,key] of Object.entries({model:'workshop',blocks:'workshop',wiki:'text',diary:'notes',database:'table',camera:'pictures',games:'slides',printer:'text',settings:'monitor',sky:'pictures'}))icons[id]=icons[key]
 const paths=new Map()
+// A newer or redacted desk may have no usable app ID. Never translate the raw value.
+export const appName=id=>typeof id==='string'&&Object.hasOwn(menu,id)?menu[id]:menu.home
+export const appLabel=id=>t(appName(id))
 export function symbol(g,id,x,y,k=1){
-  const [color,path]=icons[id]||icons.home
+  const [color,path]=typeof id==='string'&&Object.hasOwn(icons,id)?icons[id]:icons.home
   if(typeof Path2D==='undefined'){g.fillStyle=color;g.fillRect(x,y,24*k,24*k);return}
   if(id==='files'){
     g.save();g.translate(x,y);g.scale(k,k)
@@ -36,7 +39,7 @@ export function symbol(g,id,x,y,k=1){
   g.stroke(paths.get(path));g.restore()
 }
 export function windowMenu(id){
-  return 222+Math.min(202,(menu[id]||id||'').length*15)
+  return 222+Math.min(202,appName(id).length*15)
 }
 export function bounds(d){
   const full=d.app==='games'||d.app!=='home'&&(d.ui?.max??['code','music','workshop','blocks','paint','wiki','table','terminal','database','map'].includes(d.app))
@@ -85,8 +88,8 @@ export function frameKit(g,ui,invalidate){
       text('•••',right-69,y-20,26,c.ink)
       return
     }
-    text(t(menu[d.app]||d.app),x+30,y-18,30,c.ink,{weight:600})
-    text(d.title!==menu[d.app]&&d.title!==d.app?d.title:'',x+300,y-19,26,c.muted,{max:900})
+    text(appLabel(d.app),x+30,y-18,30,c.ink,{weight:600})
+    text(d.title!==appName(d.app)&&d.title!==d.app?d.title:'',x+300,y-19,26,c.muted,{max:900})
     controls(x+1920*k,y-58)
   }
   function controls(right,y){
@@ -96,7 +99,7 @@ export function frameKit(g,ui,invalidate){
     panel(0,0,1920,b.full?70:60,'#0d1c19',0)
     symbol(g,'home',34,15,.94)
     text(t('Start'),80,40,23,c.muted,{weight:400})
-    const active=t(menu[d.app]||d.app)
+    const active=appLabel(d.app)
     text(active,172,42,28,c.ink,{weight:600,max:202})
     panel(172,b.full?65:56,Math.min(202,active.length*13),4,mint,2)
     const windows=windowMenu(d.app)
@@ -138,7 +141,7 @@ export function frameKit(g,ui,invalidate){
       const a=x+i*size,on=d.app===id
       if(on&&b.full)panel(a+4,y+6,size-8,58,'#28493f',14)
       symbol(g,id,a+(b.full?16:46),y+(b.full?15:13),b.full?1.34:1.46)
-      text(t(menu[id]||id),a+(b.full?146:69),y+(b.full?47:89),b.full?33:24,on?c.accent:c.ink,{align:'center',max:b.full?158:132,weight:on?560:410})
+      text(appLabel(id),a+(b.full?146:69),y+(b.full?47:89),b.full?33:24,on?c.accent:c.ink,{align:'center',max:b.full?158:132,weight:on?560:410})
       if(on)panel(a+size/2-30,y+(b.full?65:104),60,5,mint,2)
       else if(d.windows?.includes(id))panel(a+size/2-4,y+(b.full?62:102),8,8,c.muted,4)
     })
@@ -150,7 +153,7 @@ export function frameKit(g,ui,invalidate){
     panel(846,119,754,66,'#263b36',15);text(query||t('Type to search apps and files'),874,164,29,query?c.ink:c.muted,{max:700})
     list.slice(0,30).forEach((a,i)=>{
       const x=313+i%5*261,y=224+Math.floor(i/5)*110
-      symbol(g,a.id,x+9,y+22,1.17);text(a.action?a.title:t(a.title),x+66,y+53,28,c.ink,{max:176})
+      symbol(g,a.id,x+9,y+22,1.17);text(a.action?a.title:t(a.title||appName(a.id)),x+66,y+53,28,c.ink,{max:176})
     })
     if(!list.length)text(t('Enter to find files containing “{query}”',{query}),330,292,32,mint,{max:1120})
   }

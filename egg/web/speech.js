@@ -45,8 +45,9 @@ export function createSpeech(s,api){
     if(tone?.some(t=>t?.overlap===1))row.overlap=true
     const id=s.session.slice(0,8)+'-'+row.id
     // A line of a shared game is shown at once, so it waits in the caption instead of the queue.
+    // While it waits for its turn a slow voice may still arrive. Giving up earlier leaves the line silent.
     const alive=()=>s.lines2?.includes(row)||!!row.moment&&s.time<=row.until&&!!findLive(c=>c===row)
-    return request(voiceRequest(s.cast[row.who],{id,who:row.who,text:row.text,tone}),alive,1).then(({reply:result,id})=>{
+    return request(voiceRequest(s.cast[row.who],{id,who:row.who,text:row.text,tone}),alive,8).then(({reply:result,id})=>{
       // A late or unavailable recording must not begin halfway through a silent caption.
       const timed=row.moment&&s.time<=row.until&&findLive(c=>c===row)
       if(result?.ok&&result.timeline&&alive()){
@@ -72,7 +73,8 @@ export function createSpeech(s,api){
       const previous=c.elapsed||0
       if(clip?.stream){
         const previous=c.until,remaining=clip.seconds-(c.elapsed||0)
-        const left=clip.next?Math.max(.5,remaining+.2):remaining+.2
+        // A stalled world must not end a recording that is still arriving.
+        const left=clip.next?Math.max(.5+dt-simulated,remaining+.2):remaining+.2
         c.until=s.time+(left-(dt-simulated))*speed
         if(s.people[c.who]?.quiet===previous)s.people[c.who].quiet=c.until
       }else if(pace&&speed!==pace||dt!==simulated){

@@ -1,4 +1,5 @@
 import * as T from './vendor/three.module.min.js'
+import {spotLamp} from './lamps.js'
 import {drawScreen,phoneDisplays} from './phonescreen.js'
 import {alignPhone,seatPhone} from './phonegrip.js'
 import {validPicture} from './messages.js'
@@ -118,7 +119,7 @@ function phoneModel(){
     if(age>=0&&age<.42)root.translateX(Math.sin(age*112)*.0012*(1-age/.42))
     shell.color.set(d.color);island.color.copy(shell.color).multiplyScalar(.65);refresh(d)
     if(d.torch&&!light){
-      light=new T.SpotLight(0xffefda,3,8,.52,.55)
+      light=spotLamp(0xffefda,3,8,.52,.55)
       light.position.set(.007,.048,-.01);light.target.position.set(.007,.048,-1)
       root.add(light,light.target)
     }

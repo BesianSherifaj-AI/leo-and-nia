@@ -49,9 +49,11 @@ export function lookBack(canvas,lines,side='',options={}){
   const [x,y,w,h]=zoom||[0,0,150,100]
   const paired=!!side&&!zoom
   canvas.width=1024;canvas.height=paired?332:Math.round(1024*h/w)
+  // It is read back at once, so it stays in main memory. Only the first context decides that.
+  const g=canvas.getContext('2d',{willReadFrequently:true})
   paintPage(canvas,lines,{side,zoom,paper:'#fff'})
   if(options.grid){
-    const g=canvas.getContext('2d'),f=frameFor(side)
+    const f=frameFor(side)
     const k=paired?1024*f.w/(3.76*150):1024/w
     const ox=paired?(1.88+f.x-f.w/2)*1024/3.76:-k*x,oy=paired?(332-100*k)/2:-k*y
     g.save();g.strokeStyle='#467aa55c';g.fillStyle='#41779d';g.lineWidth=.7;g.font='12px sans-serif'
@@ -99,7 +101,8 @@ export function seeDrawing(s,n,a,picture,eyes){
   const study=a.studyPage&&book?.pages.findLast(p=>p.title===a.studyPage)
   return {studio:[a.place||'board',a.paper||page.lines.find(l=>l[7])?.[7].paper||'whiteboard',a.scrap?'on scrap':book?.underScrap?'Previous sheet stored under scrap at '+book.underScrap.board:'',a.series||'',
     facts(page.lines,s.time,side),book?.notes?.slice(-3).join(' '),book?.pages?.length?'Sketchbook: '+book.pages.map(p=>p.title).slice(-5).join(', '):''].join(' '),
-    image:view?picture?.(page.lines,side,a.look):undefined,reference:view&&study?picture?.(study.lines,''):view&&a.observe?eyes?.(n):undefined,studyPage:study?.title,mate:a.mate,side}
+    image:view?picture?.(page.lines,side,a.look):undefined,studyPage:study?.title,mate:a.mate,side,
+    ...(view&&study?{reference:picture?.(study.lines,'')}:view&&a.observe?{referenceAt:Date.now(),reference:eyes?.(n,undefined,undefined,true)}:{})}
 }
 function viewOptions(r){
   if(r.zoom){

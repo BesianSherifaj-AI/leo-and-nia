@@ -2,6 +2,7 @@
 stays free for the model and the stream, and the recording never leaves this PC."""
 import importlib.util
 import io
+import string
 import threading
 from time import monotonic
 
@@ -9,12 +10,15 @@ import listen_stage as stages
 from listen_models import ROOT, MissingModel
 from listen_stage import ListenBusy
 
-SIZES = ("small", "base", "medium", "tiny")
+MODEL = "small"
 SAMPLE_RATE = 16000
 MAX_SECONDS = 60
 LIVE_TAIL_SAMPLES = 4096
 VAD_THRESHOLD = 0.65
+# Set with computer voices; set this limit again with real speech.
+UNSURE_BELOW = -0.45
 VAD_LOCK_TIMEOUT = 0.25
+HEAR_WAIT = 30.0
 ASR_LOCK_TIMEOUT = 1.0
 _lock = threading.Lock()
 _vad_lock = threading.Lock()
@@ -26,6 +30,9 @@ _warming = False
 _expiry_lock = threading.Lock()
 _expiry = {}
 _reaper = None
+_listen_id_lock = threading.Lock()
+_listen_id = None
+_listen_id_seen = 0.0
 
 
 def _schedule_expiry():
@@ -77,16 +84,14 @@ def _load():
         raise ValueError("Speech needs faster-whisper and CPU ONNX Runtime. Follow the optional microphone setup in README.md.")
     from faster_whisper import WhisperModel
     # Only what is on this PC already. Nothing is downloaded behind the host's back.
-    for size in SIZES:
-        try:
-            local = ROOT / size
-            _model = WhisperModel(str(local) if (local / "model.bin").is_file() else size,
-                                  device="cpu", compute_type="int8", cpu_threads=4, local_files_only=True)
-            _state = size
-            return _model
-        except Exception:  # noqa: BLE001 - any missing or broken copy means: try the next size
-            continue
-    raise MissingModel("speech")
+    try:
+        local = ROOT / MODEL
+        _model = WhisperModel(str(local) if (local / "model.bin").is_file() else MODEL,
+                              device="cpu", compute_type="int8", cpu_threads=4, local_files_only=True)
+        _state = MODEL
+        return _model
+    except Exception as exc:  # noqa: BLE001 - never switch to a different recognizer silently
+        raise MissingModel("Whisper Small") from exc
 
 
 def _pcm(raw):
@@ -100,12 +105,12 @@ def _pcm(raw):
     return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
 
 
-def _vad_spans(audio):
+def _vad_spans(audio, wait=VAD_LOCK_TIMEOUT):
     global _vad_ready
     from faster_whisper.vad import VadOptions, get_speech_timestamps
     options = VadOptions(threshold=VAD_THRESHOLD, min_speech_duration_ms=64,
                          min_silence_duration_ms=100, speech_pad_ms=0)
-    if not _vad_lock.acquire(timeout=VAD_LOCK_TIMEOUT):
+    if not _vad_lock.acquire(timeout=wait):
         raise ListenBusy("Voice activity detection is busy. Try again.")
     try:
         spans = get_speech_timestamps(audio, vad_options=options, sampling_rate=SAMPLE_RATE)
@@ -118,11 +123,11 @@ def _vad_spans(audio):
         _vad_lock.release()
 
 
-def _has_speech(audio, tail=0):
+def _has_speech(audio, tail=0, wait=VAD_LOCK_TIMEOUT):
     if len(audio) < 512:
         return False
     start = max(0, len(audio) - tail) if tail else 0
-    return any(span["end"] > start and span["start"] < len(audio) for span in _vad_spans(audio))
+    return any(span["end"] > start and span["start"] < len(audio) for span in _vad_spans(audio, wait=wait))
 
 
 def live_activity(raw, timing=False, echo="", tail=LIVE_TAIL_SAMPLES):
@@ -152,7 +157,26 @@ def live_activity(raw, timing=False, echo="", tail=LIVE_TAIL_SAMPLES):
 
 
 def live_request(phase, raw, query, headers):
+    global _listen_id, _listen_id_seen
     started = monotonic()
+    raw_id = headers.get("X-Listen-Id", "")
+    if raw_id:
+        try:
+            clean_id = raw_id.strip()
+            if not clean_id.isascii() or not clean_id.isdigit():
+                raise ValueError
+            listen_id = int(clean_id)
+        except (TypeError, ValueError):
+            listen_id = None
+        if listen_id is not None:
+            with _listen_id_lock:
+                now = monotonic()
+                if now - _listen_id_seen >= 30:
+                    _listen_id = None
+                if _listen_id is not None and listen_id < _listen_id:
+                    raise ValueError("Another window is listening now.")
+                _listen_id = listen_id
+                _listen_id_seen = now
     result = None
     try:
         if phase == "activity":
@@ -171,13 +195,7 @@ def live_request(phase, raw, query, headers):
                 if phase == "partial":
                     result = stages.preview.read(raw, lang)
                 else:
-                    try:
-                        result = stages.correction.read(raw, lang, hint, words)
-                    except (MissingModel, ListenBusy, ValueError):
-                        # Recover the entire clause, including any words after the last preview.
-                        if not stages.preview.installed():
-                            raise
-                        result = stages.preview.read(raw, lang)
+                    result = stages.correction.read(raw, lang, hint, words)
                 result.update(seconds=round(len(audio) / SAMPLE_RATE, 3), speech=True)
         return result
     finally:
@@ -222,7 +240,7 @@ def hear_live(raw, language="", partial=False):
     return _result(text, info.language, seconds, speech)
 
 
-def warm(live=False):
+def warm(live=False, language=""):
     """Called when the recording starts, so that the model is ready when it ends."""
     def prepare_vad():
         global _vad_ready
@@ -251,11 +269,9 @@ def warm(live=False):
     if live:
         if not available():
             raise ValueError("Live speech needs faster-whisper and ONNX Runtime. See README.md.")
-        if not any(stage.installed() for stage in (stages.preview, stages.correction)):
+        if not stages.correction.installed():
             raise MissingModel("speech")
-        for stage in (stages.preview, stages.correction):
-            if stage.installed():
-                stage.start()
+        stages.correction.start(language if language in stages.LANGUAGES else "")
         prepare_vad()
         return {"available": True, "vad": True, "counts": stages.counts()}
     with _warm_lock:
@@ -266,6 +282,19 @@ def warm(live=False):
             "vad": _vad_ready, "counts": stages.counts()}
 
 
+def _score(rows):
+    duration = sum(max(0, getattr(row, "end", 0) - getattr(row, "start", 0)) for row in rows)
+    if not duration:
+        return 0
+    weighted = sum(getattr(row, "avg_logprob", 0) * max(0, getattr(row, "end", 0) - getattr(row, "start", 0)) for row in rows)
+    return weighted / duration
+
+
+def _same_words(a, b):
+    normalize = lambda value: "".join(c for c in value.casefold() if c not in string.punctuation).split()
+    return normalize(a) == normalize(b)
+
+
 def hear(raw, language="", names=()):
     if len(raw) < 400:
         raise ValueError("The recording is empty.")
@@ -274,20 +303,29 @@ def hear(raw, language="", names=()):
         audio = decode_audio(io.BytesIO(raw), sampling_rate=SAMPLE_RATE)
     except Exception as exc:  # noqa: BLE001 - invalid containers never reach the model
         raise ValueError(f"The recording could not be read ({type(exc).__name__}).") from exc
-    if not _has_speech(audio):
-        return _result(seconds=len(audio) / SAMPLE_RATE)
-    if not _lock.acquire(timeout=ASR_LOCK_TIMEOUT):
+    if not _has_speech(audio, wait=HEAR_WAIT):
+        result = _result(seconds=len(audio) / SAMPLE_RATE)
+        result["unsure"] = False
+        return result
+    if not _lock.acquire(timeout=HEAR_WAIT):
         raise ListenBusy("Speech recognition is busy. Try again.")
     try:
         model = _load()
         try:
+            hint = ("A message to " + ", ".join(names) + " in the Egg.") if names else None
             rows, info = model.transcribe(audio, language=language or None, beam_size=4, vad_filter=False, condition_on_previous_text=False,
-                                          initial_prompt=("A message to " + ", ".join(names) + " in the Egg.") if names else None)
+                                          initial_prompt=hint)
+            rows = list(rows)
             text = " ".join(row.text.strip() for row in rows).strip()
+            score = _score(rows)
+            if hint and _same_words(text, hint):
+                text = ""
         except ValueError:
             raise
         except Exception as exc:  # noqa: BLE001 - a broken recording must not stop the server
             raise ValueError(f"The recording could not be read ({type(exc).__name__}).") from exc
     finally:
         _lock.release()
-    return _result(text, info.language, info.duration, True)
+    result = _result(text, info.language, info.duration, True)
+    result["unsure"] = bool(text and score < UNSURE_BELOW)
+    return result

@@ -483,7 +483,7 @@ class ResidentTest(unittest.TestCase):
 
     def test_a_whole_answer_to_the_host_speaks_each_sentence_once(self):
         c = {**BASE, "source": "host", "must": True, "text": "go draw"}
-        steps = [dict(do="say", text="Piano. E mirë."), dict(do="start", activity="draw", idea="calm")]
+        steps = [dict(do="say", text="Piano. E mirë."), dict(do="start", activity="draw", idea="calm", target="board:a")]
         for reply, spoken in (("[smile] Piano, e mirë!", ""), ("Coming.", "Coming.")):
             raw = dict(kind="order", reply=reply, steps=steps, finished=True)
             out = resident.turn("hear", dict(c), "", lambda *a, **o: raw, lambda t: life._said(c, t))

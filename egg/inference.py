@@ -7,6 +7,7 @@ import atexit
 import base64
 import ctypes
 from ctypes import wintypes
+from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 import heapq
@@ -282,6 +283,7 @@ class _Gate:
     def __init__(self):
         self.ready = threading.Condition()
         self.line, self.count, self.busy, self.urgent = [], 0, 0, 0
+        self.head_start_until = 0.0
 
     def enter(self, rank, slots, timeout):
         with self.ready:
@@ -295,28 +297,43 @@ class _Gate:
             # Reserve capacity for Orders. A running Order already occupies its
             # reservation, so a four-slot model can still serve three residents.
             ordinary = slots - (max(1, slots // 5) if slots >= 3 else 0)
-            def ready():
+            urgent_limit = max(2, slots // 2)
+            def ready(now):
                 _require_current()
-                # All slots share one reading speed. While the host is being heard, nobody starts a daydream,
-                # and a crowd answers two by two, so the first answers come early.
+                # Share reading speed with a new batch of orders for one second.
+                # A stalled answer must not silence every other mind after that.
                 def eligible(row):
                     if row[2] < 1:
-                        return self.urgent < max(2, slots // 2)
-                    return self.busy - self.urgent < ordinary and not (row[2] >= 5 and self.urgent)
+                        return self.urgent < urgent_limit
+                    if row[2] >= 5 and self.urgent:
+                        # Keep space for the next order where the model allows it.
+                        reserve = slots >= 3 and self.urgent < urgent_limit
+                        if now < self.head_start_until or (reserve and self.busy >= slots - 1):
+                            return False
+                    return self.busy - self.urgent < ordinary
                 return self.busy < slots and min((r for r in self.line if eligible(r)), default=None) == me
             try:
                 turn = _turn.get()
                 if hasattr(turn, "queue_timeout"):
                     timeout = turn.queue_timeout(timeout)
-                if not self.ready.wait_for(ready, timeout):
-                    if hasattr(turn, "check_eye"):
-                        turn.check_eye()
-                    raise RuntimeError("Too many minds are waiting for this model.")
+                deadline = time.monotonic() + timeout
+                while not ready(now := time.monotonic()):
+                    if now >= deadline:
+                        if hasattr(turn, "check_eye"):
+                            turn.check_eye()
+                        raise RuntimeError("Too many minds are waiting for this model.")
+                    # Recheck at the end of the head start even if nobody leaves.
+                    wake = deadline
+                    if rank >= 5 and self.urgent and now < self.head_start_until:
+                        wake = min(wake, self.head_start_until)
+                    self.ready.wait(wake - now)
             finally:
                 self.line.remove(me)
                 heapq.heapify(self.line)
                 self.ready.notify_all()
             self.busy += 1
+            if rank < 1 and not self.urgent:
+                self.head_start_until = time.monotonic() + 1.0
             self.urgent += int(rank < 1)
 
     def leave(self, rank=5):
@@ -796,7 +813,7 @@ def _warm_idle():
             _gate.leave(10)
 
 
-def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5, draft=None):
+def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5, draft=None, text_correction=False):
     """Return one JSON object that follows `schema`. The caller validates its meaning."""
     _require_current()
     server = _server
@@ -809,6 +826,14 @@ def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5,
     if turn is not None:
         messages, schema, tokens = server.router.prepare(messages, schema, tokens)
         draft = None
+    local_turn = turn is not None and server.choice.provider == "local"
+    request_timeout = timeout
+    wait_timeout = timeout
+    if local_turn:
+        import providers
+        request_timeout = max(timeout, providers.answer_time(tokens))
+        if rank < 1:
+            wait_timeout = max(timeout, min(300, 465 - request_timeout))
     # Validate pictures and construct the grammar before occupying a prediction slot.
     payload = {
         "model": "EGG", "messages": _messages(messages), "max_tokens": tokens, "temperature": temperature,
@@ -818,20 +843,23 @@ def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5,
     queued = time.monotonic()
     if draft:
         payload.update(stream=True, stream_options={"include_usage": True})
-    _gate.enter(rank, server.slots, timeout)
-    try:
-        began = time.monotonic()
-        if server is not _server:
-            raise RuntimeError("The local model changed while this turn was waiting.")
-        _require_current()
-        if turn is not None:
-            timeout -= began - queued
-            if timeout <= 0:
-                raise TimeoutError("Decision expired in queue.")
-        response = server.request("/v1/chat/completions", payload, timeout=timeout, **({"draft": draft} if draft else {}))
-        now = time.monotonic()
-    finally:
-        _gate.leave(rank)
+    with turn.text_correction(payload["messages"]) if text_correction and turn is not None else nullcontext():
+        _gate.enter(rank, server.slots, wait_timeout)
+        try:
+            began = time.monotonic()
+            if server is not _server:
+                raise RuntimeError("The local model changed while this turn was waiting.")
+            _require_current()
+            if turn is not None and not local_turn:
+                timeout -= began - queued
+                if timeout <= 0:
+                    raise TimeoutError("Decision expired in queue.")
+            if not local_turn:
+                request_timeout = timeout
+            response = server.request("/v1/chat/completions", payload, timeout=request_timeout, **({"draft": draft} if draft else {}))
+            now = time.monotonic()
+        finally:
+            _gate.leave(rank)
     if server is not _server:
         raise RuntimeError("The local model changed during this turn.")
     _require_current()

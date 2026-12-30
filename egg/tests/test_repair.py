@@ -12,6 +12,53 @@ import repair
 import resident
 
 
+class StalledOrderTest(unittest.TestCase):
+    def test_other_mind_wakes_without_the_order_finishing(self):
+        gate = inference._Gate()
+        gate.enter(-3, 2, 0)
+        with self.assertRaises(RuntimeError):
+            gate.enter(6, 2, 0)  # Give a new order the first reading time.
+        gate.enter(6, 2, 1.9)  # No leave or notification from the stalled order.
+        self.assertEqual((gate.busy, gate.urgent), (2, 1))
+        with self.assertRaises(RuntimeError):
+            gate.enter(6, 2, 0)
+        gate.leave(6)
+        gate.leave(-3)
+        self.assertEqual((gate.busy, gate.urgent, gate.line), (0, 0, []))
+
+    def test_capped_orders_do_not_reserve_the_only_remaining_slot(self):
+        gate = inference._Gate()
+        with patch.object(inference, "time") as clock:
+            clock.monotonic.return_value = 70.
+            gate.enter(-3, 3, 0)
+            gate.enter(0, 3, 0)
+            clock.monotonic.return_value += 10.
+            with self.assertRaises(RuntimeError):
+                gate.enter(-3, 3, 0)
+            gate.enter(6, 3, 0)
+            for rank in (6, 0, -3):
+                gate.leave(rank)
+
+    def test_stall_preserves_the_next_order_slot_and_new_batch_gets_priority(self):
+        gate = inference._Gate()
+        with patch.object(inference, "time") as clock:
+            clock.monotonic.return_value = 40.
+            gate.enter(-3, 4, 0)
+            clock.monotonic.return_value += 10.
+            gate.enter(6, 4, 0)
+            gate.enter(5, 4, 0)
+            with self.assertRaises(RuntimeError):
+                gate.enter(6, 4, 0)
+            gate.enter(-3, 4, 0)
+            self.assertEqual((gate.busy, gate.urgent), (4, 2))
+            for rank in (-3, -3, 6, 5):
+                gate.leave(rank)
+            gate.enter(-3, 4, 0)
+            with self.assertRaises(RuntimeError):
+                gate.enter(6, 4, 0)
+            gate.leave(-3)
+
+
 class RepairTest(unittest.TestCase):
     def setUp(self):
         self.context = {

@@ -25,15 +25,41 @@ class ManualModel(unittest.TestCase):
 
     def test_startup_does_not_schedule_loading(self):
         room = Mock(studio_url="mock", live_url="mock")
-        with patch.object(server, "Room", return_value=room), patch.object(server, "Path"), \
+        data = Path(__file__).resolve().parent / "empty-model-world"
+        with patch.object(server, "Room", return_value=room), patch.object(server, "running", return_value=None) as running, \
+                patch.object(server, "hold") as hold, patch.object(Path, "write_text") as write, \
+                patch.object(Path, "unlink") as unlink, patch.object(Path, "exists", return_value=False), \
                 patch.object(server.threading, "Thread") as thread, patch("builtins.print"):
+            # Keep concrete paths so the reservation is checked on the same
+            # world as the startup probe. No real world, lock or window is used.
+            room.save_file.is_file.return_value = False
             for args in ([], ["--model", "auto"], ["--model", "9B:GPU"]):
                 thread.reset_mock()
-                with patch.object(sys, "argv", ["server", "--no-window", *args]):
+                hold.reset_mock()
+                running.reset_mock()
+                with patch.object(sys, "argv", ["server", "--no-window", "--data", str(data), *args]):
                     self.assertEqual(server.main(), 0)
+                running.assert_called_once_with(data)
+                hold.assert_called_once_with(data / ".writer.lock")
+                hold.return_value.close.assert_called_once_with()
                 thread.assert_called_once_with(target=room.serve_forever, daemon=True)
                 self.assertFalse(room.demo)
                 room.start_model.assert_not_called()
+
+            # A server can own the lock before it publishes its session.
+            hold.return_value = None
+            hold.reset_mock()
+            thread.reset_mock()
+            server.Room.reset_mock()
+            write.reset_mock()
+            unlink.reset_mock()
+            with patch.object(sys, "argv", ["server", "--no-window", "--data", str(data)]):
+                self.assertEqual(server.main(), 1)
+            hold.assert_called_once_with(data / ".writer.lock")
+            server.Room.assert_not_called()
+            thread.assert_not_called()
+            write.assert_not_called()
+            unlink.assert_not_called()
 
     def test_poll_pin_and_auto_never_load(self):
         room = object.__new__(server.Room)

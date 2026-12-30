@@ -1,3 +1,4 @@
+import {publicView} from './public-view.js'
 // A window onto the Egg. It sends input, receives snapshots and draws between them,
 // so motion stays smooth at any frame rate. It never runs the simulation.
 const angle=(a,b,t)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t
@@ -9,6 +10,7 @@ function blend(a,b,t,key){
   return out
 }
 const jumped=(a,b)=>!a||!b||Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)>.9
+const QUIET=45000,HINT=12000
 export function between(a,b,t){
   const mix=(from,to)=>Object.fromEntries(Object.entries(to||{}).map(([k,v])=>[k,jumped(from?.[k],v)&&v.x!==undefined?v:blend(from?.[k],v,t)]))
   const caption=a.caption?.id===b.caption?.id&&a.caption?.key===b.caption?.key?blend(a.caption,b.caption,t):b.caption
@@ -18,7 +20,7 @@ const moving=snap=>({time:snap.time,caption:snap.caption,people:snap.people,item
 
 export function appendFrame(frames,snap,base){
   frames.push(moving(snap))
-  if(frames.length>14)frames.shift()
+  if(frames.length>14){frames.shift();delete frames.bridgeUntil}
   if(base&&frames.length&&frames[0].time>base.time){
     // Keep one displayed pose when the bounded ring drops its interpolation bridge.
     frames[0]=moving(base)
@@ -37,7 +39,6 @@ function bridgeBetween(a,b,t){
 
 export function selectFrame(frames,time,current,previous){
   if(!frames.length)return current
-  if(frames.bridgeUntil!=null&&time>=frames.bridgeUntil)delete frames.bridgeUntil
   const first=frames[0]
   if(previous&&previous.time<first.time){
     if(time<=previous.time)return {...current,...moving(previous)}
@@ -59,13 +60,15 @@ export function selectFrame(frames,time,current,previous){
   return {...current,...between(a,b,Math.max(0,Math.min(1,(time-a.time)/(b.time-a.time))))}
 }
 
+const RATE_GAP=.2,MIN_PACKET=.030
 export function createPresentationClock(delay=.085){
   let lastPacket=-Infinity,lastReceive=0,presented=null,lastRead=0,rate=1,samples=[]
   const reset=()=>{lastPacket=-Infinity;lastReceive=0;presented=null;lastRead=0;rate=1;samples=[]}
   return {
     reset,
     rebase(world,wall){
-      const kept=presented===null||world>=presented-.5
+      // A distant full snapshot starts a fresh buffer, even on the same engine.
+      const kept=presented===null||(world>=presented-.5&&world-presented<=2*Math.max(1,rate))
       if(!kept)reset()
       if(Number.isFinite(world)&&Number.isFinite(wall)){lastPacket=world;lastReceive=wall;samples=[]}
       return kept
@@ -74,22 +77,41 @@ export function createPresentationClock(delay=.085){
       if(!Number.isFinite(world)||!Number.isFinite(wall)||world<lastPacket)return
       const elapsed=Math.max(0,wall-lastReceive),delta=world-lastPacket
       if(paused)samples=[]
-      else if(elapsed>.2)samples=[]
-      else if(lastPacket>-Infinity&&elapsed>=.008&&delta>0){
-        samples.push([delta,elapsed]);if(samples.length>4)samples.shift()
+      else if(elapsed>RATE_GAP)samples=[]
+      else if(lastPacket>-Infinity&&delta>0&&(elapsed>=.008||samples.length)){
+        // A burst may deliver multiple snapshots in the same browser turn.
+        // Keep their world time in the preceding interval. Dropping it makes
+        // paired packets look like a world running at half speed.
+        if(elapsed<.008){
+          const tail=samples.at(-1)
+          tail[0]+=delta;tail[1]+=elapsed;tail[2]=Math.max(tail[2],delta)
+        }else{
+          samples.push([delta,elapsed,delta]);if(samples.length>4)samples.shift()
+        }
         const total=samples.reduce((a,b)=>[a[0]+b[0],a[1]+b[1]],[0,0])
-        rate=Math.max(.1,Math.min(20,total[0]/total[1]))
+        // Even several queued batches can drain faster than the worker.
+        // worker.js publishes unpaused snapshots at least 30 ms apart.
+        // Bound only a merged window by the largest individual world step.
+        const batched=samples.some(([world,,step])=>world>step)
+        const ceiling=batched?Math.max(...samples.map(s=>s[2]))/MIN_PACKET:20
+        rate=Math.max(.1,Math.min(20,ceiling,total[0]/total[1]))
       }
       lastPacket=world;lastReceive=wall
     },
-    at(wall,wait=delay,latest=lastPacket){
+    at(wall,wait=delay,latest=lastPacket,step=0){
       if(lastPacket===-Infinity||!Number.isFinite(wall))return null
       const ceiling=Number.isFinite(latest)?latest:lastPacket
       const target=Math.min(lastPacket+Math.max(0,wall-lastReceive)*rate-wait,ceiling)
       if(presented===null)presented=target
       else if(target>presented){
         const elapsed=Math.max(0,wall-lastRead),ahead=target-presented
-        presented+=Math.min(ahead,elapsed*rate*(1+Math.min(.14,ahead*.18)))
+        // Repeated render stalls can empty every rate window. Use retained
+        // packet spacing at the worker's fastest publish cadence in that case.
+        const pace=elapsed>RATE_GAP&&!samples.length?Math.max(rate,Math.min(20,step/MIN_PACKET)):rate
+        // After several lost buffers there is no real motion left to replay.
+        // Resume at the buffered target, scaling the cutoff for fast worlds.
+        if(ahead>Math.max(2,20*wait))presented=target
+        else presented+=Math.min(ahead,elapsed*pace*(1+Math.min(.14,ahead*.18)))
         presented=Math.min(presented,ceiling)
       }
       lastRead=wall
@@ -98,18 +120,54 @@ export function createPresentationClock(delay=.085){
   }
 }
 
-export function connect(key,{ready,change,error,note,closed,state,studio,redraw}){
+export function connect(key,{ready,change,error,note,closed,state,studio,redraw,feed}){
+  // The original single-window studio still includes the owner's private controls.
+  // An unspecified connection anywhere else gets only the Stage controls.
+  feed??=studio&&['/','/index.html'].includes(globalThis.location?.pathname)?'D':'S'
   const c={s:{},h:{},connection:0,live:false,role:'',send,dispose}
-  let socket,engineId,seen=false,stop=false,shown=false,frames=[],lastView=null,wait=700,until=0,retryTimer
+  let playbackSession=0
+  let socket,engineId,seen=false,stop=false,shown=false,frames=[],lastView=null,wait=700,until=0,retryTimer,lastPicture=0,hinted=false,lastWatch=performance.now()
   const opening=new AbortController()
   const clock=createPresentationClock()
   studio?.then(()=>{shown=true;if(c.live)send('studio',true)})
   let saveId
-  function send(...args){
-    if(args[0]==='save')args.push(saveId=crypto.randomUUID())
-    if(socket?.readyState===1&&c.live){socket.send(JSON.stringify(args));return true}
+  const pending=new Map()
+  const director=()=>c.role==='host'&&feed==='D'
+  function failPending(){
+    for(const finish of pending.values())finish(false)
+    pending.clear()
+  }
+  function transmit(args){
+    if(socket?.readyState===1&&c.live&&c.role==='host'){
+      try{socket.send(JSON.stringify(args));return true}catch{}
+    }
     error?.('Not connected right now.')
     return false
+  }
+  // A socket write is not a delivery. Only the executing worker can confirm it.
+  function deliverWithId(id,...args){
+    const [kind,target,,to]=args
+    const names=kind==='phone'?target.to||target.live?.filter(n=>n!=='You')||[]:
+      kind==='chat'&&target==='Room'?[to]:[target]
+    const owners=Object.fromEntries(names.filter(n=>n&&!['everyone','anyone'].includes(n)).map(n=>[n,c.s.minds?.[n]?.residentId||null]))
+    return new Promise(resolve=>{
+      const timeout=setTimeout(()=>finish(false),15000)
+      function finish(ok){clearTimeout(timeout);pending.delete(id);resolve(ok)}
+      pending.set(id,finish)
+      if(!transmit(['deliver',id,owners,args]))finish(false)
+    })
+  }
+  const deliver=(...args)=>deliverWithId(crypto.randomUUID(),...args)
+  c.deliver=deliver
+  c.deliverWithId=deliverWithId
+  function send(...args){
+    if(args[0]==='save')args.push(saveId=crypto.randomUUID())
+    if(['stop','chat','direct','task'].includes(args[0])){
+      if(!c.live||c.role!=='host')return transmit(args)
+      deliver(...args).then(ok=>{if(!ok)error?.('Message not sent. Check the text and recipient.')})
+      return true
+    }
+    return transmit(args)
   }
   // Blocks arrive once as a whole and then cell by cell. `news` tells the renderer what to redraw.
   function blocks(packet){
@@ -123,24 +181,37 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw}
     }
   }
   function receive(packet){
+    if(!director()){
+      const kind=packet.snap||packet.closed?'A':packet.host?(c.role==='host'?feed:''):'H'
+      packet=publicView(kind,packet)
+      if(!packet)return
+    }
+    if(packet.receipt){pending.get(packet.receipt)?.(packet.ok===true);return}
+    if(packet.privateScene)Object.assign(c.s,packet.privateScene)
     if(packet.closed){dispose();closed?.();return}
     if(packet.error){error?.(packet.error);return}
     if(packet.ran){change?.('ran',packet.ran);return}
     if(packet.note){if(!packet.saveId||packet.saveId===saveId)(note||error)?.(packet.note);return}
+    if(packet.conversations){
+      if(feed==='D'&&c.s.phoneDisplays)Object.assign(c.s.phoneDisplays,packet.conversations)
+      return
+    }
     if(packet.host){Object.assign(c.h,packet.host);if(seen)change?.('host',packet.host);return}
     const {snap}=packet
     if(!snap||!c.live&&!packet.full)return
-    until=performance.now()+12000
+    lastPicture=performance.now();hinted=false;until=lastPicture+QUIET
     // Never bridge a frozen edit or a replacement engine to an old pose.
     const replaced=packet.full&&seen&&engineId!==packet.engineId
     if(replaced||('paused' in snap&&!!snap.paused!==!!c.s.paused)){
       frames=[];lastView=null;clock.reset()
     }
-    if(replaced)c.h={}
+    if(replaced){failPending();c.h={}}
     if(packet.full){
+      // Keep repeated frames in the same audio session. A replacement engine or a reset can reuse caption ids.
+      if(!seen||replaced||snap.time<c.s.time)playbackSession++
       c.s={news:c.s.news}
       if(seen&&lastView&&snap.time>=lastView.time&&clock.rebase(snap.time,performance.now()/1000))frames=[moving(lastView)]
-      else{frames=[];clock.reset()}
+      else{frames=[];lastView=null;clock.reset()}
     }
     // Progress updates leave the cells of a running build out.
     if(snap.plot&&!snap.plot.cells)snap.plot.cells=c.s.plot?.cells||[]
@@ -148,6 +219,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw}
     if(packet.forms){const [add,drop]=packet.forms,gone=new Set([...drop,...add.map(f=>f.id)]);c.s.forms=(c.s.forms||[]).filter(f=>!gone.has(f.id)).concat(add);c.s.formRev=(c.s.formRev||0)+1}
     if(snap.shots){c.s.shots=[...(c.s.shots||[]),...snap.shots].slice(-60);delete snap.shots}
     Object.assign(c.s,snap)
+    c.s.session=playbackSession
     const sheets=c.s.sheets??={wall:[],garden:[]}
     for(const [id,lines] of Object.entries(packet.sheets||{}))sheets[id]=lines
     for(const [id,lines] of Object.entries(packet.inks||{}))sheets[id]=sheets[id].concat(lines)
@@ -176,26 +248,37 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw}
       if(response.status===403){wait=6000;return retry('denied')}
       const {url,role,trouble}=await response.json()
       if(stop)return
+      if(c.role!==role){
+        failPending()
+        c.h={};c.s={};frames=[];lastView=null;engineId=null;clock.reset()
+      }
       c.role=role
       // The line is fine, but the world itself is starting again. The host may know why.
       if(trouble)state?.('waiting',trouble)
       socket=new WebSocket(url)
-      socket.onopen=()=>{c.connection++;socket.send(key);until=performance.now()+25000;wait=700}
+      socket.onopen=()=>{c.connection++;socket.send(role==='host'&&feed!=='S'?feed+':'+key:key);lastPicture=performance.now();hinted=false;until=lastPicture+QUIET;wait=700}
       socket.onmessage=e=>receive(JSON.parse(e.data))
       socket.onclose=()=>retry()
     }catch{retry()}
   }
   function retry(reason='waiting'){
     if(stop)return
-    c.live=false;state?.(reason)
+    c.live=false;failPending();state?.(reason)
     retryTimer=setTimeout(open,wait);wait=Math.min(8000,wait*1.6)
   }
-  const watch=setInterval(()=>{if(socket?.readyState===1&&performance.now()>until){until=performance.now()+20000;socket.close()}},2000)
+  const watch=setInterval(()=>{
+    const now=performance.now()
+    if(now-lastWatch>6000){lastWatch=now;until=Math.max(until,now+5000);return}
+    lastWatch=now
+    if(socket?.readyState===1&&c.live&&studio&&now-lastPicture>=HINT&&!hinted){hinted=true;note?.('The world is busy for a moment. The line and the minds are kept.')}
+    if(socket?.readyState===1&&now>until)socket.close(4000,'No picture of the world')
+  },2000)
+  watch.unref?.()
   function pageHide(e){if(!e.persisted)dispose()}
   globalThis.addEventListener?.('pagehide',pageHide)
   function dispose(){
     if(stop)return
-    stop=true;c.live=false
+    stop=true;c.live=false;failPending()
     opening.abort()
     clearInterval(watch);clearTimeout(retryTimer)
     globalThis.removeEventListener?.('pagehide',pageHide)
@@ -208,8 +291,10 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw}
   c.view=()=>{
     if(frames.length<2||c.s.paused){lastView=c.s;return c.s}
     // Keep the buffer delay proportional to measured simulation time between packets.
-    const speed=(frames.at(-1).time-frames[0].time)/Math.max(1,frames.length-1)
-    const t=clock.at(performance.now()/1000,Math.max(.085,speed*2.4),frames.at(-1).time)
+    // Skip the displayed bridge pose until it leaves the ring. It can be minutes old.
+    const first=frames.bridgeUntil==null?0:1
+    const step=(frames.at(-1).time-frames[first].time)/Math.max(1,frames.length-1-first)
+    const t=clock.at(performance.now()/1000,Math.max(.085,step*2.4),frames.at(-1).time,step)
     if(t===null){lastView=c.s;return c.s}
     lastView=selectFrame(frames,t,c.s,lastView)
     return lastView

@@ -7,6 +7,24 @@ export const ok=text=>({ok:true,text}),fail=text=>({ok:false,text})
 export const changed=s=>s.phoneRev=(s.phoneRev||0)+1
 function mailChanged(s){s.mailRev=(s.mailRev||0)+1;changed(s)}
 export const validPicture=x=>typeof x==='string'&&x.length<180000&&/^data:image\/(?:jpeg|png|webp);base64,[a-zA-Z0-9+/]+={0,2}$/.test(x)
+// Older saves can contain threads and devices for residents who already left.
+// Prune addresses before a new arrival or rename can claim them.
+export function retireAddresses(s){
+  const current=n=>n===host||Object.hasOwn(s.minds,n)
+  s.chat=(s.chat||[]).filter(row=>row.channel==='Room'||Object.hasOwn(s.minds,row.channel))
+  for(const name in s.drafts)if(name!=='Room'&&!current(name))delete s.drafts[name]
+  for(const name in s.phones)if(!current(name))delete s.phones[name]
+  s.messages=(s.messages||[]).filter(m=>{
+    // A former sender is still part of the recipient's history. Parentheses
+    // cannot occur in a resident name, so nobody can claim that mailbox.
+    if(!current(m.from)&&!m.from.startsWith('('))m.from='('+m.from+')'
+    m.to=m.to.filter(current)
+    for(const n in m.read)if(!current(n))delete m.read[n]
+    return m.to.length>0
+  })
+  s.calls=(s.calls||[]).filter(c=>[c.from,...c.live,...c.ringing].every(current))
+  mailChanged(s)
+}
 export function initPhones(s){
   s.messages??=[]
   s.calls??=[]

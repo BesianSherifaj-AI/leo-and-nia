@@ -48,10 +48,17 @@ const facings=[['away','Away'],['right','Right'],['towards','Towards me'],['left
 export function createPanels(app){
   const {room}=app,s=()=>room.s,H=()=>room.h,send=(...args)=>{
     const [kind,n,what]=args
-    if(kind==='stop')return app.stop(n)
-    if(kind==='direct'||kind==='task'&&['now','add','drop'].includes(what))app.cancelDraft(n)
+    if(kind==='stop'&&app.stop)return app.stop(n)
+    if(kind==='direct'||kind==='task'&&['now','add','drop'].includes(what))app.cancelDraft?.(n)
     return room.send(...args)
   },set=(k,v)=>send('setting',k,v),S=()=>H().settings||{}
+  async function submitOrder(input,...args){
+    const before=input.value
+    let ok=room.deliver&&app.guardOrders!==true?room.deliver(...args):send(...args)
+    if(ok?.then)ok=await ok
+    if(ok===false){app.toast(msg('Message not sent. Your draft is still here.'));return}
+    if(input.value===before)input.value=''
+  }
   const motion=()=>motionSettings({settings:S()})
   const tune=patch=>set('motion',{...motion(),...patch})
   const motionPanel=c=>group(msg('Motion memory'),
@@ -79,7 +86,7 @@ export function createPanels(app){
           m.channel==='Room'&&(m.from===chat.from||m.from==='You'&&(!m.to||String(m.to).split(', ').includes(chat.from))))
         // Your own new message is always shown.
         const last=rows.at(-1);if(last?.from==='You'&&last.id!==mine){mine=last.id;stickBottom=true}
-        const range=windowRange(rows.length,log.scrollTop,log.clientHeight,62,7,stickBottom),id='t'+chat.from+rows.at(-1)?.id+rows.length+range.start+range.end
+        const range=windowRange(rows.length,log.scrollTop,log.clientHeight,62,7,stickBottom),id='t'+Object.keys(s().minds||{}).join()+chat.from+rows.at(-1)?.id+rows.length+range.start+range.end
         if(id===drawn)return;drawn=id
         log.replaceChildren(...rows.length?[...spacer(range.before),...rows.slice(range.start,range.end).map(m=>{const secret=m.channel!=='Room';return h('p.'+(m.from==='You'?'You':'other')+(secret?'.private':''),{style:{'--who':tone(m.from)}},h('b',null,m.from==='You'?'You':m.from),(secret||m.to)&&h('small',null,secret?(m.from==='You'?'Private to '+m.channel:'Private'):'to '+m.to),m.text)}),...spacer(range.after)]
           :[h('div.empty',null,msg('Nothing has been said yet. Type below the world, for example “Nia, walk around the table and wave” or “everyone, let’s play football”.'))])
@@ -94,7 +101,7 @@ export function createPanels(app){
     filter.onchange=()=>{chat.from=filter.value;app.refresh()}
     const quick=['Stop','Follow me','Come here','Play football together','Dance together','Shake hands with each other','Point at each other','Build something outside','Draw something together','Do whatever you like']
     const manual=['Stop','Walk two steps forward','Turn right','Jump','Wave','Nod','Turn left','Turn around','Bow']
-    const buttons=list=>h('div.chips',null,list.map(q=>button(q,()=>app.order(q,true),'',{'data-command':q})))
+    const buttons=list=>h('div.chips',null,list.map(q=>button(q,()=>app.order(q,true),'',{value:q,'data-command':q})))
     const builtIn=buttons(manual),classic=buttons(quick),help=note(),normal=note(msg('They go to whoever is chosen next to the message box. With Order they do it. With Ask they hear your wish and decide for themselves, and they may say no.'))
     bind(()=>{
       const providers=app.mindMode==='providers',offline=providers&&!app.status()?.ready
@@ -122,18 +129,18 @@ export function createPanels(app){
     })
     // Orders and plans.
     const job=h('input',{placeholder:msg('Add to the list, for example: water the garden'),maxLength:300,'aria-label':msg('New task')}),add=h('form.row',null,job,h('button',null,msg('Add')))
-    add.onsubmit=e=>{e.preventDefault();if(job.value.trim())send('task',n,'add',null,job.value.trim());job.value=''}
+    add.onsubmit=e=>{e.preventDefault();if(job.value.trim())return submitOrder(job,'task',n,'add',null,job.value.trim())}
     const open=t=>['waiting','active','paused'].includes(t.status)
     const tasks=c.list(()=>{
       const rows=m().tasks;if(!rows.length)return h('li.empty',null,msg('Nothing on the list. They choose for themselves.'))
       return [...rows.filter(open),...rows.filter(t=>!open(t)).slice(-4)].map(t=>h('li'+(t.status==='active'?'.now':open(t)?'':'.done'),null,
-        h('div',null,t.text,h('small',null,[t.from==='You'?'your order':t.from?'asked by '+t.from:'own plan',t.status==='active'?'doing it now':t.status,t.result].filter(Boolean).join(', '))),
+        h('div',null,t.text,h('small',null,[t.from==='You'?'your order':t.from?'asked by '+t.from:'own plan',({waiting:'waiting',thinking:'being thought about',doing:'doing it now',done:'done',said:'done, by their own word',failed:'not done',paused:'paused',stopped:'stopped'})[t.state]||(t.status==='active'?'doing it now':t.status),t.result,t.woke?'woke '+n+' for it':''].filter(Boolean).join(', '))),
         open(t)&&t.status!=='active'&&[small('play',()=>send('task',n,'now',t.id,t.given),'Do this now'),small('up',()=>send('task',n,'up',t.id),'Earlier'),small('down',()=>send('task',n,'down',t.id),'Later')],small('close',()=>send('task',n,'drop',t.id,t.given),t.status==='active'?'Stop and remove':'Remove')))
     },()=>JSON.stringify(m().tasks))
     // A direct start of one activity.
     const what=h('select',{'aria-label':msg('Activity')},Object.entries(catalog).filter(([k])=>k!=='task').map(([k,v])=>h('option',{value:k},v.label))),idea=h('input',{placeholder:msg('Idea (optional)'),maxLength:160,'aria-label':msg('Idea')}),mate=h('select',{'aria-label':msg('With')})
     let mates='';c.bind(()=>{const list=crew().filter(k=>k!==n);if(mates!==list.join()){mates=list.join();mate.replaceChildren(h('option',{value:''},msg('Alone or anyone')),...list.map(k=>h('option',{value:k},'With '+k)))}})
-    const go=h('form',{style:{display:'grid',gap:'6px'}},row(what,mate),row(idea,h('button.main',null,msg('Start'))));go.onsubmit=e=>{e.preventDefault();send('direct',n,what.value,idea.value,mate.value?{with:mate.value}:undefined);idea.value=''}
+    const go=h('form',{style:{display:'grid',gap:'6px'}},row(what,mate),row(idea,h('button.main',null,msg('Start'))));go.onsubmit=e=>{e.preventDefault();return submitOrder(idea,'direct',n,what.value,idea.value,mate.value?{with:mate.value}:undefined)}
     const mood=(k,label)=>c.slider(label,{min:0,max:100,get:()=>m().mood?.[k],set:v=>edit({mood:{[k]:v}}),show:v=>Math.round(v)})
     const paint=(k,label)=>c.color(label,()=>cast().look[k],v=>edit({look:{[k]:v}}))
     const moves=c.list(()=>{
@@ -225,7 +232,7 @@ export function createPanels(app){
     const cards=h('div.cards',null,Object.entries(gadgets).map(([k,g])=>{const b=button('',()=>app.arm({kind:'spawn',name:k}));b.append(g.name,h('small',null,cap(g.what)));c.bind(()=>ariaPress(b,app.tool.kind==='spawn'&&app.tool.name===k));return b}))
     const who=h('select',{'aria-label':msg('Inventor')}),idea=h('input',{placeholder:msg('A flying lamp, a robot dog, a catapult…'),maxLength:160,'aria-label':msg('Idea')}),wish=h('form.row',null,idea,h('button.main',null,msg('Invent')));let names=''
     c.bind(()=>{if(names!==crew().join()){names=crew().join();who.replaceChildren(...crew().map(n=>h('option',{value:n},n)))}})
-    wish.onsubmit=e=>{e.preventDefault();if(who.value)send('direct',who.value,'invent',idea.value);idea.value=''}
+    wish.onsubmit=e=>{e.preventDefault();if(who.value)return submitOrder(idea,'direct',who.value,'invent',idea.value)}
     const list=c.list(()=>{const all=[...s().things||[]].reverse();return all.length?all.map(t=>h('li',null,h('div',null,t.name,h('small',null,'by '+(t.by==='You'?'you':t.by)+', '+(t.does?.includes('drive')?'legacy drive':t.does?.join(' and ')||'workshop parts')+(t.rider?', '+t.rider+' is on it':'')+(t.keep?', kept':''))),
       small('eye',()=>{const q=t.big?s().gear?.[t.id]:s().items?.[t.id];if(q)app.goTo(q.x,q.z,6)},'Show'),small('play',()=>send('thing','use',t.id),'Switch on or use'),small('move',()=>app.carry({kind:'thing',id:t.id}),'Pick up and move'),small('flag',()=>send('thing','keep',t.id,!t.keep),t.keep?'Let old gadgets make room again':'Always keep this one'),small('close',()=>send('thing','drop',t.id),'Remove'))):h('li.empty',null,msg('No gadgets yet. Drop one in, or let somebody invent one.'))},()=>JSON.stringify((s().things||[]).map(t=>[t.id,t.name,t.on,t.rider,t.keep,t.done])))
     const loose=h('ul.rows',null,things_.map(id=>h('li',null,h('div',null,nameOf(id)),small('eye',()=>{const q=s().items?.[id];if(q)app.goTo(q.x,q.z,5)},'Show'),small('move',()=>app.carry({kind:'item',id}),'Pick up and move'),button(msg('Put back'),()=>send('item',id,'home'),'quiet'))))
@@ -389,16 +396,17 @@ export function createPanels(app){
     const reset=(id,label,what)=>h('li',null,h('div',null,msg(label),h('small',null,msg(what))),sure(msg('Clear'),()=>{send('reset',id);app.toast(msg('{section} cleared.',{section:msg(label)}))},msg('Really?')))
     const key=(k,v)=>[h('dt',null,k),h('dd',null,msg(v))]
     return [h('h2',null,msg('Settings')),
+      group(msg('Graphics'),button(msg('Graphics settings'),app.openGraphics,'quiet')),
       group(msg('Language'),languagePicker()),
       motionPanel(c),
-      group(msg('This window'),c.pick(msg('Picture quality'),[['low',msg('Light, for streaming and gaming')],['mid',msg('Good')],['high',msg('Best')]],()=>p.quality,v=>{keep('quality',v);app.quality()}),c.toggle(msg('Name tags here'),()=>p.tags,v=>{keep('tags',v);app.quality()}),c.toggle(msg('Repaired layout'),()=>p.guiRepair,v=>{p.guiRepair=v;app.layoutRepair()},msg('Bigger buttons, and small windows without overlaps. New, off until you choose it.'))),
+      group(msg('This window'),c.pick(msg('Picture quality'),[['low',msg('Light, for streaming and gaming')],['mid',msg('Good')],['high',msg('Best')]],()=>p.quality,v=>{keep('quality',v);app.quality()}),c.toggle(msg('Name tags here'),()=>p.tags,v=>{keep('tags',v);app.quality()}),Object.assign(c.toggle(msg('Repaired layout'),()=>p.guiRepair,v=>{p.guiRepair=v;app.layoutRepair()},msg('Bigger buttons, and small windows without overlaps. New, off until you choose it.')),{id:'layout-repair'})),
       group(msg('Speaking to them'),c.pick(msg('My language'),[['',msg('Find out by itself')],['en',msg('English')],['sq',msg('Albanian')],['de',msg('German')],['it',msg('Italian')],['es',msg('Spanish')],['fr',msg('French')],['pt',msg('Portuguese')],['tr',msg('Turkish')],['pl',msg('Polish')],['ru',msg('Russian')],['zh',msg('Chinese')],['ja',msg('Japanese')],['ko',msg('Korean')],['ar',msg('Arabic')],['hi',msg('Hindi')]],()=>p.speech||'',v=>{keep('speech',v);room.speech=v}),c.toggle(msg('Send at once'),()=>p.sayNow,v=>keep('sayNow',v),msg('Off: the words wait in the message box, so that you can change them')),note(msg('Click the microphone next to the message box, or hold V while you speak. The recording stays on this PC.'))),
       group(msg('Energy and focus'),note(msg('These meters never limit ordinary life. Turn off an extra to make it unavailable; Free body energy skips energy costs.')),c.toggle(msg('Free body energy'),()=>S().freeEnergy,v=>set('freeEnergy',v)),...Object.entries({run:'Running',jump:'Jumping',highJump:'High jumps',fly:'Flight',teleport:'Teleport',carry:'Heavy carrying',thought:'Longer thought',search:'Internet search',read:'Reading'}).map(([key,label])=>c.toggle(msg(label),()=>S().powers?.[key]!==false,v=>set('powers',{...S().powers,[key]:v})))),
       group(msg('Sound in this window'),volume('master','Everything'),volume('voice','Voices'),volume('piano','Piano'),volume('effects','World sounds'),volume('music','Background music'),
         button(msg('Resident voices'),app.openVoices,'quiet'),
         c.toggle(msg('Live microphone'),()=>p.liveMic,app.liveMicrophone,msg('Transcribes into the message box on this PC.')),
-        c.pick(msg('Live microphone auto-send'),[...Array.from({length:10},(_,i)=>[(i+1)*1000,(i+1)+' s']),['never',msg('Never')]],
-          ()=>p.liveMicDelay,v=>app.liveMicDelay(v==='never'?v:Number(v)),msg('After silence, sends when the message box is unfocused. Escape cancels.'))),
+        c.pick(app.liveMicSends?msg('Live microphone auto-send'):msg('Review'),[...(app.liveMicSends?[[0,msg('Send at once')]]:[]),...Array.from({length:10},(_,i)=>[(i+1)*1000,(i+1)+' s']),['never',msg('Never')]],
+          ()=>p.liveMicDelay,v=>app.liveMicDelay(v==='never'?v:Number(v)),app.liveMicSends?undefined:msg('In this window the live microphone never sends by itself.'))),
       group(msg('Keys'),h('dl.keys',null,key('1 to 6','Tools'),key('W A S D','Move over the land, or walk when you are inside'),key('Q E','Turn the view'),key('R','Turn the block you are placing'),key('Ctrl Z','Take back your last building step'),key('F','Follow the chosen resident'),key('Enter','Type a message'),key('V','Hold it to speak'),key('Space','Pause, or jump when you are inside'),key('H','Hide all panels'),key('Esc','Put the tool away, or leave mouse look'))),
       group(msg('Save'),saved,row(button(msg('Save now'),()=>app.toast(send('save')?msg('Saving…'):msg('Not connected right now.'))))),
       group(msg('Start over'),note(msg('Each one clears only what it names. A copy of the save from the last half hour stays in the backups folder.')),h('ul.rows',null,reset('Environment','Places','Everybody and everything goes home, both boards are empty, clear sky'),reset('Creations','Creations','Buildings, blocks, gadgets, drawings, songs and the garden'),reset('Minds','Minds','Chats, memories, notebooks and orders'),reset('Skills','Skill counts','What the numbers say about practice'),reset('Everything','Everything','A new world. Whoever lives here stays, without memories')))]

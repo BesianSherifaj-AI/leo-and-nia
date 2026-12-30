@@ -1,4 +1,6 @@
-const unseen=new Set(['bag','sense','queue','action','gait','lower','seatAnchor','pass','touch','quiet'])
+import {muscleNames} from './muscles.js'
+
+const unseen=new Set(['bag','sense','queue','action','gait','lower','seatAnchor','pass','touch','quiet','armsHeld'])
 const bulky=new Set(['playing','cells','notes','points','strokes','path','script','ops','log','next','options','moves','keys','changes','routine','now','arms','list','legs','jobs','job','state','plan','under','lines','frames','thing'])
 const small=v=>v===undefined||v===null||v===false||v===0||v===''||typeof v==='object'&&!Array.isArray(v)&&!Object.keys(v).length||Array.isArray(v)&&!v.length
 
@@ -10,6 +12,15 @@ export function personSnapshot(p){
   for(const k in p)if(!unseen.has(k)&&!small(p[k]))out[k]=p[k]
   out.x=p.x;out.y=p.y;out.z=p.z;out.yaw=p.yaw;out.pitch=p.pitch||0;out.crouch=p.crouch||0
   if(p.action)out.action=outline(p.action)
+  if(p.action?.op==='muscle'){
+    // The Stage gets palette coordinates only. Keep names, commands and
+    // unrelated actions' level fields out of the public schema.
+    const index=muscleNames.indexOf(p.action.muscle),level=p.action.level
+    if(index>=0&&Number.isFinite(level)&&level>=0&&level<=1){
+      out.action.muscleIndex=index
+      out.action.muscleLevel=level
+    }
+  }
   if(p.lower)out.lower={bend:p.lower.bend,nib:p.lower.nib,medium:p.lower.medium,pigment:p.lower.pigment}
   return out
 }

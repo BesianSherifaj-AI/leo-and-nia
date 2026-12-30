@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import re
 from threading import Lock
 
+import ability_computer
 import ability_look
 from safety import tidy
 
@@ -22,11 +23,11 @@ CONTROLS = """focus takes a listed ID or page, or an empty string to clear. Use 
 # dialogue. Keep the controls visible and the complete reference on demand.
 CUES = """Speech may be empty. Optional square brackets in English before words or alone move your body. Give a movement, strength 0–1 and seconds. Commas combine. [relax] releases. Look, nod, blink, tilt, lean, raise brows, smile, frown, laugh, sigh, shrug, point or move a hand. Voice: quieter, louder, slower, faster, higher, lower and pause. Use wait "help expression" for detailed face, hand, breath, voice and saved pose controls."""
 
-MOVEMENT = """Steps run in sequence. go uses names, home via the south door. walk uses metres forward/right, turn degrees right, jump times. Circle, follow, sit, stand, lie down, look, point or examine. body takes poses in tenths of seconds. greet offers an agreed gesture. You is the host.
+MOVEMENT = """Steps run in sequence. go uses names, home via the south door. walk uses metres forward/right, turn degrees right, jump times. Circle, follow, sit, stand, lie down, look, point or examine. body takes poses in tenths of seconds: each names at least one part that moves, both_arms or one arm. After an order of the host the arms stay there until the host says otherwise, rest lowers them. hold hand at exact height takes a height in centimetres and then comes down. Without a number, hands and arms go up with body. greet offers an agreed gesture. You is the host. start sleep is real sleep, rest awake is not.
 Take, catch, give, put on, drop, throw, kick, eat, use switches or gadgets, control machine inputs or use the chest. Ride, drive or get off. Set text writes to signs or chips. say speaks at its step. ask offers a request. write saves a note.
 start goes to a project. idea describes it, target names the object or place, together invites or stays alone, posture keeps, sits or stands. build uses the rug, outside build makes full-size buildings, invent makes simple gadgets. The workshop fabricates working machines. Start computer with screen linux or egg.
 The phone, animals, arena, materials, wardrobe, roads and garage have steps. Fly, teleport and high jump can cost energy. Longer thoughts, web search and reading can cost focus. Use wait help for fields and limits."""
-SMALL_MOVEMENT = "Steps run in order. go uses names, walk metres forward/right, turn degrees right. Use body for poses. Move, handle things, drive, change clothes or care for animals. Start opens a project. Start computer with screen linux or egg. Build on the rug or use outside build for full size."
+SMALL_MOVEMENT = "Steps run in order. go uses names, walk metres forward/right, turn degrees right. Use body for poses: each names at least one part that moves, both_arms or one arm. After an order the arms stay there, rest lowers them. hold hand at exact height takes a height in centimetres. Move, handle things, drive, change clothes or care for animals. Start opens a project. Start computer with screen linux or egg. Build on the rug or use outside build for full size."
 THINK = 'For a longer thought use think with question and picture: none, eyes, board, easel, phone, screen, photo:NAME, drawing:NAME or model:NAME.'
 
 
@@ -334,7 +335,36 @@ def _private_rows(c):
     return list(dict.fromkeys(t for t in out if t))[-12:]
 
 
-def _trim(text, limit):
+def excerpt(text, limit):
+    if len(text) <= limit:
+        return text
+    marker = "[partial view]"
+    half = max(0, (limit - len(marker) - 2) // 2)
+    if not half:
+        return marker if limit >= len(marker) else "…"
+    first, last = text[:half], text[-half:]
+    # Keep whole rows of reports and source. A single long line breaks at words.
+    if "\n" in first:
+        first = first.rpartition("\n")[0]
+    elif not text[half].isspace():
+        first = re.sub(r"\S+$", "", first)
+    if "\n" in last:
+        last = last.partition("\n")[2]
+    elif not text[-half-1].isspace():
+        last = re.sub(r"^\S+", "", last)
+    return "\n".join(filter(None, (first.rstrip(), marker, last.rstrip())))
+
+
+def editor_program(c, limit=None):
+    """Fit the actual saved source, including its omission marker, as one block."""
+    title = "\nCurrent program" + (" " + clip(c.get("file"), 40) if c.get("file") else "") + ":\n"
+    cap = 600 if c.get("_room", 48000) < 7000 else 2400
+    if limit is not None:
+        cap = max(180, min(cap, limit - len(title)))
+    return title + excerpt(str(c["program"]), cap)
+
+
+def _trim(text, limit, tail=0):
     """Keep lines whole and retain the newest evidence after an omission."""
     if len(text) <= limit:
         return text
@@ -345,7 +375,7 @@ def _trim(text, limit):
     budget = limit - len(marker) - 2
     front, back = [], []
     start, end = 0, len(lines) - 1
-    left = budget * 2 // 3
+    left = min(budget * 2 // 3, max(0, budget - tail))
     while start <= end and len(lines[start]) + 1 <= left:
         front.append(lines[start])
         left -= len(lines[start]) + 1
@@ -367,6 +397,20 @@ def _trim(text, limit):
 
 
 _WORK = frozenset(("site", "invent", "play", "code", "cook", "sky", "stroke", "blocks", "phrase", "moves", "shot", "step"))
+
+
+def spoken_note(c):
+    return " (spoken, not heard clearly)" if "not heard clearly" in str(c.get("to") or "") else ""
+
+
+def order_line(kind, c):
+    """One Studio order, separate from a resident's short label or public memory."""
+    hearing = kind == "hear"
+    words = c.get("text" if hearing else "instruction")
+    if not words or not hearing and words == c.get("task") and len(words) <= 300:
+        return ""
+    label = "Host Order" + spoken_note(c) + ": " if hearing else "Original host Order (preserve every part): "
+    return "\n" + label + " ".join(str(words).split())[:1800]
 
 
 def compose(c, system, user, room):
@@ -432,11 +476,43 @@ def compose(c, system, user, room):
         since += "\n" + (_trim("\n".join(delta), since_cap) if since_cap >= 45
                            else f"[{len(delta)} events left out]")
     limit -= len(since) + len("\n\nRIGHT NOW\n")
+    priority = ""
     if len(lead.rstrip()) + len(now) + 1 > limit:
-        now_share = 250 if linux else max(650, limit * 2 // 5)
-        lead = _trim(lead.rstrip(), max(limit - now_share - 1, limit - len(now) - 1))
-        now = _trim(now, limit - len(lead) - 1)
-    before = "\n".join(t for t in (since, lead.rstrip()) if t)
+        # Reserve the channel warning and this turn's trusted order before
+        # trimming guides or history. Neither belongs in the cached prefix.
+        if c.get("must") and c.get("source") == "host" and marker:
+            line = _unicode(order_line(kind, c))
+            if line and (line in lead or line in now):
+                heading, _, lead = lead.replace(line, "", 1).partition("\n")
+                now = now.replace(line, "", 1)
+                # A large Linux guide plus a full order can leave room for
+                # only the trusted label and the complete channel warning.
+                if len(heading) + len(line) + 1 > limit and " Source: host." in heading:
+                    heading = "Host Order. Source: host." + heading.partition(" Source: host.")[2]
+                priority = heading + line + "\n"
+                limit -= len(priority)
+        # Never trim the middle of an already excerpted source file.
+        # Hold its first and last lines together, plus the latest display.
+        program = ""
+        editor = kind == "code" and not linux
+        if editor and c.get("program"):
+            view = _unicode(editor_program(c))
+            if view in lead:
+                lead = lead.replace(view, "", 1)
+                remaining = limit - len(lead) - len(now) - 1
+                program = _unicode(editor_program(c, remaining))
+                limit -= len(program)
+        # Allow for the 650-character display plus its labels and clock.
+        tail = 730 if editor and c.get("monitor") else 0
+        now_share = 250 if linux else max(650, tail + 50, limit * 2 // 5)
+        lead_limit = max(limit - now_share - 1, limit - len(now) - 1)
+        lead = lead.rstrip()
+        if linux and len(lead) > lead_limit:
+            lead = ability_computer.fit_linux_receipt(lead, c["linux"], room < 7000, lead_limit, _unicode)
+        lead = _trim(lead, lead_limit)
+        now = _trim(now, limit - len(lead) - 1, tail)
+        lead += program
+    before = "\n".join(t for t in (since, (priority + lead).rstrip()) if t)
     after = "RIGHT NOW\n" + now
     body = before + "\n" + after
     if pictures:

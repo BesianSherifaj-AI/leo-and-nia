@@ -56,10 +56,16 @@ float daylightShadow(sampler2D map,DirectionalLightShadow light,vec4 sc){
 const original=T.ShaderChunk.lights_fragment_begin
 // This renderer has no shadowed point lights. Keep a compact loop and
 // skip unpowered lamps before evaluating the skin or cloth BRDF.
-const localLights=original.replace(/#pragma unroll_loop_start\s+for \( int i = 0; i < NUM_POINT_LIGHTS;[\s\S]*?#pragma unroll_loop_end/,`
+const pointLights=original.replace(/#pragma unroll_loop_start\s+for \( int i = 0; i < NUM_POINT_LIGHTS;[\s\S]*?#pragma unroll_loop_end/,`
   for(int i=0;i<NUM_POINT_LIGHTS;i++){
     if(max(max(pointLights[i].color.r,pointLights[i].color.g),pointLights[i].color.b)<=0.)continue;
     getPointLightInfo(pointLights[i],geometryPosition,directLight);
+    if(directLight.visible)RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
+  }`)
+const localLights=pointLights.replace(/#pragma unroll_loop_start\s+for \( int i = 0; i < NUM_SPOT_LIGHTS;[\s\S]*?#pragma unroll_loop_end/,`
+  for(int i=0;i<NUM_SPOT_LIGHTS;i++){
+    if(max(max(spotLights[i].color.r,spotLights[i].color.g),spotLights[i].color.b)<=0.)continue;
+    getSpotLightInfo(spotLights[i],geometryPosition,directLight);
     if(directLight.visible)RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
   }`)
 const cascades=localLights.replace(/directLight\.color \*= .*?getShadow\( directionalShadowMap.*?;/,`
@@ -451,6 +457,7 @@ export function createLight(gl){
       spot.set(p.x,p.y+1,p.z);best=distance
     }
     sun.castShadow=far.castShadow=true
+    sun.shadow.intensity=far.shadow.intensity=q.cast===false?0:1
     // An idle standing pose has only slow cloth and breathing motion.
     // Camera drift inside the padded frustum does not change light space.
     shadowAge+=dt
@@ -465,7 +472,7 @@ export function createLight(gl){
       lastNear.copy(spot);lastBeam.copy(dir)
     }
     const span=studio?2.65:q.far?3.65:best<3.5?5.1:11
-    cascade(sun,dir,spot,span,q.shadow,redraw)
+    cascade(sun,dir,spot,span,q.shadow,q.cast===false?false:redraw)
     if(q.far){
       const at=focus||spot,refresh=frame%20===0||at.distanceToSquared(lastSpot)>9||changed&&frame%8===0
       cascade(far,dir,at,22,q.far,refresh)

@@ -1,6 +1,18 @@
 // The baker keeps the two strongest fields at each surface sample. Both
 // sides of a sewn seam share them. Small tangential offsets slide the skin
 // toward the muscle origin while the broad middle of the belly thickens.
+// The surface and both shadow passes must displace the original bind
+// position exactly once, before Three multiplies by the joint palette.
+export function fibrePositions(shader,values){
+  shader.uniforms.tension={value:values}
+  shader.vertexShader=`
+    attribute vec4 _musclea, _muscleb;
+    uniform float tension[60];
+  `+shader.vertexShader.replace('#include <skinning_vertex>',`
+    transformed+=_musclea.xyz*tension[int(_musclea.w)]+_muscleb.xyz*tension[int(_muscleb.w)];
+    #include <skinning_vertex>`)
+}
+
 export function bindFibres(mesh,values){
   const g=mesh.geometry,m=mesh.material
   if(!g.hasAttribute('_musclea')||m.userData.fibreSkin)return
@@ -8,20 +20,13 @@ export function bindFibres(mesh,values){
   m.userData.fibreSkin=true
   m.onBeforeCompile=function(shader,renderer){
     compile.call(this,shader,renderer)
-    shader.uniforms.tension={value:values}
-    shader.vertexShader=`
-      attribute vec4 _musclea, _muscleb;
-      attribute vec3 _fibera, _fiberb;
-      uniform float tension[60];
-    `+shader.vertexShader
+    fibrePositions(shader,values)
+    shader.vertexShader='attribute vec3 _fibera, _fiberb;\n'+shader.vertexShader
       .replace('#include <skinnormal_vertex>',`
         float contractA=tension[int(_musclea.w)];
         float contractB=tension[int(_muscleb.w)];
         objectNormal=normalize(objectNormal+_fibera*contractA+_fiberb*contractB);
         #include <skinnormal_vertex>`)
-      .replace('#include <skinning_vertex>',`
-        transformed+=_musclea.xyz*tension[int(_musclea.w)]+_muscleb.xyz*tension[int(_muscleb.w)];
-        #include <skinning_vertex>`)
     if(trim){
       shader.vertexShader='attribute float _trim; varying float edgeDistance;\n'+shader.vertexShader
         .replace('#include <begin_vertex>','#include <begin_vertex>\n edgeDistance=_trim;')

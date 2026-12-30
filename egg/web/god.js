@@ -1,3 +1,4 @@
+import {retireAddresses} from './messages.js'
 import {arenaSpace} from './arenaSite.js'
 import {isMachine} from './circuits.js'
 import {printLines} from './garmentState.js'
@@ -8,6 +9,7 @@ import {addResident,removeResident,look,voice,checkName} from './cast.js'
 import {catalog} from './agenda.js'
 import {goalFor,activityRequest} from './life.js'
 import {quick} from './orders.js'
+import {hostStop} from './orderbook.js'
 import {bounds,denied,bump} from './locks.js'
 import {recordCells,cellLock,kinds,place,dig,press,put,cell,floorAt,canPlace,freshGrid} from './grid.js'
 import {gadgets,machines,stamp,spawnThing,characters} from './kits.js'
@@ -24,9 +26,11 @@ import {worldData} from './agenda.js'
 import {motionSettings} from './eye-memory.js'
 import {paceValue} from './pace.js'
 
+import {addressed,called,doubtfulAddress,withoutAddress,stopping,stopTargets} from './spoken.js'
+
 const num=(v,a,b,d)=>Number.isFinite(Number(v))&&v!==null&&v!==''?Math.max(a,Math.min(b,Number(v))):d
 const line=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
-const halting=/^\W*(?:(?:please|hey|ok(?:ay)?|now|both|everyone|everybody|all|you|guys|of|two)\W+)*(?:stop|wait|freeze|pause|halt|hold on|enough|ndalo?|ndaluni|prit|mjaft)\b\W*(.*)$/i
+const halting=/^\W*(?:(?:please|hey|ok(?:ay)?|now|both|everyone|everybody|all|you|guys|of|two)\W+)*(?:stop|wait|freeze|pause|halt|hold on|enough|ndalo?|ndaluni|prit|mjaft)\b\W*(?:please|now|right now)?[.!\s]*$/i
 export const settings={
   motion:v=>motionSettings({settings:{motion:v}}),
   auto:Boolean,approve:Boolean,voice:Boolean,names:Boolean,bubbles:Boolean,captions:Boolean,
@@ -39,19 +43,7 @@ export const settings={
   goal:v=>({label:line(v?.label,60),target:num(v?.target,1,1e6,1),now:num(v?.now,0,1e6,0),mode:v?.mode==='manual'?'manual':'builds'})
 }
 
-// The desktop orders module has no address helpers. Strip the address
-// before giving a complete offline order to its existing quick parser.
-// A name may contain accents, spaces, apostrophes or hyphens. Match the
-// longest address first and use the same prefix rules for immediate stops.
 const literalName=name=>name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
-function withoutAddress(text,names){
-  const crew=names.filter(Boolean).sort((a,b)=>b.length-a.length).map(literalName)
-  const words=['hey','hi','hello','ok','okay','now','please','just','can you','could you','would you','will you','you','everyone','everybody','all of you','both of you','all','both','and','&','dhe']
-  const lead=new RegExp('^[\\s,!]*(?:'+[...crew,...words].join('|')+')(?![\\p{L}\\p{N}])[\\s,:!]*','iu')
-  let t=text.trim().replace(/\s+/g,' ')
-  while(lead.test(t))t=t.replace(lead,'')
-  return t
-}
 
 export function god(s,life){
   const crew=()=>Object.keys(s.minds),is=n=>Object.hasOwn(s.minds,n),need=n=>{if(!is(n))throw Error('Choose a resident first.');return n}
@@ -64,27 +56,31 @@ export function god(s,life){
     return {x,z,y:num(v?.y,0,30,0)}
   }
   // ---------- Talking ----------
-  const whole=/\b(?:both|you two|everyone|everybody|all of you|you all|guys)\b|^\W*all\b/i
-  function named(text){
-    if(whole.test(text))return crew()
-    const names=crew(),lower=text.toLowerCase(),at=n=>{const m=new RegExp('(?:^|[^\\p{L}\\p{N}])'+n.toLowerCase().replace(/[^\p{L}\p{N} ]/gu,'.')+'(?![\\p{L}\\p{N}])','u').exec(lower);return m?m.index+(m[0].length-n.length):-1}
-    const found=names.map(n=>[n,at(n)]).filter(r=>r[1]>=0).sort((a,b)=>a[1]-b[1])
-    if(!found.length)return []
-    // "Leo and Nia, dance" speaks to both. "Leo, give Nia the ball" speaks to Leo.
-    const out=[];let end=0
-    for(const [n,i] of found){
-      const gap=lower.slice(end,i)
-      if(!/^\W*(?:(?:hey|hi|hello|ok|okay|so|yo|dear|and|&|dhe|with)\W*)*$/.test(gap))break
-      out.push(n);end=i+n.length
+  const named=text=>addressed(text,crew()).names
+  // A Stop must be a complete instruction. Skip leading addresses before
+  // splitting, so the "and" in "Leo and Nia" belongs to the address.
+  function stopOrder(text){
+    const pure=stopping(text,crew())
+    if(pure?.only&&!text.includes('?'))return {address:text,names:stopTargets(text,crew(),pure).names}
+    const people=crew(),body=withoutAddress(text,people)
+    // A trailing list also owns its "and". Match only actual residents,
+    // before considering the next instruction, never names across sentences.
+    if(people.length>1&&/(?:\band\b|\bdhe\b|&|,)/i.test(body)){
+      const name='(?:'+people.map(literalName).join('|')+')'
+      const group=new RegExp('^([^.!?;]+?)[,\\s]+('+name+'(?:\\s*(?:,|&|\\band\\b|\\bdhe\\b)\\s*'+name+')+)(?:,? please)?(?=[.!;]|$|,?\\s+(?:and|then)\\s+)','iu').exec(body)
+      if(group&&(hostStop('',group[1])||halting.test(group[1]))&&!named(text.slice(0,text.length-body.length)).length){
+        const after=body.slice(group[0].length).replace(/^(?:[.!;]+\s*|,?\s+(?:and(?: then)?|then)\s+)/i,'')
+        return {address:group[0],names:named(group[2]),after:after||undefined}
+      }
     }
-    if(out.length){
-      // "Leo, sit down. Nia, jump." speaks to both, each in an own sentence.
-      for(const n of names)if(!out.includes(n)&&new RegExp('[.!?;\\n]\\s*(?:(?:and|then|dhe)\\s+)?'+n.toLowerCase().replace(/[^\p{L}\p{N} ]/gu,'.')+'\\s*[,:]','u').test(lower))out.push(n)
-      return out
-    }
-    const last=found.at(-1)
-    if(/^\W*(?:please\W*)?$/.test(lower.slice(last[1]+last[0].length))&&/(?:^|[,.!?\s])$/.test(lower.slice(0,last[1]))&&!/\b(?:about|with|to|at|for|from|of|like|is|are|and|or|than|by|around|behind|near|me|follow|meet|find|hug|tell|ask|help|me)\s+$/.test(lower.slice(0,last[1])))return [last[0]]
-    return []
+    const pair=/^([^.!?;]+?)(?:[.!;]+\s*|,?\s+(?:and(?: then)?|then)\s+)([^.!?;\s].*)$/i.exec(body)
+    const address=pair?text.slice(0,text.length-body.length+pair[1].length):text
+    if(address.includes('?'))return
+    const names=named(address)
+    let command=withoutAddress(address,names)
+    // "Stop, Nia!" addresses Nia just as "Nia, stop!" does.
+    if(names.length===1)command=command.replace(new RegExp('[,\\s]+'+literalName(names[0])+'(?:,? please)?[.!]*$','iu'),'')
+    if(hostStop('',command)||halting.test(command))return {address,names,after:pair?.[2]}
   }
   let spoke=null
   // Who should answer when nobody is named: the one the host is talking with, then somebody free.
@@ -95,33 +91,41 @@ export function god(s,life){
   }
   const hostLine=(channel,text,to)=>({id:s.session+'-'+(++s.serial),channel,from:'You',text,to,at:Math.round(s.time*100)/100,date:new Date().toISOString()})
   function chat(channel,raw,to,awake,manual=false,manner=s.settings.manner){
+    if(manner?.spoken)return heard(channel,raw,to,awake,manner)
+    if(typeof manner!=='string')manner=s.settings.manner
     const text=line(raw,1800)
-    if(!text||channel!=='Room'&&!is(channel)||manual&&channel==='Room'&&to&&!['everyone','anyone'].includes(to)&&!is(to))
-      return manual?'Message not sent. Check the text and recipient.':undefined
-    const names=channel==='Room'||manual?named(text):[]
-    const all=channel==='Room'&&(to==='everyone'&&(!manual||!names.length)||whole.test(text))
-    const selected=channel!=='Room'?channel:manual&&is(to)?to:null
+    if(!text||channel!=='Room'&&!is(channel)||channel==='Room'&&to&&!['everyone','anyone'].includes(to)&&!is(to))
+      return 'Message not sent. Check the text and recipient.'
+    const asking=manner==='ask',stop=!asking&&stopOrder(text),afterStop=stop?.after
+    const address=stop?.address||text
+    const names=stop?.names||(channel==='Room'||manual?named(text):[])
+    const all=channel==='Room'&&(to==='everyone'&&(!manual&&!stop||!names.length)||addressed(address,crew()).all)
+    const selected=channel!=='Room'?channel:(manual||stop)&&is(to)?to:null
     const targets=selected?[selected]:all?crew():names.length?names:is(to)?[to]:null
     s.drafts[channel]=''
     if(!crew().length){s.chat.push(hostLine(channel,text));return manual?'Chat only. No residents are here.':undefined}
-    const asking=manner==='ask'
-    const rest=asking?undefined:halting.exec(withoutAddress(text,manual&&channel!=='Room'?[channel]:names))?.[1]
-    const list=targets||(rest!==undefined?crew():[listener()])
+    const list=targets||(stop?crew():[listener()])
     s.chat.push(hostLine(channel,text,channel!=='Room'||all&&!selected?undefined:list.length===crew().length&&list.length>1?undefined:list.join(', ')))
     if(s.chat.length>900)s.chat.splice(0,100)
-    // No model and no scripted demo. Keep the host line, but never
-    // reinterpret an Ask as an instruction, invent a reply, or enqueue a
-    // task waiting for a model. Only complete built-in orders may run.
+    if(manual&&asking)return 'Ask recorded in chat only. Mind is offline. Connect a model and send again for a reply.'
+    if((manual||stop)&&selected&&names.length&&(!addressed(address,crew()).all||channel==='Room')&&(names.length!==1||names[0]!==selected))
+      return 'Chat only. The recipient and the address disagree. Check both before sending an order.'
+    if(!manual&&list.length===1)spoke={n:list[0],at:s.time}
+    if(stop){
+      const nextNames=afterStop?named(afterStop):[]
+      const mismatch=nextNames.length&&(nextNames.length!==list.length||nextNames.some(n=>!list.includes(n)))
+      list.forEach((n,i)=>{
+        life.stop(n,afterStop&&!mismatch&&!manual?4:45)
+        if(!manual&&!afterStop&&i<2)life.express(n,'paused',{},null,channel)
+      })
+      if(!afterStop)return manual?'Stopped · '+list.join(', '):undefined
+      if(mismatch)return 'Stopped · '+list.join(', ')+'. Check the recipient of the next order.'
+    }
+    // Without a model only complete built-in orders may run.
     if(manual){
-      if(asking)return 'Ask recorded in chat only. Mind is offline. Connect a model and send again for a reply.'
-      if(selected&&names.length&&(!whole.test(text)||channel==='Room')&&(names.length!==1||names[0]!==selected))
-        return 'Chat only. The recipient and the address disagree. Check both before sending an order.'
-      if(rest!==undefined&&/^(?:please|now|right now)?[.!\s]*$/i.test(rest)&&!text.includes('?')){
-        for(const n of list)life.stop(n,45)
-        return 'Stopped · '+list.join(', ')
-      }
-      const command=withoutAddress(text,names)
+      const command=afterStop||withoutAddress(text,channel!=='Room'?[channel]:names)
       const orders=list.map(n=>quick(s,n,command))
+      if(afterStop&&orders.some(o=>!o))return 'Stopped · '+list.join(', ')+'. The next order needs a connected model.'
       if(orders.some(o=>!o))return 'Chat only. Try “walk two steps forward”, “turn right” or “jump”. Ask needs a connected model.'
       const accepted=list.filter((n,i)=>life.act(n,orders[i].steps)!==false)
       if(!accepted.length)return 'Order could not start. Check the resident panel.'
@@ -129,21 +133,62 @@ export function god(s,life){
       if(accepted.length===1&&channel==='Room')spoke={n:accepted[0],at:s.time}
       return 'Order sent · '+accepted.join(', ')
     }
-    if(list.length===1)spoke={n:list[0],at:s.time}
-    if(rest!==undefined){
-      const short=rest.split(/\s+/).filter(Boolean).length<4&&!/\b(?:and|then|come|go|instead)\b/i.test(rest)
-      list.forEach((n,i)=>{life.stop(n,short?45:4);if(short&&i<2)life.express(n,'paused',{},null,channel)})
-      if(short)return
-    }
+    const instruction=afterStop||text
     list.forEach((n,i)=>{
-      if(awake)return life.hear(n,channel,text,all?'everyone':list.length>1?list.join(' and '):undefined,undefined,undefined,manner)
-      if(asking)return life.converse(n,channel,text)
+      if(awake)return life.hear(n,channel,instruction,all?'everyone':list.length>1?list.join(' and '):undefined,undefined,undefined,manner)
+      if(asking)return life.converse(n,channel,instruction)
       // Without a model only plain orders are understood, and the answers are ready-made lines.
-      const fast=quick(s,n,text),wish=fast?null:activityRequest(text)
+      const fast=quick(s,n,instruction),wish=fast?null:activityRequest(instruction)
       if(fast){life.act(n,fast.steps);if(i<2)life.express(n,'okay',{},null,channel)}
       else if(wish)life.direct(n,goalFor(wish.kind,wish.idea,{host:true,secret:channel!=='Room'}))
-      else life.converse(n,channel,text)
+      else life.converse(n,channel,instruction)
     })
+  }
+
+  function heard(channel,raw,to,awake,extra){
+    const text=line(raw,1800)
+    if(!text||channel!=='Room'&&!is(channel)||channel==='Room'&&to&&!['everyone','anyone'].includes(to)&&!is(to))return undefined
+    const names=crew(),stop=stopping(text,names,{misheard:true})
+    const pair=stop&&!stop.only&&stopOrder(text)
+    const address=stop?.only?stopTargets(text,names,stop):pair?.names.length?{names:pair.names,all:addressed(pair.address,names).all}:
+      called(text,names,!!extra.unsure,channel==='Room'&&is(to)?to:undefined)
+    const result=(did,who,stopped)=>({ref:extra.ref,did,who,unsure:!!extra.unsure,...(stopped?.length?{stopped}:{})})
+    const who=channel!=='Room'?[channel]:address.names.length?address.names:is(to)?[to]:stop||to==='everyone'?names:[listener()]
+    const pushLine=(lineTo)=>{s.chat.push({...hostLine(channel,text,lineTo),spoken:true,...(extra.unsure?{unsure:true}:{})});if(s.chat.length>900)s.chat.splice(0,100)}
+    if(!names.length)return result('empty',[])
+    if(stop?.only){
+      const stopped=address.names.length?address.names:channel!=='Room'?[channel]:is(to)?[to]:names
+      for(const n of stopped)life.stop(n,45)
+      if(awake)for(const n of stopped.slice(0,2))life.express(n,'paused',{},null,channel)
+      pushLine(channel!=='Room'||address.all?undefined:stopped.length===names.length&&stopped.length>1?undefined:stopped.join(', '))
+      if(stopped.length===1&&channel==='Room')spoke={n:stopped[0],at:s.time}
+      return result('stopped',stopped)
+    }
+    // Recheck the address here even if a client missed it. A Stop still takes effect.
+    const conflict=channel==='Room'?doubtfulAddress(names,to,extra.unsure,address.names):
+      address.names.length&&!address.names.includes(channel)
+    if(conflict){
+      if(stop)for(const n of address.names)life.stop(n,4)
+      return result('refused',address.names,stop?address.names:[])
+    }
+    if(pair?.after&&pair.names.length){
+      const next=named(pair.after)
+      if(next.length&&(next.length!==who.length||next.some(n=>!who.includes(n)))){
+        for(const n of who)life.stop(n,45)
+        return result('refused',next,who)
+      }
+    }
+    const stopped=stop?who:[]
+    for(const n of stopped)life.stop(n,4)
+    const all=address.all||channel==='Room'&&!address.names.length&&to==='everyone'
+    if(!awake)return result('offline',[],stopped)
+    const lineTo=channel!=='Room'||all?undefined:who.length===names.length&&who.length>1?undefined:who.join(', ')
+    pushLine(lineTo)
+    if(who.length===1&&channel==='Room')spoke={n:who[0],at:s.time}
+    const label=all?'everyone':who.length>1?who.join(' and '):undefined
+    // The note stands beside the words, not in them: the words become the name of the task.
+    for(const n of who)life.hear(n,channel,text,extra.unsure?(label||'you')+' (spoken, not heard clearly)':label,undefined,undefined,{spoken:true,manner:extra.manner??s.settings.manner})
+    return result('sent',who,stopped)
   }
 
   // ---------- Residents ----------
@@ -156,12 +201,20 @@ export function god(s,life){
     }
     cast();return made
   }
-  function drop(n){need(n);if(crew().length<2)throw Error('Somebody has to live here.');life.cancel(n);removeResident(s,n,housing(s));life.forget(n);cast()}
+  function drop(n){
+    need(n)
+    if(crew().length<2)throw Error('Somebody has to live here.')
+    life.cancel(n)
+    removeResident(s,n,housing(s))
+    retireAddresses(s)
+    life.forget(n)
+    cast()
+  }
   function rename(old,raw){
     need(old);const name=checkName(s,raw);life.cancel(old);halt(s,old)
-    // Every place that holds the old name as a key or as a whole value gets the new one.
-    const swap=v=>v===old?name:Array.isArray(v)?(typeof v[0]==='number'?v:v.map(swap)):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k===old?name:k,swap(x)])):v
-    for(const k of ['people','minds','cast','skills','drafts','hoops','game','chat','gallery','album','world','history','events','credits','bonds','things','notes2','soccer','requests','forms','locks','plans','bin','preview'])if(s[k])s[k]=swap(s[k])
+    // Change addresses and ownership, never the text of a message or note.
+    const swap=v=>v===old?name:Array.isArray(v)?(typeof v[0]==='number'?v:v.map(swap)):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k===old?name:k,k==='text'&&typeof x==='string'?x:swap(x)])):v
+    for(const k of ['people','minds','cast','skills','drafts','hoops','game','chat','messages','calls','phones','gallery','album','world','history','events','credits','bonds','things','notes2','soccer','requests','forms','locks','plans','bin','preview'])if(s[k])s[k]=swap(s[k])
     s.grid.makes=swap(s.grid.makes)
     life.forget(old);life.welcome(name);bump(s);s.formRev=(s.formRev||0)+1;s.heavy++;s.thingRev=(s.thingRev||0)+1;cast();return name
   }
@@ -173,6 +226,7 @@ export function god(s,life){
     }
     if(o.voice)c.voice=voice({...c.voice,...o.voice})
     for(const k of ['feeling','goal'])if(o[k]!==undefined)s.minds[n][k]=line(o[k],k==='goal'?160:60)
+    if(o.feeling!==undefined){const m=s.minds[n];if(m.feeling)m.hostFeeling=m.feeling;else delete m.hostFeeling}
     if(o.food!==undefined&&s.people[n].sense)s.people[n].sense.food=num(o.food,0,100,80)
     if(o.persona!==undefined)c.persona=line(o.persona,400)
     const m=s.minds[n]

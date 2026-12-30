@@ -10,7 +10,7 @@ export async function workContext(s,n,vision=false,workshop,pc='leo'){
     if(!canDraw)return {modelDraft}
     const preview=await import('./modellerPreview.js'),desktop=await import('./desktop.js')
     await read(()=>preview.proof(s.desk?.doc)?.done)
-    return {modelDraft,image:read(()=>desktop.desktopImage(s))}
+    return {modelDraft,image:await read(()=>desktop.desktopImage(s))}
   }
   if(!workshop&&!s.work)return {}
   try{
@@ -21,7 +21,7 @@ export async function workContext(s,n,vision=false,workshop,pc='leo'){
       if(canDraw&&s.minds?.[n]?.vision!==false&&read(()=>!!s.desk)){
         const current=read(()=>s.desk.app==='workshop'&&s.work&&api.view?api.view(s):null)
         if(current)await (await import('./workview.js')).prepareWork(current)
-        const desktop=await import('./desktop.js');image=read(()=>desktop.desktopImage(s))
+        const desktop=await import('./desktop.js');image=await read(()=>desktop.desktopImage(s))
       }
     }catch(e){
       image=''

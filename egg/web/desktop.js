@@ -1,5 +1,5 @@
 // One compositor for the physical monitor, studio and eyes. Measure time on the world clock.
-import {frameKit,bounds,windowMenu} from './deskframe.js'
+import {frameKit,bounds,windowMenu,appName,appLabel} from './deskframe.js'
 import text from './apps/text.js'
 import table from './apps/table.js'
 import wiki from './apps/wiki.js'
@@ -29,10 +29,10 @@ import workshop from './apps/workshop.js'
 import {sky,calculator,notes,camera,printer} from './apps/utilities.js'
 import {t,getLanguage} from './lang.js'
 import {localizeDeskglance,printerDocument,printerSummary} from './deskglance.js'
-import {menu} from './deskshell.js'
 export {drawingKit,colors,openDesk}
 import {openDesk} from './deskstate.js'
 import {activeDesk} from './deskstations.js'
+import {encodePicture} from './picture-encoder.js'
 const programs=new Map(),W=1920,H=938,top=70
 export function registerApp(app){
   if(!app?.id||typeof app.draw!=='function')throw Error('Desktop app needs id and draw().')
@@ -73,6 +73,22 @@ function documentFor(s,d,app,invalidate){
     default:return Object.keys(doc).length?doc:app.read?.(s)||doc
   }
 }
+// Public snapshots omit document contents. Keep the window and its controls
+// without calling an app's draw or input handlers on a redacted document.
+function canDraw(id,doc){
+  switch(id){
+    case 'calendar':return Array.isArray(doc.events)
+    case 'database':return Array.isArray(doc.fields)&&doc.fields.length>0&&Array.isArray(doc.result)
+    case 'maker':return typeof doc.text==='string'
+    case 'map':return Array.isArray(doc.points)
+    case 'messages':return Array.isArray(doc.messages)
+    case 'monitor':return Number.isFinite(doc.wh)&&Array.isArray(doc.machines)&&Array.isArray(doc.radio)
+    case 'slides':return Array.isArray(doc.pages)&&typeof doc.text==='string'
+    case 'terminal':return Array.isArray(doc.lines)
+    case 'wiki':return Array.isArray(doc.articles)
+    default:return true
+  }
+}
 function yHitSearch(e,b){const x=(e.x-b.x)/b.k,y=(e.y-b.y)/b.k;return x>=1220&&x<1440&&y>=40&&y<=138}
 function arrow(g,x,y){
   g.save();g.translate(x,y);g.beginPath()
@@ -93,8 +109,10 @@ export function createDesktop(canvas){
       off=true;dirty=false;key=layout=null;menu='';app=home
       g.fillStyle='#030707';g.fillRect(0,0,W,1080);stamp++;return true
     }
+    // Keep the frame, input and cache key on the same fallback as the rendered app.
+    if(!programs.has(d.app))d={...d,app:sky.id}
     const id=d.app,t=s.time||0,m=s.monitor,typing=d.doc?.typing
-    app=programs.get(id)||sky
+    app=programs.get(id)
     const q=s.screen,now=clock(s),load=activity(s)
     const part=typing?Math.min(typing.text.length,Math.floor((t-d.at)*typing.rate)):0
     const anim=app.fps&&id==='music'&&(d.doc?.playing||s.tune&&!s.tune.over)?Math.floor(t*Math.min(app.fps,30)):0
@@ -116,6 +134,7 @@ export function createDesktop(canvas){
     if(redraw||oldBar!==bar){kit.bar(d,b,now,load,notice);oldBar=bar}
     if(redraw||body!==key){
       doc=documentFor(s,d,app,invalidate)
+      if(!canDraw(id,doc))doc=null
       g.save();g.translate(b.x,b.y);g.scale(b.k,b.k);g.beginPath()
       g.roundRect(0,0,W,H,b.full?0:[0,0,18,18]);g.clip()
       // An opaque game paints its whole viewport. Keep untouched letterbox bars.
@@ -123,8 +142,10 @@ export function createDesktop(canvas){
       if(id!=='home'&&(redraw||!area||area!==viewport)){g.fillStyle=c.bg;g.fillRect(0,0,W,H)}
       viewport=area
       try{
-        const point=app.draw(g,{w:W,h:H,t,active:true},doc,ui)||d.caret
-        if(point&&Number.isFinite(point.x)&&Number.isFinite(point.y))arrow(g,point.x,point.y)
+        if(doc){
+          const point=app.draw(g,{w:W,h:H,t,active:true},doc,ui)||d.caret
+          if(point&&Number.isFinite(point.x)&&Number.isFinite(point.y))arrow(g,point.x,point.y)
+        }else ui.text(appLabel(id),W/2,H/2,48,c.muted,{align:'center'})
       }finally{g.restore()}
       key=body
       if(menu){
@@ -184,7 +205,7 @@ export function createDesktop(canvas){
     const x=(e.x-b.x)/b.k,y=(e.y-b.y)/b.k
     if((x<0||x>W||y<0||y>=H)&&e.type!=='pointerup')return
     const kind=e.type.startsWith('key')?'key':e.type==='wheel'?'wheel':'pointer'
-    app?.host?.[kind]?.({...e,x,y},doc,send)
+    if(doc)app?.host?.[kind]?.({...e,x,y},doc,send)
   }
   return {canvas,update,input,invalidate,get stamp(){return stamp},get app(){return app?.id},get menu(){return menu}}
 }
@@ -205,7 +226,8 @@ export function portrait(canvas,s){
   text('Egg · '+t('Workspace'),30,65,32,c.ink,{weight:650})
   text(clock(s),506,65,32,c.accent,{align:'right'})
   text(activity(s),32,164,30,c.accent)
-  const title=s.desk?.title,appTitle=title&&title===menu[s.desk.app]?t(title):title||q.title||t('Files')
+  const title=s.desk?.title,label=s.desk?appName(programs.has(s.desk.app)?s.desk.app:sky.id):'Files'
+  const appTitle=title===label?t(label):title||q.title||t(label)
   text(appTitle,32,249,46,c.ink,{max:470})
   const files=s.fileIndex||[],vars=Object.entries(m?.vars||{})
   if(vars.length&&(!s.desk||['code','games'].includes(s.desk.app))){
@@ -228,6 +250,7 @@ export function portrait(canvas,s){
   localizeDeskglance(message).split('\n').slice(0,4).forEach((str,i)=>text(str,30,819+i*35,27,c.accent,{mono:true,max:476}))
 }
 let crop,cropDesk
+// Drawn at once. The promise is only for packing the finished picture.
 export function desktopImage(s){
   if(typeof document==='undefined')return ''
   // The same app and revision can be open on both monitors.
@@ -239,5 +262,5 @@ export function desktopImage(s){
   crop.update(s)
   const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=576
   canvas.getContext('2d').drawImage(crop.canvas,0,0,1024,576)
-  return canvas.toDataURL('image/jpeg',.91)
+  return encodePicture(canvas,.91)
 }

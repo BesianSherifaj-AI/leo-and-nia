@@ -14,6 +14,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import life
+from public_view import public_view
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 
@@ -25,6 +26,22 @@ CHROME = next((p for p in (Path(os.environ.get(k, "")) / "Google/Chrome/Applicat
 # How long one step of the world may take before the engine counts as stuck. A full graphics card
 # or a busy disk can hold it for many seconds, and a restart would only repeat that work.
 PATIENCE = 90
+
+
+def line_text(who, conn, seconds, error=None):
+    code = getattr(conn, "close_code", None)
+    reason = getattr(conn, "close_reason", None) or ""
+    if "keepalive" in str(reason).lower(): why = "no sign of life for 90 s"
+    elif code in (1000, 1001, 1005): why = "the page was closed or loaded again"
+    elif code == 4000: why = "the page heard nothing from the world"
+    elif code == 4008: why = "it was too slow"
+    elif code == 1006 or code is None: why = "the line broke off"
+    else: why = f"code {code}"
+    sentence = f"{who} closed its line after {int(seconds)} s ({why})"
+    if error and not reason and code not in (1000, 1001, 1005, 1006, 4000, 4008):
+        sentence += f": {str(error).splitlines()[0][:120]}"
+    print(f"[link] {sentence}, code {code}", flush=True)
+    return sentence
 
 FLAGS = ["--disable-background-networking", "--disable-sync", "--no-first-run", "--disable-default-apps",
          "--disable-component-update", "--disable-features=OptimizationHints",
@@ -66,17 +83,42 @@ def restrict_engine(context, origin, ws_url):
 class Window:
     """A viewer with its own outbox, so one slow window cannot stall the others."""
 
-    def __init__(self, conn, host):
-        self.conn, self.host = conn, host
-        self.box = queue.Queue(maxsize=400)
+    def __init__(self, conn, host, feed="S", attach=None):
+        self.conn, self.host, self.feed = conn, host, feed
+        self.receipts = set()
+        self.box = queue.Queue(maxsize=800)
+        self.attach, self.lock, self.behind = attach, threading.Lock(), False
         threading.Thread(target=self._pump, daemon=True).start()
 
     def put(self, packet):
-        try:
-            self.box.put_nowait(packet)
-        except queue.Full:
-            # Deltas cannot be skipped safely. The page reconnects and receives a full state.
-            threading.Thread(target=self.conn.close, args=(4008, "Too slow"), daemon=True).start()
+        with self.lock:
+            if self.behind:
+                if packet.startswith('{"full":') and not packet.startswith('{"full":true'):
+                    return
+                if not packet.startswith('{"full":true'):
+                    try: self.box.put_nowait(packet)
+                    except queue.Full: threading.Thread(target=self.conn.close, args=(4008, "Too slow"), daemon=True).start()
+                    return
+                self.behind = False
+            try:
+                self.box.put_nowait(packet)
+            except queue.Full:
+                kept = []
+                while True:
+                    try: old = self.box.get_nowait()
+                    except queue.Empty: break
+                    if old is not None and not old.startswith('{"full":'):
+                        kept.append(old)
+                if not packet.startswith('{"full":'):
+                    kept.append(packet)
+                for old in kept:
+                    try: self.box.put_nowait(old)
+                    except queue.Full:
+                        threading.Thread(target=self.conn.close, args=(4008, "Too slow"), daemon=True).start()
+                        return
+                self.behind = True
+                if self.attach:
+                    threading.Thread(target=self.attach, daemon=True).start()
 
     def _pump(self):
         try:
@@ -103,7 +145,7 @@ class Runtime:
         # Every resident may have a question open at the same time. The model's own slots set the pace.
         self.minds = ThreadPoolExecutor(48, "mind")
         self.ws = serve(self.handle, "127.0.0.1", 0, origins=[room.origin], compression=None,
-                        max_size=24_000_000, close_timeout=1)
+                        max_size=24_000_000, close_timeout=1, ping_interval=20, ping_timeout=90)
         self.url = "ws://127.0.0.1:" + str(self.ws.socket.getsockname()[1])
         threading.Thread(target=self.ws.serve_forever, daemon=True).start()
 
@@ -152,12 +194,14 @@ class Runtime:
     def handle(self, conn):
         # Keys travel in the first message, never in a socket address.
         try:
-            key = conn.recv(timeout=5)
+            key = conn.recv(timeout=30)
             if not isinstance(key, str):
                 return
             raw = key.encode()
             if secrets.compare_digest(raw, self.worker_key.encode()):
                 self.engine(conn)
+            elif key.startswith(("D:", "P:")) and secrets.compare_digest(raw[2:], self.room.host_key.encode()):
+                self.window(conn, True, key[0])
             elif secrets.compare_digest(raw, self.room.host_key.encode()):
                 self.window(conn, True)
             elif secrets.compare_digest(raw, self.room.stream_key.encode()):
@@ -178,6 +222,7 @@ class Runtime:
         # The worker assigns strictly increasing question numbers on this
         # ordered socket. A new socket starts a new sequence, even at number 1.
         last_question, active = 0, {}
+        opened = time.monotonic()
 
         def ask(number, turn, body):
             try:
@@ -214,10 +259,21 @@ class Runtime:
                         if turn:
                             turn.cancel()
                     continue
-                if audience not in ("A", "H"):
+                # H carries shared host notices. Each host gets only its own snapshot:
+                # S Stage (default), D private Director or legacy studio, P phone.
+                if audience not in ("A", "H", "S", "D", "P"):
                     continue
+                if audience != "D":
+                    body = public_view(audience, body)
+                    if body is None:
+                        continue
+                receipt = json.loads(body).get("receipt") if audience == "H" else None
                 with self.lock:
-                    targets = [w for w in self.windows if audience == "A" or w.host]
+                    targets = [w for w in self.windows if audience == "A" or (w.host and audience in ("H", w.feed))]
+                    if receipt:
+                        targets = [w for w in targets if receipt in w.receipts]
+                        for w in targets:
+                            w.receipts.discard(receipt)
                 for window in targets:
                     window.put(body)
         finally:
@@ -225,8 +281,9 @@ class Runtime:
                 self.worker = None
                 for turn in active.values():
                     turn.cancel()
+            why = line_text("the engine", conn, time.monotonic() - opened)
             if router:
-                router.detached(self.room)
+                router.detached(self.room, why)
 
     def think(self, conn, body):
         """A browser allows six requests at a time. A socket has no such limit."""
@@ -244,16 +301,24 @@ class Runtime:
         except (ConnectionClosed, OSError):
             pass
 
-    def window(self, conn, host):
-        me = Window(conn, host)
+    def window(self, conn, host, feed="S"):
+        def attach():
+            with self.lock:
+                worker_now = self.worker
+            if worker_now:
+                try: worker_now.send('["attach"]')
+                except (ConnectionClosed, OSError): pass
+        me = Window(conn, host, feed, attach)
         with self.lock:
             if self.closed.is_set() or len(self.windows) > 12:
                 return
             self.windows.add(me)
             worker = self.worker
+        opened = time.monotonic()
         try:
             if worker:
-                worker.send('["attach"]')
+                try: worker.send('["attach"]')
+                except (ConnectionClosed, OSError): pass
             for packet in conn:
                 if not host:
                     continue  # A stream page cannot control anything.
@@ -269,18 +334,36 @@ class Runtime:
                         or command[0] in ("model", "sentence", "thought", "attach", "detach")):
                     me.put('{"error":"Invalid Studio command."}')
                     continue
+                receipt = command[1] if command[0] == "deliver" and len(command) > 1 else None
                 with self.lock:
                     worker = self.worker
+                    if worker and isinstance(receipt, str):
+                        me.receipts.add(receipt)
                 if worker:
-                    worker.send(packet)
+                    try:
+                        worker.send(packet)
+                        continue
+                    except (ConnectionClosed, OSError):
+                        pass
+                # Never replay a stale order on a replacement worker.
+                if command[0] == "deliver" and len(command) > 1:
+                    if isinstance(receipt, str):
+                        with self.lock:
+                            me.receipts.discard(receipt)
+                    failure = public_view("H", json.dumps({"receipt": command[1], "ok": False}))
+                    if failure:
+                        me.put(failure)
+                else:
+                    me.put('{"error":"Not connected right now."}')
         finally:
             me.box.put(None) if not me.box.full() else None
             with self.lock:
                 self.windows.discard(me)
                 worker, empty = self.worker, not self.windows
                 last_host = host and not any(window.host for window in self.windows)
+            why = line_text("the Studio window" if host else "the stream window", conn, time.monotonic() - opened)
             if last_host and getattr(self.room, "providers", None):
-                self.room.providers.detached(self.room)
+                self.room.providers.detached(self.room, why)
             if worker and (empty or last_host):
                 try:
                     worker.send('["detach"]' if empty else '["releaseControls"]')
@@ -300,7 +383,8 @@ class Runtime:
             except Exception as exc:
                 if not profile:
                     raise
-                print("The engine starts without its saved graphics programs:", str(exc).splitlines()[0][:160], flush=True)
+                reason = (str(exc).splitlines() or [""])[0][:160] or type(exc).__name__
+                print("The engine starts without its saved graphics programs:", reason, flush=True)
 
     def run(self):
         """Keep the worker alive for a long show. Restarts continue from the last save."""
@@ -328,8 +412,9 @@ class Runtime:
                     return
                 self.restarts += 1
                 pause = min(60, 2 ** self.restarts)
+                reason = (str(exc).splitlines() or [""])[0][:120] or type(exc).__name__
                 self.trouble = ("The world stopped and starts again from the last save. "
-                                f"This is try {self.restarts}. Reason: {str(exc).splitlines()[0][:120] or type(exc).__name__}")
+                                f"This is try {self.restarts}. Reason: {reason}")
                 print(f"The simulation worker stopped ({type(exc).__name__}: {str(exc)[:160]}). "
                       f"Starting it again from the last save in {pause} s, try {self.restarts}.", flush=True)
                 self.closed.wait(pause)
@@ -337,7 +422,13 @@ class Runtime:
     def watch(self, page):
         """Follow the engine step by step. Raises when it is stuck, has crashed or lost its line."""
         step, since = None, time.monotonic()
-        while not self.closed.wait(.5):
+        while not self.closed.is_set():
+            # The routed worker socket needs Playwright's dispatcher even between
+            # heartbeats. A Python sleep holds both commands and snapshots back.
+            for _ in range(10):
+                page.wait_for_timeout(50)
+                if self.closed.is_set():
+                    return
             # The time limit belongs to the browser driver, so it also ends when the page itself hangs.
             handle = page.wait_for_function("old=>window.beat(old)", arg=step, polling=200, timeout=PATIENCE * 1000)
             step = handle.json_value()

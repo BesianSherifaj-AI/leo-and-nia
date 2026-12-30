@@ -1,3 +1,6 @@
+// These two ride along here, because this file is one of the fixed groups of the release check.
+import '../graphics.test.mjs'
+import '../graphics-picture.test.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createPixelController,viewerBuffer} from '../../web/render29/pixel-controller.js'

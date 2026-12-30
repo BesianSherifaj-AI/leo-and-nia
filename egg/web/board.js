@@ -1,3 +1,4 @@
+import {chairUser} from './deskstations.js'
 // The 0.129 m felt edge of the eraser is vertical on the board. The arm must
 // traverse these rows. The caller commits a clear only after the last contact.
 export function wipePath(lines){
@@ -109,10 +110,21 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix},handDt=dt){
     if(Object.values(s.people).some(other=>other!==p&&other.action?.op==='wipe'&&(other.action.board||'wall')===(a.board||'wall')))return fail('Wait until the board is wiped.')
     if(page.lines.length>=6000)return fail('The sheet is full. Save it before adding a stroke.')
     if(a.board==='garden'&&['table','tablet'].includes(m.place))return fail('The table and tablet are indoors.')
-    const goal=f.desk?{x:-5.22,z:-1.40}:m.place==='table'?{x:3.25,z:1.84}:null
+    // Somebody on the chair of this desk leaves room beside it, also when they sit down meanwhile.
+    // Both places measured: Leo and Nia reach the whole tablet, 5 cm further back they do not.
+    const near=q=>Object.entries(s.people).find(([who,v])=>who!==n&&!v.away&&Math.hypot(v.x-q.x,v.z-q.z)<.58)?.[0]
+    if(m.place==='tablet'){
+      const [chair,beside]=[{x:-5.22,z:-1.40},{x:-5.25,z:-1.75}],stand=near(chair)?beside:chair
+      if(a.stand&&a.stand.z!==stand.z){delete a.path;a.replans=0}
+      a.stand=stand
+    }
+    const goal=m.place==='tablet'?a.stand:f.desk?{x:-5.22,z:-1.40}:m.place==='table'?{x:3.35,z:1.84}:null
     if(goal){
       const there=steer(s,n,p,a,goal,.035,walkDt)
-      if(!there)return there===false?fail('No route to the '+m.place):undefined
+      if(!there){
+        const who=there===false&&a.stand&&near(a.stand)
+        return there===false?fail(who?who+' is in front of the tablet.':'No route to the '+m.place):undefined
+      }
     }else if(p.z> -2.1||Math.abs(p.x)>2.75)return fail('Approach the drawing surface first.')
     a.started=true;a.reserved=true;a.contactStep=true;a.row=0;a.vertex=0;a.nib=f.flat?'down':'front';a.paperGrip=!!f.flat;a.medium=m.tool;a.pigment=m.fill||m.color
   }
@@ -186,7 +198,7 @@ export function sampleDrawing(s,n,p,a,page,actual,dt,end){
   if(i===-1){if(page.lines.length>=6000)return fail('The sheet is full.');i=page.lines.length;a.put=true}
   page.lines[i]=line
   dirty.set(page.lines,Math.min(dirty.get(page.lines)??i,i))
-  if(f.desk&&!a.opened){
+  if(f.desk&&!a.opened&&!chairUser(s,'leo',n)){
     a.opened=true
     openDesk(s,'paint',{},n,'Paint')
   }
