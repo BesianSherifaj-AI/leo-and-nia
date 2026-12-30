@@ -63,8 +63,8 @@ for(const name of ['Leo','Nia']){
     panel.pick('Face')
     const group=root.querySelector('.resident-detail'),fields=group.querySelector('.test-fields')
     const ranges=fields.querySelectorAll('input'),side=group.querySelector('select')
-    const range=label=>fields.querySelectorAll('label').find(el=>el.textContent.startsWith(label)).querySelector('input')
-    const click=label=>group.querySelectorAll('button').find(b=>b.textContent===label).click()
+    const range=label=>ranges[Object.values(faceMuscles).findIndex(m=>m.plain===label)]
+    const click=label=>group.querySelectorAll('button').find(b=>b.dataset.enLabel===label).click()
     function preview(input){
       if(!input.disabled){input.value=100;input.oninput()}
       return panel.preview(s)

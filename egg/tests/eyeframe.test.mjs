@@ -190,7 +190,7 @@ test('Focus shows the partial capture and its read counts in Studio, and directs
       'Wide view read failed after one retry. Centre detail is available.':'Weitwinkel fehlgeschlagen.',
       'Wide view':'Weitwinkel','Centre detail':'Mitte','{count} non-black pixels':'{count} sichtbare Pixel'
     })}))
-    const refresh=page.querySelectorAll('button').find(b=>b.textContent==='Take a fresh look')
+    const refresh=page.querySelectorAll('button').find(b=>b.dataset.enLabel==='Take a fresh look')
     try{
       await setLanguage('de',{save:false})
       refresh.click();await Promise.resolve()
@@ -198,9 +198,9 @@ test('Focus shows the partial capture and its read counts in Studio, and directs
       assert.match(status.title,/Weitwinkel.*0 sichtbare Pixel.*\nMitte.*4 sichtbare Pixel/)
     }finally{await setLanguage('en',{save:false})}
     app.scene={}
-    page.querySelectorAll('button').find(b=>b.textContent==='Take a fresh look').click()
+    page.querySelectorAll('button').find(b=>b.dataset.enLabel==='Take a fresh look').click()
     assert.equal(status.textContent,'Open Studio to take a fresh look.')
-    page.querySelectorAll('button').find(b=>b.textContent==='Follow their live view').click()
+    page.querySelectorAll('button').find(b=>b.dataset.enLabel==='Follow their live view').click()
     assert.deepEqual(views,['Leo'])
   }finally{globalThis.document=old}
 })
