@@ -4,6 +4,7 @@ import {mindDetails,rememberPerception} from '../web/mind-details.js'
 import {createWorld} from '../web/engine.js'
 import {createLife} from '../web/life.js'
 import {controls as vehicleControls} from '../web/vehicleactions.js'
+import {rig} from './life-rig.js'
 
 test('latest perception keeps its actual time and never replaces a newer one',()=>{
   const m={}
@@ -21,7 +22,54 @@ test('only defined steps and the scheduler-selected order are shown',()=>{
 })
 
 test('a task awaiting a plan has no current concrete action',()=>{
-  assert.equal(mindDetails({doing:{kind:'task',pending:true,jobs:[]}}).action.now,'')
+  assert.equal(mindDetails({doing:{kind:'task',pending:true,jobs:[]}},undefined,'A new order').action.now,'')
+})
+
+test('Now uses the running activity when there is no concrete step',()=>{
+  for(const [kind,activity] of [['draw','Drawing: A sunset'],['music','Making music'],['rest','Resting'],['computer','At the computer'],['task','Look around']]){
+    assert.equal(mindDetails({doing:{kind}},undefined,activity).action.now,activity)
+  }
+  assert.equal(mindDetails({},undefined,'On the way').action.now,'On the way')
+})
+
+test('Next shows a due owner order even while paused or engaged',()=>{
+  const s=createWorld(),n='Leo',m=s.minds[n]
+  let ready=false,engaged=false
+  const life=createLife(s,{ready:()=>ready,demo:()=>false,engaged:()=>engaged,changed(){},brain(){assert.fail('preview sent a request')}})
+  m.doing={kind:'task',jobs:[{do:'look',to:'desk'}]}
+  m.orders=[{id:'w1',must:true,state:'waiting',due:s.time,given:1,text:'Come here'}]
+  const paused=life.nextMindOrder(n)
+  ready=true;engaged=true
+  assert.deepEqual([paused,life.nextMindOrder(n)],['Come here','Come here'])
+  assert.equal(m.orders[0].state,'waiting')
+})
+
+test('Next shows the due order behind the one already being heard',()=>{
+  const s=createWorld(),n='Nia',m=s.minds[n]
+  const life=createLife(s,{ready:()=>true,engaged:()=>false,changed(){},brain:()=>new Promise(()=>{})})
+  life.hear(n,n,'Look at the desk.',n)
+  assert.notEqual(life.modelState(n),'idle')
+  life.hear(n,n,'Walk over to the bookshelf.',n)
+  assert.equal(life.nextMindOrder(n),'Walk over to the bookshelf.')
+  assert.deepEqual(m.orders.map(q=>q.state),['asked','waiting'])
+})
+
+test('an identical new model thought refreshes its timestamp',async()=>{
+  let choices=0
+  const {s,run}=rig({brain:async(kind,c)=>{
+    if(kind==='choose'&&c.name==='Leo'){choices++;return {do:'pass',thought:'I will wait here.'}}
+    return {do:'nothing',minutes:0}
+  }})
+  s.minds.Nia.initiative=false
+  await run(3)
+  const m=s.minds.Leo,first=choices
+  assert.equal(m.thought,'I will wait here.')
+  assert.ok(m.thoughtAt>1)
+  m.thoughtAt=1
+  s.time+=50
+  await run(3)
+  assert.ok(choices>first,'the model produced the same thought again')
+  assert.ok(m.thoughtAt>1)
 })
 
 test('the Next preview respects order due times, movement holds and owner priority without changing state',()=>{
@@ -54,6 +102,8 @@ test('the Next preview respects order due times, movement holds and owner priori
   assert.equal(preview(),ask.text)
   order.due=10
   m.pending[0].due=10
+  assert.equal(preview(),order.text)
+  m.pending.unshift({item:ask.id,kind:'hear',must:false,due:10})
   assert.equal(preview(),order.text)
 })
 

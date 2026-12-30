@@ -371,6 +371,23 @@ test('the Music action envelope delivers pause and replay feedback for both Egg 
       assert.equal(s.tune.title,title)
       await input('program','app','stop','music',pc)
       assert.equal(s.tune.over,true)
+      withDesk(s,pc,()=>assert.equal(s.desk.doc.title,title))
+      await input('program','app','play','music',pc)
+      assert.equal(s.tune.title,title)
+      await input('program','app','stop','music',pc)
+    }
+  }))
+
+test('the private Mind packet uses the activity title shown at the top of the panel',t=>
+  fixture(t,status(0,'manual'),async({input,tick,s,packets})=>{
+    await input('pause',true)
+    s.minds.Leo.doing={kind:'draw',title:'A sunset'}
+    s.minds.Nia.doing={kind:'music',title:'Evening song'}
+    await input('attach');await tick(3)
+    const minds=packets.filter(p=>p.startsWith('D')).map(p=>JSON.parse(p.slice(1))).find(p=>p.host?.minds).host.minds
+    for(const [n,title] of [['Leo','A sunset'],['Nia','Evening song']]){
+      assert.ok(minds[n].label)
+      assert.equal(minds[n].action.now,minds[n].label+': '+title)
     }
   }))
 

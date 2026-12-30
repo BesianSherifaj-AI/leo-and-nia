@@ -1782,6 +1782,18 @@ test('Mind distinguishes old thoughts and private model status',async()=>{
   assert.ok(!JSON.stringify(p.wire).includes('An old thought'))
 })
 
+test('Mind uses singular and plural thought and perception ages',async()=>{
+  const p=await openDirector()
+  resident(p,'Leo','Mind')
+  const m=p.room.h.minds.Leo,at=Date.now()
+  Object.assign(m,{thought:'Checking the time',thoughtAt:at-1100,modelState:'idle',perception:{kind:'heard',text:'a bell',at:at-2100}})
+  p.callbacks.change('host',{minds:p.room.h.minds})
+  await p.tick()
+  const inner=p.$('panel').querySelectorAll('.group').find(g=>says(g.querySelector('h3'),'Inner life'))
+  assert.match(inner.textContent,/Last thought \(updated 1 second ago\): Checking the time/)
+  assert.match(inner.textContent,/heard 2 seconds ago: a bell/)
+})
+
 test('Mind shows private perception and defined next action',async()=>{
   const p=await openDirector()
   resident(p,'Nia','Mind')
@@ -1789,8 +1801,8 @@ test('Mind shows private perception and defined next action',async()=>{
   p.callbacks.change('host',{minds:p.room.h.minds})
   await p.tick()
   const inner=p.$('panel').querySelectorAll('.group').find(g=>says(g.querySelector('h3'),'Inner life'))
-  assert.match(inner.textContent,/saw \d+ s ago: a private blue cup/i)
-  assert.match(inner.textContent,/walking.*look at desk/i)
+  assert.ok(Array.from(inner.querySelectorAll('p'),line=>line.textContent).includes('Now: walking \u00b7 Next: look at desk'))
+  assert.match(inner.textContent,/saw \d+ seconds ago: a private blue cup/i)
   assert.ok(!JSON.stringify(p.wire).includes('a private blue cup'))
 })
 

@@ -1480,7 +1480,10 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // What goes on inside stays with them. The words are theirs.
   function inner(n,r){
     const m=s.minds[n]
-    if(typeof r.thought==='string'&&r.thought!==m.thought){m.thought=r.thought;m.thoughtAt=Date.now();if(r.thought)live(s,n,'You thought: '+r.thought)}
+    if(typeof r.thought==='string'){
+      if(r.thought)m.thoughtAt=Date.now()
+      if(r.thought!==m.thought){m.thought=r.thought;if(r.thought)live(s,n,'You thought: '+r.thought)}
+    }
     if(typeof r.feeling==='string'&&r.feeling!==m.feeling){m.feeling=r.feeling;delete m.hostFeeling;if(r.feeling)live(s,n,'You felt '+r.feeling+'.')}
     if(r.goal!==undefined&&r.goal!==m.goal){if(r.goal)live(s,n,(m.goal?'Your new goal: ':'You set yourself a goal: ')+r.goal);m.goal=r.goal}
   }
@@ -1656,7 +1659,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         }else{a.cells=[...(a.cells||[]),...added];a.log.push(...said);if(r.title&&!a.secret)a.name=r.title}
       }]
     },
-    phrase:(n,a)=>[musicContext(s,n),r=>{if(r.barCount)a.barCount=r.barCount;if(!r.streamingScore)musicTurn(s,n,a,r)}],
+    phrase:(n,a)=>[musicContext(s,n,a.secret),r=>{if(r.barCount)a.barCount=r.barCount;if(!r.streamingScore)musicTurn(s,n,a,r)}],
     moves:(n,a)=>{
       const {image,...movement}=moveTurn(s,n,!!model()?.sees&&eyesOpen(s,n))
       movement.muscles=muscleInfo(s.people[n])
@@ -2551,7 +2554,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   const orderRetry=n=>(waiting[n]||[]).findIndex(q=>q.retry?.item&&eligibleHearing(n,q.retry))
   // The next one in the order given. An Ask waits until no order is left.
-  function eligibleOrder(n,planning,preferred){
+  function eligibleOrder(n,planning,preferred,inProgress){
     const list=s.minds[n]?.orders
     if(!list?.length)return
     // A short pause keeps the order given. During a longer one the next order is heard.
@@ -2561,7 +2564,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       // older work visible, but allow newer host instructions to pass it.
       // A planning turn outranks older hearings only. Newer orders block
       // the active task in pressing(), so they must be free to run here.
-      if(!eligibleHearing(n,q)||planning?.given>q.given||parked(n,q)||behindMovement(n,q.given))continue
+      if(!eligibleHearing(n,q)||(inProgress&&inProgress===q.id)||planning?.given>q.given||parked(n,q)||behindMovement(n,q.given))continue
       if(q.state==='asked')return
       if(q.due<=s.time){next=q;break}
       if(q.due-s.time<=1)return
@@ -2581,18 +2584,19 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   function nextMindOrder(n){
     // Use the same queue priority without repairing, taking or starting any entries.
-    if(demo()||!ready()||thinking[n]||engaged(n))return
+    if(demo())return
     const m=s.minds[n],planning=planningTurn(m)
-    const pending=m.pending.find(q=>(q.item||q.must)&&ripeQuestion(n,q,planning))
     const text=q=>q?.kind==='hear'&&(q.item?m.orders.find(o=>o.id===q.item)?.text:q.data?.text)
+    const pendingOrder=m.pending.find(q=>q.must&&ripeQuestion(n,q,planning))
+    if(pendingOrder)return text(pendingOrder)||undefined
+    const w=waiting[n]?.[orderRetry(n)],retry=w?.retry.due<=s.time&&w.valid()?w.retry:undefined
+    if(retry?.must)return text(retry)||undefined
+    const order=eligibleOrder(n,planning,undefined,thinking[n]?.item)
+    if(order?.must)return order.text
+    const pending=m.pending.find(q=>q.item&&ripeQuestion(n,q,planning))
     if(pending)return text(pending)||undefined
-    const again=orderRetry(n)
-    if(again>=0){
-      const w=waiting[n][again]
-      if(w.valid()&&w.retry.due<=s.time)return text(w.retry)||undefined
-      return
-    }
-    return eligibleOrder(n,planning)?.text
+    if(w)return text(retry)||undefined
+    return order?.text
   }
   // Whatever ended a turn, an order that nobody is asking about goes back into the line.
   function orphanOrders(n){

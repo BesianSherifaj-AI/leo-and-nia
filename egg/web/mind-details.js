@@ -9,8 +9,8 @@ export function recordHearing(m,sound,limit){
   if(limit&&heard.length>limit)m.heard=heard.slice(-limit)
   rememberPerception(m,'heard',sound.what,Date.now())
 }
-export function mindDetails(m,nextOrder){
+export function mindDetails(m,nextOrder,activity=''){
   const a=m.doing,step=q=>typeof q?.text==='string'?q.text:typeof q?.do==='string'?[q.do,typeof q.to==='string'?q.to:''].filter(Boolean).join(' '):''
   const oldSee=typeof a?.see==='string'&&a.see.trim()?{kind:'noticed',text:a.see,at:null}:null
-  return {perception:m.perception||oldSee,action:{now:step(a?.job),next:typeof nextOrder==='string'&&nextOrder||step(a?.jobs?.[0])}}
+  return {perception:m.perception||oldSee,action:{now:step(a?.job)||(a?.kind==='task'&&a.pending?'':activity),next:typeof nextOrder==='string'&&nextOrder||step(a?.jobs?.[0])}}
 }

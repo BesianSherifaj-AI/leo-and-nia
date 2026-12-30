@@ -1,7 +1,7 @@
 import {openDesk,profile,notify} from './deskstate.js'
 import {saveFile,checkSource,runComputer,programInfo,deskInput,endProgram,connectDisplay,tapMouse} from './deskprogram.js'
 import {store,pathFor} from './deskdrive.js'
-import {openApp} from './deskapps.js'
+import {openApp,isMusicRequest} from './deskapps.js'
 import {activeDesk,seatPC} from './deskstations.js'
 export {openApp}
 
@@ -34,7 +34,7 @@ export function startTyping(s,n,a,r){
   if(r.do==='open app'||r.do==='mouse'||r.do==='key'){
     const text=r.do==='open app'?r.program||r.name:r.name
     const seconds=Math.min(25,Math.max(.38,(text?.length||1)/16))
-    if(s.desk&&text){
+    if(s.desk&&text&&!(a.secret&&r.do==='open app'&&isMusicRequest(r.name,r.program))){
       s.desk.input={by:n,text,mouse:r.do==='mouse',at:s.time,rate:text.length/seconds,until:s.time+seconds}
       s.desk.rev++
     }
@@ -133,8 +133,8 @@ export function deskAction(s,n,a,r,say){
       case 'stop':endProgram(s);log('Stopped.');break
       case 'display':log(connectDisplay(s,r.name));break
       case 'open app':{
-        log(openApp(s,n,r.name,r.program))
-        if(['code','games'].includes(s.desk.app)&&s.screen?.program!==undefined&&r.program){
+        log(openApp(s,n,r.name,r.program,a.secret))
+        if(['code','games'].includes(s.desk?.app)&&s.screen?.program!==undefined&&r.program){
           change(a,s.screen.program);a.name=s.screen.title
         }
         break

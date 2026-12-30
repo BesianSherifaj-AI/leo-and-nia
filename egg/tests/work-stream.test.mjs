@@ -8,6 +8,8 @@ import {applyAttention} from '../web/attention.js'
 import {responds} from './lab/mind_game.mjs'
 import {checkMarks} from '../web/checkMarks.js'
 import {workStream} from '../web/workStream.js'
+import {musicCommand} from '../web/band.js'
+import {openApp} from '../web/deskapps.js'
 
 {
   const s=createWorld(),site={x:-3,z:2,w:3,d:3}
@@ -141,6 +143,17 @@ function rig(kind){
   q.resolve({action:'studio',abc,then:'finished'})
   await run(()=>!a.pending)
   assert.equal(s.tune.notes.length,2)
+}
+{
+  const s=createWorld(),a={secret:true,log:[]},stream=workStream(s,'Leo',a,'phrase')
+  const first={action:'play',instrument:'piano',title:'Private score',abc:'K:C\nC2 z6 |'}
+  stream.take({piece:'phrase',score:first})
+  musicCommand(s,'Leo',a.musicJob)
+  delete a.musicJob
+  stream.take({piece:'phrase',score:{...first,private:undefined,abc:first.abc+' z8 |'}})
+  assert.equal(s.tune.bars.length,2)
+  assert.equal(s.tune.title,'Untitled')
+  assert.throws(()=>openApp(s,'Leo','music','play'),/Shared publishing is unavailable/)
 }
 {
   const {s,a,run,answers}=rig('task')

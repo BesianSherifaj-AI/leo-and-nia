@@ -64,13 +64,18 @@ for(const mode of ['order','ask'])test('A viewer '+mode+' waits while a paused o
   assert.equal(r.next(),viewerText)
 })
 
-test('A paused worker keeps its due owner hearing queued until readiness returns',()=>{
+test('A paused worker keeps its due owner hearing queued until readiness returns',async()=>{
   const r=room()
   r.owner()
-  // The worker supplies ready() as false while paused, including for the Mind preview.
-  assert.equal(r.next(),undefined)
+  // The worker supplies ready() as false while paused. The private Mind preview still
+  // names what is queued (it only reads); the scheduler starts nothing until readiness returns.
+  assert.equal(r.next(),ownerText)
+  r.life.step(.05);await flush()
   assert.equal(r.m.orders[0].due,r.s.time)
+  assert.equal(r.m.orders[0].state,'waiting')
   assert.equal(r.calls.length,0)
   r.unpause()
   assert.equal(r.next(),ownerText)
+  r.life.step(.05);await flush()
+  assert.deepEqual(r.calls.filter(q=>q.c.name===n&&q.kind==='hear').map(q=>[q.c.source,q.c.text]),[['host',ownerText]])
 })
