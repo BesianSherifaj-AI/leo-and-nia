@@ -8,6 +8,7 @@ import {feel,performPart,fromBar,critique,levelOf} from './performance.js'
 import {printTake,layer,asDraft,captureKey,arm,finish,radioAt,sourcePosition} from './takes.js'
 import {pitchName} from './notes.js'
 import {openDesk} from './deskstate.js'
+import {pcNames,withDesk} from './deskstations.js'
 
 const fail=text=>{throw Error(text)}
 const clean=s=>String(s||'').replace(/[\x00-\x1f]/g,' ').trim().slice(0,64)
@@ -260,6 +261,26 @@ function save(book,n,d,r,levels){
   d.version=song.versions.length;d.title=title;d.arranger=n
   return 'Saved “'+title+'”, version '+d.version+' by '+n+'.'
 }
+function stopPlayback(s,n){
+  if(n==='You'||s.tune.by===n&&!s.tune.players?.some(p=>p!==n)){s.tune.over=true;return 'Stopped.'}
+  if(!leaveBand(s,n))fail('You are not playing.')
+  return 'Left the performance.'
+}
+function pausePlayback(s,n){
+  if(!active(s))return 'Nothing is playing'
+  const tune=s.tune,text=stopPlayback(s,n)
+  s.musicRev=(s.musicRev||0)+1
+  if(!active(s)){
+    const stopped=doc=>doc?.playing&&doc.at===tune.at&&doc.title===(tune.title||'')
+    for(const pc of s.pcs?.nia?pcNames:['leo'])withDesk(s,pc,()=>{
+      if(s.desk?.app==='music'&&stopped(s.desk.doc)){s.desk.doc.playing=false;s.desk.rev++}
+      const cached=s.deskWindows?.music
+      if(stopped(cached))cached.playing=false
+    })
+  }
+  return active(s)?text+' The other players are still playing.':
+    'Paused at the start: this player cannot hold its place yet. Play will start from the beginning.'
+}
 function handle(s,n,r){
   const book=s.songbook??=fresh(),action=r.action
   let d=draftOf(book,n)
@@ -301,9 +322,7 @@ function handle(s,n,r){
   }
   if(action==='stop'){
     if(!active(s))return 'Already quiet.'
-    if(n==='You'||s.tune.by===n&&!s.tune.players?.some(p=>p!==n)){s.tune.over=true;return 'Stopped.'}
-    if(!leaveBand(s,n))fail('You are not playing.')
-    return 'Left the performance.'
+    return stopPlayback(s,n)
   }
   if(action==='mix'){
     if(r.voice&&!/^[\w.-]{1,28}$/.test(r.voice))fail('Choose a voice name.')
@@ -382,6 +401,7 @@ function handle(s,n,r){
   return start(s,n,score,r)
 }
 export function musicCommand(s,n,r){
+  if(r.action==='pause')return pausePlayback(s,n)
   if(r.action==='key'){
     const {midi,velocity,instrument}=r
     if(n!=='You'||!Number.isInteger(midi)||midi<0||midi>127||!Number.isFinite(velocity)||velocity<0||velocity>127||

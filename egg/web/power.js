@@ -1,6 +1,7 @@
 // Power for the block world, ten steps a second. Wires carry it, torches turn it around,
 // repeaters delay it, and lamps, doors, pistons, motors, fans and launchers use it.
 import {B,TOP,kinds,dirs,index,cell,put,touch,key,spot,middle,isSolid,sound,solidAt,floorAt} from './grid.js'
+import {recordHearing} from './mind-details.js'
 import {react} from './blockkit.js'
 import {section} from './blockcatalog.js'
 import {lots} from './places.js'
@@ -326,7 +327,8 @@ function flights(s,dt){
     if(d.kind==='foam'){
       for(const [n,p] of Object.entries(s.people))if(n!==d.by&&!p.away&&Math.hypot(p.x-d.x,p.z-d.z)<.26&&d.y>p.y&&d.y<p.y+1.75){
         d.hit=n;d.rest=s.time;d.vx=d.vz=0;p.touch='A foam ball'+(d.by?' from '+d.by:'')+' hit me'
-        s.minds[n]?.heard.push({at:Math.round(s.time*100)/100,what:'a soft foam ball hit you'+(d.by?', shot by '+d.by:''),from:{x:0,y:0,z:0}});s.minds[n]?.bumped?.(d)
+        const m=s.minds[n]
+        if(m){recordHearing(m,{at:Math.round(s.time*100)/100,what:'a soft foam ball hit you'+(d.by?', shot by '+d.by:''),from:{x:0,y:0,z:0}});m.bumped?.(d)}
         const who=s.minds[d.by];if(who)who.aim={hit:n,at:s.time}
         break
       }

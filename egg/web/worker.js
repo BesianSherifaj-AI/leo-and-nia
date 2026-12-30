@@ -24,6 +24,7 @@ import {createLife,goalFor} from './life.js'
 import {modelPicture} from './deepthink.js'
 import {materialCommand,useMaterials} from './substances.js'
 import {musicCommand,musicIndex} from './band.js'
+import {isMusicPause} from './deskapps.js'
 import {catalog} from './agenda.js'
 import {picture} from './own.js'
 import {publishInk} from './board.js'
@@ -124,10 +125,10 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     for(const [id,q] of asked)if(name===undefined||q.name===name)
       cancelQuestion(id,name===undefined?'The model changed during this decision.':'Superseded decision')
   }
-  const brain=(kind,context,first,timeout,generation=model.generation,eyeCapturedAt)=>new Promise((resolve,reject)=>{
+  const brain=(kind,context,first,timeout,generation=model.generation,eyeCapturedAt,onRequest)=>new Promise((resolve,reject)=>{
     if(socket.readyState!==1)return reject(Error('Not connected'))
     if(isolated&&(!model.ready||generation!==model.generation))return reject(Error('Superseded decision'))
-    const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);if(nextAnswer){nextAnswer.resolve();nextAnswer=null}times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();recorder.questionEnd(id,v);f(v)}
+    const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);onRequest?.(false);if(nextAnswer){nextAnswer.resolve();nextAnswer=null}times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();recorder.questionEnd(id,v);f(v)}
     const timer=setTimeout(()=>cancelQuestion(id,'The model took too long.'),Math.max(1,timeout!=null?timeout+2000:(kind==='deepthink'?150000:model.provider==='local'?480000:180000)))
     asked.set(id,{kind,name:context.name,first,ok:done(resolve),no:done(reject)})
 
@@ -148,6 +149,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
         typeof context.image==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(context.image)
       const wire=timed?{...context,_eyeCapturedAt:eyeCapturedAt}:context
       socket.send('T'+JSON.stringify(isolated?[id,kind,wire,generation]:[id,kind,context]))
+      onRequest?.(true)
     }catch(e){asked.get(id)?.no(e)}
   })
   const paper=document.createElement('canvas')
@@ -396,7 +398,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       worldSpeed:worldSpeed(s),speechSlow:speechActive(s)||!!s.paceClock,
       load:{open:asked.size,minute:recent.length,wait:recent.length?Math.round(recent.reduce((a,t)=>a+t[1],0)/recent.length)/1000:0},
       count:{blocks:index(s).map.size,things:s.things.length,album:s.album.length},
-      minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n];return [n,{mood:m.mood,pace:m.pace??'auto',guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:[...life.orderList(n),...m.tasks.filter((r,i,list)=>i>=list.length-24||r.must&&['active','waiting','paused'].includes(r.status))].map(task),book:m.book,error:m.error||'',archiveError:m.archiveError||'',memoryBackpressure:!!m.memoryBackpressure,feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',thoughtAt:m.thoughtAt||null,modelState:life.modelState(n),...mindDetails(m),past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
+      minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n];return [n,{mood:m.mood,pace:m.pace??'auto',guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:[...life.orderList(n),...m.tasks.filter((r,i,list)=>i>=list.length-24||r.must&&['active','waiting','paused'].includes(r.status))].map(task),book:m.book,error:m.error||'',archiveError:m.archiveError||'',memoryBackpressure:!!m.memoryBackpressure,feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',thoughtAt:m.thoughtAt||null,modelState:life.modelState(n),...mindDetails(m,life.nextMindOrder(n)),past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
         movement:moveInfo(s,n),held:p.held||null,heldLeft:p.heldLeft||null,hands:feelText(s,n),ride:p.ride||null,label:life.label(n),thinking:life.thinking(n),last:m.result?{ok:m.result.ok,text:m.result.result}:null,see:m.doing?.see||''}]}))}
   }
   // A big save is sent once. After that only what changed.
@@ -729,7 +731,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     form(...a){const r=host.form(...a);if(typeof r==='string')post('H',{note:r})},
     program(what,src,name,at,pc=deskPC(s,'You')){
       if(pcNames.includes(at)){pc=at;at=undefined}
-      if(what!=='input'||src?.type!=='release')desktop.switchInput(pc,'egg')
+      if((what!=='input'||src?.type!=='release')&&!(what==='app'&&isMusicPause(name,src)))desktop.switchInput(pc,'egg')
       const r=withDesk(s,pc,()=>host.program(what,src,name,at))
       if(r)post('H',{ran:{...r,pc}})
     },

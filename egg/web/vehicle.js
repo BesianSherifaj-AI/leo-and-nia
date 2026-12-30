@@ -1,4 +1,5 @@
 import {arenaSpace} from './arenaSite.js'
+import {recordHearing} from './mind-details.js'
 import {land,ponds,trees,treeHidden,onArena,bigExtent} from './places.js'
 import {partSpec} from './circuits.js'
 import {solidAt} from './grid.js'
@@ -145,7 +146,7 @@ export function legacySpeed(s,t){
   const name=vulnerable(s,t,m,t.v*t.v/12+.24,dir)
   if(name&&name!==t.warning){
     const mind=s.minds?.[t.rider]
-    if(mind){mind.heard.push({at:s.time,what:t.name+' braking for '+name+'.',from:{x:t.x,y:.8,z:t.z}});mind.heard=mind.heard.slice(-8)}
+    if(mind)recordHearing(mind,{at:s.time,what:t.name+' braking for '+name+'.',from:{x:t.x,y:.8,z:t.z}},8)
   }
   t.warning=name||''
   if(name&&vulnerable(s,t,m,.12,dir))t.v=0
@@ -240,7 +241,7 @@ export function driveStep(s,t,h){
     const what=t.name+' braking for '+avoid+'.'
     for(const n of [t.rider,t.passenger,avoid]){
       const mind=s.minds?.[n]
-      if(mind){mind.heard.push({what,at:s.time,from:{x:t.x,y:.8,z:t.z}});mind.heard=mind.heard.slice(-8)}
+      if(mind)recordHearing(mind,{what,at:s.time,from:{x:t.x,y:.8,z:t.z}},8)
     }
   }
   t.warning=avoid||''

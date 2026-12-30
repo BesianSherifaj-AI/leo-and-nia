@@ -56,8 +56,13 @@ function validate(p,app,op,arg,system,literal){
   if((system&&op==='move'||op==='share'&&(system||app==='code'))&&!/^[^|]+\|[^|]+$/.test(arg))throw Error(op+' needs two values separated by |.')
 }
 
+export const isMusicPause=(app,body)=>app==='music'&&typeof body==='string'&&body.length<=32400&&/^\s*(?:\/\s*)?pause\s*$/i.test(body)
 export function openApp(s,by,app,body=''){
   if(!Object.hasOwn(menu,app))throw Error('Unknown app '+brief(String(app),40)+'. '+appList)
+  if(isMusicPause(app,body)){
+    if(deskPower(s)?.off)throw Error('Computer off. Use home → power on.')
+    return musicCommand(s,by,{action:'pause'})
+  }
   const pc=s.pc,key='@'+(by||'You'),prior=pc?.users[key],p=profile(s,by)
   const installed=p.installed,desk=s.desk
   try{
@@ -167,9 +172,8 @@ function dispatch(s,by,p,app,body){
     }
     doc={show:p.picture,feeds,feedKey:feeds.map(f=>f.title+'/'+f.at).join('|'),summary:items.join(', ')}
   }else if(app==='music'&&body){
-    if(arg||!['play','stop','pause'].includes(op))throw Error('Use play, stop or pause here, or the Play and Stop buttons inside the Music screen.')
+    if(arg||!['play','stop'].includes(op))throw Error('Use play, stop or pause here, or the Play and Stop buttons inside the Music screen.')
     message=musicCommand(s,by,{action:op==='play'?'studio':'stop'})
-    if(op==='pause')message=message==='Left the performance.'?message+' This player cannot hold its place yet.':'Paused at the start: this player cannot hold its place yet'
     doc=musicDoc(s,by)
   }else if(app==='calculator'&&body){
     doc.expression=body
