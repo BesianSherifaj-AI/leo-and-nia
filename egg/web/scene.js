@@ -701,7 +701,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       if(dressing.get(name)===job)dressing.delete(name);
     });
   }};
-  const bodies=practiceOnly?null:options.people?.(bodyScene,picture.prepare,options.studioBodies&&options.quality!=='low'?options.assetHeaders:null)??createBodies(bodyScene,{prepare:picture.prepare,quality:options.eyes||options.quality==='low'?'low':'high',studioHeaders:()=>options.eyes?options.assetHeaders:null});
+  const bodies=practiceOnly?null:options.people?.(bodyScene,picture.prepare,options.studioBodies&&options.quality!=='low'?options.assetHeaders:null)??createBodies(bodyScene,{prepare:picture.prepare,quality:options.eyes||options.quality==='low'?'low':'high'});
   let arriving=!!options.people
   yield
   let heard=options.mouth;
@@ -1364,7 +1364,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
           first=false
           return picture.render(...args)
         }}:picture
-        return captureField(gl,scene,panels,camera,request,surface.target)
+        return captureField(gl,scene,panels,camera,request,surface.target,{worker:options.eyes})
       }
       picture.render(scene,camera,1/60,surface.target)
       const bytes=new Uint8Array(layout.view.w*layout.view.h*4)
@@ -1489,7 +1489,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     built:()=>arena.ready()&&stageView.ready()&&decor?.built()!==false,
     prepareStage:()=>stageView.prime(picture.prepare),
     // Everybody who should have a real body has put it on.
-    dressed:s=>!bodies||!lifelike(s)||Object.keys(people).every(n=>s.people[n]?.away||bodies.ready(n,options.eyes)),
+    dressed:s=>!bodies||!lifelike(s)||Object.keys(people).every(n=>s.people[n]?.away||bodies.ready(n)),
     setQuality(ratio,pixels,shadow,surface){
       if(typeof ratio==='string')picture.setQuality(ratio);
       else{

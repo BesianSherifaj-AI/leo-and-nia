@@ -67,7 +67,7 @@ for(const paused of [false,true])test('Studio drives all ten detailed fingers '+
           frame(local)
           return sample()
         }
-        const open=draw(0),closed=draw(jointLimits[key][1])
+        const open=draw(1),closed=draw(jointLimits[key][1])
         const rotations=closed.turns.map((q,i)=>q.angleTo(open.turns[i])*180/Math.PI)
         const mm=open.tip.distanceTo(closed.tip)*1000,skin=open.skin.distanceTo(closed.skin)*1000
         if(rotations.some(a=>a<5)||mm<8||skin<8)failures.push(name+' '+key+' '+rotations.map(a=>a.toFixed(2)).join('/')+' degrees, '+mm.toFixed(2)+' mm bone, '+skin.toFixed(2)+' mm skin')
@@ -85,6 +85,17 @@ for(const paused of [false,true])test('Studio drives all ten detailed fingers '+
         assert.ok(ring.quaternion.angleTo(other)<1e-6,name+' ring keeps the grip')
         frame(held)
         assert.ok(index.quaternion.angleTo(heldCurl)<1e-6,name+' clearing preview restores the grip')
+        const ball=structuredClone(s)
+        ball.people[name].heldLeft='ball';ball.paused=false;tick(ball,1/60);ball.paused=true
+        const before=JSON.stringify([ball.people[name],ball.items.ball])
+        assert.equal(ball.people[name].heldLeft,'ball')
+        frame(ball)
+        const ballCurl=index.quaternion.clone()
+        frame(testPose(ball,name,{joints:{leftIndex:90}}))
+        assert.ok(index.quaternion.angleTo(ballCurl)>.2,name+' index previews over a held ball')
+        frame(testPose(ball,name,{joints:{leftIndex:0}}))
+        assert.ok(index.quaternion.angleTo(ballCurl)<1e-6,name+' returning to zero restores the held grip')
+        assert.equal(JSON.stringify([ball.people[name],ball.items.ball]),before)
       }
       assert.deepEqual(p.joints,angles)
       if(paused)assert.deepEqual(p.motor.left.curl,curl)
@@ -97,13 +108,13 @@ for(const paused of [false,true])test('Studio drives all ten detailed fingers '+
 test('controls and segment ranges use the reviewed joint limits',()=>{
   assert.deepEqual(controls.torsoYaw,[-35,35])
   for(const side of ['left','right']){
-    for(const [part,range] of Object.entries({Shoulder:[-30,170],Wrist:[-60,70],Knee:[0,130],Thumb:[0,50]})){
+    for(const [part,range] of Object.entries({Shoulder:[-50,170],Wrist:[-70,70],Knee:[0,145],Thumb:[0,50]})){
       assert.deepEqual(controls[side+part],range,side+part)
       assert.deepEqual(jointLimits[side+part],range,side+part)
     }
   }
-  for(const [joint,axis,range] of [['shoulder','x',[-30,170]],['wrist','x',[-60,70]],['knee','x',[0,130]],
-    ['hip','z',[-30,40]],['thumbCmc','x',[0,50]],['thumbMcp','x',[0,50]],['fingerDip','x',[0,45]]])
+  for(const [joint,axis,range] of [['shoulder','x',[-50,170]],['wrist','x',[-70,70]],['knee','x',[0,145]],
+    ['hip','z',[-30,40]],['thumbCmc','x',[0,50]],['thumbMcp','x',[-10,60]],['fingerDip','x',[0,45]]])
     assert.deepEqual(adultJoints[joint][axis],range,joint+' '+axis)
 })
 
@@ -132,6 +143,9 @@ test('Studio sliders use the active bounds and Reset clears a paused test',t=>{
   index.value=90;index.oninput()
   assert.equal(panel.preview(s).people.Leo.jointPreview.leftIndex,90)
   assert.equal(s.people.Leo.jointPreview,undefined)
+  index.value=0;index.oninput()
+  assert.equal(panel.preview(s),s)
+  index.value=90;index.oninput()
   root.querySelectorAll('button').find(b=>b.textContent==='Reset').click()
   assert.equal(panel.preview(s),s)
   assert.equal(index.value,'0')

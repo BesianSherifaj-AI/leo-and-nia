@@ -18,14 +18,17 @@ const run=(s,seconds,each)=>{for(let i=0;i<seconds*20;i++){tick(s,.05);each?.()}
 
 test('somebody walking past the bench delays getting up and does not end it',()=>{
   const {s,p,q,spot}=seated()
-  // Nia crosses the place where his feet go, from one side of the bench to the other.
-  Object.assign(q,{x:spot.x-1.5,z:spot.z,yaw:Math.PI/2})
-  enqueue(s,'Nia',[{op:'go',to:{x:spot.x+1.6,z:spot.z}}])
+  // Walk in front of the seated body, still inside the space Leo needs to stand.
+  const z=spot.z+.16,to={x:spot.x+1.6,z}
+  Object.assign(q,{x:spot.x-1.5,z,yaw:Math.PI/2})
+  enqueue(s,'Nia',[{op:'go',to}])
   let waited=0,crossed=false
-  run(s,.8)
+  const gap=()=>Math.hypot(q.x-spot.x,q.z-spot.z)
+  for(let i=0;i<60&&gap()>=.4;i++)tick(s,.05)
+  assert.ok(gap()<.4,'she reached the standing space while Leo was seated')
   enqueue(s,'Leo',[{op:'stand'}])
   run(s,8,()=>{
-    if(Math.hypot(q.x-spot.x,q.z-spot.z)<.3)crossed=true
+    if(gap()<.3)crossed=true
     if(p.action?.op==='stand'&&p.action.held>0)waited++
   })
   assert.ok(crossed,'she really walked through the standing place')
@@ -33,7 +36,7 @@ test('somebody walking past the bench delays getting up and does not end it',()=
   assert.equal(p.seated,null);assert.equal(p.sitProgress,0)
   assert.equal(p.touch,'Standing on both feet')
   assert.ok(Math.hypot(p.x-spot.x,p.z-spot.z)<.02,'he stands where he meant to')
-  assert.ok(Math.hypot(q.x-(spot.x+1.6),q.z-spot.z)<.2,'and she arrived where she was going')
+  assert.ok(Math.hypot(q.x-to.x,q.z-to.z)<.2,'and she arrived where she was going')
 })
 
 test('a place that stays taken ends the attempt, names who stands there and leaves him seated',()=>{

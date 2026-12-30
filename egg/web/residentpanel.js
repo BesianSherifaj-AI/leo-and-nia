@@ -4,18 +4,40 @@ import {portrait,focusOf} from './studiopanel.js'
 import {faceMuscles,createFaceMuscles} from './facemuscle.js'
 import {jointLimits} from './joints.js'
 import {dressingRoom} from './wearpanel.js'
-import {fixedFace} from './bodies.js'
+import {fixedFace,lifelike} from './bodies.js'
+
+const faceMode=(s,n)=>!lifelike(s)?'simple':fixedFace(s,n)?'fixed':'shaped'
+const simpleMuscle='orbicularisOculiLid'
+const jointLabels={
+  headYaw:msg('Head yaw'),headPitch:msg('Head pitch'),eyeYaw:msg('Eye yaw'),eyePitch:msg('Eye pitch'),
+  torsoYaw:msg('Torso yaw'),torsoPitch:msg('Torso pitch'),
+  Shoulder:msg('{side} shoulder'),ShoulderOut:msg('{side} shoulder out'),Elbow:msg('{side} elbow'),
+  Wrist:msg('{side} wrist'),Hip:msg('{side} hip'),Knee:msg('{side} knee'),Ankle:msg('{side} ankle'),
+  Hand:msg('{side} hand'),Thumb:msg('{side} thumb'),Index:msg('{side} index'),Middle:msg('{side} middle'),
+  Ring:msg('{side} ring'),Pinky:msg('{side} pinky')
+}
+const jointLabel=key=>{
+  if(jointLabels[key])return jointLabels[key]
+  const left=key.startsWith('left'),label=jointLabels[key.slice(left?4:5)]
+  return {...label,values:{side:left?msg('Left'):msg('Right')}}
+}
 
 // Only the studio render sees these overrides. Never mutate a worker snapshot.
 export function testPose(state,n,test){
   const p=state.people[n]
   if(!p||!test)return state
   const joints={...p.joints},jointPreview={}
+  let changed=!!test.face
   for(const [key,angle] of Object.entries(test.joints||{})){
-    if(/^(left|right)(Hand|Thumb|Index|Middle|Ring|Pinky)$/.test(key))jointPreview[key]=angle
-    else joints[key]=angle
+    if(/^(left|right)(Hand|Thumb|Index|Middle|Ring|Pinky)$/.test(key)){
+      if(angle!==0){jointPreview[key]=angle;changed=true}
+    }else{joints[key]=angle;changed=true}
   }
-  const person={...p,joints,face:{...p.face,pulls:{...(p.face?.pulls||p.face?.v),...test.face}}}
+  if(!changed)return state
+  const person={...p,joints}
+  if(test.face)person.face=lifelike(state)?
+    {...p.face,pulls:{...(p.face?.pulls||p.face?.v),...test.face}}:
+    {...p.face,v:{...p.face?.v,...test.face}}
   if(Object.keys(jointPreview).length)person.jointPreview=jointPreview
   return {...state,people:{...state.people,[n]:person}}
 }
@@ -49,20 +71,30 @@ export function residentInspector(app,root,base){
       const t=room.s.time
       const result=await app.scene.captureResult(room.s,n,null,{view:'closer'})
       sheet.src=result.image
-      status.title=result.tiles.map(({reads},i)=>(i?'Centre detail':'Wide view')+' — '+
-        reads.map(({path,nonBlack})=>path+': '+(nonBlack===null?'unavailable':nonBlack+' non-black pixels')).join(' / ')).join('\n')
-      sheet.hidden=false;detail.disabled=false;text(status,'Captured at '+Math.round(t)+' s of world time. '+(result.warning?
-        msg('Wide view read failed after one retry. Centre detail is available.'):'Refresh for a new view.'))
+      const [wide,centre]=result.tiles
+      status.title=result.tiles.map(({reads},i)=>String(msg('{tile} — {reads}',{
+        tile:i?msg('Centre detail'):msg('Wide view'),
+        reads:reads.map(({path,nonBlack})=>String(msg('{path}: {pixels}',{
+          path:path==='gpu-fence'?msg('gpu-fence'):path==='three-async'?msg('three-async'):path==='sync'?msg('sync'):msg('Unknown read path'),
+          pixels:nonBlack===null?msg('unavailable'):msg('{count} non-black pixels',{count:nonBlack})
+        }))).join(' / ')
+      }))).join('\n')
+      const resultText=wide.failure==='retry'?msg('Wide view read failed after one retry. Centre detail is available.'):
+        wide.failure&&centre.failure?msg('Wide view and centre detail both failed to read.'):
+        wide.failure?msg('Wide view read failed. Centre detail is available.'):
+        centre.failure?msg('Centre detail read failed. Wide view is available.'):msg('Refresh for a new view.')
+      sheet.hidden=false;detail.disabled=false
+      text(status,msg('Captured at {seconds} s of world time. {result}',{seconds:Math.round(t),result:resultText}))
     }catch{ text(status,msg('The eye view could not be drawn. Try light graphics in Settings.')) }
     finally{refresh.disabled=false}
   }
   function tests(face){
     const values={},fields=h('div.test-fields')
-    const side=h('select',null,...['Both','Left','Right'].map(v=>h('option',{value:v.toLowerCase()},msg(v))))
-    const reason=face&&note(msg('Face muscles are not available on the detailed body yet. The model has no facial morph targets or joints for these movements.'))
-    let rig=face&&createFaceMuscles(n),unavailable
+    const side=h('select',null,h('option',{value:'both'},msg('Both')),h('option',{value:'left'},msg('Left')),h('option',{value:'right'},msg('Right')))
+    const reason=face&&note()
+    let rig=face&&createFaceMuscles(n),mode
     function apply(){
-      if(face&&fixedFace(room.s,n))return
+      if(face&&(mode==='fixed'||mode!==faceMode(room.s,n)))return
       const joints={}
       if(face)rig.relax()
       for(const [key,v] of Object.entries(values)){
@@ -70,7 +102,7 @@ export function residentInspector(app,root,base){
         else joints[key]=v
       }
       if(face)for(let i=0;i<24;i++)rig.update(1/60)
-      test={face:face?{...rig.shapes}:null,joints}
+      test={face:face?{...rig.shapes}:null,joints,mode}
     }
     side.onchange=apply
     function reset(){
@@ -83,8 +115,11 @@ export function residentInspector(app,root,base){
     for(const k of keys){
       const [min,max]=face?[0,100]:jointLimits[k]
       const val=h('b',null,'0'),range=h('input',{type:'range',min,max,step:1,value:0})
-      range.oninput=()=>{if(!range.disabled){values[k]=Number(range.value);text(val,range.value+(face?'%':'°'));apply()}}
-      fields.append(h('label.field.range',null,h('span',null,face?faceMuscles[k].plain:k.replace(/([A-Z])/g,' $1'),val),range))
+      range.oninput=()=>{if(!range.disabled){
+        const value=values[k]=Number(range.value)
+        text(val,face?msg('{value}%',{value}):msg('{value}°',{value}));apply()
+      }}
+      fields.append(h('label.field.range',null,h('span',null,face?faceMuscles[k].label:jointLabel(k),val),range))
     }
     const camera=()=>{
       const p=person(),y=(face?1.58:1.02)*(room.s.cast[n]?.look?.size||1)+p.y-(p.crouch||0)
@@ -92,15 +127,18 @@ export function residentInspector(app,root,base){
       app.look('Test')
     }
     if(face)refreshExtra=()=>{
-      const fixed=fixedFace(room.s,n)
-      if(fixed===unavailable)return
-      if(fixed&&unavailable===false)reset()
-      unavailable=fixed
-      reason.hidden=!fixed
-      side.disabled=fixed
-      for(const range of fields.querySelectorAll('input'))range.disabled=fixed
+      const next=faceMode(room.s,n)
+      if(next===mode)return
+      if(mode)reset()
+      mode=next
+      reason.hidden=mode==='shaped'
+      text(reason,mode==='fixed'?msg('Face muscles are not available on the detailed body yet. The model has no facial morph targets or joints for these movements.'):
+        msg('Simple mode can show the eyelids shutting. The other face muscles have no visible controls on this body.'))
+      side.disabled=mode==='fixed'
+      for(const [i,range] of [...fields.querySelectorAll('input')].entries())
+        range.disabled=mode==='fixed'||mode==='simple'&&keys[i]!==simpleMuscle
     }
-    return group(face?'Face muscles':'Joint tests',note(msg('Local preview only. Leaving this section clears the test.')),reason,row(button('Frame '+(face?'face':'body'),camera),button(msg('Reset'),reset)),face&&field(msg('Side'),side),fields)
+    return group(face?msg('Face muscles'):msg('Joint tests'),note(msg('Local preview only. Leaving this section clears the test.')),reason,row(button(face?msg('Frame face'):msg('Frame body'),camera),button(msg('Reset'),reset)),face&&field(msg('Side'),side),fields)
   }
   function pick(k){
     clearPreview();refreshExtra=()=>{}
@@ -161,7 +199,7 @@ export function residentInspector(app,root,base){
   return {
     pick(title){pick(Object.keys(sections).find(k=>k===title||sections[k].includes(title))||'Now')},
     refresh(){refreshExtra()},
-    preview(s){return test&&(!test.face||!fixedFace(s,n))?testPose(s,n,test):s},
+    preview(s){return test&&(!test.face||test.mode===faceMode(s,n))?testPose(s,n,test):s},
     clearPreview,
     setActive(on){active=on;dressing?.setActive(on&&extra.contains(dressing.root));if(!on)clearPreview()},
     dispose(){clearPreview();dressing?.dispose()}

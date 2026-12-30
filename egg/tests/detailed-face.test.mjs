@@ -89,17 +89,24 @@ for(const name of ['Leo','Nia']){
 
     s.show.bodies='simple'
     panel.refresh()
-    assert.ok(!side.disabled&&ranges.every(input=>!input.disabled))
+    assert.ok(!side.disabled)
+    assert.equal(ranges.filter(input=>!input.disabled).length,1)
+    assert.equal(range('shut eyelid').disabled,false)
     assert.doesNotMatch(visible(doc),/not available on the detailed body yet/i)
-    const eye=preview(range('shut eyelid')).people[name].face.pulls
+    assert.match(visible(doc),/Simple mode.*eyelid/i)
+    const eye=preview(range('shut eyelid')).people[name].face.v
     assert.equal(eye.eyeBlinkLeft,1)
     assert.equal(eye.eyeBlinkRight,1)
     click('Reset')
+    assert.equal(preview(range('lift outer brow')),s)
+    s.show.bodies='real'
+    s.cast[name].look={body:name==='Leo'?'woman':'man'}
+    panel.refresh()
     const brow=preview(range('lift outer brow')).people[name].face.pulls
     assert.ok(brow.browOuterUpLeft>.9&&brow.browOuterUpRight>.9)
     assert.equal(brow.eyeBlinkLeft,undefined)
     assert.equal(brow.eyeBlinkRight,undefined)
-    s.show.bodies='real'
+    s.cast[name].look=undefined
     assert.equal(panel.preview(s),s)
     panel.refresh()
     assert.equal(panel.preview(s),s)
