@@ -2,6 +2,7 @@ import {kindOf,mass as itemMass} from './item-spec.js'
 import {lookup} from './material-data.js'
 import {isMachine,partSpec} from './circuits.js'
 import {thingSize} from './things.js'
+import {msg} from './lang.js'
 
 export const gravity=9.81
 export const materialDensity=Object.freeze({
@@ -142,12 +143,17 @@ export function carryLoadKg(s,n){
   return (id?carryShareKg(s,n,id):0)+(left?carryShareKg(s,n,left):0)+
     (p?.belt?massFor(s,p.belt):0)+(p?.pocket?massFor(s,p.pocket):0)
 }
-export const carryPace=(s,n)=>carryLoadKg(s,n)>carryLimitKg(s,n)/2?.65:1
+export const heavyLoad=(s,n,added=0)=>carryLoadKg(s,n)+added>handLimitKg(s,n)
+export const heavyCarryOff=(s,n,added=0)=>s.settings?.powers?.carry===false&&heavyLoad(s,n,added)
+export const heavyCarryReason=()=>`${msg('Heavy carrying')} (${msg('Off')})`
+export const carryPace=(s,n)=>heavyLoad(s,n)?.65:1
 export const teamCarryLimitKg=(s,names)=>[...new Set(Array.isArray(names)?names:[])].reduce((sum,n)=>
   sum+(s.people?.[n]?carryLimitKg(s,n):0),0)
 
 export function teamLiftFacts(s,names,id){
   const load=massFor(s,id),limit=teamCarryLimitKg(s,names),gap=Math.max(0,load-limit)
+  if(names.some(n=>heavyCarryOff(s,n,limit?load*carryLimitKg(s,n)/limit:0)))
+    return {loadKg:load,limitKg:limit,missingKg:gap,canLift:false,disabled:true,text:heavyCarryReason()}
   return {loadKg:load,limitKg:limit,missingKg:gap,canLift:gap<1e-9,
     text:gap<1e-9?`Team load ${rounded(load)} kg is within the ${rounded(limit)} kg combined limit.`:
       `Team load ${rounded(load)} kg exceeds the ${rounded(limit)} kg combined limit by ${rounded(gap)} kg.`}
@@ -155,6 +161,8 @@ export function teamLiftFacts(s,names,id){
 
 export function teamHandLiftFacts(s,names,id){
   const load=massFor(s,id),limit=teamHandLimitKg(s,names),gap=Math.max(0,load-limit)
+  if(names.some(n=>heavyCarryOff(s,n,limit?load*handLimitKg(s,n)/limit:0)))
+    return {loadKg:load,limitKg:limit,missingKg:gap,canLift:false,disabled:true,text:heavyCarryReason()}
   return {loadKg:load,limitKg:limit,missingKg:gap,canLift:gap<1e-9,
     text:gap<1e-9?`Team load ${rounded(load)} kg is within the ${rounded(limit)} kg combined one-hand limit.`:
       `Team load ${rounded(load)} kg exceeds the ${rounded(limit)} kg combined one-hand limit by ${rounded(gap)} kg.`}
@@ -163,6 +171,9 @@ export function teamHandLiftFacts(s,names,id){
 export function liftFacts(s,n,id,{both=false}={}){
   const load=massFor(s,id),limit=both?carryLimitKg(s,n):handLimitKg(s,n)
   const gap=Math.max(0,load-limit)
+  const p=s.people?.[n]
+  const added=[p?.held,p?.heldLeft,p?.belt,p?.pocket].includes(id)?0:load
+  if(heavyCarryOff(s,n,added))return {loadKg:load,limitKg:limit,missingKg:gap,canLift:false,disabled:true,text:heavyCarryReason()}
   return {loadKg:load,limitKg:limit,missingKg:gap,canLift:gap<1e-9,
     text:gap<1e-9?`Load ${rounded(load)} kg is within the ${rounded(limit)} kg ${both?'two-hand':'one-hand'} limit.`:
       `Load ${rounded(load)} kg exceeds the ${rounded(limit)} kg ${both?'two-hand':'one-hand'} limit by ${rounded(gap)} kg.`}

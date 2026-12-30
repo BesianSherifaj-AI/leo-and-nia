@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createWorld,enqueue,tick,upgrade,halt,housing} from '../web/engine.js'
+import {readFileSync} from 'node:fs'
+import {runInNewContext} from 'node:vm'
+import {createWorld,enqueue,tick,upgrade,halt,housing,move,snapPose,restingSurface} from '../web/engine.js'
 import {spend,drain,refund,stepPowers,recoveryRate,applyFood,powerFacts,upgradePowers,refusal,restoreFocus} from '../web/powers.js'
 import {strength} from '../web/focus.js'
 
@@ -117,6 +119,59 @@ test('go supports walk, legacy run, and soft run-to-walk exhaustion',()=>{
   assert.equal(p.action.run,false);assert.equal(p.action.runEnded,true)
   assert.equal(p.flying,undefined);assert.ok(p.action)
   assert.equal(m.mood.energy>0,true,'recovery continues while walking')
+})
+
+test('Step in changes the distance covered by Shift+W when Running is switched off',()=>{
+  const worker=readFileSync(new URL('../web/worker.js',import.meta.url),'utf8')
+  const walk=worker.slice(worker.indexOf('  function walk(dt,now){'),worker.indexOf('  function wipe(kind){'))
+  const distance=(run,shift)=>{
+    const s=room(),p=s.people.You
+    Object.assign(p,{x:10,z:12,yaw:0,away:false})
+    s.settings.powers.run=run
+    const keys=new Set(shift?['KeyW','ShiftLeft']:['KeyW'])
+    runInNewContext(walk+'\nwalk(.1,0)',{s,keys,heldUntil:1,pad:null,move,halt,drain})
+    return Math.hypot(p.x-10,p.z-12)
+  }
+  assert.ok(Math.abs(distance(true,true)-.46)<1e-8)
+  assert.ok(Math.abs(distance(false,true)-.21)<1e-8)
+  assert.equal(distance(false,true),distance(true,false))
+})
+
+for(const n of ['Leo','You'])test(n+' can only lift a 26 kg cube with Heavy carrying on and sets it down safely after a switch',()=>{
+  const setup=on=>{
+    const s=room(),p=s.people[n],b=s.items.cube
+    for(const q of Object.values(s.people))q.away=q!==p
+    Object.assign(p,{x:0,z:2,yaw:0})
+    Object.assign(b,{x:0,y:.26,z:1.46,massKg:26})
+    snapPose(s,n);s.settings.powers.carry=on
+    enqueue(s,n,[{op:'take',target:'cube'}])
+    for(let i=0;i<240&&(p.action||p.queue.length);i++)tick(s,1/60)
+    return {s,p,b}
+  }
+  const off=setup(false)
+  assert.equal(off.p.held,null)
+  assert.match(off.p.touch,/heavy carrying.*off/i)
+  assert.equal(restingSurface(off.s,'cube'),'floor')
+  const {s,p,b}=setup(true)
+  assert.equal(p.held,'cube')
+  if(n==='Leo'){
+    s.minds.Leo.mood.energy=50
+    for(let i=0;i<60;i++)tick(s,1/60)
+    assert.ok(Math.abs(s.minds.Leo.mood.energy-49.85)<1e-8)
+  }
+  // A braced cube cannot jump. Start a falling frame with the grip intact.
+  Object.assign(p,{y:.25,air:true,vy:-.1})
+  tick(s,1/60);assert.ok(p.air)
+  s.settings.powers.carry=false
+  for(let i=0;i<240&&(p.held||!restingSurface(s,'cube'));i++){
+    const last={...b}
+    tick(s,1/60)
+    if(p.air)assert.equal(p.held,'cube')
+    if(!p.held)assert.ok(Math.hypot(b.x-last.x,b.y-last.y,b.z-last.z)<.05,'the cube moved continuously during set-down')
+    assert.ok(b.y>=.26-1e-8,'the cube stayed above the floor')
+  }
+  assert.equal(p.held,null)
+  assert.equal(restingSurface(s,'cube'),'floor')
 })
 
 test('teleport pays distance, lands on a free place, and rejects locked or unseen spots without charging',()=>{

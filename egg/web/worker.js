@@ -38,7 +38,7 @@ import {senses,setFeelText,eyesOpen,bodyEyesOpen,eyesUnavailable,setEyesUnavaila
 import {fileIndex} from './deskedit.js'
 import {connectComputer} from './deskdevices.js'
 import {createLinuxDesktop} from './linuxdesktop.js'
-import {refund,refusal,spend} from './powers.js'
+import {refund,refusal,spend,drain} from './powers.js'
 import {typingKey} from './deskkeys.js'
 import {withDesk,deskPC,stationForPC,chairUser,pcNames,seatPC} from './deskstations.js'
 import {send as sendMail} from './messages.js'
@@ -555,9 +555,10 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       return
     }
     if(!keys.size){if(!p.action)p.walk=0;return}
-    const r=axis('KeyD','KeyA'),f=axis('KeyW','KeyS'),speed=dt*(keys.has('ShiftLeft')?4.6:2.1)/Math.max(1,Math.hypot(r,f))
+    const r=axis('KeyD','KeyA'),f=axis('KeyW','KeyS')
     p.pitch=Math.max(-1.4,Math.min(1.4,p.pitch+axis('ArrowUp','ArrowDown')*dt*1.5))
     if(p.seated||p.sitProgress||['stand','sit'].includes(p.action?.op))return
+    const speed=dt*((r||f)&&keys.has('ShiftLeft')&&drain(s,'You','run',dt).ok?4.6:2.1)/Math.max(1,Math.hypot(r,f))
     p.yaw+=axis('ArrowRight','ArrowLeft')*dt*1.9
     if(p.action&&p.action.op!=='jump')halt(s,'You')
     move(s,'You',(Math.sin(p.yaw)*f+Math.cos(p.yaw)*r)*speed,(-Math.cos(p.yaw)*f+Math.sin(p.yaw)*r)*speed)

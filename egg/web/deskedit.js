@@ -50,7 +50,9 @@ export function startTyping(s,n,a,r){
   const text=next.slice(i,next.length-j)
   if(!text)return .32
   const person=s.people?.[n],seated=person?.seated==='computer'&&seatPC(person)===activeDesk(s)
-  const seconds=Math.min(seated?90:45,Math.max(.35,text.length/(seated?6:16)))
+  const look=s.cast?.[n]?.look,small=look?.body?look.body==='woman':n==='Nia'
+  // The shorter hand needs more time to move across the same keyboard.
+  const seconds=Math.min(seated?90:45,Math.max(.35,text.length/(seated?(small?4:5.4):16)))
   const ready=seated?.34:0
   const desk=openDesk(s,'code',{typing:{head:next.slice(0,i),text,tail:next.slice(next.length-j),rate:text.length/seconds,...(seated?{seated:true}:{})}},n,a.name||'Program')
   desk.at+=ready
