@@ -428,7 +428,7 @@ function syncDirecting(){
   const toggle=button(msg(directingTools?'Show directing':'Building and object tools'),()=>{directingTools=!directingTools;syncDirecting()})
   const residents=h('div.chips',null,names.flatMap(name=>[button(msg('{name}’s eyes',{name}),()=>look(name)),button(msg('Follow {name}',{name}),()=>app.follow(name))]))
   const angles=h('div.chips',null,[['Orbit','Orbit'],['Top','Overhead'],['Scope','Telescope'],['Live','Live']].map(([id,label])=>button(msg(label),()=>look(id))))
-  root.replaceChildren(h('strong',null,msg('Directing')),toggle,...directingTools?[]:[residents,angles,button(msg('Reset'),()=>{scene.resetCamera();redraw()})])
+  root.replaceChildren(h('strong',null,msg('Directing')),toggle,...directingTools?[]:[residents,angles,button(msg('Reset'),()=>{scene.resetCamera();look('Orbit')})])
 }
 function cams(){
   syncDirecting()
@@ -639,7 +639,12 @@ let speaking=0,swallowV=false,draftV=null
 addEventListener('keyup',e=>{if(e.code==='KeyV'){draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop()}}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
 addEventListener('blur',()=>{draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop(false)}if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
 const repeatKeys=setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
-function clean(on){layout.clean(on);if(on)toast(msg('Press H to bring the panels back.'))}
+let aspect=1,cleanFrame=false
+function clean(on){
+  layout.clean(on)
+  const {width,height}=scene.syncViewport();aspect=width/Math.max(1,height);cleanFrame=true
+  if(on)toast(msg('Press H to bring the panels back.'))
+}
 function drive(dt){
   if(!held.size||room.h.inside)return
   const on=(...k)=>k.some(c=>held.has(c)),speed=dt*Math.max(2.5,scene.far*.7)*(on('ShiftLeft')?2.5:1),r=on('KeyD','ArrowRight')-on('KeyA','ArrowLeft'),f=on('KeyW','ArrowUp')-on('KeyS','ArrowDown')
@@ -920,7 +925,6 @@ for(const {id,group,groupLabel,entry,shortcut} of navigation.filter(item=>item.e
 shown.then(()=>panels.warm(['stream','stage','world','computers',...Object.keys(panels.make)]))
 const initialGraphics=app.quality();if(!initialGraphics.ok)tellDetail(initialGraphics.asked,initialGraphics.drawn);hint();cams()
 
-let aspect=1
 const worldSize=new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height);redraw()})
 worldSize.observe($('world'))
 const hud=createHud($('hud'),scene),field_=v=>(v<1?v.toFixed(1):Math.round(v))+'° wide'
@@ -969,7 +973,8 @@ function frame(now){
   const asleep=!!scene.asleep,covered=!!scene.picture?.loading
   const idle=s.paused&&!covered&&!held.size&&!s.people.You?.ride&&app.tool.kind==='select'&&
     (view==='Orbit'||view==='Top'||s.minds?.[view])
-  const draw=(!idle||repaint)&&pictures(now,!!navigator.scheduling?.isInputPending?.())&&!document.hidden&&!asleep
+  const draw=(!idle||repaint)&&(pictures(now,!!navigator.scheduling?.isInputPending?.())||cleanFrame)&&!document.hidden&&!asleep
+  cleanFrame=false
   if(draw){
     // Placement previews clear after the draw, so paint the cleared frame too.
     repaint=covered||editing
