@@ -536,6 +536,8 @@ class Lines(unittest.TestCase):
                 return
             ticket, = args
             self.assertNotEqual(ticket, "same-request")
+            for window in others[1:]:
+                window.chat_history = (ticket, "same-request")
             self.runtime.worker = None
             reply = "R" + json.dumps({"ticket": ticket, "session": "egg", "rows": rows})
             self.runtime.engine(Line(self.runtime.worker_key,
@@ -544,10 +546,10 @@ class Lines(unittest.TestCase):
         worker.send.side_effect = forward
         self.runtime.handle(owner)
         self.clock.run()
-        self.assertEqual([json.loads(p) for p in owner.sent],
-                         [{"chatHistory": {"request": "same-request", "session": "egg", "rows": rows}}])
         for window in others:
             window.put.assert_not_called()
+        self.assertEqual([json.loads(p) for p in owner.sent],
+                         [{"chatHistory": {"request": "same-request", "session": "egg", "rows": rows}}])
 
     def test_a_page_that_is_far_behind_gets_a_fresh_picture_instead_of_a_closed_line(self):
         conn, attach = Mock(), Mock()

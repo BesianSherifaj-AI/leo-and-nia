@@ -74,28 +74,40 @@ export function createPanels(app){
 
   // ---------- Talking ----------
   const chat={from:'all',view:'talk'}
-  make.chat=({bind,segments,pick,chips})=>{
+  make.chat=({bind,onOpen,onClose,segments,pick,chips})=>{
     const log=h('div.talk',{'aria-live':'polite'}),filter=h('select',{'aria-label':msg('Whose words to show')})
-    const thinking=h('div.chat-thinking',{hidden:true}),latest=button(msg('Jump to latest'),()=>{pending=0;log.scrollTop=log.scrollHeight;updateLatest()},'chat-latest',{hidden:true})
+    const thinking=h('div.chat-thinking',{hidden:true}),latest=button(msg('Jump to latest'),()=>{pending=0;scrollTo(log.scrollHeight);updateLatest()},'chat-latest',{hidden:true})
     const earlier=button(msg('Show earlier messages'),async()=>{
       if(earlier.disabled)return
-      const requested=historyScope,host=H()
+      const requested=historyScope,host=H(),connection=room.connection
       earlier.disabled=true
       const answer=await room.earlierChat()
       earlier.disabled=false
-      if(requested!==ownerScope()||host!==H())return
+      if(requested!==ownerScope()||host!==H()||connection!==room.connection)return
       if(!answer||answer.session!==H().session){app.toast(msg('Earlier messages could not be loaded.'));return}
       archive=answer.rows;inputKey=''
-      draw()
+      if(!savedScroll)draw()
     },'chat-earlier',{hidden:true})
-    const empty=[]
+    const empty=[],viewport={top:0,following:true}
     let names='',previous=null,pending=0,labelCount=0,activeKey='',inputKey='',drawn='',historyScope='',archive=null
-    let historyHost,scopeVersion=0
-    const ownerScope=(people=crew().join())=>[room.connection,H().session,people].join('|')
+    let historyHost,scopeVersion=0,savedScroll
+    const ownerScope=(people=crew().join())=>[H().session,people].join('|')
     const edgeKey=rows=>[rows.length,rows[0]?.id,rows.at(-1)?.id,rows.at(-1)?.text?.length].join('|')
-    const nearBottom=()=>log.scrollHeight-log.scrollTop-log.clientHeight<=40
+    const nearBottom=(top=log.scrollTop)=>log.scrollHeight-top-log.clientHeight<=40
+    const scrollTo=top=>{
+      const target=Math.max(0,Math.min(top,log.scrollHeight-log.clientHeight))
+      if(Math.abs(target-log.scrollTop)>=1)log.scrollTop=target
+    }
+    // Tab selection changes the panel's layout before its close callback runs.
+    onClose(()=>{savedScroll={...viewport}})
+    onOpen(()=>{
+      if(!savedScroll)return
+      scrollTo(savedScroll.following?log.scrollHeight:savedScroll.top)
+      savedScroll=null
+    })
     const updateLatest=()=>{
-      const bottom=nearBottom()
+      viewport.top=log.scrollTop
+      const bottom=viewport.following=nearBottom(viewport.top)
       if(bottom)pending=0
       assign(latest,'hidden',bottom)
       if(labelCount!==pending){
@@ -104,8 +116,8 @@ export function createPanels(app){
     }
     const renderRow=(m,i)=>{
       if(chat.view!=='talk')return h('p.other',{'data-chat-id':String(m.id??i),style:{'--who':tone(m.who)}},h('b',null,m.who),m.text)
-      const secret=m.channel!=='Room',date=m.date?new Date(m.date):null,valid=date&&!Number.isNaN(date.getTime())
-      const stamp=valid?h('time',{title:m.clock?msg('{date} - Egg clock {clock}',{date:date.toLocaleString(),clock:m.clock}):date.toLocaleString(),datetime:date.toISOString()},String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0')):null
+      const secret=m.channel!=='Room',date=m.date?new Date(m.date):null,valid=date&&!Number.isNaN(date.getTime()),clock=m.displayClock??m.clock
+      const stamp=valid?h('time',{title:clock?msg('{date} - Egg clock {clock}',{date:date.toLocaleString(),clock}):date.toLocaleString(),datetime:date.toISOString()},String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0')):null
       return h('p.'+(m.from==='You'?'You':'other')+(secret?'.private':''),{'data-chat-id':String(m.id??i),style:{'--who':tone(m.from)}},stamp,h('b',null,m.from==='You'?'You':m.from),(secret||m.to)&&h('small',null,secret?(m.from==='You'?'Private to '+m.channel:'Private'):'to '+m.to),m.text)
     }
     const draw=()=>{
@@ -116,13 +128,12 @@ export function createPanels(app){
       const talk=chat.view==='talk',scope=scopeVersion+'|'+chat.view+'|'+chat.from
       const source=(talk?H().chat:s().events)||empty
       const nextInput=scope+'|'+edgeKey(source),nextActive=active.join(),thinkingChanged=nextActive!==activeKey
-      if(inputKey===nextInput&&!thinkingChanged){updateLatest();return}
-      let stickBottom=nearBottom()
       if(thinkingChanged){
         activeKey=nextActive;thinking.hidden=!active.length
         text(thinking,active.length>1?msg('{names} are thinking',{names:active.join(', ')}):active.length?msg('{name} is thinking',{name:active[0]}):'')
       }
-      if(inputKey===nextInput){if(stickBottom)log.scrollTop=log.scrollHeight;updateLatest();return}
+      if(inputKey===nextInput){updateLatest();return}
+      let stickBottom=nearBottom()
       inputKey=nextInput
       if(talk&&archive){
         if(!source.length)archive=null
@@ -137,7 +148,7 @@ export function createPanels(app){
         m.channel==='Room'&&(m.from===chat.from||m.from==='You'&&(!m.to||String(m.to).split(', ').includes(chat.from))))
         :all.filter(e=>e.who===chat.from)
       const id=scope+'|'+edgeKey(rows),same=previous?.scope===scope
-      if(id===drawn){if(stickBottom)log.scrollTop=log.scrollHeight;updateLatest();return}
+      if(id===drawn){if(stickBottom)scrollTo(log.scrollHeight);updateLatest();return}
       const old=same?previous.rows:empty,oldLast=old.length?rows.findIndex(m=>m.id===old.at(-1).id):-1
       const oldIds=oldLast<0&&same?new Set(old.map(m=>m.id)):null
       const added=oldLast>=0?rows.slice(oldLast+1):oldIds?rows.filter(m=>!oldIds.has(m.id)):empty
@@ -163,10 +174,10 @@ export function createPanels(app){
         log.append(...rows.slice(kept).map((m,i)=>renderRow(m,kept+i)))
       }else log.replaceChildren(...rows.length?rows.map(renderRow):[h('div.empty',null,talk?msg('Nothing has been said yet. Type below the world, for example “Nia, walk around the table and wave” or “everyone, let’s play football”.'):msg('Nothing has happened yet.'))])
       drawn=id;previous={scope,rows:rows.slice()}
-      if(stickBottom)log.scrollTop=log.scrollHeight
+      if(stickBottom)scrollTo(log.scrollHeight)
       else{
         const node=patch?anchor:anchor&&[...log.children].find(n=>n.dataset.chatId===anchor.dataset.chatId)
-        log.scrollTop=node?Math.max(0,log.scrollTop+node.getBoundingClientRect().top-log.getBoundingClientRect().top-offset):bounds&&drop>0?0:oldTop
+        scrollTo(node?log.scrollTop+node.getBoundingClientRect().top-log.getBoundingClientRect().top-offset:bounds&&drop>0?0:oldTop)
       }
       updateLatest()
     }

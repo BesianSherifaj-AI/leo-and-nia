@@ -1,7 +1,7 @@
 // The host's commands: talking to many residents, moving in and out, and changing the world.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createWorld,tick,housing} from '../web/engine.js'
+import {createWorld,tick,housing,upgrade} from '../web/engine.js'
 import {createLife} from '../web/life.js'
 import {god} from '../web/god.js'
 import {gadgets,machines} from '../web/kits.js'
@@ -33,6 +33,21 @@ test('a line reaches exactly the residents it is meant for',async()=>{
   host.chat('Leo','just between us','',true);await run(1);assert.equal(heard().name,'Leo');assert.equal(heard().private,true)
   seen.length=0;host.chat('Room','How are you all?','everyone',true);await run(1);assert.equal(seen.filter(r=>r[0]==='hear').length,4)
   assert.ok(s.chat.filter(c=>c.from==='You').length>=5)
+})
+test('typed and spoken owner rows reach resident prompts without the display clock',async()=>{
+  const {s,host,run,seen}=rig()
+  s.chat.push({id:'saved-owner',channel:'Leo',from:'You',text:'earlier hello',clock:'09:00:00'})
+  upgrade(s)
+  for(const [name,manner] of [['Leo','ask'],['Nia',{spoken:true,manner:'ask'}]]){
+    host.chat(name,'hello there',name,true,false,manner)
+    await run(1)
+    host.chat(name,'how are you?',name,true,false,'ask')
+    await run(1)
+    const prompt=seen.find(([kind,c])=>kind==='hear'&&c.name===name&&c.text==='how are you?')?.[1]
+    assert.ok(prompt,name+' got the follow-up prompt')
+    assert.deepEqual(prompt.history.filter(line=>line.includes('Host:')),name==='Leo'?['Host: earlier hello','Host: hello there']:['Host: hello there'])
+  }
+  assert.equal(s.chat[0].displayClock,'09:00:00')
 })
 test('stop is obeyed at once by the ones it is said to, in every state',async()=>{
   const {s,host,run}=rig((kind,c)=>kind==='hear'?{
