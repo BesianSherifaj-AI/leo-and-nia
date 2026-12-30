@@ -1447,8 +1447,15 @@ function act(s,n,p,dt){
     }
     const check=a.reach=pickupReach(p,b)
     if(!check.ok)return fail('Outside pickup reach. '+pickupGap(check)+'. Horizontal distance '+check.distance.toFixed(3)+' m.')
+    const height=b.y-p.y,d=check.distance,near=.43+.18*clamp(height,0,.7)
+    const crowded=height>=0&&height<.08&&d<near-.006&&!p.air&&!p.ride&&!p.ground
     if(a.reachAt==null){
-      const height=b.y-p.y,near=.43+.18*clamp(height,0,.7),d=check.distance
+      if(a.floorRetry&&crowded){
+        const away=d>.000001?pos((p.x-b.x)/d,0,(p.z-b.z)/d):offset(pos(0,0,0),p.yaw,0,0,-1)
+        const step=Math.min(near-d,1.1*dt)
+        if(move(s,n,away.x*step,away.z*step))return
+        return fail(a.floorRetry.reason+' Could not step back to make room.')
+      }
       if(a.gripProgress==null&&height<.52&&d>near+.006&&!p.air){
         const step=Math.min(d-near,1.1*dt)/d
         if(move(s,n,(b.x-p.x)*step,(b.z-p.z)*step)){a.stepped=true;return}
@@ -1456,10 +1463,10 @@ function act(s,n,p,dt){
       a.reachAt=a.gripProgress==null?a.t-dt:0
       if(a.stepped){a.origin={...p[point]};a.yaw=p.yaw;p.walk=0}
     }
-    const duration=.55+.78*Math.max(0,check.bend-a.bend)
+    const bend=a.floorRetry?.bend??a.bend,duration=.55+.78*Math.max(0,check.bend-bend)
     const t=clamp((a.t-a.reachAt)/duration,0,1)
     a.gripProgress=ease5(clamp((t-.07)/.93,0,1))
-    p.crouch=a.bend+(check.bend-a.bend)*ease(t)
+    p.crouch=bend+(check.bend-bend)*ease(t)
     if(!p.face?.gaze)p.pitch=a.pitch+(clamp(Math.atan2(b.y-p.y-1.6+p.crouch,check.distance),-1.2,.85)-a.pitch)*ease5(clamp(t/.48,0,1))
     const dyaw=wrap(angle(p,b)-a.yaw)
     p.yaw=wrap(a.yaw+dyaw*ease(clamp(t/.72,0,1)))
@@ -1474,7 +1481,13 @@ function act(s,n,p,dt){
       if(a.t<=a.contactAt)return
       const error=gap(solved,b)
       if(error>.015){
-        if(a.t-a.contactAt>=.24)fail(label+' hand stopped '+(error*100).toFixed(1)+' cm from the grip point.')
+        if(a.t-a.contactAt>=.24){
+          const reason=label+' hand stopped '+(error*100).toFixed(1)+' cm from the grip point.'
+          // A floor item close to the feet can pass the coarse reach check but miss at full crouch.
+          if(!crowded||a.floorRetry)return fail(reason)
+          a.floorRetry={reason,bend:p.crouch};a.stepped=true
+          delete a.reachAt;delete a.gripProgress;delete a.contactAt
+        }
         return
       }
       const speed=Math.hypot(b.vx||0,b.vz||0,b.vy||0)

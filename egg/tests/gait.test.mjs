@@ -306,6 +306,65 @@ for(const name of ['Leo','Nia']){
     assert.ok(first>=0&&first<.04&&down&&up)
   })
 
+  for(const hand of ['left','right'])test(name+' reaches and picks up the tray pen with the '+hand+' hand',async()=>{
+    const s=createWorld(),p=s.people[name],slot=hand==='right'?'held':'heldLeft',pen=s.items.pen
+    const b=await loadRig(name.toLowerCase()),motion=createMotion(b),k=hand==='right'?'_r':'_l'
+    const palm=b.marks['palm'+k]||b.rest['middle_01'+k].p.clone().multiplyScalar(.5).toArray()
+    assert.equal(p[slot],null)
+    enqueue(s,name,[{op:'approach',target:'pen'},{op:'take',target:'pen',hand}])
+    let contact
+    for(let i=0;i<1200&&(p.action||p.queue.length);i++){
+      tick(s,dt);motion.update(p,{s,name,dt});b.root.updateMatrixWorld(true)
+      if(p.action?.op==='take'&&p.action.contactAt!=null&&!p[slot]){
+        contact=new Vector3().fromArray(palm).applyMatrix4(b.bones['hand'+k].matrixWorld).distanceTo(pen)
+      }
+    }
+    const r=s.minds[name].result
+    assert.equal(r?.op,'take',r?.result)
+    assert.equal(r.ok,true,r.result)
+    assert.equal(p[slot],'pen')
+    assert.ok(contact<=.015,`palm stopped ${contact*100} cm from the pen before ownership changed`)
+  })
+
+  for(const hand of ['left','right'])test(name+' makes room to pick up a floor pen close to their feet with the '+hand+' hand',()=>{
+    const {s,p}=scene(name,{x:1,z:2.04,yaw:0}),pen=s.items.pen,slot=hand==='right'?'held':'heldLeft'
+    const point=hand==='right'?'hand':'left'
+    Object.assign(pen,{x:1,y:.008,z:2})
+    enqueue(s,name,[{op:'take',target:'pen',hand}])
+    let gap
+    for(let i=0;i<240&&(p.action||p.queue.length);i++){
+      const before=Math.hypot(p[point].x-pen.x,p[point].y-pen.y,p[point].z-pen.z),held=p[slot]
+      tick(s,dt)
+      if(!held&&p[slot]==='pen')gap=before
+      if(!p[slot])assert.deepEqual([pen.x,pen.y,pen.z],[1,.008,2])
+    }
+    const r=s.minds[name].result
+    assert.equal(r?.op,'take',r?.result)
+    assert.equal(r.ok,true,r.result)
+    assert.equal(p[slot],'pen')
+    assert.ok(gap<=.015,`gripped across ${gap*100} cm`)
+    assert.ok(p.z>2.04,'the resident made room before reaching again')
+  })
+
+  test(name+' reports the measured grip miss when a resident blocks the step back',()=>{
+    const {s,p}=scene(name,{x:1,z:2.04,yaw:0}),other=name==='Leo'?'Nia':'Leo',peer=s.people[other]
+    Object.assign(peer,{x:1,z:2.625,away:false});snapPose(s,other)
+    Object.assign(s.items.pen,{x:1,y:.008,z:2})
+    enqueue(s,name,[{op:'take',target:'pen'}])
+    let gap
+    for(let i=0;i<240&&(p.action||p.queue.length);i++){
+      if(p.action?.contactAt!=null)gap=Math.hypot(p.hand.x-1,p.hand.y-.008,p.hand.z-2)
+      tick(s,dt)
+    }
+    const r=s.minds[name].result
+    assert.equal(r?.ok,false)
+    assert.equal(r.result,`Right hand stopped ${(gap*100).toFixed(1)} cm from the grip point. Could not step back to make room.`)
+    assert.ok(gap>.015)
+    assert.equal(p.held,null)
+    assert.deepEqual([peer.x,peer.z],[1,2.625])
+    assert.deepEqual([p.x,p.z],[1,2.04])
+  })
+
   test(name+' pencil starts at the traced point and three pads surround its barrel',async()=>{
     const {s,p}=scene(name,{x:3.35,z:1.84,yaw:0,held:'pen'})
     const rig=await loadRig(name.toLowerCase()),motion=createMotion(rig),tool=new Group()
