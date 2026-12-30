@@ -68,6 +68,7 @@
     body.layout-side-full #side,body.layout-crew-full #side{position:relative;inset:auto;grid-area:2/1/-1/-1;width:auto;margin:0;z-index:12}
     body.layout-crew-full #crew{position:relative;inset:auto;grid-area:2/1/-1/-1;width:auto;padding:44px 8px 8px;background:var(--bg);overflow:auto}
     body.layout-side-full #crew,body.layout-crew-full #stage{display:none}
+    body.clean.layout-crew-full #stage,body.clean.layout-side-full #stage{display:block}
     body #panel{padding:2px 8px 18px}
     body.layout-crew-normal #crew{width:var(--layout-crew);padding:44px 8px 8px}
     body:not(.clean):not(.layout-empty) #stage{grid-area:stage;min-height:0;margin:0}

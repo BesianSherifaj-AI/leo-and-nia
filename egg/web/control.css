@@ -4,6 +4,7 @@ html.director{color-scheme:dark;height:100%;overflow:hidden}
 html.director body{box-sizing:border-box;display:flex;flex-direction:column;width:100%;height:100dvh;min-height:0;margin:0;overflow:hidden;background:var(--bg)}
 html.director body *{box-sizing:border-box}
 html.director body [hidden]{display:none!important}
+html.director body .notebook-read{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:7px;color:var(--ink)}
 html.director body button{min-height:32px}
 
 /* Head */

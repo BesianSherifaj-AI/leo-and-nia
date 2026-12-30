@@ -1,3 +1,4 @@
+import {fitSpeechBubble} from './speech-frame.js'
 import {eyePoint} from './motion/eyes.js'
 import {copyShot,easeFollow} from './camera.js'
 import {createPhones} from './phoneview.js'
@@ -922,6 +923,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     }
     const {sprite}=said,tag=people[c.who].tag,far=lastCam?Math.max(.42,lastCam.position.distanceTo(tag.position)*Math.tan((lastCam.fov||45)*PI/360)/2.9):1,k=.125*Math.min(3.2,far)*sprite.userData.rows;
     sprite.visible=true;sprite.scale.set(k*sprite.userData.ratio,k,1);sprite.position.copy(tag.position);sprite.position.y+=tag.visible?.14*Math.min(3.2,far):-.05;
+    if(options.fitSpeech?.()&&mode==='Live')sprite.visible=fitSpeechBubble(sprite,lastCam);
   }
   // ---------- Marks for the host: a chosen resident and the cell under the mouse ----------
   const ringMat=keep(new T.MeshBasicMaterial({color:0xffc94d,transparent:true,opacity:.85,depthWrite:false}));

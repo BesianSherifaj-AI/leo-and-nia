@@ -1,3 +1,4 @@
+import {isDay} from './sky-phase.js'
 import {createLink,holdWindow,watched} from './screen-link.js'
 import {connect} from './remote.js'
 import {graphicsPanel} from './graphicspanel.js'
@@ -490,6 +491,8 @@ panels.make.more=c=>[
 ]
 panels.make.world=c=>{
   const parts=worldPanel(c)
+  const directing=group(msg('Directing'),h('div.chips',null,Object.keys(room.s.minds||{}).flatMap(name=>[button(msg('{name}’s eyes',{name}),()=>app.look(name)),button(msg('Follow {name}',{name}),()=>app.follow(name))])),c.segments([['Orbit',msg('Orbit')],['Live',msg('Live')],['Top',msg('Overhead')],['Scope',msg('Telescope')]],()=>app.view,value=>app.look(value)),button(msg('Reset'),()=>ask('view.reset',{})))
+  directing.setAttribute('data-directing','')
   const camera=group(msg('Camera on the game screen'),
     c.segments([
       ['Orbit',msg('Orbit')],['Live',msg('Director')],
@@ -498,7 +501,7 @@ panels.make.world=c=>{
     button(msg('Reset'),()=>ask('view.reset',{})),
     c.toggle(msg('Hide the buttons on the game screen'),
       ()=>!!state.hidden,on=>ask('clean',{on})))
-  return [parts[0],camera,...parts.slice(1)]
+  return [directing,parts[0],camera,...parts.slice(1)]
 }
 panels.make.graphics=c=>{
   const root=h('div')
@@ -603,7 +606,7 @@ function renderCards(){
 function renderClock(){
   const sky=room.s.sky||{}
   const hour=Math.floor(sky.hour||0),minute=Math.floor((sky.hour||0)%1*60)
-  const day=sky.hour>=6&&sky.hour<19.5
+  const day=isDay(sky)
   const key_=String(!!sky.sync)+'/'+day+'/'+hour+'/'+minute
   if($('clock').dataset.key===key_)return
   $('clock').dataset.key=key_

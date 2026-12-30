@@ -1680,3 +1680,29 @@ test('Director opens Graphics from Settings and sends picture choices through th
   assert.deepEqual(p.wire.findLast(w=>w.message.type==='picture')?.message.data,{key:'detail',value:3})
   tab(p,'settings')
 })
+
+test('Notebook focus reveals the complete note without sending an edit',async()=>{
+  const words='A long notebook entry '.repeat(10),p=await openDirector({minds:{Leo:{book:[{text:words}]},Nia:{}}})
+  resident(p)
+  press(button(p.$('panel').querySelector('.section-list'),'Memory'))
+  const input=field(p,'Note 1'),read=input.parentNode.querySelector('.notebook-read'),before=p.sent.length
+  assert.equal(read.hidden,true)
+  input.onfocus()
+  assert.equal(read.hidden,false);assert.equal(read.textContent,words);assert.equal(p.sent.length,before)
+})
+
+test('World directing group exposes camera controls for each resident',async()=>{
+  const p=await openDirector()
+  press(button(p.$('tabs'),'World'))
+  const panel=p.$('panel'),group=panel.querySelector('[data-directing]')
+  assert.ok(group)
+  for(const name of ['Leo','Nia']){assert.ok(button(group,name+'’s eyes'));assert.ok(button(group,'Follow '+name))}
+  for(const name of ['Orbit','Live','Overhead','Telescope','Reset'])assert.ok(button(group,name))
+  const start=p.wire.length
+  for(const name of ['Leo','Nia']){press(button(group,name+'’s eyes'));press(button(group,'Follow '+name))}
+  for(const name of ['Orbit','Live','Overhead','Telescope','Reset'])press(button(group,name))
+  assert.deepEqual(p.wire.slice(start).map(x=>[x.message.type,x.message.data]),[
+    ['view',{name:'Leo'}],['follow',{who:'Leo'}],['view',{name:'Nia'}],['follow',{who:'Nia'}],
+    ['view',{name:'Orbit'}],['view',{name:'Live'}],['view',{name:'Top'}],['view',{name:'Scope'}],['view.reset',{}]
+  ])
+})
