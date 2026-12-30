@@ -1038,7 +1038,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
           if(['take','give','throw','put on','put in chest','take from chest','drop','eat','start','use'].includes(step.do))usedHands=true
         }
       }
-      if(!mode&&kind==='stroke')checkMarks(r,n)
+      if(!mode&&kind==='stroke')checkMarks(r,n,s.minds[n].sketchbook?.brushes)
       if(!mode)stream?.finish(r)
       const unkept=[]
       const issues=applyAttention(s,n,r.edits||[],c.attention,enqueue,told=>unkept.push(told))
@@ -1535,7 +1535,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         // Which named parts were refused and never drawn since. Said once at the
         // end, because a note about them is easily taken for the drawing.
         const lost=(r.skipped||[]).map(t=>t.match(/^stroke \d+ \(([^)]*)\)/)?.[1]).filter(Boolean)
-        a.leftOut=[...new Set([...(a.leftOut||[]),...lost])].filter(p=>!r.strokes.some(t=>t.part===p))
+        a.leftOut=[...new Set([...(a.leftOut||[]),...lost])].filter(p=>!r.strokes.some(t=>t.d!=='save brush'&&t.part===p))
         if(r.then==='finished'&&a.ops?.length&&a.leftOut.length&&!a.leftOutTold){
           a.leftOutTold=true;r.then='keep going'
           a.log.push('Not on the sheet: '+a.leftOut.join(', ')+'. '+(a.leftOut.length>1?'They were':'It was')+' left out earlier and not drawn since. If the picture is complete without '+(a.leftOut.length>1?'them':'it')+', finish again.')

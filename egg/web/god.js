@@ -27,6 +27,8 @@ import {motionSettings} from './eye-memory.js'
 import {paceValue} from './pace.js'
 import {clockStamp} from './clock.js'
 import {archiveDrawing,clearDrawing} from './activities.js'
+import {boardSegment} from './board.js'
+import {layers} from './strokes.js'
 
 import {addressed,called,doubtfulAddress,withoutAddress,stopping,stopTargets} from './spoken.js'
 
@@ -359,7 +361,9 @@ export function god(s,life){
     else if(what==='ink'){
       // The host draws as well. Points arrive as x, y pairs from 0 to 1.
       const pts=(Array.isArray(a)?a:[]).slice(0,400).map(p=>[num(p?.[0],0,1,0),num(p?.[1],0,1,0)]),color=/^#[0-9a-f]{6}$/i.test(b?.color)?b.color:'#2b2f36',width=num(b?.width,.002,.08,.01)
-      const row=[];for(let i=1;i<pts.length;i++)row.push([...pts[i-1],...pts[i],color,width,...(b?.style&&b.style!=='marker'?[String(b.style).slice(0,10)]:[])])
+      const style=b?.style?String(b.style).slice(0,10):undefined
+      const opacity=b?.opacity===undefined?undefined:num(b.opacity,0,1,1),layer=b?.layer===undefined?undefined:layers.includes(b.layer)?b.layer:'main'
+      const row=[];for(let i=1;i<pts.length;i++)row.push(boardSegment(pts[i-1],pts[i],{color,width,style,opacity,layer}))
       if(q.lines.length+row.length>6000)throw Error('This board is full. Save or wipe it before adding ink.')
       if(row.length){q.lines=q.lines.concat(row);q.boardTitle=null;delete q.boardSaved;delete q.showOnReplace;s.heavy++}
     }else if(what==='keep'){

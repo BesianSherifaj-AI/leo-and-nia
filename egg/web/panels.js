@@ -24,7 +24,8 @@ import {HELP} from './chips.js'
 import {foods} from './senses.js'
 import {animalPanel} from './animalpanel.js'
 import {paintBoard,paintPiece,savePNG} from './ink.js'
-import {boardView} from './board.js'
+import {boardSegment,boardView} from './board.js'
+import {layers} from './strokes.js'
 import {recorderPanel} from './recorderpanel.js'
 import {panelPages} from './panel-pages.js'
 
@@ -338,14 +339,13 @@ export function createPanels(app){
   }
 
   // ---------- Boards and drawings ----------
-  const board={id:'wall',color:'#2b2f36',width:.012,style:'marker',drawing:null,sent:0}
+  const board={id:'wall',color:'#2b2f36',width:.012,style:'marker',opacity:1,layer:'main'}
   make.boards=c=>{
-    const paper=h('canvas.paper'),ctx=paper.getContext('2d'),who=h('p.note');let seen=null,mine=[]
+    const paper=h('canvas.paper'),who=h('p.note');let seen=null,drawing=null,mine=[],lastSend=0
     const size=()=>{const w=Math.max(300,paper.clientWidth*2),tall=Math.round(w/2);if(paper.width!==w||paper.height!==tall){paper.width=w;paper.height=tall;seen=''}}
     const lines=()=>s().sheets?.[board.id]||[]
-    const draw=()=>{size();const all=lines();if(seen?.all===all&&seen.count===mine.length)return;seen={all,count:mine.length};ctx.fillStyle='#fff';ctx.fillRect(0,0,paper.width,paper.height);paintBoard(paper,[...all,...mine])}
+    const draw=()=>{size();const all=lines(),preview=drawing?.brush.id===board.id?mine:[];if(seen?.all===all&&seen.tail===preview.at(-1))return;seen={all,tail:preview.at(-1)};paintBoard(paper,[...all,...preview])}
     c.bind(()=>{
-      if(mine.length&&!board.drawing&&performance.now()-board.sent>900)mine=[]
       draw()
       const rows=lines(),t=board.id==='garden'?s().gardenTitle:s().boardTitle
       const {label,labels,place}=boardView(rows,board.id),slide=board.id==='wall'&&(s().desk?.ui?.slide||s().pcs?.nia?.desk?.ui?.slide)
@@ -354,10 +354,11 @@ export function createPanels(app){
         (slide&&place==='board'?' The Big board is showing slides.':'')+(s().artShow?' The stream is showing an album piece.':''))
     })
     const at=e=>{const b=paper.getBoundingClientRect();return [Math.round(Math.max(0,Math.min(1,(e.clientX-b.left)/b.width))*1000)/1000,Math.round(Math.max(0,Math.min(1,(e.clientY-b.top)/b.height))*1000)/1000]}
-    const flush=()=>{const p=board.drawing;if(!p||p.length<2)return;send('board','ink',board.id,p,{color:board.color,width:board.width,style:board.style});board.drawing=[p.at(-1)];board.sent=performance.now()}
-    paper.onpointerdown=e=>{paper.setPointerCapture(e.pointerId);const p=at(e);board.drawing=[p,[p[0]+.001,p[1]]]}
-    paper.onpointermove=e=>{if(!board.drawing)return;for(const q of e.getCoalescedEvents?.().length?e.getCoalescedEvents():[e]){const p=at(q),l=board.drawing.at(-1);if(Math.hypot(p[0]-l[0],p[1]-l[1])<.003)continue;mine.push([...l,...p,board.color,board.width,...(board.style==='marker'?[]:[board.style])]);board.drawing.push(p)}draw();if(board.drawing.length>40||performance.now()-board.sent>140)flush()}
-    paper.onpointerup=paper.onpointercancel=()=>{if(board.drawing?.length===2)mine.push([...board.drawing[0],...board.drawing[1],board.color,board.width]);flush();board.drawing=null}
+    const flush=()=>{const p=drawing?.points;if(!p||p.length<2)return;drawing.points=[p.at(-1)];drawing.sent=true;mine=[];lastSend=performance.now();send('board','ink',drawing.brush.id,p,drawing.brush)}
+    paper.onpointerdown=e=>{if(drawing)return;paper.setPointerCapture(e.pointerId);drawing={id:e.pointerId,brush:{...board},points:[at(e)]};lastSend=performance.now()}
+    paper.onpointermove=e=>{if(drawing?.id!==e.pointerId||drawing.brush.id!==board.id)return;for(const q of e.getCoalescedEvents?.().length?e.getCoalescedEvents():[e]){const p=at(q),l=drawing.points.at(-1);if(Math.hypot(p[0]-l[0],p[1]-l[1])<.003)continue;mine.push(boardSegment(l,p,drawing.brush));drawing.points.push(p);if(drawing.points.length>40)flush()}draw();if(performance.now()-lastSend>140)flush()}
+    paper.onpointerup=paper.onpointercancel=e=>{if(drawing?.id!==e.pointerId)return;if(!drawing.sent&&drawing.points.length===1&&e.type!=='pointercancel'){const [[x,y]]=drawing.points;drawing.points.push([x===1?.999:x+.001,y])}flush();drawing=null}
+    c.onClose(()=>{flush();drawing=null;mine=[]})
     const save=(rows,name)=>{if(!rows.wide)return savePNG(rows.lines,name);const k=h('canvas',{width:4096,height:2048});if(rows.wide){const q=k.getContext('2d');q.fillStyle='#fff';q.fillRect(0,0,k.width,k.height);paintBoard(k,rows.lines)}else paintPiece(k,rows.lines);const a=h('a',{href:k.toDataURL('image/png'),download:name.replace(/[^\p{L}\p{N} -]/gu,'')+'.png'});a.click()}
     const album=h('div.album');album.style.maxHeight='68vh';album.style.overflow='auto';let albumDrawn=''
     const drawAlbum=()=>{
@@ -371,9 +372,13 @@ export function createPanels(app){
     album.onscroll=drawAlbum;c.bind(drawAlbum)
     const colors=['#2b2f36','#c8402f','#e8862e','#f0c02e','#4c9a4f','#1f8a86','#2f74c9','#7e58b5','#e58fb0','#7c5335']
     const inks=h('div.chips',null,colors.map(k=>{const b=button('',()=>{board.color=k;app.refresh()},'',{title:k,style:{background:k,width:'24px',height:'24px',padding:'0'}});c.bind(()=>{b.style.outline=board.color===k?'2px solid var(--ink)':'';if(b.style.outlineOffset!=='2px')b.style.outlineOffset='2px'});return b}),c.color(msg('Own'),()=>board.color,v=>{board.color=v;app.refresh()}))
-    return [h('h2',null,msg('Boards')),c.segments([['wall',msg('Big board')],['garden',msg('Garden board')]],()=>board.id,v=>{board.id=v;mine=[];app.refresh()},msg('Board')),
+    const opacity=h('input',{type:'range',min:0,max:100,step:1,value:Math.round(board.opacity*100)}),percent=h('b',null,opacity.value+'%')
+    opacity.oninput=()=>{board.opacity=Number(opacity.value)/100;text(percent,opacity.value+'%')}
+    return [h('h2',null,msg('Boards')),c.segments([['wall',msg('Big board')],['garden',msg('Garden board')]],()=>board.id,v=>{flush();drawing=null;board.id=v;app.refresh()},msg('Board')),
       group(null,paper,who,inks,c.segments([['marker',msg('Marker')],['chalk',msg('Chalk')],['spray',msg('Spray')],['neon',msg('Neon')],['eraser',msg('Eraser')]],()=>board.style,v=>{board.style=v},msg('Brush')),
-        c.slider(msg('Brush size'),{min:.002,max:.08,step:.002,get:()=>board.width,set:v=>{board.width=v},show:v=>Math.round(v*500)}),
+        h('div.board-brush-sliders',null,c.slider(msg('Brush size'),{min:.002,max:.08,step:.002,get:()=>board.width,set:v=>{board.width=v},show:v=>Math.round(v*500)}),
+          h('label.field.range',null,h('span',null,msg('Brush opacity'),percent),opacity)),
+        h('div',null,h('span',null,msg('Layer')),c.segments(layers.map(k=>[k,msg(cap(k))]),()=>board.layer,v=>{board.layer=v},msg('Layer'))),
         h('div.chips',null,button(msg('Look at it'),()=>app.goTo(...boardView(lines(),board.id).camera)),button(msg('Keep in the album'),()=>send('board','keep',board.id)),button(msg('Save as PNG'),()=>save({lines:lines(),wide:true},'Board')),sure(msg('Wipe'),()=>send('board','wipe',board.id)))),
       c.slider(msg('Drawing speed'),{min:.25,max:3,step:.25,get:()=>s().drawSpeed||1,set:v=>send('board','speed',board.id,v),show:v=>v+'\u00d7'}),
       group(msg('Album'),button(msg('Back to live room'),()=>send('board','feature',board.id,0)),album)]

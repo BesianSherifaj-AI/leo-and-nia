@@ -48,6 +48,10 @@ export function record(m){
   const start=m.shape[0][0],finish=m.trace?.slice(2)||m.shape.at(-1).at(-1)
   return [...uv(m,start),...uv(m,finish),m.color||m.fill,m.width*frameFor(m.side).w/600,m.tool,m]
 }
+export function boardSegment(from,to,{color,width,style,opacity,layer}){
+  if(layer!==undefined||opacity!==undefined)return [...from,...to,color,width,style||'marker',{layer:layer||'main',opacity:opacity??1}]
+  return [...from,...to,color,width,...(style&&style!=='marker'?[style]:[])]
+}
 export function surface(m){
   const f=frameFor(m.side)
   switch(m.place){

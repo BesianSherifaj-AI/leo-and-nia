@@ -27,7 +27,7 @@ import {madeObstacle} from './imports.js'
 import {gravity,massFor,materialBounce,carryPace,liftFacts} from './weight.js'
 export {kindOf}
 import {build} from './creative.js'
-import {wipePath,drawPath,sampleDrawing,boardOffset,drawingSize} from './board.js'
+import {wipePath,drawPath,sampleDrawing,boardOffset,drawingSize,boardSegment} from './board.js'
 import {markerHeight,markerReach} from './motion/nib.js'
 import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade as upgradeLife,lifeStep,inPlot,beginDrawingInk,clearDrawing} from './activities.js'
 import {roomSolids,roomTops,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops,treeHidden,treeAt,arenaSite,nearbyTrees,tarn} from './places.js'
@@ -491,6 +491,7 @@ export function enqueue(s,name,actions){
       ...(a.op==='draw'&&Number.isSafeInteger(a.sheetRun)?{sheetRun:a.sheetRun,keepSheet:!!a.keepSheet,kept:a.kept,keptBase:a.keptBase}:{}),
       amount:clamp(Number(a.amount)||0,-360,360),points:valid?a.points.map(t=>t.slice()):[],
       color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#2365b4',...(a.op==='draw'&&Number.isFinite(a.width)?{width:clamp(a.width,.002,.09)}:{}),
+      ...(a.op==='draw'&&Number.isFinite(a.opacity)?{opacity:clamp(a.opacity,0,1)}:{}),
       ...(a.board&&s.boards?.[a.board]?{board:a.board}:{}),...(a.style?{style:String(a.style).slice(0,10)}:{})})
   }
   if(batch[0]?.op==='arena'&&['quit','timeout'].includes(batch[0].command)&&s.arena?.match?.players.includes(name))halt(s,name)
@@ -1111,7 +1112,7 @@ function completeGrip(p,a,end,why,point='hand'){
 function paintStroke(s,n,a,u,v){
   u=Math.round(u*1e4)/1e4;v=Math.round(v*1e4)/1e4
   const from=a.prev||[u,v]
-  if(a.op!=='wipe')sheet(s,a).lines.push([...from,u,v,a.op==='erase'?'#ffffff':a.color,a.op==='erase'?.013:a.op==='spray'?.035:a.width||.006,...(a.style?[a.style]:[])])
+  if(a.op!=='wipe')sheet(s,a).lines.push(boardSegment(from,[u,v],{color:a.op==='erase'?'#ffffff':a.color,width:a.op==='erase'?.013:a.op==='spray'?.035:a.width||.006,style:a.style,opacity:a.opacity}))
   a.prev=[u,v]
   if(a.op==='draw'||a.op==='spray')markWorkProgress(s,n)
 }

@@ -1,5 +1,5 @@
 // Private notes and measured evidence. No prompt or motor chooses a subject.
-import {box,middle,transform,checkBounds,compile,medium,pathsFor} from './strokes.js'
+import {box,brushStroke,middle,transform,checkBounds,compile,medium,pathsFor,saveBrush} from './strokes.js'
 import {record,frameFor,drawingPlace,freeDrawingRoom,fitDrawingOps,resumedDrawing} from './board.js'
 import {inked} from './checkMarks.js'
 import {bases,drySeconds} from './media.js'
@@ -102,10 +102,10 @@ export function seeDrawing(s,n,a,picture,eyes){
   const lines=resumedDrawing(s,a,page)?.lines||page.lines
   const view=mind.vision!==false&&!!(a.turn||a.mate||lines.length)
   const study=a.studyPage&&book?.pages.findLast(p=>p.title===a.studyPage)
-  return {studio:[a.place||'board',a.paper||lines.find(l=>l[7])?.[7].paper||'whiteboard',a.scrap?'on scrap':book?.underScrap?'Previous sheet stored under scrap at '+book.underScrap.board:'',a.series||'',
+  return {studio:[a.place||'board',a.paper||lines.find(l=>l[7]?.paper)?.[7].paper||'whiteboard',a.scrap?'on scrap':book?.underScrap?'Previous sheet stored under scrap at '+book.underScrap.board:'',a.series||'',
     facts(lines,s.time,side),a.keepSheet?'The existing marks stay. Submit the new drawing in normal sheet coordinates, and it fits into the free area.': '',
     book?.notes?.slice(-3).join(' '),book?.pages?.length?'Sketchbook: '+book.pages.map(p=>p.title).slice(-5).join(', '):''].join(' '),
-    image:view?picture?.(lines,side,a.look):undefined,studyPage:study?.title,mate:a.mate,side,
+    image:view?picture?.(lines,side,a.look):undefined,studyPage:study?.title,mate:a.mate,side,brushes:book?.brushes,
     ...(view&&study?{reference:picture?.(study.lines,'')}:view&&a.observe?{referenceAt:Date.now(),reference:eyes?.(n,undefined,undefined,true)}:{})}
 }
 function viewOptions(r){
@@ -118,6 +118,7 @@ function viewOptions(r){
 export function drawTurn(s,n,a,r,boardFor){
   const mind=s.minds[n],book=mind.sketchbook??={notes:[],pages:[]}
   const changes=[],marks=[]
+  let brushes=book.brushes
   try{
     const look=viewOptions(r),shared=r.shared??a.shared??false
     let side=shared?'':a.side||''
@@ -136,6 +137,9 @@ export function drawTurn(s,n,a,r,boardFor){
     for(const t of r.strokes){
       const op=t.d
       if(op==='look')continue
+      if(op==='save brush'){
+        brushes=saveBrush(brushes||[],t);changes.push('Saved a brush.');continue
+      }
       if(op==='study page'){
         if(!book.pages.some(p=>p.title===t.part))quit('No sketchbook page named '+t.part+'.')
         studyPage=t.part;continue
@@ -164,7 +168,7 @@ export function drawTurn(s,n,a,r,boardFor){
         if(book.pages.length+changes.filter(c=>typeof c==='object').length>=24)quit('Your 24-page sketchbook is full.')
         changes.push({title:r.title||t.part||'Study',series:r.series||a.series||'',at:s.time,lines:lines.slice()});continue
       }
-      marks.push(t)
+      marks.push(brushStroke(t,brushes||[]))
     }
     if(a.board==='garden'&&['tablet','table'].includes(place))quit('The table and tablet are indoors.')
     if(a.mate&&['table','tablet'].includes(place))quit('Two can share the board or easel.')
@@ -186,6 +190,7 @@ export function drawTurn(s,n,a,r,boardFor){
     if(room)fresh=fitDrawingOps(fresh,room,side)
     if(lines.length+fresh.length>6000)quit('The sheet holds up to 6000 marks.')
     if(r.note)book.notes=[...book.notes,r.note].slice(-24)
+    if(brushes!==book.brushes)book.brushes=brushes
     for(const q of changes)if(typeof q==='object')book.pages.push(q)
     if(scrap&&!a.scrap)book.underScrap={...scrap,board:a.board||'wall'}
     if(!scrap&&(a.scrap||changes.includes('return')))delete book.underScrap
