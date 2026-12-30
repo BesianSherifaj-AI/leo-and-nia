@@ -220,7 +220,7 @@ export async function loadStudio(initial={}, baseline=false, observerRecord=null
   try{await import('../../web/app.js?fixture='+version)}finally{hook.deregister()}
   const {app}=window.egg
   callbacks.state('live');callbacks.ready();await tick()
-  let now=performance.now()
+  let now=Math.round(performance.now()) // whole milliseconds: sums of frame steps stay exact
   const frame=(ms=17)=>animation(now+=ms)
   const dispatch=(type,target,extra={})=>{
     const e={type,target,defaultPrevented:false,preventDefault(){this.defaultPrevented=true},
