@@ -193,11 +193,11 @@ for(const name of ['Leo','Nia'])test(name+' marker follows the ink, fingers clos
   for(let i=0;i<150;i++){
     const count=s.lines.length
     tick(s,dt)
+    motion.update(p,{dt,name,s});rig.root.updateMatrixWorld(true)
     if(count===s.lines.length)continue
     const pen=s.items.pen,[,,u,v]=s.lines.at(-1)
     assert.ok(Math.hypot(pen.x-4*(u-.5),pen.y-2.65+2*v,pen.z+4.1)<.001)
     assert.ok(Math.hypot(p.hand.x-pen.x,p.hand.y-pen.y,p.hand.z-pen.z)<1e-6)
-    motion.update(p,{dt,name,s});rig.root.updateMatrixWorld(true)
     for(const digit of ['thumb','index','middle']){
       const tip=rig.bones[digit+'_03_r']
       const pad=new Vector3(0,tip.position.length()*.73,0).applyMatrix4(tip.matrixWorld)
@@ -349,43 +349,45 @@ for(const name of ['Leo','Nia']){
     assert.ok(contact<=.015,`palm stopped ${contact*100} cm from the pen before ownership changed`)
   })
 
-  for(const hand of ['left','right'])test(name+' makes room to pick up a floor pen close to their feet with the '+hand+' hand',()=>{
+  for(const hand of ['left','right'])test(name+' makes room before reaching for a floor pen with the '+hand+' hand',t=>{
     const {s,p}=scene(name,{x:1,z:2.04,yaw:0}),pen=s.items.pen,slot=hand==='right'?'held':'heldLeft'
     const point=hand==='right'?'hand':'left'
     Object.assign(pen,{x:1,y:.008,z:2})
     enqueue(s,name,[{op:'take',target:'pen',hand}])
-    let gap
+    let gap,firstReach,firstStep,contact,travel=0,crouchMoving=0,reaches=0
     for(let i=0;i<240&&(p.action||p.queue.length);i++){
       const before=Math.hypot(p[point].x-pen.x,p[point].y-pen.y,p[point].z-pen.z),held=p[slot]
+      const {x,z}=p,priorReach=p.action?.reachAt
       tick(s,dt)
+      const step=Math.hypot(p.x-x,p.z-z)
+      if(step>1e-6){firstStep??=s.time;travel+=step;crouchMoving=Math.max(crouchMoving,p.crouch)}
+      if(p.action?.reachAt!=null&&priorReach==null){firstReach??=s.time;reaches++}
+      if(p.action?.contactAt!=null)contact??=s.time
       if(!held&&p[slot]==='pen')gap=before
       if(!p[slot])assert.deepEqual([pen.x,pen.y,pen.z],[1,.008,2])
     }
+    t.diagnostic(`${travel.toFixed(3)} m moved, first step ${firstStep?.toFixed(2)} s, first reach ${firstReach?.toFixed(2)} s, first contact check ${contact?.toFixed(2)} s, total ${s.time.toFixed(2)} s, ${reaches} reach(es), moving crouch ${crouchMoving.toFixed(2)} m`)
     const r=s.minds[name].result
     assert.equal(r?.op,'take',r?.result)
     assert.equal(r.ok,true,r.result)
     assert.equal(p[slot],'pen')
     assert.ok(gap<=.015,`gripped across ${gap*100} cm`)
-    assert.ok(p.z>2.04,'the resident made room before reaching again')
+    assert.ok(firstStep<firstReach,'the resident made room before the first reach')
+    assert.equal(reaches,1)
+    assert.ok(crouchMoving<.1,'the resident made room upright')
   })
 
-  test(name+' reports the measured grip miss when a resident blocks the step back',()=>{
+  test(name+' picks up a floor pen when a resident blocks the straight step back',()=>{
     const {s,p}=scene(name,{x:1,z:2.04,yaw:0}),other=name==='Leo'?'Nia':'Leo',peer=s.people[other]
     Object.assign(peer,{x:1,z:2.625,away:false});snapPose(s,other)
     Object.assign(s.items.pen,{x:1,y:.008,z:2})
     enqueue(s,name,[{op:'take',target:'pen'}])
-    let gap
-    for(let i=0;i<240&&(p.action||p.queue.length);i++){
-      if(p.action?.contactAt!=null)gap=Math.hypot(p.hand.x-1,p.hand.y-.008,p.hand.z-2)
-      tick(s,dt)
-    }
+    for(let i=0;i<240&&(p.action||p.queue.length);i++)tick(s,dt)
     const r=s.minds[name].result
-    assert.equal(r?.ok,false)
-    assert.equal(r.result,`Right hand stopped ${(gap*100).toFixed(1)} cm from the grip point. Could not step back to make room.`)
-    assert.ok(gap>.015)
-    assert.equal(p.held,null)
+    assert.equal(r?.ok,true,r?.result)
+    assert.equal(p.held,'pen')
     assert.deepEqual([peer.x,peer.z],[1,2.625])
-    assert.deepEqual([p.x,p.z],[1,2.04])
+    assert.ok(Math.abs(p.x-1)>.1,'the resident stepped to the side')
   })
 
   test(name+' pencil starts at the traced point and three pads surround its barrel',async()=>{
@@ -414,3 +416,26 @@ for(const name of ['Leo','Nia']){
     assert.ok(samples>=12)
   })
 }
+
+test('Leo makes room for a floor pen with the table directly behind him',()=>{
+  const {s,p}=scene('Leo',{x:3.45,z:1.9,yaw:Math.PI})
+  Object.assign(s.items.pen,{x:3.45,y:.008,z:2})
+  enqueue(s,'Leo',[{op:'take',target:'pen'}])
+  for(let i=0;i<240&&(p.action||p.queue.length);i++)tick(s,dt)
+  assert.equal(s.minds.Leo.result?.ok,true,s.minds.Leo.result?.result)
+  assert.equal(p.held,'pen')
+  assert.ok(Math.abs(p.x-3.45)>.1,'the resident stepped to the side')
+})
+
+test('an entirely blocked floor pickup leaves the resident and pen where they started',()=>{
+  const {s,p}=scene('Leo',{x:1,z:2.04,yaw:0})
+  s.stageControls={people:{Leo:{keep:{x:1,z:2.04,radius:.09}}}}
+  Object.assign(s.items.pen,{x:1,y:.008,z:2})
+  enqueue(s,'Leo',[{op:'take',target:'pen'}])
+  for(let i=0;i<240&&(p.action||p.queue.length);i++)tick(s,dt)
+  assert.deepEqual([p.x,p.z],[1,2.04])
+  assert.deepEqual([s.items.pen.x,s.items.pen.y,s.items.pen.z],[1,.008,2])
+  assert.equal(p.held,null)
+  assert.equal(s.minds.Leo.result?.ok,false)
+  assert.match(s.minds.Leo.result?.result,/no room/i)
+})

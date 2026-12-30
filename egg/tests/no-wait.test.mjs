@@ -96,9 +96,10 @@ test('an eye picture is fetched only when nothing was drawn behind it',async()=>
 })
 
 test('the eye read puts the target back at once, ends under steady work and cleans up a lost card',async()=>{
-  const size={width:2,height:2},bytes=new Uint8Array(16),k=card(),wait=k.step
-  const first=readTarget(k.gl,size,bytes,{wait});assert.equal(k.target,'screen')
+  const size={width:2,height:2},bytes=new Uint8Array(16),k=card(),wait=k.step,stats={}
+  const first=readTarget(k.gl,size,bytes,{wait,stats});assert.equal(k.target,'screen')
   k.gl.setRenderTarget('later');assert.equal(await first,bytes);assert.equal(k.target,'later')
+  assert.deepEqual(stats,{path:'gpu-fence',nonBlack:0})
   k.each(()=>k.draw(6));await readTarget(k.gl,size,bytes,{wait,again:5});assert.equal(k.stops.length,2)
   k.each(()=>{k.c.lost=true});await assert.rejects(readTarget(k.gl,size,bytes,{wait}),/Eye frame unavailable/)
   assert.deepEqual(k.alive,{buffers:0,fences:0})

@@ -210,33 +210,42 @@ test('all physical presets complete, without host actions earning skills, answer
   const {s,command,status,run}=rig()
   command('keep')
   const m=s.minds.Leo
-  const start=s.time,energy=m.mood.energy,recovery=.25,jumpCost=1,cap=100
-  let jumpAt
-  const recovered=(from,at)=>Math.min(cap,from+(s.time-at)*recovery)
-  let afterDebit
-  const checkEnergy=move=>{
-    const expected=jumpAt==null?recovered(energy,start):recovered(afterDebit,jumpAt)
-    assert.ok(Math.abs(m.mood.energy-expected)<1e-8,`${move}: energy ${m.mood.energy}, expected ${expected}`)
-  }
   m.current='pending';m.requests.pending={status:'active'}
   for(const move of stageMoves){
+    m.mood.energy=s.minds.Nia.mood.energy=0
     command('move',{move})
-    if(move==='jump'){
-      afterDebit=recovered(energy,start)-jumpCost
-      jumpAt=s.time
-      run()
-      checkEnergy('jump debit')
-    }
     for(let i=0;status().move&&i<480;i++)run()
     assert.equal(status().move,'',move);assert.equal(status().limit,'',move)
-    checkEnergy(move)
+    assert.deepEqual(m.mood,s.minds.Nia.mood,move)
   }
   command('move',{steps:[{op:'body',frames:[{time:.6,joints:{leftShoulder:80},turn:20}]}]})
   run(90)
-  checkEnergy('end of sequence')
-  assert.deepEqual(m.mood,{...s.minds.Nia.mood,energy:m.mood.energy})
+  assert.deepEqual(m.mood,s.minds.Nia.mood)
+  m.mood.energy=s.minds.Nia.mood.energy=0
+  command('move',{steps:[{op:'raise',target:'right',amount:1.5}]})
+  for(let i=0;status().move&&i<180;i++)run()
+  assert.equal(status().move,'');assert.equal(status().limit,'')
+  assert.deepEqual(m.mood,s.minds.Nia.mood)
   assert.deepEqual(m.requests.pending,{status:'active'})
   assert.deepEqual(s.skills.Leo,{});assert.equal(m.practice.length,0)
+})
+for(const name of ['Leo','Nia'])test(name+' jumps from the Stage at zero energy without spending resident energy',()=>{
+  const {s,command,status,run}=rig(),p=s.people[name],other=name==='Leo'?'Nia':'Leo'
+  command('keep',{},name)
+  s.minds[name].mood.energy=s.minds[other].mood.energy=0
+  command('move',{move:'jump'},name)
+  let peak=0
+  for(let i=0;status(name).move&&i<120;i++){run();peak=Math.max(peak,p.y)}
+  assert.ok(peak>.7,`jump peaked at ${peak} m: ${status(name).limit}`)
+  assert.equal(status(name).move,'');assert.equal(status(name).limit,'');assert.equal(p.y,0)
+  assert.deepEqual(s.minds[name].mood,s.minds[other].mood)
+  enqueue(s,name,[{op:'jump'}]);run()
+  assert.equal(s.minds[name].result.ok,false)
+  assert.match(s.minds[name].result.result,/energy needs 1\.00 points/)
+  s.minds[name].mood.energy=s.minds[other].mood.energy=10
+  enqueue(s,name,[{op:'jump'}]);run(120)
+  assert.equal(s.minds[name].result.ok,true)
+  assert.ok(Math.abs(s.minds[other].mood.energy-s.minds[name].mood.energy-1)<1e-8)
 })
 test('malformed controls fail before either resident or the library changes',()=>{
   const {s,p,command,stage,run}=rig()

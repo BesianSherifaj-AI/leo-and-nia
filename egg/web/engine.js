@@ -53,6 +53,7 @@ import {beforeTogether,afterTogether} from './together.js'
 import {initAnimals,stepAnimals} from './animals.js'
 import {upgradePowers,stepPowers,spend,refusal} from './powers.js'
 import {wearArms,beginArms,stepArms,restoreArms,lowering,landing} from './heldarms.js'
+import {msg} from './lang.js' // L12 floor pickup
 export function upgrade(s){
   recoverSaved(s)
   restoreCloth(s)
@@ -885,6 +886,33 @@ function pickupGap(check){
   return Object.entries(check.excess).filter(([,v])=>v>0)
     .map(([axis,v])=>(v*100).toFixed(1)+' cm beyond '+axis+' reach').join(', ')
 }
+// L12 floor pickup
+function floorGripGap(s,n,p,a,b,bend,at=p){
+  // Project the settled crouch on an isolated body using the same feet and arm solvers as Take.
+  const point=grips[a.hand||'right'].point,position=pos(b.x,b.y,b.z)
+  const probe={...p,x:at.x,z:at.z,yaw:dist(at,b)>.000001?angle(at,b):p.yaw,crouch:bend,
+    feet:null,gait:null,elbows:null,motor:{},hand:{...p.hand},left:{...p.left},[point]:position,
+    action:{op:'take',hand:a.hand,reach:{position:coords(b)},gripProgress:1}}
+  const view={...s,people:{...s.people,[n]:probe}}
+  stepFeet(view,n,0);solveHands(view,n,0)
+  return gap(probe[point],b)
+}
+// L12 floor pickup
+function floorPickupSpot(s,n,p,a,b,bend,near){
+  const step=a.floorStep,{start,tried}=step
+  const away=dist(start,b)>.000001?angle(b,start):p.yaw+pi
+  for(const turn of [0,45,-45,90,-90,135,-135,180]){
+    if(tried.includes(turn))continue
+    const target=offset(b,away+turn*rad,0,0,near)
+    const dx=target.x-p.x,dz=target.z-p.z,count=Math.ceil(Math.hypot(dx,dz)/.02)
+    let clear=true
+    for(let i=1;i<=count;i++){
+      if(blocked(s,n,p.x+dx*i/count,p.z+dz*i/count,p.y,false,true)){clear=false;break}
+    }
+    if(clear&&floorGripGap(s,n,p,a,b,bend,target)<=.015)return {...target,turn}
+  }
+  return null
+}
 function confirmedGrip(a,actual,target,limit,fail){
   a.contactAt??=a.t
   if(a.t<=a.contactAt)return false
@@ -1282,8 +1310,8 @@ function act(s,n,p,dt){
     if(!a.started){
       if(!a.paid){
         const power=a.how==='high'?'highJump':'jump'
-        // The host avatar has no resident energy pool.
-        if(n==='You'){
+        // A Stage override is the host moving the body, outside the resident's energy pool.
+        if(n==='You'||a.stage){
           if(s.settings?.powers?.[power]===false)return fail(power+' is turned off in host settings.')
         }else{
           const cost=spend(s,n,power)
@@ -1491,20 +1519,36 @@ function act(s,n,p,dt){
     const height=b.y-p.y,d=check.distance,near=.43+.18*clamp(height,0,.7)
     const crowded=height>=0&&height<.08&&d<near-.006&&!p.air&&!p.ride&&!p.ground
     if(a.reachAt==null){
-      if(a.floorRetry&&crowded){
-        const away=d>.000001?pos((p.x-b.x)/d,0,(p.z-b.z)/d):offset(pos(0,0,0),p.yaw,0,0,-1)
-        const step=Math.min(near-d,1.1*dt)
-        if(move(s,n,away.x*step,away.z*step))return
-        return fail(a.floorRetry.reason+' Could not step back to make room.')
-      }
-      if(a.gripProgress==null&&height<.52&&d>near+.006&&!p.air){
+      // L12 floor pickup
+      if(!a.floorStep&&crowded&&floorGripGap(s,n,p,a,b,check.bend)>.015)
+        a.floorStep={start:pos(p.x,p.y,p.z),tried:[],at:a.t,fromBend:p.crouch,bend:Math.min(p.crouch,.08)}
+      if(a.floorStep){
+        const step=a.floorStep
+        step.target??=floorPickupSpot(s,n,p,a,b,check.bend,near)
+        if(!step.target){
+          if(gap(p,step.start)>1e-7){Object.assign(p,step.start);snapPose(s,n)}
+          return fail(String(msg('No room to reach the floor item.')))
+        }
+        const rise=step.bend===step.fromBend?1:ease(clamp((a.t-step.at)/.35,0,1))
+        p.crouch=step.fromBend+(step.bend-step.fromBend)*rise
+        if(rise<1){rest(p);return}
+        const left=dist(p,step.target)
+        if(left>1e-6){
+          const pace=Math.min(left,1.1*dt)/left
+          if(!move(s,n,(step.target.x-p.x)*pace,(step.target.z-p.z)*pace)){
+            step.tried.push(step.target.turn);step.target=null
+          }
+          return
+        }
+        a.stepped=true
+      }else if(a.gripProgress==null&&height<.52&&d>near+.006&&!p.air){
         const step=Math.min(d-near,1.1*dt)/d
         if(move(s,n,(b.x-p.x)*step,(b.z-p.z)*step)){a.stepped=true;return}
       }
       a.reachAt=a.gripProgress==null?a.t-dt:0
       if(a.stepped){a.origin={...p[point]};a.yaw=p.yaw;p.walk=0}
     }
-    const bend=a.floorRetry?.bend??a.bend,duration=.55+.78*Math.max(0,check.bend-bend)
+    const bend=a.floorStep?.bend??a.bend,duration=.55+.78*Math.max(0,check.bend-bend) // L12 floor pickup
     const t=clamp((a.t-a.reachAt)/duration,0,1)
     a.gripProgress=ease5(clamp((t-.07)/.93,0,1))
     p.crouch=bend+(check.bend-bend)*ease(t)
@@ -1522,13 +1566,8 @@ function act(s,n,p,dt){
       if(a.t<=a.contactAt)return
       const error=gap(solved,b)
       if(error>.015){
-        if(a.t-a.contactAt>=.24){
-          const reason=label+' hand stopped '+(error*100).toFixed(1)+' cm from the grip point.'
-          // A floor item close to the feet can pass the coarse reach check but miss at full crouch.
-          if(!crowded||a.floorRetry)return fail(reason)
-          a.floorRetry={reason,bend:p.crouch};a.stepped=true
-          delete a.reachAt;delete a.gripProgress;delete a.contactAt
-        }
+        // L12 floor pickup
+        if(a.t-a.contactAt>=.24)return fail(label+' hand stopped '+(error*100).toFixed(1)+' cm from the grip point.')
         return
       }
       const speed=Math.hypot(b.vx||0,b.vz||0,b.vy||0)

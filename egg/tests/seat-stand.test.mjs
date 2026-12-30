@@ -24,7 +24,9 @@ test('somebody walking past the bench delays getting up and does not end it',()=
   snapPose(s,'Nia')
   enqueue(s,'Nia',[{op:'go',to:{x:spot.x+1.6,z}}])
   let waited=0,crossed=false
-  run(s,.8)
+  const gap=()=>Math.hypot(q.x-spot.x,q.z-spot.z)
+  for(let i=0;i<60&&gap()>=.4;i++)tick(s,.05)
+  assert.ok(gap()<.4,'she reached the standing space while Leo was seated')
   enqueue(s,'Leo',[{op:'stand'}])
   run(s,8,()=>{
     assert.ok(Math.hypot(p.x-q.x,p.z-q.z)>=.58)

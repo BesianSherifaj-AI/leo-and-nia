@@ -30,7 +30,14 @@ test('joint limits share range at extreme abduction, flexion and rotation',()=>{
   const p={motor:{},joints:{headPitch:50,headYaw:75,torsoYaw:48,torsoPitch:-45,leftElbow:145,leftWrist:80,rightShoulder:175,rightShoulderOut:155}}
   assert.ok(constrainJoints(p))
   assert.ok(p.joints.headPitch<40&&p.joints.torsoPitch>-40)
-  assert.ok(p.joints.leftWrist<75&&p.joints.rightShoulderOut<35)
+  assert.equal(p.joints.leftWrist,68)
+  assert.equal(jointTarget({rightElbow:145},'rightWrist',-65),-65)
+  assert.equal(jointTarget({rightElbow:145},'rightWrist',-80),-68)
+  const s=createWorld(),j=s.people.Leo.joints={leftElbow:145,leftWrist:-65}
+  snapPose(s,'Leo')
+  assert.equal(j.leftWrist,-58)
+  assert.ok(p.joints.rightShoulderOut<50)
+  assert.equal(p.joints.rightShoulderOut,jointTarget(p.joints,'rightShoulderOut',155))
   assert.ok(jointTarget({leftKnee:0},'leftHip',110)<jointTarget({leftKnee:90},'leftHip',110))
   assert.match(p.motor.limit,/cannot/)
   for(const k in jointLimits){

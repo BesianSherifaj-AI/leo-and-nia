@@ -10,14 +10,21 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),unit=x=>clamp(x,0,1)
 const channels={
   headYaw:[-75,75,235,1700],headPitch:[-50,50,200,1450],
   eyeYaw:[-28,28,500,9000],eyePitch:[-25,25,460,9000],
-  torsoYaw:[-48,48,205,3400],torsoPitch:[-45,25,160,1100]
+  torsoYaw:[-35,35,205,3400],torsoPitch:[-45,25,160,1100]
 }
 for(const side of ['left','right'])for(const [part,spec] of Object.entries({
-  Shoulder:[-60,175,245,1550],ShoulderOut:[0,155,245,1550],Elbow:[0,145,300,2150],
-  Wrist:[-80,80,290,2300],Hip:[-38,110,245,1600],Knee:[0,135,310,2300],Ankle:[-35,35,245,1800],
-  ...Object.fromEntries(['Hand','Thumb','Index','Middle','Ring','Pinky'].map(k=>[k,[0,90,420,4000]]))
+  Shoulder:[-50,170,245,1550],ShoulderOut:[0,155,245,1550],Elbow:[0,145,300,2150],
+  Wrist:[-70,70,290,2300],Hip:[-38,110,245,1600],Knee:[0,145,310,2300],Ankle:[-35,35,245,1800],
+  Thumb:[0,50,420,4000],
+  ...Object.fromEntries(['Hand','Index','Middle','Ring','Pinky'].map(k=>[k,[0,90,420,4000]]))
 }))channels[side+part]=spec
 export const jointLimits=Object.fromEntries(Object.entries(channels).map(([k,r])=>[k,r.slice(0,2)]))
+export function jointCurl(j,side,digit){
+  const key=side+digit,hand=side+'Hand'
+  // Saved hand and finger commands use 90 degrees for a unit curl, including thumbs.
+  if(j?.[key]!=null)return unit(j[key]/90)
+  if(j?.[hand]!=null)return unit(j[hand]/90)
+}
 export const maxSpeed=k=>channels[k][2]
 export function minDuration(k,distance){
   const [,,v,a]=channels[k],d=Math.abs(distance)
@@ -53,7 +60,9 @@ export function jointTarget(j,k,value){
     high*=Math.sqrt(Math.max(0,1-(a/(a<0?75:178))**2))
   }else if(k.endsWith('Wrist')){
     const bend=j[k.slice(0,-5)+'Elbow']||0
-    high-=12*unit((bend-110)/35);low=-high
+    const loss=12*unit((bend-110)/35)
+    // Intersect the control range with the original elbow-dependent arc.
+    low=Math.max(low,loss-80);high=Math.min(high,80-loss)
   }else if(k.endsWith('Hip')){
     const flex=unit((j[k.slice(0,-3)+'Knee']||0)/55)
     high-=17*(1-flex);low+=12*flex
