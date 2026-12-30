@@ -32,7 +32,7 @@ import {bindLiveMic,createMic} from './mic.js'
 import {openWords} from './micguard.js'
 import {checkForm,frameOf} from './forms.js'
 import {Vector3} from './vendor/three.module.min.js'
-import {resolveGraphics,startQuality,createGraphics,adopt,sizes as quality} from './graphics.js'
+import {resolveGraphics,startQuality,createGraphics,readGraphics,adopt,sizes as quality} from './graphics.js' // dock
 import {graphicsPanel} from './graphicspanel.js'
 import {createLayout,createRefreshGate} from './layout.js'
 import {saveMessage,showSaveWarning,closeFailure} from './save-status.js'
@@ -59,6 +59,7 @@ let mindMode='pending',status=null,view='Orbit',loading=false,room,toastTimer
 const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),4200)}
 let repaint=true,editing=false,brakes=true
 function redraw(){repaint=true}
+const dockActiveWorld=readGraphics(prefs).world // dock
 const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:startQuality(prefs),people,studioBodies:true,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:{'X-Room-Key':key},observerEvent,hover:e=>{mouse=e}})
 const shown=curtain(building,()=>room?.s,$('stage'))
 const scene=await building
@@ -83,6 +84,7 @@ const app={
       if(record&&Object.hasOwn(record,'observer'))saved.observer=record.observer
     }catch{}
     box(localStorage,'egg',JSON.stringify(saved))
+    observe('dockPage') // dock
   },
   layoutRepair(){if(prefs.guiRepair===true)document.documentElement.dataset.gui='2';else document.documentElement.removeAttribute('data-gui');app.keep();layout.apply(false)},
   async copyStream(options={}){
@@ -184,7 +186,12 @@ try{
     },
     controlRoots:[document.body,$('stage'),$('dock'),$('hud')],
     storage:localStorage,redraw,state:()=>room?.s,
-    dockWindow:()=>({prefs,view,following:view==='Orbit'?scene.following:null,who:app.who,brush:app.brush,form:app.form,clean:document.body.classList.contains('clean'),speaker:$('sound').getAttribute('aria-pressed')==='true',recipient:$('to').value,crew:layout.state('crew'),side:layout.state('side'),picture:scene.picture?.info?.()}), // dock
+    dockWindow:()=>({prefs,view,following:view==='Orbit'?scene.following:null,who:app.who,brush:app.brush,form:app.form,clean:document.body.classList.contains('clean'),speaker:$('sound').getAttribute('aria-pressed')==='true',recipient:$('to').value,pinned:status?.pinned,crew:layout.state('crew'),side:layout.state('side'),picture:scene.picture?.info?.()}), // dock
+    dockStudio:()=>({settings:panels?.make.settings,graphics:app.graphics,picture:()=>scene.picture?.info?.(),activeWorld:()=>dockActiveWorld,layout, // dock
+      clean:{get:()=>document.body.classList.contains('clean'),set:clean}, // dock
+      sound:{get:()=>$('sound').getAttribute('aria-pressed')==='true',set:on=>{if(on!==($('sound').getAttribute('aria-pressed')==='true'))$('sound').onclick()}}, // dock
+      show:id=>{if(!Object.hasOwn(panels.make,id)||!room?.live)return null;show(id);return $('panel')}}), // dock
+    dockRelease:()=>releaseInputs(), // dock
     picture:()=>scene.observerPicture(),connection:()=>room,renderer:()=>scene.picture?.info?.(),
     setFrame:(frame,draw)=>{observerFrame=frame;observerDraw=draw}})
 }catch(error){
@@ -224,7 +231,7 @@ $('mind').onclick=()=>show('mind')
 const output=button([icon('stream'),h('span',null,msg('Stream'))],()=>show('stream'),'bare',{id:'output',title:msg('Connected stream windows on this PC. Open broadcast controls.')})
 $('brand').after(output)
 function speaker(on){$('sound').replaceChildren(icon(on?'sound':'mute'));$('sound').setAttribute('aria-pressed',on);localize($('sound'),on?msg('Sound on'):msg('Sound off'),'aria-label')}
-speaker(false);$('sound').style.cssText='background:none;color:inherit';$('sound').onclick=()=>{const on=$('sound').getAttribute('aria-pressed')!=='true';speaker(on);if(on)sound.start();app.volumes()}
+speaker(false);$('sound').style.cssText='background:none;color:inherit';$('sound').onclick=()=>{const on=$('sound').getAttribute('aria-pressed')!=='true';speaker(on);if(on)sound.start();app.volumes();observe('dockPage')} // dock
 let closing=false
 const saveWarning=h('div',{id:'saveWarning',role:'alert',hidden:true})
 document.body.append(saveWarning)
@@ -682,10 +689,12 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyF')return app.follow(app.who||Object.keys(room.s.minds)[0])
 })
 let speaking=0,swallowV=false,draftV=null
-addEventListener('keyup',e=>{if(observerEvent(e))return;if(e.code==='KeyV'){draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop()}}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
-addEventListener('blur',()=>{draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop(false)}if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
+const releaseKey=e=>{if(e.code==='KeyV'){draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop()}}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])} // dock
+addEventListener('keyup',e=>{if(observerEvent(e))return observe('ownsDock',e.target)&&releaseKey(e);releaseKey(e)}) // dock
+const releaseInputs=()=>{draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop(false)}if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}} // dock
+addEventListener('blur',releaseInputs) // dock
 const repeatKeys=setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
-function clean(on){layout.clean(on);observe('clean',on);if(on)toast(msg('Press H to bring the panels back.'))}
+function clean(on){layout.clean(on);observe('clean',on);observe('dockPage');if(on)toast(msg('Press H to bring the panels back.'))} // dock
 function drive(dt){
   if(!held.size||room.h.inside)return
   const on=(...k)=>k.some(c=>held.has(c)),speed=dt*Math.max(2.5,scene.far*.7)*(on('ShiftLeft')?2.5:1),r=on('KeyD','ArrowRight')-on('KeyA','ArrowLeft'),f=on('KeyW','ArrowUp')-on('KeyS','ArrowDown')
@@ -791,7 +800,7 @@ function showStatus(next){
     next.ready!==(next.provider!=='manual')))return unknownStatus()
   if(!isolated&&mindMode==='providers')return unknownStatus()
   mindMode=isolated?'providers':'legacy'
-  status=next;chatGuide()
+  status=next;chatGuide();observe('dockPage') // dock
   if(isolated&&generation!==next.generation){generation=next.generation;holdDraft()}
   const key=panelStatus(status),panelsChanged=key!==lastPanelStatus;lastPanelStatus=key
   voiceOffer(status.voiceSetup,room,toast)
@@ -850,7 +859,7 @@ function renderRefresh(){
 window.addEventListener('drawing-error',e=>toast(e.detail))
 let phonePanel
 room=connect(key,{
-  snapshot(s){observe('snapshot',s)},
+  snapshot(s){observe('snapshot',s);observe('dockSync',true)}, // dock
   studio:shown,redraw,
   ready(){
     // Open on the people when they are together. Free restores the wide shot.
@@ -861,7 +870,7 @@ room=connect(key,{
     }
     show(current||prefs.panel,prefs.side);refresh();observe('sync',room.s)},
   change(kind,data){
-    if(kind==='host')observe('host',data)
+    if(kind==='host'){observe('host',data);observe('dockSync',true)} // dock
     if(kind==='host'&&data?.heard)line.result(data.heard)
     liveMic.world()
     if(kind==='host'){
@@ -905,7 +914,7 @@ room=connect(key,{
     if(v==='live'){if(current)panels?.visible(layout.visible('side'));poll()}
     else panels?.visible(false)
   },
-  closed(){observe('link');resetMind();liveMic.connection(false);line.showLive(false);$('cover').className='';text($('coverText'),msg('Everything is saved. You can close this window.'));setTimeout(()=>window.close(),1500)}
+  closed(){observe('link');observe('dockSync');resetMind();liveMic.connection(false);line.showLive(false);$('cover').className='';text($('coverText'),msg('Everything is saved. You can close this window.'));setTimeout(()=>window.close(),1500)} // dock
 })
 // His Stop wins, whatever button or word it comes from: an order said before it is shown and not sent.
 const originalSend=room.send.bind(room)

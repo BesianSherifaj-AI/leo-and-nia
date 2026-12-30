@@ -5,6 +5,7 @@ import {isKnown, sameValue} from './search.js'
 const routePrefix = 'settings.apply:'
 const scalarTypes = new Set(['toggle', 'choice', 'number', 'text'])
 const timeoutMs = 5000
+export const clockFieldValue = hour => Number.isFinite(hour) ? Math.floor(hour*10)/10 : hour
 
 export function settingsAddress(row) {
   if (!row || row.group !== 'options' || row.scope !== 'world' || !row.route.startsWith(routePrefix)) return null
@@ -43,7 +44,7 @@ export function dockPatch(row, value, snapshot) {
   if (problem) return {code: problem}
   const {key, member, scope} = address
   if (row.type === 'number' && (!Number.isFinite(value) || value < row.min || value > row.max ||
-      row.id === 'sky.hour' && value === row.max) ||
+      row.max_exclusive && value === row.max) ||
       row.type === 'choice' && !row.choices.includes(value) ||
       row.type === 'text' && (typeof value !== 'string' || value.length > row.max)) return {code: 'invalid_value'}
   const patch = member ? {[key]: {[member]: value}} : {[key]: value}
@@ -53,12 +54,11 @@ export function dockPatch(row, value, snapshot) {
   return code ? {code} : {scope, patch}
 }
 
-// The transport owns coalescing, operation IDs, revision checks and reconnect
-// recovery. This adapter owns just the dock's display and its readback gate.
 export function createDockControls(client, {changed, connected = () => true,
-  schedule = setTimeout, cancel = clearTimeout} = {}) {
-  const snapshots = new Map(), rows = new Map(), stops = []
-  let active = true
+  schedule = setTimeout, cancel = clearTimeout, remembered = new Map(), rows = new Map()} = {}) {
+  const fresh = new Set(), live = new Map(), observed = new Map(), stops = []
+  const snapshots = remembered
+  let active = true, transport, goalCount
 
   function update(row, phase, fields = {}) {
     Object.assign(row, fields, {phase})
@@ -67,33 +67,53 @@ export function createDockControls(client, {changed, connected = () => true,
 
   function complete(row, snapshot) {
     const ack = row.ack
-    if (!ack || !snapshot || snapshot.ownerEpoch !== ack.ownerEpoch ||
+    if (row.phase !== 'acknowledged' || !ack || !snapshot || snapshot.ownerEpoch !== ack.ownerEpoch ||
         snapshot.revision < ack.revisionAfter || snapshot.ownerTick < (ack.appliedTick ?? ack.ownerTick) ||
         snapshot.sampleSeq <= row.base.sampleSeq && ack.code !== 'unchanged') return
     const value = settingValue(row.address, snapshot.active)
     if (!isKnown(value)) return
     cancel(row.timer)
-    update(row, 'confirmed', {value, tick: ack.appliedTick,
-      updated: !sameValue(value, settingValue(row.address, ack.effective)),
-      normalized: !sameValue(row.requested, settingValue(row.address, ack.effective))})
+    const applied = settingValue(row.address, ack.effective)
+    // The worker keeps the same sky revision while a running clock advances.
+    // Any explicit time change gets a new revision, including the legacy control.
+    const advanced = row.id === 'sky.hour' && Number.isFinite(applied) && value !== applied &&
+      ack.effective.sync === false && snapshot.active.sync === false && snapshot.active.rate > 0
+    if (snapshot.revision !== ack.revisionAfter || !sameValue(value, applied) && !advanced) {
+      update(row, 'unconfirmed')
+      return
+    }
+    update(row, 'confirmed', {value, tick: ack.appliedTick, revision: snapshot.revision, advanced,
+      normalized: !sameValue(row.requested, applied)})
   }
 
-  for (const scope of worldScopes) {
-    const stop = client?.onChange(scope, snapshot => {
-      if (!active) return
-      snapshots.set(scope, snapshot)
-      for (const row of rows.values()) {
-        if (row.address.scope === scope && row.phase !== 'confirmed') complete(row, snapshot)
-      }
-      changed?.()
-    })
-    if (stop) stops.push(stop)
+  function receive(scope, snapshot) {
+    if (!active) return
+    snapshots.set(scope, snapshot)
+    fresh.add(scope)
+    live.delete(scope)
+    for (const [id, row] of rows) {
+      if (row.address.scope !== scope) continue
+      if (row.phase === 'confirmed' && (row.ack.ownerEpoch !== snapshot.ownerEpoch ||
+          !sameValue(row.value, settingValue(row.address, snapshot.active)))) rows.delete(id)
+      else complete(row, snapshot)
+    }
+    changed?.()
   }
+
+  function subscribe() {
+    if (!connected()) return
+    transport = client?.openDock ? client.openDock(receive) : client
+    if (!client?.openDock) for (const scope of worldScopes) {
+      const stop = client?.onChange(scope, snapshot => receive(scope, snapshot))
+      if (stop) stops.push(stop)
+    }
+  }
+  subscribe()
 
   function startTimer(row) {
     cancel(row.timer)
     row.timer = schedule(() => {
-      if (active && rows.get(row.id) === row) update(row, 'timeout')
+      if (active && rows.get(row.id) === row) update(row, 'unconfirmed')
     }, timeoutMs)
   }
 
@@ -102,8 +122,8 @@ export function createDockControls(client, {changed, connected = () => true,
     if (!active || !address) return {ok: false, code: 'forbidden'}
     const latest = rows.get(option.id)
     const base = snapshots.get(address.scope)
-    if (!base || !connected() || !client || latest?.phase === 'timeout') return {ok: false, code: 'unavailable'}
-    const {scope, patch, code} = dockPatch(option, value, base)
+    if (!base || !fresh.has(address.scope) || !connected() || !transport || pending(address.scope)) return {ok: false, code: 'unavailable'}
+    const {scope, patch, code} = dockPatch(option, value, snapshot(option))
     if (code) {
       // Keep a prior sent intent correlated if a second, invalid draft is rejected locally.
       if (latest && ['sent', 'acknowledged'].includes(latest.phase)) return {ok: false, code}
@@ -117,12 +137,12 @@ export function createDockControls(client, {changed, connected = () => true,
     startTimer(row)
     changed?.(row.id)
     let ack
-    try { ack = await client.apply(scope, patch, {expectedRevision: base.revision}) }
-    catch { ack = {ok: false, code: 'unavailable'} }
-    if (!active || rows.get(row.id) !== row) return ack
+    try { ack = await transport.apply(scope, patch, {expectedRevision: base.revision}) }
+    catch { ack = {ok: false, code: 'outcome_unknown'} }
+    if (!active || rows.get(row.id) !== row || row.phase !== 'sent') return ack
     if (!ack.ok) {
       cancel(row.timer)
-      update(row, 'refused', {code: ack.code})
+      update(row, ['outcome_unknown', 'wrong_epoch'].includes(ack.code) ? 'unconfirmed' : 'refused', {code: ack.code})
     } else {
       update(row, 'acknowledged', {ack, tick: ack.appliedTick})
       startTimer(row)
@@ -131,16 +151,68 @@ export function createDockControls(client, {changed, connected = () => true,
     return ack
   }
 
-  return {apply, snapshot: row => snapshots.get(settingsAddress(row)?.scope),
-    scopeSnapshot: scope => snapshots.get(scope),
-    invalidate: () => snapshots.clear(),
-    status: row => rows.get(row.id),
-    isConnected: () => !!client && connected(),
-    close() {
-      active = false
-      for (const stop of stops) stop()
-      for (const row of rows.values()) cancel(row.timer)
-      rows.clear()
-      snapshots.clear()
-    }}
+  function pending(scope) {
+    return [...rows.values()].some(row => row.address.scope === scope && ['sent', 'acknowledged'].includes(row.phase))
+  }
+
+  function scopeSnapshot(scope) {
+    const base = snapshots.get(scope)
+    return base && {...base, fresh: fresh.has(scope), sampled: base.active,
+      active: live.has(scope) ? {...base.active, ...live.get(scope)} : base.active}
+  }
+  function snapshot(row) { return scopeSnapshot(settingsAddress(row)?.scope) }
+
+  function observe(room) {
+    if (!active || !connected() || !room) return
+    const {s, h} = room
+    const sky = s?.sky
+    const scopes = {
+      'world.sim': {speed: h?.settings?.speed, paused: s?.paused},
+      'world.settings': h?.settings,
+      'world.sky': sky && {hour: sky.hour, rate: sky.rate, sync: sky.sync, lights: sky.lights,
+        weather: sky.weather, stay: Number.isFinite(s.time) && (sky.until ?? 0)-s.time > 1e8}
+    }
+    const buildingCount = s?.show?.goal?.mode === 'builds' ? s.show.goal.now : undefined
+    let updated = buildingCount !== goalCount
+    goalCount = buildingCount
+    for (const [scope, values] of Object.entries(scopes)) {
+      if (!values) continue
+      const before = observed.get(scope) ?? (fresh.has(scope) ? snapshots.get(scope)?.active : undefined)
+      observed.set(scope, values)
+      if (!before) continue
+      for (const [key, value] of Object.entries(values)) {
+        if (scope === 'world.settings' && key === 'speed' || !isKnown(value) || sameValue(before[key], value)) continue
+        if (!live.has(scope)) live.set(scope, {})
+        live.get(scope)[key] = value
+        if (scope !== 'world.sky' || key !== 'hour' || clockFieldValue(before[key]) !== clockFieldValue(value) ||
+            rows.get('sky.hour')?.phase === 'confirmed') updated = true
+      }
+    }
+    if (updated) {
+      for (const [id, row] of rows) {
+        if (row.phase === 'confirmed' && !sameValue(row.value, settingValue(row.address, scopeSnapshot(row.address.scope)?.active))) rows.delete(id)
+      }
+      changed?.()
+    }
+  }
+
+  function disconnect() {
+    transport?.close?.()
+    transport = null
+    for (const stop of stops.splice(0)) stop()
+    fresh.clear()
+    live.clear()
+    observed.clear()
+    goalCount = undefined
+    for (const [id, row] of rows) {
+      cancel(row.timer)
+      if (['sent', 'acknowledged'].includes(row.phase)) row.phase = 'unconfirmed'
+      else if (row.phase !== 'unconfirmed') rows.delete(id)
+    }
+  }
+
+  return {apply, snapshot, scopeSnapshot, observe, pending: row => pending(settingsAddress(row)?.scope),
+    invalidate(next = client) { disconnect(); client = next; subscribe(); changed?.() },
+    status: row => rows.get(row.id), isConnected: () => !!transport && connected(),
+    close() { active = false; disconnect() }}
 }

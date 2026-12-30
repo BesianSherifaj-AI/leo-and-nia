@@ -2,7 +2,7 @@ export function searchText(value) {
   return String(value ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
 }
 
-export const isKnown = value => value != null && value !== 'unknown'
+export const isKnown = value => value != null && (typeof value !== 'number' || Number.isFinite(value))
 
 export function sameValue(a, b) {
   if (a === b) return true
@@ -11,12 +11,17 @@ export function sameValue(a, b) {
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]))
 }
 
-export function indexCatalogue(catalogue) {
+export function indexCatalogue(catalogue, translate) {
   return ['options', 'commands', 'readouts'].flatMap(group => catalogue[group].map(record => {
-    const label = searchText(record.label)
-    const aliases = (record.aliases ?? []).map(searchText)
-    const other = [record.id, record.category, record.menu_path, record.effect, record.unit].filter(isKnown).map(searchText)
-    return {...record, group, search: [label, aliases.join(' '), other.join(' ')]}
+    const row = {...record}
+    const studio = row.studio_labels ?? [], aliases = [...row.aliases ?? [], ...studio]
+    const path = row.menu_path?.split(/\s*>\s*/) ?? []
+    const fields = values => values.filter(isKnown).flatMap(value => [value, translate?.(value) ?? value]).map(searchText)
+    const key = row.translation_key ?? row.label
+    const translated = translate?.(key)
+    row.display = translated && translated !== key ? translated : row.label
+    return {...row, group, search: [fields([row.label, row.display, row.translation_key]).join('\n'),
+      fields(aliases).join(' '), fields([row.id, row.category, row.menu_path, ...path, row.effect, row.unit]).join(' ')]}
   }))
 }
 
@@ -34,7 +39,7 @@ export function searchCatalogue(records, query, filters = {}, current = () => un
     if (tiers.includes(-1)) continue
     const labelHits = tiers.filter(tier => tier === 0).length
     const aliasHits = tiers.filter(tier => tier === 1).length
-    hits.push({row, labelHits, aliasHits, exact: !!terms.length && row.search[0] === terms.join(' ')})
+    hits.push({row, labelHits, aliasHits, exact: !!terms.length && row.search[0].split('\n').includes(terms.join(' '))})
   }
   return hits.sort((a, b) => b.exact-a.exact || b.labelHits-a.labelHits || b.aliasHits-a.aliasHits ||
     a.row.search[0].localeCompare(b.row.search[0]) || a.row.id.localeCompare(b.row.id)).map(hit => hit.row)

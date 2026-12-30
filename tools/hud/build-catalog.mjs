@@ -1,7 +1,229 @@
-﻿import assert from 'node:assert/strict'
+import assert from 'node:assert/strict'
 import {existsSync, readFileSync, readdirSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {adapterIds} from '../../egg/web/hud/adapters.js'
+
+
+
+const impacts = {
+  'world.paused': 'Pausing can interrupt current work and clear movement input.',
+  'world.speed': 'Work and decisions can advance before you change the speed back.',
+  'sky.hour sky.rate sky.sync': 'The clock can advance to a different point and affect activity that has already happened.',
+  'sky.weather sky.stay': 'Changing weather or its duration restarts the weather timer.',
+  'settings.auto settings.manner settings.chatty settings.gather': 'Decisions and actions made under this setting cannot be taken back here.',
+  'settings.powers.* settings.freeEnergy': 'An action can stop, start or spend energy before you change the setting back.',
+  'settings.powers.read settings.powers.search settings.powers.thought': 'Operations already started may use a service or incur cost.',
+  'settings.book': 'Condensing a notebook can replace its original pages.',
+  'settings.memory settings.heat settings.language': 'Requests already made can use a different context, processing budget or language.',
+  'settings.motion.*': 'Pictures already captured and processing already spent cannot be taken back.',
+  'settings.voice': 'Speech already dispatched can be heard or use a configured service.',
+  'settings.hidePlace settings.thoughts': 'Information already shown or transmitted cannot be recalled.',
+  'settings.approve settings.poll': 'Held requests, votes and active polls keep their own lifecycle.',
+  'settings.goal.*': 'Progress already shown to viewers cannot be recalled.',
+  'settings.printer': 'Construction already completed at this rate remains in the world.',
+  'settings.bodies settings.bubbles settings.captions settings.figures settings.names settings.title sky.lights': 'Pictures or text already shown to viewers cannot be recalled.',
+  'prefs.sayNow prefs.liveMicDelay': 'Words already submitted by the microphone cannot be recalled.'
+}
+const impactById = new Map(Object.entries(impacts).flatMap(([ids, impact]) => ids.split(' ').map(id => [id, impact])))
+const patch = {
+  'world.speed': {label: 'World speed', translation_key: 'Time', studio_labels: ['Time', 'Speed of everything', 'Speed of time', 'Normal time', 'Three times as fast', 'Ten times as fast']},
+  'world.paused': {studio_labels: ['Pause or resume time (Space)']},
+  'sky.hour': {max_exclusive: true},
+  'settings.poll': {type: 'number', min: 0, max: 60, step: 1, unit: 'minutes (0 turns polls off)', choices: null},
+  'settings.motion.width': {type: 'number', min: 128, max: 512, step: 1, unit: 'px', choices: null},
+  'settings.powers.carry': {note: 'Known gap: Leo and the player could still lift 26 kg with Heavy carrying off, and disabling it removed the energy charge.'},
+  'settings.powers.run': {note: 'Known gap: Running off slowed queued movement for Leo and the player, but Step in sprint speed did not change.'},
+  'settings.powers.teleport': {note: 'The privileged owner teleport command can still move the player with ordinary teleport disabled.'},
+  'settings.approve': {note: 'Known gap: Ordinary viewer requests were held with approval on, but viewer weather applied immediately, and switching approval off left earlier requests held.'},
+  'settings.chatty': {effect: 'Changes the frequency of unsolicited demo reactions and canned comments. Normal model-generated commentary was unverified.'},
+  'settings.auto': {effect: 'Allows eligible idle residents to start independent activities. Switching it off leaves existing activities in progress.'},
+  'world.scenery': {kind: 'option', scope: 'world', category: 'World', label: 'Show the landscape', type: 'toggle',
+    menu_path: 'Studio > World > Land', route: 'command:scenery', apply: 'read-only', message_types: ['scenery'],
+    effect: 'The legacy World panel sends scenery and reads the scenery flag. Current landscape rendering does not use that flag.'},
+  'mind.pinned': {label: 'Remember this model', type: 'toggle', menu_path: 'Studio > Mind > Model',
+    route: 'command:/api/pin', message_types: ['/api/pin'], apply: 'read-only',
+    note: 'The Studio reads pinned status from the model service. The original toggle calls /api/pin.',
+    effect: 'Remembers the selected model in the model service. Use Load this model separately to load it.'},
+  'graphics.detail': {type: 'number'},
+  'graphics.step': {note: 'The picture changes here. Any world detail change is staged under 3D world detail for the next reload.'},
+  'prefs.quality': {type: 'choice'},
+  'prefs.speech': {studio_labels: ['My language']},
+  'interface.language': {menu_path: 'Studio > Top bar > Language', default: null}
+}
+
+export function decorateOption(row, route) {
+  const local = adapterIds.includes(row.id)
+  const impact = impactById.get(row.id) ?? impactById.get(row.id.replace(/\.[^.]+$/, '.*'))
+  const fields = {...patch[row.id]}
+  if (route.startsWith('settings.apply:') && /entire powers object/i.test(row.note ?? '') && !fields.note) {
+    fields.note = 'Only the selected power is patched, with the current world revision checked by the owner.'
+  }
+  if (local) Object.assign(fields, {risk: impact ? 'consequential' : 'view',
+    apply: row.id === 'graphics.world' ? 'reload' : 'live'})
+  if (impact) Object.assign(fields, {risk: 'consequential', impact})
+  if (route.startsWith('settings.apply:') && !impact && /^(toggle|choice|number|text)$/.test(row.type)) {
+    throw Error('Missing risk decision for ' + row.id)
+  }
+  return fields
+}
+
+export const extraRecords = [
+  {id: 'physics.collider', label: 'Collision and friction', aliases: ['collision', 'friction', 'CCD', 'collider', 'restitution'],
+    effect: 'In egg/web/physics.js, dynamic bodies enable continuous collision detection by default. Collider friction defaults to 0.7. Restitution uses the material or defaults to 0.06. The solver advances in steps of 1/60 s.',
+    sources: ['egg/web/physics.js:7', 'egg/web/physics.js:26', 'egg/web/physics.js:40']},
+  {id: 'physics.objectMass', label: 'Object mass and density', aliases: ['mass', 'weight', 'density'],
+    effect: 'In egg/web/weight.js, object mass uses explicit kg, material density and volume, or a known item weight. Wood is 650 kg/m³, a table is 24 kg, and the fallback is 0.3 kg.',
+    sources: ['egg/web/weight.js:7', 'egg/web/weight.js:16', 'egg/web/weight.js:56']}
+].map(row => ({...row, kind: 'read-only', scope: 'world', category: 'Physics', menu_path: 'Engine constants'}))
+
+export const legacyRecords = Object.entries(patch).filter(([, fields]) => fields.kind).map(([id, fields]) => ({id, ...fields}))
+
+
+const studioSources = {
+  'panels.js': '', 'app.js': '', 'control-app.js': '', 'studiopanel.js': '', 'layout.js': '',
+  'graphicspanel.js': 'graphics', 'stagepanel.js': 'stage', 'recorder.js': 'recorder',
+  'animalpanel.js': 'animals', 'voicepanel.js': 'settings', 'studio-bindings.js': '',
+  'inspectorpanel.js': '', 'residentpanel.js': 'person', 'recorderpanel.js': 'recorder',
+  'deskpanel.js': 'code', 'materialpanel.js': 'build', 'benchpanel.js': 'bench',
+  'phonepanel.js': 'phone', 'wearpanel.js': '', 'cloth-panel.js': '', 'arenaPanel.js': ''
+}
+const literal = String.raw`(['"])((?:\\.|(?!\1)[^\\\n])*)\1`
+const controls = new RegExp(String.raw`\b(?:button|toggle|pick|slider|field|group|chip|volume|sure)\(\s*(?:(?:msg|localeMessage)\(\s*)?` + literal, 'g')
+const wrapped = new RegExp(String.raw`\b(?:title|placeholder|label|'aria-label'|"aria-label")\s*:\s*(?:(?:msg|localeMessage)\(\s*)?` + literal, 'g')
+const actions = new RegExp(String.raw`\b(?:button|sure)\(\s*(?:msg\(\s*)?` + literal, 'g')
+const inlineControls = new RegExp(String.raw`\bh\(['"](?:button|label|option)[^'"]*['"]\s*,\s*(?:null|\{[^\n]*?\})\s*,\s*(?:msg\(\s*)?` + literal, 'g')
+const labelArgument = new RegExp(String.raw`^(?:msg\(\s*)?` + literal + String.raw`\s*\)?$`)
+const decode = word => word.replace(/\\(['"\\])/g, '$1').replace(/&amp;/g, '&').replace(/&quot;/g, '"').trim()
+const actionKey = (page, label) => page + '\n' + label
+
+function controlArguments(text, start) {
+  const args = [], tokens = /(['"`])(?:\\.|(?!\1)[^\\])*\1|[()[\]{},]/gy
+  let depth = 0, at = start
+  for (let i = start; i < text.length; i++) {
+    tokens.lastIndex = i
+    const token = tokens.exec(text)?.[0]
+    if (!token) continue
+    if (token === ')' && depth === 0) return [...args, text.slice(at, i).trim()]
+    if (token === ',' && depth === 0) { args.push(text.slice(at, i).trim()); at = i+1 }
+    if (token.length === 1 && '([{'.includes(token)) depth++
+    if (token.length === 1 && ')]}'.includes(token)) depth--
+    i = tokens.lastIndex-1
+  }
+  return []
+}
+
+export function studioLabels(root) {
+  const sites = [], actionCount = new Map()
+  function found(text, path, index, word, data = {}) {
+    const label = decode(word)
+    if (!label) return
+    const line = text.slice(0, index).split('\n').length
+    sites.push({label, at: path + ':' + line, ...data})
+  }
+  for (const [file, standalone] of Object.entries(studioSources)) {
+    const path = 'egg/web/' + file, text = readFileSync(new URL(path, root), 'utf8')
+    const starts = [...text.matchAll(/\b(?:panels\.)?make\.(\w+)\s*=/g)]
+    const pageAt = at => starts.findLast(match => match.index < at)?.[1] ?? standalone
+    for (const pattern of [controls, wrapped, inlineControls]) {
+      for (const match of text.matchAll(pattern)) {
+        found(text, path, match.index, match[2], {page: pageAt(match.index), alternate: file === 'control-app.js'})
+      }
+    }
+    for (const call of text.matchAll(/\b(small|segments)\(/g)) {
+      const args = controlArguments(text, call.index+call[0].length)
+      const data = {page: pageAt(call.index), alternate: file === 'control-app.js'}
+      const title = labelArgument.exec(args[call[1] === 'small' ? 2 : 3] ?? '')?.[2]
+      if (title) found(text, path, call.index, title, data)
+      if (call[1] === 'segments' && args[0]?.startsWith('[')) {
+        const choices = args[0].trim().slice(1, -1)
+        for (const choice of choices.matchAll(/\[\s*['"][^'"\n]*['"]\s*,\s*([^\]\n]*)\]/g)) {
+          const label = labelArgument.exec(choice[1].trim())?.[2]
+          if (label) found(text, path, call.index, label, data)
+        }
+      }
+    }
+    if (file === 'panels.js' || standalone) for (const match of text.matchAll(actions)) {
+      const page = pageAt(match.index)
+      if (!page) continue
+      const key = actionKey(page, decode(match[2]))
+      actionCount.set(key, (actionCount.get(key) ?? 0)+1)
+    }
+    // Static object labels and direct menu descriptors never pass a literal to msg().
+    for (const match of text.matchAll(new RegExp(String.raw`\b(?:run|jump|highJump|fly|teleport|carry|thought|search|read)\s*:\s*` + literal, 'g'))) {
+      found(text, path, match.index, match[2], {page: pageAt(match.index), alternate: file === 'control-app.js'})
+    }
+  }
+  for (const file of ['index.html', 'control.html', 'worldeditor.js']) {
+    const path = 'egg/web/' + file, text = readFileSync(new URL(path, root), 'utf8')
+    const page = file === 'worldeditor.js' ? 'editor' : undefined
+    for (const match of text.matchAll(/<(button|option|label|select|input|summary|textarea)\b([^>]*)(?:>([^<]*))?/g)) {
+      const id = /\bid="([^"]+)"/.exec(match[2])?.[1]
+      const data = {id, page, alternate: file === 'control.html'}
+      for (const attribute of match[2].matchAll(/\b(?:aria-label|title|placeholder)="([^"]+)"/g)) found(text, path, match.index, attribute[1], data)
+      if (match[3]) found(text, path, match.index, match[3], data)
+    }
+    for (const match of text.matchAll(/<(?:div|span|a)\b([^>]*\bdata-i18n="[^"]*"[^>]*)>([^<]*)/g)) {
+      const data = {page, alternate: file === 'control.html'}
+      for (const attribute of match[1].matchAll(/\b(?:aria-label|title)="([^"]+)"/g)) found(text, path, match.index, attribute[1], data)
+      if (/\bdata-i18n="[^"]*\btext\b/.test(match[1])) found(text, path, match.index, match[2], data)
+    }
+  }
+  return {sites, actionCount}
+}
+
+const normalized = value => value.toLowerCase().trim()
+export function reconcileStudioLabels(catalogue, audit) {
+  const groups = [catalogue.options, catalogue.commands, catalogue.readouts]
+  const labels = new Map()
+  for (const row of groups.flat()) {
+    for (const label of [row.label, ...row.aliases ?? [], ...row.studio_labels ?? []]) {
+      const key = normalized(label)
+      if (!labels.has(key)) labels.set(key, [])
+      labels.get(key).push(row)
+    }
+  }
+  const added = new Map()
+  for (const site of audit.sites) {
+    const key = normalized(site.label)
+    if (!labels.has(key) && !added.has(key)) {
+      const page = site.alternate ? 'Private Director' : 'Studio'
+      added.set(key, {id: 'studio.literal.' + (added.size+1), label: site.label, category: page,
+        kind: 'read-only', menu_path: site.page ? page + ' > ' + site.page : page,
+        scope: 'window', risk: 'none', apply: 'read-only', effect: 'Find this label on the original interface. Its action depends on the active control and selection.',
+        sources: []})
+    }
+    const extra = added.get(key)
+    if (extra && !extra.sources.includes(site.at)) extra.sources.push(site.at)
+  }
+  const top = {'cmd.quit': 'quit', 'cmd.stop': 'toolbarStop', 'cmd.free': 'freeAll', 'studio.find': 'find'}
+  // The World editor is mounted under its own ShadowRoot. These are the IDs of its real buttons.
+  const editor = {alignX: 'ax', alignZ: 'az', append: 'append', apply: 'apply', arena: 'arena', check: 'check',
+    copy: 'copy', fit: 'fit', group: 'group', hide: 'hide', open: 'load', preview: 'preview', redo: 'redo',
+    remove: 'remove', removeLast: 'back', restore: 'restore', save: 'save', scale: 'scale', sendToPrinter: 'build',
+    share: 'share', turn: 'turn', undo: 'undo', ungroup: 'ungroup', unlockArea: 'release', world: 'all'}
+  for (const row of catalogue.commands) {
+    if (row.id.startsWith('build.editor.')) {
+      const id = editor[row.id.slice('build.editor.'.length)]
+      if (id && audit.sites.some(site => site.page === 'editor' && site.id === id)) row.place = {page: 'editor', id, shadow: true}
+      continue
+    }
+    if (row.id === 'studio.find') row.risk = 'none'
+    const id = top[row.id]
+    if (id && audit.sites.some(site => !site.alternate && !site.page && site.id === id)) {
+      row.place = {id}
+      continue
+    }
+    const parts = row.menu_path?.split(/\s*>\s*/) ?? []
+    if (!['Studio', 'Studio / Private Director'].includes(parts[0])) continue
+    const page = parts[1]?.toLowerCase()
+    const label = row.id === 'stream.copyLink' ? 'Copy link' : row.label
+    if (row.id === 'broadcast.replay') { row.place = {page: 'stream', label}; continue }
+    if (audit.actionCount.get(actionKey(page, label)) === 1) row.place = {page, label}
+  }
+  catalogue.readouts.push(...added.values())
+  return {sites: audit.sites.length, labels: new Set(audit.sites.map(site => normalized(site.label))).size, supplements: added.size}
+}
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const checkOnly = process.argv.includes('--check')
@@ -28,8 +250,8 @@ const commandFields = 'id label category trigger message handler arguments effec
 const schema = {options: optionFields, commands: commandFields, readouts: optionFields, excluded: 'id label category kind reason'}
 const order = ['options', 'commands', 'readouts', 'excluded']
 const scopes = new Set(['world', 'resident', 'window', 'stream', 'stage', 'device'])
-const risks = new Set(['none', 'reversible', 'consequential', 'destructive'])
-const applyValues = new Set(['live', 'next tick', 'restart', 'reload'])
+const risks = new Set(['none', 'view', 'reversible', 'consequential', 'destructive'])
+const applyValues = new Set(['live', 'next tick', 'restart', 'reload', 'read-only'])
 const gov = 'egg/web/god.js'
 const worker = 'egg/web/worker.js'
 const runtime = 'egg/runtime.py'
@@ -188,6 +410,7 @@ for (const row of firstJudge) {
     reason: audit?.reason, sources: row.sources ?? []})
 }
 for (const row of additions) add(row)
+for (const row of [...legacyRecords, ...extraRecords]) add(row)
 for (const [id, audit] of commandAudit) {
   const row = collected.get(canonical(id))
   if (!row) continue
@@ -218,12 +441,13 @@ for (const row of [...collected.values()].sort((a, b) => compare(a.id, b.id))) {
             : messageRoute ? 'command:' + messageRoute : pageOwner ? 'page:' + pageOwner : 'none')
   const effect = row.effect ?? unknown
   const aliasesForRow = sorted((row.aliases ?? []).filter(alias => alias !== row.id))
-  const risk = riskFor(row, group, route)
+  const metadata = group === 'options' ? decorateOption(row, route) : {}
+  const risk = riskFor({...row, ...metadata}, group, route)
   const common = {...row, kind, aliases: aliasesForRow, scope, effect, risk, route,
     sources: sorted([...(row.sources ?? []), ...(row.at ? [row.at] : [])]),
-    message_types: messageTypes.filter(type => workerKeys.includes(type) || type.startsWith('/'))}
+    message_types: messageTypes.filter(type => workerKeys.includes(type) || type.startsWith('/')), ...metadata}
   if (group === 'options' || group === 'readouts') {
-    common.apply = group === 'readouts' ? 'read-only' : timing(row.apply)
+    common.apply = group === 'readouts' ? 'read-only' : timing(metadata.apply ?? row.apply)
     if (row.apply && row.apply !== common.apply) common.apply_detail = row.apply
     if (allowlisted) common.setting_key = setting
   }
@@ -234,7 +458,7 @@ for (const row of [...collected.values()].sort((a, b) => compare(a.id, b.id))) {
   if (group === 'excluded') common.reason = row.reason ?? (kind !== row.kind ? exclusions[kind] : row.note) ?? exclusions[kind] ?? unknown
   const entry = fill(common, schema[group])
   for (const key of ['aliases', 'sources', 'effect', 'scope', 'menu_path', 'storage_keys', 'message_types',
-    'setting_key', 'transaction_key', 'apply_detail', 'dynamic', 'command_verdicts']) {
+    'setting_key', 'transaction_key', 'apply_detail', 'dynamic', 'command_verdicts', 'impact', 'note', 'translation_key', 'studio_labels', 'max_exclusive']) {
     if (!Object.hasOwn(entry, key) && common[key] !== undefined && (!Array.isArray(common[key]) || common[key].length || key === 'aliases')) {
       entry[key] = common[key]
     }
@@ -243,6 +467,8 @@ for (const row of [...collected.values()].sort((a, b) => compare(a.id, b.id))) {
   catalog[group].push(normalizeRefs(entry))
 }
 
+const labelAudit = reconcileStudioLabels(catalog, studioLabels(new URL('../../', import.meta.url)))
+catalog.readouts = catalog.readouts.map(row => ({...fill(row, schema.readouts), ...row}))
 
 const entryById = new Map()
 for (const group of order) {
@@ -592,9 +818,16 @@ function report() {
 }
 
 const runtimeFields = 'id label category menu_path aliases scope type unit min max step choices default route risk apply permission effect'
-const hud = Object.fromEntries(order.slice(0, 3).map(group => [group, catalog[group].map(row => fill({
-  ...row, route: row.route ?? (row.message_types?.length === 1 ? 'command:' + row.message_types[0] : 'none')
-}, runtimeFields))]))
+const hud = Object.fromEntries(order.slice(0, 3).map(group => [group, catalog[group].map(row => {
+  const fields = fill({...row, route: row.route ?? (row.message_types?.length === 1 ? 'command:' + row.message_types[0] : 'none')}, runtimeFields)
+  for (const key of ['category', 'menu_path', 'effect', 'unit', 'min', 'max', 'step', 'choices', 'default', 'apply']) {
+    if (fields[key] === unknown) fields[key] = null
+  }
+  for (const key of ['impact', 'note', 'translation_key', 'studio_labels', 'max_exclusive', 'place']) {
+    if (Object.hasOwn(row, key) && row[key] !== unknown) fields[key] = row[key]
+  }
+  return fields
+})]))
 const pretty = data => JSON.stringify(data, null, 2) + '\n'
 const outputs = {
   'docs/hud/catalog.json': pretty(catalog),
@@ -603,11 +836,12 @@ const outputs = {
 }
 for (const [path, output] of Object.entries(outputs)) {
   if (!checkOnly) writeFileSync(join(root, path), output)
-  else if (!existsSync(join(root, path)) || readFileSync(join(root, path), 'utf8') !== output) failures.push(path + ' is out of date')
+  else if (!existsSync(join(root, path)) || readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n') !== output) failures.push(path + ' is out of date')
 }
 export const result = {checks, counts: Object.fromEntries(order.map(group => [group, catalog[group].length])),
   settingKeys, failures: sorted(failures)}
 for (const check of checks) console.log(check.name + ': covered ' + check.covered + ' of ' + check.total)
+console.log('Studio control labels: ' + labelAudit.labels + ' at ' + labelAudit.sites + ' sites, ' + labelAudit.supplements + ' additional read-only records')
 if (process.argv.includes('--json')) console.log(JSON.stringify(result))
 if (failures.length) {
   for (const failure of sorted(failures)) console.error(failure)

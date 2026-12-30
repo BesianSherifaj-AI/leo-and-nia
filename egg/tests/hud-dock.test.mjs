@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs'
 import {loadStudio} from './fixtures/hud-studio.mjs'
 import {indexCatalogue, resultRowHeight, searchCatalogue} from '../web/hud/search.js'
 import {settingsAddress} from '../web/hud/controls.js'
+import {showCommand} from '../web/hud/dock-places.js'
 
 const catalogue = JSON.parse(readFileSync(new URL('../web/hud/catalog.json', import.meta.url)))
 const entries = indexCatalogue(catalogue)
@@ -86,16 +87,19 @@ test('search normalizes accents and case, requires every word and ranks label, a
     row('b', 'B item', {aliases: ['Teleport'], menu_path: 'Old controls'}),
     row('a', 'Téléport', {menu_path: 'Old controls', default: 0}),
     row('d', 'Teleport', {category: 'Sound', scope: 'window', apply: 'restart', risk: 'consequential', default: false}),
-    row('e', 'Teleport', {scope: 'device', category: 'Sound', apply: 'restart', risk: 'consequential', default: 'unknown'}),
+    row('e', 'Teleport', {scope: 'device', category: 'Sound', apply: 'restart', risk: 'consequential', default: null}),
     row('distant', 'Weather', {effect: 'old'})
   ], commands: [], readouts: []})
   assert.deepEqual(searchCatalogue(index, 'téLePort OLD').map(row => row.id), ['a', 'b', 'c'])
   assert.deepEqual(searchCatalogue(index, 'TELEPORT', {
     category: 'Sound', scope: 'window', apply: 'restart', risk: 'consequential', changed: true
   }, () => true).map(row => row.id), ['d'])
-  assert.deepEqual(searchCatalogue(index, '', {changed: true}, row => ({a: 0, b: 'unknown', c: 2, e: 5})[row.id]).map(row => row.id), ['c'])
+  assert.deepEqual(searchCatalogue(index, '', {changed: true}, row => ({a: 0, b: 'unknown', c: 2, e: 5})[row.id]).map(row => row.id), ['b', 'c'])
+  const literalDefault = indexCatalogue({options: [row('literal', 'Literal default', {default: 'unknown'})], commands: [], readouts: []})
+  assert.equal(searchCatalogue(literalDefault, '', {changed: true}, () => '').length, 1)
+  assert.deepEqual(searchCatalogue(index, '', {risk: 'consequential'}).map(row => row.id), ['d', 'e'])
   assert.deepEqual(searchCatalogue(index, 'distant').map(row => row.id), ['distant'])
-  assert.equal(searchCatalogue(entries, '').length, 1041)
+  assert.equal(searchCatalogue(entries, '').length, entries.length)
   assert.equal(entries.filter(row => settingsAddress(row)).length, 50)
   assert.ok(entries.filter(row => row.scope === 'resident' || row.group === 'commands').every(row => !settingsAddress(row)))
 })
@@ -103,6 +107,8 @@ test('search normalizes accents and case, requires every word and ranks label, a
 test('HUD off and closed never load or subscribe; reopening aborts or reuses the catalogue; no shared storage writes', async () => {
   const s = await loadStudio()
   const fetches = catalogueFetch(), settings = settingsFixture(s)
+  const timer = globalThis.setInterval, repeating = []
+  globalThis.setInterval = (...args) => { repeating.push(args); return timer(...args) }
   const originals = localStorage.setItem
   const writes = []
   localStorage.setItem = (key, value) => { writes.push(key); originals(key, value) }
@@ -113,6 +119,9 @@ test('HUD off and closed never load or subscribe; reopening aborts or reuses the
   s.master().click()
   s.frame()
   assert.equal(s.$('observer-dock').children.length, 1)
+  const handlers = () => Object.keys(s.$('observer-dock') ?? {}).filter(key =>
+    key.startsWith('on') && typeof s.$('observer-dock')[key] === 'function')
+  assert.deepEqual(handlers(), [])
   assert.equal(fetches.length, 0)
   assert.equal(settings.subscribed(), 0)
   s.writes.length = 0
@@ -129,18 +138,23 @@ test('HUD off and closed never load or subscribe; reopening aborts or reuses the
   fetches[1].finish()
   await turn()
   assert.equal(settings.subscriptions.size, 3)
+  assert.ok(handlers().length)
   s.layers().click()
   s.hud().querySelector('[aria-controls=observer-dock]').click()
   assert.equal(settings.subscriptions.size, 0)
   assert.equal(s.$('observer-dock').hidden, true)
+  assert.deepEqual(handlers(), [])
   s.hud().querySelector('[aria-controls=observer-dock]').click()
   handle(s).click()
   assert.equal(fetches.length, 2)
   s.master().click()
   assert.equal(settings.subscriptions.size, 0)
   assert.equal(s.$('observer-dock-panel'), undefined)
+  assert.deepEqual(handlers(), [])
   assert.deepEqual(settings.writes, [])
   assert.ok(writes.length && writes.every(key => key === 'egg.observer'))
+  assert.deepEqual(repeating, [])
+  globalThis.setInterval = timer
 })
 
 test('the fixture draws only the visible results, gives the dock an excluded edge and isolates game events', async t => {
@@ -157,18 +171,20 @@ test('the fixture draws only the visible results, gives the dock an excluded edg
     assert.ok(right <= b.left || left >= b.left+b.width || bottom <= b.top || top >= b.top+b.height, node.id)
   }
   let peak = 0
-  for (const offset of [0, 4001, 15362, 1041*resultRowHeight-list.clientHeight]) {
+  const limit = entries.length*resultRowHeight-list.clientHeight
+  for (const offset of [...Array.from({length: Math.ceil(limit/41)}, (_, n) => n*41), limit-.5, limit]) {
     list.scrollTop = offset
     list.onscroll()
     peak = Math.max(peak, rows.children.length)
     assert.ok(rows.children.length <= Math.ceil(list.clientHeight/resultRowHeight)+3)
-    assert.equal(rows.children[0].getAttribute('aria-setsize'), '1041')
+    assert.equal(rows.children[0].getAttribute('aria-setsize'), String(entries.length))
   }
-  t.diagnostic(`${peak} result nodes maximum from 1,041 records in the ${list.clientHeight}px fixture viewport.`)
+  assert.equal(peak, Math.ceil(list.clientHeight/resultRowHeight)+3)
+  t.diagnostic(`${peak} result rows maximum from ${entries.length} records in the ${list.clientHeight}px fixture viewport.`)
   assert.equal(globalThis.document.activeElement, search)
   s.$('menu').hidden = false
   s.reset()
-  for (const type of ['pointerdown', 'pointerup', 'wheel', 'pointermove', 'keydown', 'keyup', 'input', 'change', 'click']) {
+  for (const type of ['pointerdown', 'pointerup', 'wheel', 'pointermove', 'keydown', 'contextmenu', 'input', 'change', 'click']) {
     assert.ok(gesture(s, type, search).stopped, type)
   }
   assert.equal(s.$('menu').hidden, false)
@@ -185,61 +201,139 @@ test('the fixture draws only the visible results, gives the dock an excluded edg
   assert.equal(settings.subscriptions.size, 0)
 })
 
-test('the selected option renders authoritative provenance and confirmation; page routes and commands stay inert', async () => {
-  const {s, settings, panel, detail, query} = await openStudio({effects: .5})
+test('focus handoff releases game movement and still passes keyup to Studio', async () => {
+  const {s, search} = await openStudio()
+  s.room.h.inside = true
+  s.$('world').focus()
+  s.reset()
+  s.key('KeyW')
+  assert.deepEqual(s.sent, [['keys', ['KeyW']]])
+  search.focus()
+  gesture(s, 'focusin', search, {relatedTarget: s.$('world')})
+  assert.deepEqual(s.sent.at(-1), ['keys', []])
+  assert.equal(gesture(s, 'keyup', search, {code: 'KeyW'}).stopped, false)
+  s.$('world').focus()
+  s.key('KeyD')
+  assert.deepEqual(s.sent, [['keys', ['KeyW']], ['keys', []], ['keys', ['KeyD']]])
+})
+
+test('the editor arms, preserves newer drafts and retires receipts on newer values', async () => {
+  const {s, settings, detail, query} = await openStudio({effects: .5})
+  const enter = input => gesture(s, 'keydown', input, {key: 'Enter'})
   query('world.speed')
-  const input = label(detail, 'New value for Time')
+  const input = label(detail, 'New value for World speed')
   assert.ok(input, detail.textContent)
   assert.match(detail.textContent, /Read back from the world at tick 40/)
   assert.deepEqual([input.type, input.min, input.max, input.step, input.value], ['number', .1, 10, .1, '1'])
   input.value = '3'
   input.oninput()
+  enter(input)
   assert.equal(settings.writes.length, 0)
-  gesture(s, 'keydown', input, {key: 'Enter'})
+  assert.match(detail.textContent, /Press Apply again to confirm/)
+  gesture(s, 'keydown', input, {key: 'Enter', repeat: true})
+  assert.equal(settings.writes.length, 0)
+  enter(input)
   assert.deepEqual(settings.writes, [['world.sim', {speed: 3}, {expectedRevision: 0}]])
-  assert.equal(input.value, '1')
-  assert.match(detail.textContent, /Sent to the settings client/)
-  settings.answer({ok: true, code: 'applied', ownerEpoch: 'fixture', appliedTick: 41, revisionAfter: 1, effective: {speed: 3}})
-  await turn()
-  assert.equal(input.value, '1')
-  assert.match(detail.textContent, /Applied at tick 41.*Waiting for readback/)
-  settings.publish('world.sim', {speed: 3}, 1, 1, 41)
-  assert.equal(input.value, '3')
-  assert.match(detail.textContent, /Applied at tick 41.*Confirmed by world readback/)
   input.value = '4'
   input.oninput()
-  gesture(s, 'keydown', input, {key: 'Enter'})
+  settings.answer({ok: true, code: 'applied', ownerEpoch: 'fixture', appliedTick: 41, revisionAfter: 1, effective: {speed: 3}})
+  await turn()
+  assert.match(detail.textContent, /Acknowledged. Waiting for readback/)
+  assert.doesNotMatch(detail.textContent, /Applied at tick/)
+  settings.publish('world.sim', {speed: 3}, 1, 1, 41)
+  assert.equal(input.value, '4')
+  assert.match(detail.textContent, /Applied at tick 41.*Confirmed by world readback/)
+  settings.publish('world.sim', {speed: 5}, 2, 2, 42)
+  assert.equal(input.value, '4')
+  assert.match(detail.textContent, /The world changed to 5 meanwhile/)
+  assert.doesNotMatch(detail.textContent, /Applied at tick/)
+  enter(input)
+  assert.equal(settings.writes.length, 1)
+  enter(input)
+  assert.deepEqual(settings.writes.at(-1), ['world.sim', {speed: 4}, {expectedRevision: 2}])
   settings.answer({ok: false, code: 'stale_revision'})
   await turn()
   assert.match(detail.textContent, /Change refused.*The world changed first/)
-  assert.equal(input.value, '3')
-  const changed = panel.querySelector('input[type=checkbox]')
-  changed.checked = true
-  changed.onchange()
-  assert.ok(panel.querySelector('.dock-result'))
-  settings.publish('world.sim', {speed: 1}, 2, 2, 42)
-  assert.match(detail.textContent, /No matching results/)
-  changed.checked = false
-  changed.onchange()
-  query('prefs.audio.effects')
-  assert.match(detail.textContent, /saved value/)
-  assert.match(detail.textContent, /Change it in:.*Sound in this window/)
-  assert.match(detail.textContent, /Not connected to this dock yet/)
-  assert.equal(detail.querySelector('.dock-editor'), undefined)
-  query('action.desk_calendar_cancel')
-  assert.match(detail.textContent, /Destructive/)
-  assert.match(detail.textContent, /Owner command/)
-  assert.equal(detail.querySelector('.dock-editor'), undefined)
+  assert.equal(input.value, '4')
+
+  query('settings.powers.jump')
+  const toggle = label(detail, 'New value for Jumping')
+  assert.ok(toggle, detail.textContent)
+  const before = settings.writes.length
+  toggle.click()
+  assert.ok(gesture(s, 'keydown', toggle, {key: 'Enter', repeat: true}).defaultPrevented)
+  assert.equal(settings.writes.length, before)
+  toggle.click()
+  assert.deepEqual(settings.writes.at(-1), ['world.settings', {powers: {jump: false}}, {expectedRevision: 0}])
+  settings.answer({ok: false, code: 'no_effect'})
+  await turn()
+  query('cmd.quit')
+  const show = [...detail.querySelectorAll('button')].find(button => button.textContent === 'Show me')
+  assert.ok(show, detail.textContent)
+  s.reset()
+  show.click()
+  assert.match(s.$('quit').style.outline, /2px/)
+  assert.deepEqual(s.sent, [])
+  query('world.save')
+  const showSave = [...detail.querySelectorAll('button')].find(button => button.textContent === 'Show me')
+  assert.ok(showSave, detail.textContent)
+  const setTimer = globalThis.setTimeout
+  let removeRing
+  globalThis.setTimeout = (callback, delay, ...args) => {
+    if (delay !== 2000) return setTimer(callback, delay, ...args)
+    removeRing = callback
+    return 0
+  }
+  try { showSave.click() } finally { globalThis.setTimeout = setTimer }
+  assert.equal(s.$('panel').dataset.id, 'settings')
+  const save = [...s.$('panel').querySelectorAll('button')].find(button => button.textContent === 'Save now')
+  assert.match(save?.style.outline, /2px/)
+  assert.deepEqual(s.sent, [])
+  assert.equal(typeof removeRing, 'function')
+  removeRing()
+  assert.doesNotMatch(save.style.outline ?? '', /2px/)
+  query('physics advance cap')
+  assert.doesNotMatch(detail.textContent, /\b(?:null|undefined|NaN)\b/)
   query('settings.wishes')
-  assert.match(detail.textContent, /Cannot be read here/)
   assert.match(detail.textContent, /No behavior-changing owner route was found/)
-  assert.equal(settings.writes.length, 2)
+  for (const id of ['prefs.crewWidth', 'prefs.follow', 'prefs.layouts', 'prefs.sideWidth', 'prefs.who']) {
+    query(id)
+    assert.match(detail.textContent, /Cannot be read here/, id)
+    assert.doesNotMatch(detail.textContent, /This window.s current value/, id)
+  }
+  settings.publish('world.settings', {goal: {mode: 'builds', now: 7}, poll: 60, motion: {width: 512}}, 2, 2, 42)
+  s.room.s.show = {goal: {mode: 'builds', now: 15}}
+  s.callbacks.snapshot(s.room.s)
+  query('settings.goal.now')
+  assert.match(detail.textContent, /Current: 7 · Building count: 15/)
+  s.room.s.show.goal.now = 16
+  s.callbacks.snapshot(s.room.s)
+  assert.match(detail.textContent, /Current: 7 · Building count: 16/)
+  for (const [id, value] of [['settings.poll', '60'], ['settings.motion.width', '512']]) {
+    query(id)
+    assert.equal(detail.querySelector('input').value, value, id)
+  }
+})
+
+test('Show me selects the original editor control inside its own panel', () => {
+  const command = entries.find(row => row.id === 'build.editor.undo')
+  assert.deepEqual(command.place, {page: 'editor', id: 'undo', shadow: true})
+  const group = {open: false}
+  const undo = {style: {outline: ''}, closest: name => name === 'details' ? group : null,
+    click: () => assert.fail('Show me clicked Undo')}
+  const panel = {querySelector(selector) {
+    assert.equal(selector, '.editor-host > div')
+    return {shadowRoot: {getElementById: id => id === 'undo' ? undo : null}}
+  }}
+  assert.equal(showCommand(command.place, {show: page => page === 'editor' ? panel : null}), true)
+  assert.equal(group.open, true)
+  assert.match(undo.style.outline, /2px/)
 })
 
 test('a compact Studio uses an edge band and closes safely when no clear slot fits', async () => {
   const {s, settings, search} = await openStudio()
   const region = s.$('observer-dock')
-  s.$('world').box = {left: 100, top: 70, width: 700, height: 550}
+  s.$('world').box = {left: 100, top: 70, width: 480, height: 550}
   s.$('cams').box = {left: 340, top: 80, width: 300, height: 40}
   s.frame()
   assert.ok(region.classList.contains('is-open'))

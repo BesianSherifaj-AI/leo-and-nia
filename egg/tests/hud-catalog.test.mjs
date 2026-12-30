@@ -2,10 +2,13 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {stepWorldPace} from '../web/pace.js'
 import {createGraphics, pictureTier, resolveGraphics, shadowSteps} from '../web/graphics.js'
+import {languages, msg, setLanguage} from '../web/lang.js'
+import {indexCatalogue, searchCatalogue} from '../web/hud/search.js'
+import {controlProblem, settingsAddress} from '../web/hud/controls.js'
 
 // Run the CLI's read-only check path in this process as well as checking its output.
 process.argv.push('--check')
-const {result} = await import('../../tools/hud/build-catalog.mjs')
+const {result, studioLabels} = await import('../../tools/hud/build-catalog.mjs')
 process.argv.pop()
 assert.deepEqual(result.failures, [], 'The generated catalogue and source checks must pass')
 assert.equal(result.checks.length, 6)
@@ -21,6 +24,7 @@ const runtime = getJson('../web/hud/catalog.json')
 const optionFields = 'id label category menu_path scope type unit min max step choices default default_source owner validator readers writer message persist apply effect_probe reset undo depends_on conflicts_with permission confidence note route risk'
 const commandFields = 'id label category trigger message handler arguments effect undo permission risk confidence note'
 const runtimeFields = 'id label category menu_path aliases scope type unit min max step choices default route risk apply permission effect'
+const optional = new Set('impact note translation_key studio_labels max_exclusive place'.split(' '))
 const fields = {options: optionFields, commands: commandFields, readouts: optionFields, excluded: 'id label category kind reason'}
 const ids = new Set()
 const allowlist = new Set(result.settingKeys)
@@ -41,13 +45,47 @@ for (const [group, required] of Object.entries(fields)) {
   }
   if (group === 'excluded') continue
   assert.deepEqual(runtime[group].map(entry => entry.id), catalog[group].map(entry => entry.id))
-  for (const entry of runtime[group]) assert.deepEqual(Object.keys(entry), runtimeFields.split(' '), entry.id)
+  for (const entry of runtime[group]) {
+    assert.deepEqual(Object.keys(entry).filter(key => !optional.has(key)), runtimeFields.split(' '), entry.id)
+  }
 }
 for (const key of allowlist) {
   const id = 'settings.' + key
   assert(catalog.options.some(entry => entry.setting_key === key && (entry.id === id || entry.aliases.includes(id))), id)
 }
 for (const entry of catalog.options.filter(entry => entry.id.startsWith('resident.mood.'))) assert.equal(entry.route, 'none', entry.id)
+
+const catalogueIndex = indexCatalogue(runtime)
+const search = (label, index = catalogueIndex) => searchCatalogue(index, label)
+const studio = studioLabels(new URL('../../', import.meta.url))
+assert.ok(studio.sites.length > 300)
+for (const {label, at} of studio.sites) assert.ok(search(label).length, label + ' at ' + at)
+for (const [label, id] of [['Speed of everything', 'world.speed'], ['Show the landscape', 'world.scenery'],
+  ['Remember this model', 'mind.pinned'], ['collision', 'physics.collider'], ['friction', 'physics.collider'], ['mass', 'physics.objectMass']]) {
+  assert.ok(search(label).some(row => row.id === id), label + ' must find ' + id)
+}
+assert.match(search('collision').find(row => row.id === 'physics.collider').effect, /physics\.js.*0\.7.*0\.06.*1\/60/)
+assert.match(search('mass').find(row => row.id === 'physics.objectMass').effect, /weight\.js.*650.*24.*0\.3/)
+const edits = catalogueIndex.filter(row => settingsAddress(row) && !controlProblem(row))
+assert.equal(edits.length, 47)
+for (const row of edits) {
+  assert.equal(row.risk, 'consequential', row.id)
+  assert.ok(row.impact, row.id)
+}
+assert.deepEqual(edits.filter(row => row.note?.startsWith('Known gap:')).map(row => row.id).sort(),
+  ['settings.approve', 'settings.powers.carry', 'settings.powers.run'])
+globalThis.fetch = async url => ({ok: true, json: () => JSON.parse(readFileSync(url, 'utf8'))})
+assert.equal(languages.length, 21)
+for (const {code} of languages) {
+  await setLanguage(code, {save: false})
+  const translated = String(msg('Time'))
+  const index = indexCatalogue(runtime, key => String(msg(key)))
+  const worldSpeed = search(translated, index).find(row => row.id === 'world.speed')
+  assert.ok(worldSpeed, code + ': ' + translated)
+  assert.equal(worldSpeed.display, translated === 'Time' ? 'World speed' : translated)
+  assert.ok(search('World speed', index).some(row => row.id === 'world.speed'), code)
+}
+await setLanguage('en', {save: false})
 
 // These use pure production consumers and synthetic data. No worker or renderer starts.
 const speed = catalog.options.find(entry => entry.id === 'world.speed')
@@ -74,4 +112,5 @@ assert.deepEqual(pictureTier([tier], 0, 0, picture), shadowSteps.off)
 assert(graphics.change('shadows', 'high').ok)
 assert.deepEqual(pictureTier([tier], 0, 0, picture), shadowSteps.high)
 
-console.log('HUD catalogue, runtime projection, and two isolated consumer probes passed.')
+console.log('HUD catalogue, runtime projection, all ' + studio.sites.length +
+  ' Studio label sites, 21 languages, 47 risk decisions, and two isolated consumer probes passed.')

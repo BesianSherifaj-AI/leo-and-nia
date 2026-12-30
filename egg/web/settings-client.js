@@ -16,7 +16,86 @@ const fits=request=>{
 // Operation results and authoritative snapshots are independent streams.
 export function createSettingsClient(transmit,authorized){
   const scopes=new Map(),unresolved=new Map()
-  let clientId,epoch,resumeToken,online=false,poll
+  let clientId,epoch,resumeToken,online=false
+  const dockSessions=new Set()
+
+  // Each opening owns its grants and in-flight operation. A press sends at most
+  // one packet, even when the socket throws after accepting it.
+  function openDock(listen){
+    const states=new Map()
+    let closed=false
+    const send=packet=>{try{return transmit(packet)}catch{return false}}
+    function read(scope){
+      if(closed||!online||!authorized())return
+      let state=states.get(scope)
+      if(!state)states.set(scope,state={})
+      clearTimeout(state.readTimer)
+      clientId??=crypto.randomUUID()
+      const readId=state.readId=crypto.randomUUID()
+      state.readTimer=setTimeout(()=>{delete state.readId},timeout)
+      if(!send(['settings.read',{readId,clientId,scope,unresolved:[],...(resumeToken&&{resumeToken})}])){
+        clearTimeout(state.readTimer)
+        delete state.readId
+      }
+    }
+    function settle(state,result){
+      const op=state.op
+      if(!op)return
+      clearTimeout(op.timer)
+      delete state.op
+      op.resolve(result)
+    }
+    function apply(scope,patch,{expectedRevision}){
+      const state=states.get(scope),base=state?.base
+      const refused=code=>Promise.resolve(local(code,scope,patch))
+      if(closed||!online||!authorized()||!base||state.readId||state.op)return refused('unavailable')
+      if(base.ownerEpoch!==epoch||base.revision!==expectedRevision)return refused('stale_revision')
+      if(validateSettingsPatch(scope,patch))return refused('invalid_value')
+      const request=envelope(scope,patch,expectedRevision,crypto.randomUUID(),base.deadline)
+      if(!fits(request))return refused('invalid_value')
+      if(!Number.isSafeInteger(base.deadline)||performance.now()>=state.grantUntil){
+        read(scope)
+        return refused('expired')
+      }
+      return new Promise(resolve=>{
+        const uncertain=()=>{
+          settle(state,local('outcome_unknown',scope,patch))
+          read(scope)
+        }
+        state.op={id:request.opId,resolve,patch,timer:setTimeout(uncertain,timeout)}
+        if(!send(['settings.apply',request]))uncertain()
+      })
+    }
+    function receive(kind,data){
+      const state=states.get(data.scope)
+      if(!state)return
+      if(kind==='settings.read'&&state.readId&&state.readId===data.readId){
+        delete state.readId
+        clearTimeout(state.readTimer)
+        state.base=data
+        state.grantUntil=performance.now()+lease-timeout
+        listen(data.scope,data)
+        return true
+      }
+      if(kind==='settings.ack'&&state.op&&state.op.id===data.opId){
+        settle(state,data)
+        read(data.scope)
+        return true
+      }
+    }
+    const session={apply,receive,close(){
+      closed=true
+      dockSessions.delete(session)
+      for(const [scope,state] of states){
+        clearTimeout(state.readTimer)
+        settle(state,local('outcome_unknown',scope,state.op?.patch))
+      }
+      states.clear()
+    }}
+    dockSessions.add(session)
+    for(const scope of worldScopes)read(scope)
+    return session
+  }
 
   function scopeState(scope){
     if(!scopes.has(scope))scopes.set(scope,{scope,queue:[],listeners:new Set()})
@@ -176,6 +255,7 @@ export function createSettingsClient(transmit,authorized){
   }
   function receive(kind,data){
     if(!online||!authorized()||data?.ownerEpoch!==epoch)return
+    for(const session of dockSessions)if(session.receive(kind,data))return
     const s=scopes.get(data.scope)
     if(!s)return
     if(kind==='settings.read')acceptRead(s,data)
@@ -186,6 +266,7 @@ export function createSettingsClient(transmit,authorized){
   }
   function detach(){
     online=false
+    for(const session of dockSessions)session.close()
     for(const s of scopes.values()){
       endRead(s)
       clearTimeout(s.retry);delete s.retry
@@ -206,7 +287,6 @@ export function createSettingsClient(transmit,authorized){
   }
   function dispose(){
     detach()
-    clearInterval(poll)
     for(const s of scopes.values())failDrafts(s,'unavailable')
     for(const op of unresolved.values())op.resolve(local('outcome_unknown',op.scope,op.patch))
     unresolved.clear()
@@ -219,14 +299,7 @@ export function createSettingsClient(transmit,authorized){
     s.listeners.add(listen)
     if(s.snapshot?.ownerEpoch===epoch&&online)listen(s.snapshot)
     requestRead(s)
-    poll??=setInterval(()=>{
-      for(const state of scopes.values())if(state.listeners.size&&!unresolved.has(state.scope))requestRead(state)
-    },1000)
-    poll.unref?.()
-    return ()=>{
-      s.listeners.delete(listen)
-      if(![...scopes.values()].some(state=>state.listeners.size)){clearInterval(poll);poll=undefined}
-    }
+    return ()=>s.listeners.delete(listen)
   }
   function read(scope){
     if(!authorized()||!worldScopes.includes(scope))return Promise.resolve(null)
@@ -235,5 +308,5 @@ export function createSettingsClient(transmit,authorized){
     return requestRead(s)
   }
   const session=token=>{if(typeof token==='string')resumeToken=token}
-  return {api:{read,apply,onChange},receive,session,attach,detach,dispose}
+  return {api:{read,apply,onChange,openDock},receive,session,attach,detach,dispose}
 }

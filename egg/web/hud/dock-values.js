@@ -11,7 +11,7 @@ const prefsKeys = {
 }
 const graphicsKeys = new Set(['auto', 'detail', 'effects', 'shadows', 'size', 'step', 'surfaces', 'world', 'base', 'chosen'])
 
-export function createValueReader(controls, connection, windowState, storage) {
+export function createValueReader(controls, connection, windowState, storage, adapters) {
   let saved, state, graphicsState, world, host
   function refresh() {
     try { saved = JSON.parse(storage.getItem('egg')) } catch { saved = null }
@@ -22,35 +22,43 @@ export function createValueReader(controls, connection, windowState, storage) {
     host = world && room.h
   }
   function read(row) {
+    if (adapters?.has(row)) return adapters.read(row)
     const address = settingsAddress(row)
     if (address || row.id === 'settings.wishes') {
       const snapshot = address ? controls.snapshot(row) : controls.scopeSnapshot('world.settings')
-      const value = address ? settingValue(address, snapshot?.active) : snapshot?.active.wishes
-      if (isKnown(value)) return {value, source: 'world', tick: snapshot.ownerTick}
+      const value = address ? settingValue(address, snapshot?.active) : snapshot?.active?.wishes
+      if (isKnown(value)) {
+        const effective = row.id === 'settings.goal.now' && snapshot.active.goal?.mode === 'builds' &&
+          world?.show?.goal?.mode === 'builds' ? world.show.goal.now : undefined
+        return {value, effective, source: !snapshot.fresh ? 'stale' :
+          sameValue(value, address ? settingValue(address, snapshot.sampled) : snapshot.sampled?.wishes) ? 'world' : 'studio', tick: snapshot.ownerTick}
+      }
       return {}
     }
     if (row.scope === 'world' || row.scope === 'stage') {
       const known = {
         'animals.enabled': world?.wildlife?.enabled, 'wildlife.enabled': world?.wildlife?.enabled,
         'place.name': host?.place?.name, 'place.latitude': host?.place?.lat, 'place.longitude': host?.place?.lon,
-        'world.door.locked': world?.locked
+        'world.door.locked': world?.locked, 'world.scenery': world?.scenery,
+        'mind.pinned': state?.pinned
       }
       const field = row.id.startsWith('stage.') ? row.id.slice(6) : ''
       const value = ['active', 'backdrop', 'beat', 'bpm', 'camera', 'light', 'marks', 'speed'].includes(field)
         ? world?.stage?.[field] : known[row.id]
       return isKnown(value) ? {value, source: 'studio'} : {}
     }
-    if (row.scope !== 'window') return {}
+    if (row.scope !== 'window' && row.scope !== 'device') return {}
     const prefs = state?.prefs
     const key = prefsKeys[row.id], graphics = row.id.split('.')[1]
     if (prefs && key) {
-      return {value: prefs[key], source: Object.hasOwn(saved ?? {}, key) && sameValue(saved[key], prefs[key]) ? 'saved' : 'window'}
+      const value = prefs[key]
+      return isKnown(value) ? {value, source: Object.hasOwn(saved ?? {}, key) && sameValue(saved[key], value) ? 'saved' : 'window'} : {}
     }
     if (prefs && row.id.startsWith('graphics.') && row.id.split('.').length === 2 && graphicsKeys.has(graphics)) {
       const value = graphics === 'step' ? stepOf(graphicsState) : graphics === 'base' ? prefs.quality : graphicsState[graphics]
       const stored = saved?.graphics?.base === prefs.quality && Object.hasOwn(saved?.graphics ?? {}, graphics) &&
         sameValue(saved.graphics[graphics], value)
-      return {value, source: stored ? 'saved' : 'configured'}
+      return isKnown(value) ? {value, source: stored ? 'saved' : 'configured'} : {}
     }
     const known = {
       'view.camera': state?.view, 'prefs.follow': state?.following,
@@ -60,9 +68,10 @@ export function createValueReader(controls, connection, windowState, storage) {
     }
     if (row.id.startsWith('brush.') || row.id.startsWith('form.')) {
       const [group, field] = row.id.split('.')
-      return {value: state?.[group]?.[field], source: 'window'}
+      const value = state?.[group]?.[field]
+      return isKnown(value) ? {value, source: 'window'} : {}
     }
-    return Object.hasOwn(known, row.id) ? {value: known[row.id], source: 'window'} : {}
+    return isKnown(known[row.id]) ? {value: known[row.id], source: 'window'} : {}
   }
   return {read, refresh}
 }

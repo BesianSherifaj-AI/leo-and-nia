@@ -67,7 +67,7 @@ function gripShift(node) {
 }
 
 export function createObserver({root, canvas, before, controls, controlRoots = [], storage, redraw, state, picture,
-  connection, renderer, setFrame, dockWindow}) { // dock
+  connection, renderer, setFrame, dockWindow, dockStudio, dockRelease}) { // dock
   const settings = readSettings(storage)
   const residents = new Map()
   let evidence = createEvidence()
@@ -169,7 +169,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
       if (diagnostics.expanded) inspector.close(false)
       reflow()
     }, renderer, owned)
-    const dock = createDock(regions.dock, {canvas, connection, storage, windowState: dockWindow, reflow, owned, failed: stop}) // dock
+    const dock = createDock(regions.dock, {canvas, connection, storage, windowState: dockWindow, studio: dockStudio, release: dockRelease, reflow, owned, failed: stop}) // dock
     root.append(regions.labels, identity, edge, regions.inspector, regions.dock, regions.diagnostics, options)
     ui = {identity, edge, roster, options, optionsButton, switches, regions, inspector, diagnostics, dock, rosterKey: null} // dock
   }
@@ -423,14 +423,12 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
       place(ui.options,optionBox)
     }
     if (settings.dock) { // dock
-      let dockBox // dock
-      if (ui.dock.open) { // dock
-        const height = Math.min(116,Math.floor(middle.top-stage.top)) // dock
-        dockBox = panelWidth >= 125 && slot(sides,panelWidth,190,rtl,false,true) || // dock
-          height >= 64 && slot(bands,Math.min(660,stage.right-stage.left),height,rtl,true) // dock
-        if (!dockBox) ui.dock.close(false,true) // dock
-      } // dock
-      place(ui.regions.dock, dockBox || slot([bands[1],...sides,bands[0]],106,26,rtl,true)) // dock
+      const dockBox = panelWidth >= 125 && slot(sides,panelWidth,190,rtl,false,true) || // dock
+        [116,88,64].flatMap(h=>[660,420,300,232,176].map(w=>[w,h])) // dock
+          .reduce((box,[w,h])=>box || slot(bands,w,h,rtl,true),null) // dock
+      ui.dock.fit(Boolean(dockBox)) // dock
+      if (!dockBox && ui.dock.open) ui.dock.close(false,true) // dock
+      place(ui.regions.dock, ui.dock.open ? dockBox : slot([bands[1],...sides,bands[0]],106,26,rtl,true)) // dock
     } // dock
 
     if (settings.inspector) {
@@ -606,7 +604,8 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
 
   guard(resume)
   return {sync, snapshot, link, follow, escape, toggle, stop, host,
-    dockSync() { if (active && ui.dock.open) ui.dock.sync() }, // dock
+    dockSync(snapshotOnly) { if (active && ui.dock.open) ui.dock.sync(snapshotOnly) }, // dock
+    dockPage() { if (active && ui.dock.open) ui.dock.pageChanged() }, // dock
     ownsDock: node => active && settings.dock && ui.regions.dock.contains(node), // dock
     owns: node => mounted && (node === master || active && root.contains(node)),
     clean(on) { if (mounted) { clean = on; refreshVisibility() } },
