@@ -70,7 +70,7 @@ test('host-selected Order bypasses global Ask only for its intended recipient an
   assert.equal(s.minds.Nia.pending[0].viewer,'River')
   life.step(.02);await settle()
   assert.equal(calls.length,2)
-  for(const c of calls)assert.deepEqual([c.name,c.must,c.free,c.source],['Nia',true,false,'host'])
+  for(const c of calls)assert.deepEqual([c.name,c.must,c.free,c.source],['Nia',true,false,'viewer'])
   assert.equal(s.minds.Nia.tasks.at(-1).status,'failed')
   assert.equal(s.minds.Leo.tasks.length,0)
   assert.equal(s.settings.manner,'ask')
@@ -82,7 +82,7 @@ test('a consenting resident supplies the plan and the viewer is credited',async(
   f.answer=()=>({delivery:{...row,who:'Leo'}})
   await f.stage.poll(1);await settle()
   const task=f.s.minds.Leo.tasks.at(-1)
-  assert.deepEqual([task.from,task.text,task.must],['Viewer River',row.text,false])
+  assert.deepEqual([task.from,task.text,task.must,task.choice],['Viewer River',row.text,false,true])
   assert.equal(f.s.minds.Leo.doing.jobs[0].do,'jump')
 })
 

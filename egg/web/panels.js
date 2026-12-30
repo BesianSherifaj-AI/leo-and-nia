@@ -158,7 +158,7 @@ export function createPanels(app){
       const rows=m().tasks;if(!rows.length)return h('li.empty',null,msg('Nothing on the list. They choose for themselves.'))
       const current=rows.filter(open)
       return [...current,...rows.filter(t=>!open(t)).slice(-4)].map((t,i)=>h('li'+(t.status==='active'?'.now':open(t)?'':'.done'),null,
-        h('div',null,t.text,h('small',null,orderSource(t),' · ',[t.blocked||(({waiting:'waiting',thinking:'being thought about',doing:'doing it now',done:'done',said:'done, by their own word',failed:'not done',paused:'paused',stopped:'stopped'})[t.state]||(t.status==='active'?'doing it now':t.status)),t.blocked?'':t.result,t.woke?'woke '+n+' for it':''].filter(Boolean).join(', '))),
+        h('div',null,t.text,h('small',null,orderSource(t),' · ',[t.choice?'own choice':'',t.blocked||(({waiting:'waiting',thinking:'being thought about',doing:'doing it now',done:'done',said:'done, by their own word',failed:'not done',paused:'paused',stopped:'stopped'})[t.state]||(t.status==='active'?'doing it now':t.status)),t.blocked?'':t.result,t.woke?'woke '+n+' for it':''].filter(Boolean).join(', '))),
         open(t)&&t.status!=='active'&&[small('play',()=>send('task',n,'now',t.id,t.given),'Do this now'),orderArrow(t,current[i-1],'up','Earlier'),orderArrow(t,current[i+1],'down','Later')],small('close',()=>send('task',n,'drop',t.id,t.given),t.status==='active'?'Stop and remove':'Remove')))
     },()=>JSON.stringify(m().tasks))
     // A direct start of one activity.

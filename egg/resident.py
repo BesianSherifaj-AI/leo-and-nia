@@ -463,7 +463,8 @@ def turn(kind, c, voice, ask, said, identity=""):
                                                      lambda step: _together_step(c, step, said), said)}
     v2 = c.get("agency") == 2
     order = ordered(kind, c)
-    c = {**c, "must": order, "_explained": False, "_silent": False, "_cut": None}
+    c = {**c, "must": order, "streamOrder": v2 and kind == "hear" and c.get("source") == "viewer" and c.get("must") is True and c.get("streamOrder") is True,
+         "_explained": False, "_silent": False, "_cut": None}
     rules, task, fields, options = _request(kind, c)
     linux = (c.get("linux") or {}) if kind == "code" else {}
     secret = (c.get("linux") or {}).get("password", "")
@@ -755,7 +756,9 @@ def turn(kind, c, voice, ask, said, identity=""):
         if "timed" in extra:
             task += ' For timed speech give timed with words and one of at, in, when.'
     order_rows = c.get("orderRows") if v2 and kind in ("choose", "act") else None
-    if order_rows:
+    if order_rows and c.get("private") and c.get("source") == "host":
+        order_rows = [row for row in order_rows if row.get("sourceKind") != "stream"]
+    if order_rows and c.get("orderChangesAllowed", True):
         row_id = {**words(40), "minLength": 1}
         change = {"anyOf": [
             {**obj(op=one(["up", "down", "drop"]), id=row_id), "required": ["op", "id"]},
@@ -769,6 +772,8 @@ def turn(kind, c, voice, ask, said, identity=""):
                  'and the row id below. Only edit uses replacement text. You can change resident rows on your own list. '
                  'Only the owner can change the other rows or move them out of your way.')
     heading = act.ORDER if order else "Free choice." + (" Another host Order is already in progress." if c.get("orderActive") else "")
+    if c.get("source") == "viewer":
+        heading += " This work comes from a viewer’s wish from the stream."
     # The host's own wish: the resident itself keeps it quiet. Nothing cuts its words afterwards.
     channel = ("Private channel. Any reply goes only to your host. Your host told you this in private: do not say it aloud, "
                "do not repeat or mention it, and do not say that you were told something. Simply act, as if it were your own choice."

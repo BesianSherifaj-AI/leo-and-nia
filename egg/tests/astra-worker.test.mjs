@@ -248,6 +248,7 @@ test('the blocked order, its source and Now agree in the host packet and never e
   const r=await worker(t),s=await r.boot()
   const text='PRIVATE_ORDER_TARGET',reason='PRIVATE_BLOCK_REASON'
   s.minds.Nia.tasks.push({id:68,from:'You',sourceKind:'owner',sourceName:'You',must:true,secret:true,status:'paused',manual:true,text,block:{reason}})
+  s.minds.Nia.blockedOrder={id:68,results:s.minds.Nia.results||0}
   s.minds.Nia.orders.push({id:'w69',seq:69,given:69,text:'Quoted request',wish:'Wave from the stage',channel:'Room',
     must:true,viewer:'Mika',sourceKind:'stream',sourceName:'Mika',state:'waiting',due:s.time+90})
   await r.send('attach');await r.tick()
@@ -257,6 +258,13 @@ test('the blocked order, its source and Now agree in the host packet and never e
   assert.deepEqual(q.tasks.map(row=>[row.id,row.sourceKind,row.sourceName]),[['w69','stream','Mika'],[68,'owner','You']])
   assert.equal(q.tasks.find(row=>row.id===68).blocked,'paused: blocked: '+reason)
   assert.equal(q.label,'paused: blocked: '+reason)
+  s.minds.Nia.result={ok:false,result:reason}
+  await r.send('chat','Nia','Turn 20 degrees','Nia')
+  await r.send('attach');await r.tick();await r.tick()
+  const latest=r.packets.filter(p=>p[0]==='D').map(p=>JSON.parse(p.slice(1)).host).findLast(h=>h?.minds).minds.Nia
+  assert.equal(latest.label,'Listening to you')
+  assert.equal(latest.last,null)
+  assert.equal(latest.tasks.find(row=>row.id===68).blocked,'paused: blocked: '+reason)
   for(const channel of ['A','S','P'])assert.ok(r.packets.some(p=>p[0]===channel),channel)
   assert.doesNotMatch(r.packets.filter(p=>/^[ASPH]/.test(p)).join(''),/PRIVATE_ORDER_TARGET|PRIVATE_BLOCK_REASON|"sourceKind"|"sourceName"/)
 })
@@ -282,6 +290,10 @@ test('Stage delivery enters Orders once as stream and private owner orders stay 
   const orders=snapshots('D').map(p=>p.host?.minds).findLast(Boolean)
   assert.deepEqual(orders.Leo.tasks.map(q=>[q.text,q.sourceKind,q.sourceName,q.from]),[['wave','stream','River','Viewer River']])
   assert.ok(orders.Nia.tasks.some(q=>q.text===privateText&&q.sourceKind==='owner'))
+  const minds=snapshots('D').map(p=>p.privateScene?.minds).findLast(Boolean)
+  assert.equal(minds.Leo.host,false)
+  assert.equal(minds.Leo.label,'Listening to the stream')
+  assert.equal(minds.Nia.host,true)
   const stage=snapshots('D').map(p=>p.privateScene?.stage?.chat).findLast(Boolean)
   assert.deepEqual(stage.current,row)
   assert.doesNotMatch(JSON.stringify(stage),new RegExp(privateText))

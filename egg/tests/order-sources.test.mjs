@@ -34,6 +34,9 @@ for(const [n,peer] of [['Leo','Nia'],['Nia','Leo']])test('ingress, accepted requ
   r.ready()
   await r.until(()=>r.calls[0]?.kind==='hear')
   r.calls[0].answer.resolve({kind:'cannot',reason:'Bench unavailable'})
+  await r.until(()=>m.tasks.some(q=>q.result==='Bench unavailable'))
+  assert.equal(r.calls.length,1)
+  r.life.task(n,'drop',m.tasks.find(q=>q.text==='Inspect the rose').id)
   await r.until(()=>r.calls[1]?.kind==='hear')
   r.calls[1].answer.resolve({kind:'order',task:'Wave at the crowd',steps:[],when:'after'})
   await r.until(()=>m.tasks.some(q=>q.text==='Wave to the stage'))
@@ -66,12 +69,15 @@ test('legacy rows use only the documented evidence, and explicit sources survive
   m.orders=[
     {channel:'Room',must:true},{channel:'Room',must:true,viewer:'Nia'}
   ].map((row,i)=>({id:'w'+i,seq:i+1,text:'Saved hearing',...row}))
+  m.pending.push({kind:'hear',item:'w1',must:true,source:'host',data:{text:'Saved viewer hearing'}})
   room(s)
   assert.deepEqual(m.tasks.map(source),[
     ['owner','You'],['stream','Nia'],['resident','Nia'],['unknown','You'],
     ['unknown','A visitor'],['unknown','Nia'],['unknown',null],['ai','Model A']
   ])
   assert.deepEqual(m.orders.map(source),[['owner','You'],['stream','Nia']])
+  assert.equal(m.tasks[3].must,false)
+  assert.deepEqual([m.pending[0].source,...source(m.pending[0])],['viewer','stream','Nia'])
 })
 
 function mutatingRoom(n,peer){
@@ -89,34 +95,37 @@ function mutatingRoom(n,peer){
 
 for(const [n,peer] of [['Leo','Nia'],['Nia','Leo']])test('model orders edits are authorized for each source on '+n+'’s own list',async()=>{
   const r=mutatingRoom(n,peer),m=r.m,[owner,stream,a,b,ai,unknown]=m.tasks.slice(-6)
-  const attempt=async(i,op,id,text)=>{
+  let i=0
+  const attempt=async(op,id,text)=>{
     const call=await r.next(i)
     assert.equal(call.kind,'act')
     assert.equal(call.c.name,n)
     call.answer.resolve({orderChange:{op,id,text,actor:'owner',resident:peer,sourceKind:'resident'}})
-    return (await r.next(i+1)).c.orderFeedback
+    const work=await r.next(++i)
+    work.answer.resolve({steps:[],then:'keep going'})
+    await r.next(++i)
+    return work.c.orderFeedback
   }
   const before=structuredClone(m.tasks.slice(1))
   const first=await r.next(0)
   assert.ok(first.c.orderRows.some(q=>q.id===a.id&&q.sourceKind==='resident'))
-  let i=0
   for(const row of [owner,stream,ai,unknown]){
     for(const op of ['up','down','edit','drop'])
-      assert.match(await attempt(i++,op,row.id,'New words'),new RegExp(row.sourceKind+'.*only the owner','i'))
+      assert.match(await attempt(op,row.id,'New words'),new RegExp(row.sourceKind+'.*only the owner','i'))
   }
-  assert.match(await attempt(i++,'up',a.id),/stream.*only the owner/i)
-  assert.match(await attempt(i++,'down',b.id),/ai.*only the owner/i)
+  assert.match(await attempt('up',a.id),/stream.*only the owner/i)
+  assert.match(await attempt('down',b.id),/ai.*only the owner/i)
   assert.deepEqual(m.tasks.slice(1),before)
-  assert.match(await attempt(i++,'up',b.id),/moved earlier/i)
+  assert.match(await attempt('up',b.id),/moved earlier/i)
   assert.deepEqual(m.tasks.slice(3,5).map(q=>q.id),[b.id,a.id])
-  assert.match(await attempt(i++,'down',b.id),/moved later/i)
+  assert.match(await attempt('down',b.id),/moved later/i)
   assert.deepEqual(m.tasks.slice(3,5).map(q=>q.id),[a.id,b.id])
   a.goal={kind:'rest',data:{}}
-  assert.match(await attempt(i++,'edit',a.id,'New words'),/changed/i)
+  assert.match(await attempt('edit',a.id,'New words'),/changed/i)
   assert.equal(a.text,'New words')
   assert.equal(a.goal,undefined)
   assert.deepEqual(source(a),['resident',peer])
-  assert.match(await attempt(i++,'drop',a.id),/removed/i)
+  assert.match(await attempt('drop',a.id),/removed/i)
   assert.ok(!m.tasks.includes(a))
   assert.deepEqual(r.s.minds[peer].tasks,[])
 })
@@ -144,8 +153,9 @@ test('a public decision cannot see or mutate a guessed private order or another 
   first.answer.resolve({orderChange:{op:'drop',id:secret.id}})
   const second=await r.next(1)
   assert.equal(second.c.orderFeedback,'No available order has that ID.')
-  second.answer.resolve({orderChange:{op:'edit',id:'other',text:'Changed elsewhere'}})
-  assert.equal((await r.next(2)).c.orderFeedback,'No available order has that ID.')
+  second.answer.resolve({steps:[],then:'keep going'})
+  ;(await r.next(2)).answer.resolve({orderChange:{op:'edit',id:'other',text:'Changed elsewhere'}})
+  assert.equal((await r.next(3)).c.orderFeedback,'No available order has that ID.')
   assert.ok(r.m.tasks.includes(secret))
   assert.equal(r.s.minds.Nia.tasks[0].text,'OTHER_RESIDENT_ORDER')
 })

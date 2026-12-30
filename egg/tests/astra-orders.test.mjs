@@ -170,9 +170,9 @@ test('a pending hearing moved ahead of a live hearing takes the next model turn'
 
 for(const command of ['up','now'])test((command==='up'?'Earlier':'Play')+' asks again before resuming the paused rest plan',async()=>{
   const {life,mind,calls,cancelled,until}=fixture()
-  const paused=life.order('Leo',{text:'doing nothing',goal:{kind:'rest',data:{seconds:120}},soft:true,from:null})
+  const paused=life.order('Leo',{text:'doing nothing',goal:{kind:'rest',data:{seconds:120}},soft:true,from:null,sourceKind:'resident',sourceName:'Leo'})
   await until(()=>mind.doing?.since!==undefined)
-  const rest=mind.doing,desk=life.order('Leo',{text:'at the computer',goal:{kind:'computer'},soft:true,from:null})
+  const rest=mind.doing,desk=life.order('Leo',{text:'at the computer',goal:{kind:'computer'},soft:true,from:null,sourceKind:'resident',sourceName:'Leo'})
   await until(()=>calls.some(q=>q.kind==='code'),800)
   const code=calls.find(q=>q.kind==='code'),work=mind.doing,count=cancelled.length
   assert.equal(paused.state,rest)
