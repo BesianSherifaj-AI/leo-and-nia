@@ -114,20 +114,26 @@ export function createEvidence() {
     return entry?.id === id ? entry.row : null
   }
 
+  function matchedOwner(room,name,id) {
+    const own = owners.get(name)
+    return allowed() && room?.h?.minds === ownerRef && own?.id === id ? own.row : null
+  }
+
   function resident(state,room,name,id) {
     const mind = minds(state)?.[name]
     if (!id || residentId(mind) !== id) return null
-    const ownBody = body(state,name,id), own = owners.get(name)
-    const owner = room?.h?.minds === ownerRef && own?.id === id ? own.row : null
+    const ownBody = body(state,name,id), owner = matchedOwner(room,name,id)
     const available = Array.isArray(state.events) ? state.events.filter(e => e?.who === name && knownEvent(e.kind)) : []
-    const event = available.findLast(e => Object.hasOwn(e,'residentId') ? residentId(e) === id : events.get(e.id) === id)
-    return {body:ownBody,mind,owner,event,scope:{
+    const history = available.filter(e => Object.hasOwn(e,'residentId') ? residentId(e) === id : events.get(e.id) === id)
+      .slice(-3).reverse()
+    const event = history[0]
+    return {body:ownBody,mind,owner,event,history,scope:{
       body: !state.people || !!ownBody,
       owner: !room?.h?.minds || !!owner,
       event: !available.length || !!event
     }}
   }
 
-  return {boundary,snapshot,host,body,minds,resident,
+  return {boundary,snapshot,host,body,minds,resident,matchedOwner,
     get speed() { return allowed() ? speed : undefined }}
 }

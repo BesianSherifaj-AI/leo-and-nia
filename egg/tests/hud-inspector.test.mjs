@@ -44,7 +44,7 @@ test('inspection, hover, freeze and keyboard reading keep both residents separat
   has(rail, /OutcomeLast operation reported failure/)
   has(rail, /Garden work recorded.*produced 14 world s ago · at 16 world s/)
   has(rail, /Energy42 \/ 100/)
-  has(rail, /Studio does not receive the eye frame.*Applied face rig channels are not measured/)
+  has(rail, /Studio does not receive the eye frame.*Detailed Leo and Nia have no lid, brow, jaw or lip channels/)
   lacks(rail, /NIA_ONLY|Z 999|Score recorded|doing now/i)
   lacks(studio.hud(), new RegExp(thought+'|NIA_REQUEST_KEY'))
   assert.equal(rail.querySelector('img'), undefined)

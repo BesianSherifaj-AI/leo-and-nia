@@ -58,3 +58,49 @@ test('M9 · a minute of bounded telemetry work with both panels open', async () 
   assert.ok(inspector.hidden || parseFloat(inspector.style.left)!==left || parseFloat(inspector.style.top)!==top)
   assert.deepEqual(moving,{rects:0,sideRects:0,nodes:0})
 })
+
+test('Look · settled reticles, disclosure, spine and trace reuse nodes and label sizes',async()=>{
+  const start=performance.now()
+  const s=await loadStudio({observer:{enabled:true,labels:true,diagnostics:true,dock:false}})
+  const {room,scene,$,frame}=s
+  // Supply the scene's existing camera ticket, isolating the HUD from the
+  // fixture renderer which otherwise measures the canvas on every call.
+  const ticket=scene.observerPicture()
+  scene.observerPicture=()=>ticket
+  $('observer-diagnostics').querySelector('button').click()
+  room.s.people.Leo={residentId:'leo',x:1,y:0,z:1,speaking:true}
+  room.s.events=[{kind:'score',who:'Leo',residentId:'leo',at:1}]
+  s.callbacks.snapshot(room.s)
+  s.choose('leo');frame()
+  const detail=$('observer-field-event')
+  detail.previousElementSibling.click()
+  for(let i=0;i<60;i++)frame()
+  const tags=$('observer-labels').children
+  assert.equal(tags.length,2)
+  let reads=0
+  for(const node of tags){
+    assert.ok(!node.hidden)
+    for(const key of ['offsetWidth','offsetHeight']){
+      const size=node[key]
+      Object.defineProperty(node,key,{get(){reads++;return size}})
+    }
+  }
+  const measured=s.measure()
+  // Keep this picture's receipt clock in the same domain as frame().
+  const real=performance.now
+  let now=start+61*17
+  try {
+    performance.now=()=>now
+    for(let i=0;i<3600;i++){
+      now+=1000/60
+      room.s.time+=1/60
+      s.callbacks.snapshot(room.s)
+      frame(1000/60)
+    }
+  } finally {performance.now=real}
+  assert.equal(detail.hidden,false)
+  assert.equal($('observer-diagnostics-readings').hidden,false)
+  assert.ok(tags.every(n=>!n.hidden))
+  assert.equal(reads,0)
+  assert.deepEqual(measured,{rects:0,sideRects:0,nodes:0})
+})

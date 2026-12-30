@@ -1,3 +1,7 @@
+import {h} from '../ui.js'
+import {msg} from '../lang.js'
+import {attribute,textField} from './readings.js'
+
 // Three's column-major matrices and CSS pixels. The picture may be inset
 // inside a larger overlay, so its origin is part of the projection.
 export function projectHead(head, view, projection, picture) {
@@ -56,7 +60,8 @@ export function placeLabels(tags, selected, picture, exclusions = [], anchors = 
       if (box.left < picture.left || box.right > picture.left + picture.width ||
           box.top < picture.top || box.bottom > picture.top + picture.height ||
           occupied.some(other => overlaps(box, other) || leaderHits(start(box), tag, other)) ||
-          anchors.some(other => other.id !== tag.id && contains(box,other.x,other.y)) ||
+          anchors.some(other => other.id !== tag.id && (other.bounds ?
+            overlaps(box,other.bounds) || leaderHits(start(box),tag,other.bounds) : contains(box,other.x,other.y))) ||
           placed.some(other => leaderHits(start(other), other, box) || crosses(start(box),tag,start(other),other))) continue
       occupied.push(box)
       placed.push({...box, id: tag.id, x: tag.x, y: tag.y})
@@ -64,4 +69,58 @@ export function placeLabels(tags, selected, picture, exclusions = [], anchors = 
     }
   }
   return placed
+}
+
+// The supplied anchor is just above the face. Protect nearby anatomy even
+// for residents which lose the label collision contest.
+export function protect(anchors,point,body,observed,viewport) {
+  const reserve = ({x,y,headPx},r) => {
+    const pad = Math.max(5,headPx*r)
+    anchors.push({x,y,bounds:{left:x-pad,right:x+pad,top:y-pad,bottom:y+pad}})
+  }
+  if (point) {
+    const {x,y,headPx} = point, pad = Math.max(5,headPx*.65)
+    anchors.push({bounds:{left:x-pad,right:x+pad,top:y+1,bottom:y+2*pad}})
+  }
+  if (!body) return
+  for (const p of [body.hand,body.left,body.goals?.right,body.goals?.left,body.action?.point,body.action?.to,body.action?.target]) {
+    if (!p) continue
+    const hand = projectHead({x:p.x,y:p.y,z:p.z,size:.24},observed.view,observed.projection,viewport)
+    if (hand) reserve(hand,1.2)
+  }
+}
+
+function beacon(row,layer) {
+  row.lead = h('i.observer-leader')
+  row.nameNode = h('b',{dir:'auto'})
+  row.stateNode = h('small')
+  row.tag = h('div.observer-tag',null,row.nameNode,row.stateNode)
+  row.beacon = h('div.observer-beacon',{'aria-hidden':'true'},row.lead,row.tag)
+  row.setName = textField(row.nameNode)
+  row.setState = textField(row.stateNode)
+  layer.append(row.beacon)
+}
+
+export function tagSize(row,layer,chosen,stale) {
+  if (!row.beacon) beacon(row,layer)
+  const {name,detail,speaking,pending} = row
+  const state = detail !== 'state' ? '' : stale ? 'stale' : speaking ? 'speaking' : pending ? 'pending' : ''
+  const signature = [document.documentElement.lang,name,detail,chosen,state,state === 'stale' ? String(stale).length : 0].join('/')
+  if (state === 'stale' && row.age !== stale) row.setState(msg('Stale · {age} s',{age:stale}))
+  row.age = state === 'stale' ? stale : null
+  if (row.signature !== signature) {
+    row.signature = signature
+    row.setName(msg('{name}',{name}))
+    row.nameNode.hidden = detail === 'tick'
+    if (state !== 'stale') row.setState(state === 'speaking' ?
+      msg('Speaking') : state === 'pending' ? msg('Request pending') : msg(''))
+    row.stateNode.hidden = !state
+    attribute(row.tag,'data-mark',state)
+    row.beacon.classList.toggle('chosen',chosen)
+    row.beacon.classList.toggle('tick',detail === 'tick')
+    row.beacon.hidden = false
+    row.width = row.beacon.offsetWidth
+    row.height = row.beacon.offsetHeight
+  }
+  return {width:row.width,height:row.height}
 }

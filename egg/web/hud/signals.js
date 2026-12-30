@@ -89,7 +89,7 @@ function pose(achieved, goal) {
 }
 
 // The caller binds these inputs to one resident and one connection/session.
-export function residentSignals({body, mind, owner, event, scope = {}} = {}) {
+export function residentSignals({body, mind, owner, event, history, scope = {}} = {}) {
   const signals = []
   function add(id, label, type, source, read, matched = true, context) {
     let value, at
@@ -165,14 +165,31 @@ export function residentSignals({body, mind, owner, event, scope = {}} = {}) {
   privateRow('request',msg('Request'),'task','.tasks[].{state,status,must,at}',p => request(p.tasks))
   privateRow('outcome',msg('Outcome'),'outcome','.last.ok',p =>
     absent(p.last) ? null : record(p.last) && typeof p.last.ok === 'boolean' ? p.last.ok : invalid)
-  add('event',msg('World event'),'event','room.s.events[].{id,who,kind,at}',() => {
-    if (absent(event) || secret(event)) return null
-    const at = worldAt(event.at)
-    if (!Object.hasOwn(outcomeEvents,event.kind) || at === invalid) return invalid
-    return {event: event.kind, at}
-  },scope.event !== false)
+  // A motion target belongs only to the active operation. Never attach it
+  // to a request, a world event or a previous operation's outcome.
+  const motion = signals.find(row => row.id === 'motion')
+  if (motion.value && !secret(body.action)) {
+    const {target,hand,side} = body.action
+    motion.side = ['left','right'].includes(hand ?? side) ? hand ?? side : null
+    motion.object = code(target) ? target : null
+    motion.source = b+'.action.{op,target,hand,side}'
+  }
+  for (let i=0;i<3;i++) add(i?'event'+i:'event',msg('World event'),'event','room.s.events[].{id,residentId,who,kind,at}',() => {
+    const entry = i ? history?.[i] : event
+    if (absent(entry) || secret(entry)) return null
+    const at = worldAt(entry.at)
+    if (!Object.hasOwn(outcomeEvents,entry.kind) || at === invalid) return invalid
+    return {event: entry.kind, at}
+  },i > 0 || scope.event !== false)
   return signals
 }
 
 export const eventLabel = kind => outcomeEvents[kind]()
 export const knownEvent = kind => Object.hasOwn(outcomeEvents,kind)
+
+// A processing marker may be a long thought, not a request.
+export function pendingRequest(owner) {
+  if (owner?.secret) return false
+  const task = request(owner?.tasks)
+  return !!task && ['waiting','active','thinking','doing'].includes(task.status)
+}
