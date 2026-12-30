@@ -741,30 +741,66 @@ test('every offline example in the command receipt maps to its branch action',as
   assert.deepEqual(actions,[{do:'walk',forward:1.2,right:0},{do:'turn',degrees:90},{do:'jump',times:1}])
 })
 
-test('Said and Done render no null text and retain virtual spacers while scrolling',async()=>{
+test('Said and Done retain real rows and do not redraw on scroll',async()=>{
   room.h.chat=[];room.s.events=[]
   tab('chat').click();await tick()
-  for(const [view,rows,height] of [['talk',room.h.chat,62],['events',room.s.events,48]]){
+  for(const [view,rows] of [['talk',room.h.chat],['events',room.s.events]]){
     panel('[value='+view+']').click();await tick()
     const log=panel('.talk')
-    assert.ok(log.querySelector('.empty'))
-    assert.doesNotMatch(log.textContent,/null/)
-    const row=id=>({id,from:'Leo',who:'Leo',channel:'Room',text:'reply '+id})
-    rows.push(row(1));log.onscroll()
-    assert.equal(log.textContent,'Leoreply 1')
-    assert.equal(log.childNodes.length,1)
-    for(let i=2;i<=100;i++)rows.push(row(i))
-    log.scrollHeight=100*height
-    for(const [offset,count] of [[0,1],[40,2],[94,1]]){
-      log.scrollTop=offset*height;log.onscroll()
-      const gaps=log.querySelectorAll('.virtual-space'),visible=log.querySelectorAll('p')
-      assert.equal(gaps.length,count)
-      assert.ok(visible.length>0&&visible.length<100)
-      assert.equal(gaps.reduce((sum,n)=>sum+parseInt(n.style.height),0)+visible.length*height,100*height)
-      assert.doesNotMatch(log.textContent,/null/)
-    }
-    assert.equal(log.lastChild.textContent,'Leoreply 100')
+    for(let i=0;i<100;i++)rows.push({id:i,from:'Leo',who:'Leo',channel:'Room',text:'reply '+i+' wrapped words '.repeat(i%5)})
+    tab('person').click();tab('chat').click();await tick()
+    assert.equal(log.querySelectorAll('p').length,100)
+    assert.equal(log.querySelectorAll('.virtual-space').length,0)
+    const first=log.firstChild
+    log.scrollHeight=6000;log.scrollTop=900;log.onscroll()
+    assert.equal(log.firstChild,first)
+    assert.equal(log.scrollTop,900)
+    rows.push({id:100,from:'Nia',who:'Nia',channel:'Room',text:'new'})
+    tab('person').click();tab('chat').click();await tick()
+    assert.equal(log.scrollTop,900)
   }
+})
+
+test('Chat shows timestamps, thinking and a latest control for incoming messages',async()=>{
+  room.h.chat=[{id:'time',from:'Leo',channel:'Room',text:'dated',date:'2026-12-30T12:34:00Z',clock:'09:10'}]
+  room.s.minds.Leo.thinking=true
+  tab('person').click();tab('chat').click();await tick();panel('[value=talk]').click();await tick();tab('person').click();tab('chat').click();await tick()
+  const log=panel('.talk'),time=log.querySelector('time'),latest=panel('.chat-latest')
+  assert.ok(time,log.textContent);assert.match(time.textContent,/^\d{2}:\d{2}$/);assert.match(time.title,/09:10/)
+  assert.match(panel('.chat-thinking').textContent,/Leo is thinking/)
+  log.scrollHeight=3000;log.scrollTop=100;log.onscroll()
+  assert.equal(latest.hidden,false)
+  room.h.chat.push({id:'new',from:'Nia',channel:'Room',text:'new'})
+  tab('person').click();tab('chat').click();await tick()
+  assert.match(latest.textContent,/1/)
+  latest.click();assert.ok(log.scrollTop>100)
+  room.s.minds.Leo.thinking=false;tab('person').click();tab('chat').click();await tick()
+  assert.equal(panel('.chat-thinking').hidden,true)
+})
+
+test('Chat preserves a visible row when older rows disappear and follows an owner message',async()=>{
+  room.h.chat=Array.from({length:20},(_,i)=>({id:'anchor-'+i,from:'Leo',channel:'Room',text:'row '+i}))
+  tab('person').click();tab('chat').click();await tick();panel('[value=talk]').click();await tick()
+  tab('person').click();tab('chat').click();await tick()
+  const log=panel('.talk'),original=Element.prototype.getBoundingClientRect
+  Element.prototype.getBoundingClientRect=function(){
+    if(this===log)return {top:0,bottom:420}
+    const index=log.children.indexOf(this),top=index*50-log.scrollTop
+    return {top,bottom:top+50}
+  }
+  const replace=log.replaceChildren
+  log.replaceChildren=function(...nodes){replace.apply(this,nodes);this.scrollTop=0}
+  try{
+    log.scrollHeight=1000;log.scrollTop=255;log.onscroll()
+    room.h.chat.splice(0,2)
+    tab('person').click();tab('chat').click();await tick()
+    assert.equal(log.scrollTop,155)
+    assert.equal(log.children[3].dataset.chatId,'anchor-5')
+    room.h.chat.push({id:'mine',from:'You',channel:'Room',text:'hello'})
+    tab('person').click();tab('chat').click();await tick()
+    assert.equal(log.scrollTop,log.scrollHeight)
+    assert.equal(log.querySelectorAll('time').length,0)
+  }finally{log.replaceChildren=replace;if(original)Element.prototype.getBoundingClientRect=original;else delete Element.prototype.getBoundingClientRect}
 })
 
 test('Said scopes private pairs by channel and Room rows by exact author or host target',async()=>{
@@ -784,7 +820,7 @@ test('Said scopes private pairs by channel and Room rows by exact author or host
     ['Nia',[2,3,5,6,8,9,13]],
     ['all',room.h.chat.map(m=>m.id)]
   ]){
-    filter.value=name;filter.onchange();log.onscroll();await tick()
+    filter.value=name;filter.onchange();tab('person').click();tab('chat').click();await tick()
     assert.deepEqual(log.querySelectorAll('p').map(p=>p.lastChild.textContent),ids.map(id=>'row-'+id))
     assert.doesNotMatch(log.textContent,/null/)
   }

@@ -24,6 +24,7 @@ button[aria-pressed=true]:hover:not(:disabled),.segments button[aria-pressed=tru
 #join{padding:4px 11px;color:var(--sun)}
 #people{gap:8px;grid-template-columns:minmax(0,1fr);min-height:76px}
 #people li,.rows li,.talk p,.models button,.story p,.palette button,.album>*{content-visibility:auto;contain-intrinsic-size:auto 42px}
+.talk p{content-visibility:visible}
 #people li{contain-intrinsic-size:auto 100px}
 #people button{grid-template-columns:46px minmax(0,1fr) auto;gap:2px 10px;padding:12px 10px;background:var(--card);border-radius:10px}
 #people b{font-size:1.06em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
