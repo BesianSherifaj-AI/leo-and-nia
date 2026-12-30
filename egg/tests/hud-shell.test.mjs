@@ -5,7 +5,7 @@ import * as T from '../web/vendor/three.module.min.js'
 import * as sceneModule from '../web/scene.js'
 import {createBodies} from '../web/bodies.js'
 import {setLanguage} from '../web/lang.js'
-import {loadStudio,original} from './fixtures/hud-studio.mjs'
+import {loadStudio,original,sceneInput as pointer} from './fixtures/hud-studio.mjs'
 import {labelDetail, placeLabels, projectHead} from '../web/hud/spatial.js'
 
 const perspective=new T.PerspectiveCamera(90,2,.1,100)
@@ -47,16 +47,6 @@ const press = (s,id) => s.hud().querySelector('[data-resident="'+id+'"]')
 const pick = (s,id) => { assert.ok(press(s,id), 'roster button for '+id); press(s,id).click() }
 const chosen = s => s.hud().querySelectorAll('[data-resident]').find(n=>n.getAttribute('aria-pressed')==='true')?.getAttribute('data-resident') ?? s.roster()?.value
 const source = file => readFileSync(new URL('../web/'+file,import.meta.url),'utf8')
-function pointer(src,hit,onPick) {
-  const start=src.indexOf("listen('pointerdown',e=>{"), end=src.indexOf("listen('wheel',e=>{",start)
-  assert.ok(start>0&&end>start)
-  const handlers={}, camera=[]
-  Function('listen','canvas','pick','onPick','adjustCamera','options',
-    "let pointer,lastCam={},mode='Orbit',probe;"+src.slice(start,end))(
-    (type,fn)=>handlers[type]=fn,{getBoundingClientRect:()=>({width:800,height:500}),setPointerCapture(){}},
-    ()=>hit,onPick,(...a)=>camera.push(a),{})
-  return {camera, fire:(type,x=50)=>handlers[type]({button:0,pointerId:1,clientX:x,clientY:40,timeStamp:100})}
-}
 const leoHit={kind:'resident', name:'Leo', body:true, point:{x:1,y:1,z:1}}
 
 test('1 Studio selection matches e04ddc8; roster stays local',async()=>{

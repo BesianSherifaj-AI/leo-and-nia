@@ -1,40 +1,59 @@
-﻿import {button, h, text} from '../ui.js'
+import {button, h, text} from '../ui.js'
 import {msg} from '../lang.js'
-import {residentSignals, staleMs} from './signals.js'
+import {ageSince, eventLabel, residentSignals} from './signals.js'
+import {changeClock, missing, seenLabel, short, textField, unmeasuredAge} from './readings.js'
 
-const ageLabel = age => age === null ? msg('age not measured') :
-  msg(age >= staleMs ? 'stale · seen {age} s ago' : 'seen {age} s ago', {age: Math.floor(age/100)/10})
-const triple = (v, unit) => msg('X {x} · Y {y} · Z {z} {unit}', {x: v[0], y: v[1], z: v[2], unit: msg(unit)})
-const missing = () => msg('not measured')
+const triple = ([x,y,z]) => msg('X {x} · Y {y} · Z {z} m', {x,y,z})
 
-function signalValue(signal) {
-  const {value, unit, id} = signal
+function signalValue({value, type, kind}) {
+  if (kind === 'invalid') return msg('invalid reading')
+  if (kind === 'unmatched') return msg('identity not matched')
   if (value === null) return missing()
-  if (id === 'request') {
-    const status = msg(value.order ? 'Order · {status}' : 'Task · {status}', {status: msg(value.status)})
-    return Number.isFinite(value.worldAt) ? msg('{status} · listed at {time} world s', {status, time: value.worldAt}) : status
+  switch (type) {
+    case 'task': return value.order ? msg('Order · {status}', {status: msg(value.status)}) :
+      msg('Task · {status}', {status: msg(value.status)})
+    case 'event': return eventLabel(value.event)
+    case 'outcome': return value ? msg('Last operation reported success') : msg('Last operation reported failure')
+    case 'held': return value === false ? msg('Nothing held') : msg('{item}', {item:value})
+    case 'boolean': return value ? msg('Yes') : msg('No')
+    case 'score': return msg('{value} / 100', {value})
+    case 'code': return msg(value)
+    case 'point': return triple(value)
+    case 'pose': return value.target ? msg('Target {target} · Achieved {actual}', {
+      target:triple(value.target), actual:triple(value.actual)
+    }) : triple(value.actual)
+    case 'joints': return msg('{angles}', {angles:value.map(([joint,angle]) =>
+      String(msg('{joint} {angle}°', {joint:msg(joint),angle}))).join(' · ')})
+    default: return msg('invalid reading')
   }
-  if (id === 'event') return Number.isFinite(value.worldAt) ?
-    msg('{event} · {time} world s', {event: msg(value.label), time: value.worldAt}) : msg(value.label)
-  if (id === 'outcome') return msg(value ? 'Last operation reported success' : 'Last operation reported failure')
-  if (id.endsWith('Held') && value === false) return msg('Nothing held')
-  if (typeof value === 'boolean') return msg(value ? 'Yes' : 'No')
-  if (typeof value === 'number') return msg('{value} / 100', {value})
-  if (typeof value === 'string') return msg(value)
-  if (Array.isArray(value)) return triple(value, unit)
-  if (value.target) return msg('Target {target} · Achieved {actual}', {
-    target: triple(value.target, unit), actual: triple(value.actual, unit)
-  })
-  return msg('{angles}', {angles: Object.entries(value).map(([joint, angle]) =>
-    msg('{joint} {angle}°', {joint: msg(joint), angle})).join(' · ')})
 }
 
-function entry(signal, meter = false) {
-  const {label, source, age, kind, value} = signal
-  return h('li', null, h('b', null, msg(label)), h('span', null, signalValue(signal)),
-    meter && Number.isFinite(value) && value >= 0 && value <= 100 &&
-      h('meter', {min: 0, max: 100, value, 'aria-hidden': 'true'}),
-    h('small', null, msg(kind === 'not-measured' ? '{source}' : '{kind} · {age} · {source}', {kind: msg(kind), age: ageLabel(age), source})))
+function production({id,type,value,at: activityAt}, now) {
+  const at = value?.at, listed = value?.listed
+  if (id === 'doing' && Number.isFinite(activityAt)) {
+    const elapsed = ageSince(now,activityAt)
+    return elapsed === null ? msg('activity clock started at {time} world s', {time:activityAt}) :
+      msg('activity clock started {age} world s ago · at {time} world s', {age:short(elapsed),time:activityAt})
+  }
+  if (type === 'event' && Number.isFinite(at)) {
+    const elapsed = ageSince(now, at)
+    return elapsed === null ? msg('produced at {time} world s', {time:at}) :
+      msg('produced {age} world s ago · at {time} world s', {age:short(elapsed),time:at})
+  }
+  if (type === 'task' && Number.isFinite(listed)) {
+    const elapsed = ageSince(now, listed)
+    return elapsed === null ? msg('listed at {time} world s · {unknown}', {time:listed,unknown:unmeasuredAge()}) :
+      msg('listed {age} world s ago · at {time} world s · {unknown}', {age:short(elapsed),time:listed,unknown:unmeasuredAge()})
+  }
+  return unmeasuredAge()
+}
+
+function makeRow(group, withMeter) {
+  const label = h('b'), value = h('span'), evidence = h('small')
+  const meter = withMeter && h('meter', {min:0,max:100,'aria-hidden':'true'})
+  const node = h('li', null, label, value, meter, evidence)
+  group.append(node)
+  return {node, meter, label:textField(label), value:textField(value), evidence:textField(evidence)}
 }
 
 function poseChart(chart) {
@@ -48,9 +67,9 @@ function poseChart(chart) {
   chart.append(svg)
   function path(node, d) { if (node.getAttribute('d') !== d) node.setAttribute('d', d) }
   return signals => {
-    const points = signals.filter(({id}) => id.endsWith('Pose'))
+    const points = signals.filter(({type,value}) => type === 'pose' && value)
     if (chart.hidden !== !points.length) chart.hidden = !points.length
-    if (!points.length) return
+    if (!points.length) { path(achieved, ''); path(targets, ''); return }
     const actual = new Map(points.map(({id, value}) => [id, value.actual ?? value]))
     const all = [...actual.values(), ...points.flatMap(({value}) => value.target ? [value.target] : [])]
     const left = Math.min(...all.map(p => p[0])), right = Math.max(...all.map(p => p[0]))
@@ -80,13 +99,17 @@ function poseChart(chart) {
 export function createInspector(region, redraw, owned = action => action) {
   const header = h('b.observer-telemetry-title')
   const info = h('small.observer-evidence')
+  const link = h('small.observer-evidence')
+  const updateInfo = textField(info), updateLink = textField(link)
   const groups = [h('ul'), h('ul'), h('ul'), h('ul')]
+  const fields = new Map(), changes = changeClock()
   const pose = h('div.observer-pose', {hidden: true}, h('small', null,
     msg('World X/Y projection · circles achieved · diamonds targets · exact world coordinates below')))
   const updatePose = poseChart(pose)
-  const frozenNote = h('p.observer-evidence', null, msg('Display frozen. The world continues.'))
+  const frozenNote = h('p.observer-evidence', null, msg('Display readings are frozen.'))
   const empty = h('p', null, msg('Select a resident to inspect.'))
-  let selected, selectedName, frozen = false, narrow = false, open = false, next = -Infinity
+  let selected, selectedName, frozen = false, ready = false, narrow = false, open = false, next = -Infinity
+  let lastPose
   const toggle = button(msg('I'), owned(() => {
     open = !open
     visibility()
@@ -94,10 +117,9 @@ export function createInspector(region, redraw, owned = action => action) {
   }), 'observer-rail-handle', {'aria-controls': 'observer-inspector-readings', 'aria-expanded': 'false',
     'aria-label': msg('Inspector'), title: msg('Inspector')})
   const freeze = button(msg('Freeze display'), owned(() => {
-    frozen = !frozen
-    freeze.setAttribute('aria-pressed', String(frozen))
-    frozenNote.hidden = !frozen
-    text(freeze, msg(frozen ? 'Resume display' : 'Freeze display'))
+    if (!ready) return
+    setFrozen(!frozen)
+    if (!frozen) next = -Infinity
     redraw()
   }), '', {'aria-pressed': 'false'})
   const readout = h('div', null, frozenNote,
@@ -109,9 +131,15 @@ export function createInspector(region, redraw, owned = action => action) {
     h('section', null, h('h3', null, msg('Face')), h('p', null, msg('Applied face rig channels are not measured in Studio.'))),
     h('section', null, h('h3', null, msg('Energy and mood')), groups[3]))
   const scroll = h('div.observer-telemetry', {id: 'observer-inspector-readings', tabindex: '0',
-    'aria-label': msg('Inspector readings')}, header, info, freeze, empty, readout)
+    'aria-label': msg('Inspector readings')}, header, link, info, freeze, empty, readout)
   region.append(toggle, scroll)
-  let keys = []
+
+  function setFrozen(on) {
+    frozen = on
+    if (freeze.getAttribute('aria-pressed') !== String(on)) freeze.setAttribute('aria-pressed', String(on))
+    frozenNote.hidden = !on
+    text(freeze, on ? msg('Resume display') : msg('Freeze display'))
+  }
 
   function visibility() {
     if (!!toggle.hidden !== !narrow) toggle.hidden = !narrow
@@ -137,47 +165,81 @@ export function createInspector(region, redraw, owned = action => action) {
     visibility()
   }
 
-  function select(id, name) {
-    if (selected !== id || selectedName !== name) text(header, msg(id ? '{name}' : 'Inspector', {name}))
-    selectedName = name
-    if (selected === id) return
-    selected = id
-    frozen = false
-    if (freeze.getAttribute('aria-pressed') !== 'false') freeze.setAttribute('aria-pressed', 'false')
-    text(freeze, msg('Freeze display'))
-    frozenNote.hidden = true
-    freeze.hidden = readout.hidden = info.hidden = !id
-    empty.hidden = !!id
-    text(info, msg('age not measured'))
-    for (const group of groups) if (group.firstChild) group.replaceChildren()
+  function reset() {
+    changes.clear()
+    ready = false
+    freeze.disabled = true
+    next = -Infinity
+    setFrozen(false)
+    readout.hidden = true
+    info.hidden = true
+    updateInfo(msg(''))
+    for (const {label,value,evidence,meter} of fields.values()) {
+      label(msg(''))
+      value(msg(''))
+      evidence(msg(''))
+      if (meter) { meter.hidden = true; meter.removeAttribute('value') }
+    }
     updatePose([])
-    keys = []
+    lastPose = null
   }
 
-  function draw(now, resident, clock, offline) {
-    if (!selected || frozen || scroll.hidden || now < next) return
+  function select(id, name) {
+    if (selected === id && selectedName === name) return
+    selected = id
+    selectedName = name
+    reset()
+    text(header, id ? msg('{name}', {name}) : msg('Inspector'))
+    freeze.hidden = !id
+    empty.hidden = !!id
+  }
+
+  function draw(now, resident, worldTime) {
+    if (!selected || scroll.hidden || now < next) return
     next = now + 250
-    const signals = residentSignals(resident, {...clock, now})
-    const age = signals.find(row => row.id === 'position').age
-    const evidence = resident.body ? msg('observed body snapshot') : msg('body not measured')
-    text(info, msg(offline ? '{kind} · {age} · offline' : '{kind} · {age}', {kind: evidence, age: ageLabel(age)}))
-    const buckets = [
-      signals.filter(({id}) => ['request', 'motion', 'outcome', 'event', 'recent'].includes(id)),
-      signals.filter(({id}) => ['activity', 'doing', 'now', 'next', 'pending', 'speaking'].includes(id)),
-      signals.filter(({id}) => id === 'position' || id === 'joints' || id.endsWith('Held') || id.endsWith('Pose')),
-      signals.filter(({unit}) => unit === '0–100')
-    ]
-    buckets.forEach((list, i) => {
-      const key = JSON.stringify(list.map(row => [row.id, row.source, row.kind, row.value, String(ageLabel(row.age))]))
-      if (keys[i] === key) return
-      keys[i] = key
-      groups[i].replaceChildren(...list.map(row => entry(row, i === 3)))
-      if (i === 2) updatePose(list)
-    })
+    const signals = residentSignals(resident)
+    const ages = signals.map(({id,kind,value,source,at}) => changes.seen(id,[kind,value,source,at],now))
+    if (frozen) return
+    freeze.disabled = !signals.some(({kind,id,value}) => kind === 'observed' &&
+      (!['speaking','leftHeld','rightHeld'].includes(id) || value !== false))
+    ready = !freeze.disabled
+    if (readout.hidden) readout.hidden = false
+    if (info.hidden) info.hidden = false
+    const bodyEvidence = resident.body ? msg('observed body snapshot') :
+      resident.scope.body === false ? msg('Body identity not matched') : msg('body not measured')
+    updateInfo(msg('{kind} · {age}', {kind:bodyEvidence,age:seenLabel(ages[0])}))
+    for (const [i,signal] of signals.entries()) {
+      const {id,label,type,value,kind,source} = signal
+      const group = ['request','motion','outcome','event','recent'].includes(id) ? 0 :
+        ['doing','pending','speaking'].includes(id) ? 1 : type === 'score' ? 3 : 2
+      if (!fields.has(id)) fields.set(id,makeRow(groups[group],type === 'score'))
+      const field = fields.get(id)
+      const hidden = type === 'pose' && kind === 'not-measured'
+      if (!!field.node.hidden !== hidden) field.node.hidden = hidden
+      field.label(label)
+      try {
+        field.value(signalValue(signal))
+        field.evidence(msg('{production} · {seen} · {source}', {
+          production:production(signal,worldTime), seen:seenLabel(ages[i]), source
+        }))
+      } catch {
+        field.value(msg('invalid reading'))
+        field.evidence(msg('{source}', {source}))
+        if (field.meter && !field.meter.hidden) field.meter.hidden = true
+        continue
+      }
+      if (field.meter) {
+        if (!!field.meter.hidden !== (kind !== 'observed')) field.meter.hidden = kind !== 'observed'
+        if (kind === 'observed' && field.meter.getAttribute('value') !== String(value)) field.meter.setAttribute('value',value)
+      }
+    }
+    const poseKey = JSON.stringify(signals.filter(({type}) => type === 'pose').map(({value}) => value))
+    if (lastPose !== poseKey) { updatePose(signals); lastPose = poseKey }
   }
 
   select(null)
   visibility()
-  return {layout, select, draw, close, due: now => !frozen && !scroll.hidden && now >= next,
+  return {layout, select, draw, close, reset, due: now => !scroll.hidden && now >= next,
+    link(live) { updateLink(live === true ? msg('Live') : live === false ? msg('Offline') : missing()) },
     get expanded() { return narrow && open }}
 }

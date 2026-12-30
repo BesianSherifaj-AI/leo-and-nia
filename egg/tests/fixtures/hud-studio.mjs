@@ -7,12 +7,31 @@ const noop=()=>{}
 const studioHtml=new URL('../../web/index.html',import.meta.url)
 // Baseline from git show e04ddc8:egg/web/<file>. The sandbox denies spawning Git from Node.
 export const original = file => readFileSync(new URL('./hud-original/'+file+'.txt',import.meta.url),'utf8')
+export function sceneInput(source,hit,onPick,options={}) {
+  const start=source.indexOf("listen('pointerdown',e=>{"), wheel=source.indexOf("listen('wheel',e=>{",start)
+  const wheelEnd=source.indexOf('  });',wheel)
+  const end=wheelEnd<0?wheel:wheelEnd+5
+  if(start<0||wheel<start)throw Error('Missing scene input handlers')
+  const handlers={},camera=[],capture=[]
+  Function('listen','canvas','pick','onPick','adjustCamera','options','clamp',
+    "const observerEvent=options.observerEvent;let pointer,lastCam={},mode='Orbit',probe;"+source.slice(start,end))(
+    (type,fn)=>handlers[type]=fn,{getBoundingClientRect:()=>({width:800,height:500}),setPointerCapture:id=>capture.push(id)},
+    ()=>hit,onPick,(...a)=>camera.push(a),options,(n,min,max)=>Math.min(max,Math.max(n,min)))
+  return {camera,capture,fire:(type,x=50,extra={})=>{
+    const event={button:0,pointerId:1,clientX:x,clientY:40,timeStamp:100,deltaY:5,
+      preventDefault(){this.defaultPrevented=true},...extra}
+    handlers[type](event)
+    return event
+  }}
+}
 const perspective=new T.PerspectiveCamera(90,2,.1,100)
 perspective.updateMatrixWorld()
 let serial=0
+let measure
 Object.defineProperty(globalThis,'sessionStorage',{value:{},writable:true,configurable:true})
 class Element {
   constructor(tag, writes){
+    if(measure)measure.nodes++
     this.writes=writes
     this.tagName=tag.toUpperCase();this.nodeType=tag==='#text'?3:1
     this.childNodes=[];this.attributes={};this.dataset={};this.className='';this.value=''
@@ -35,7 +54,7 @@ class Element {
   set type(v){this._type=v}
   get value(){return this._value||""}
   set value(v){this.write('value');this._value=this.tagName==="SELECT"&&!this.children.some(n=>n.value===String(v))?"":String(v)}
-  set hidden(v){this.write('hidden');this._hidden=v}
+  set hidden(v){this.write('hidden');if(this._hidden!==v){this._hidden=v;this.resized?.forEach(fn=>fn())}}
   get hidden(){if(this.id==='observer')this.hiddenReads=(this.hiddenReads||0)+1;return this._hidden}
   get children(){return this.childNodes.filter(n=>n.nodeType===1)}
   get options(){return this.children}
@@ -47,7 +66,12 @@ class Element {
   get textContent(){return this.data??this.childNodes.map(n=>n.textContent).join('')}
   get offsetWidth(){return this.classList.contains('observer-beacon')?64:this.getBoundingClientRect().width}
   get offsetHeight(){return this.classList.contains('observer-beacon')?32:this.getBoundingClientRect().height}
-  getBoundingClientRect(){return this.box||{left:0,top:0,width:0,height:0}}
+  get box(){return this._box}
+  set box(v){this._box=v;this.resized?.forEach(fn=>fn())}
+  getBoundingClientRect(){
+    if(measure){measure.rects++;if(['side','crew'].includes(this.id))measure.sideRects++}
+    return this.box||{left:0,top:0,width:0,height:0}
+  }
   set textContent(v){this.replaceChildren(v)}
   setAttribute(k,v){this.write('attr:'+k);this.attributes[k]=String(v);if(k==='id')this.id=v;if(k.startsWith('data-'))this.dataset[k.slice(5).replace(/-(.)/g,(_,c)=>c.toUpperCase())]=String(v)}
   getAttribute(k){return this.attributes[k]??null}
@@ -87,8 +111,9 @@ class Element {
 }
 
 export async function loadStudio(initial={}, baseline=false, observerRecord=null){
+  measure=null
   let stored=JSON.stringify({crew:true,side:true,toured:true,...initial})
-  const listeners={},timers=new Map()
+  const listeners={},captures=new Set(),timers=new Map()
   let i=0,animation
   const writes=[], el=tag=>new Element(tag,writes)
   const root=el('html'),body=el('body')
@@ -99,6 +124,7 @@ export async function loadStudio(initial={}, baseline=false, observerRecord=null
   const listen=(event,fn,opt={})=>{
     const run=opt.once?(...args)=>{unlisten(event,run);return fn(...args)}:fn
     ;(listeners[event]??=[]).push(run)
+    if(opt===true||opt.capture)captures.add(run)
     opt.signal?.addEventListener('abort',()=>unlisten(event,run),{once:true})
   }
   Object.defineProperty(globalThis,'localStorage',{value:{},writable:true,configurable:true})
@@ -107,7 +133,13 @@ export async function loadStudio(initial={}, baseline=false, observerRecord=null
     document:{body,documentElement:root,activeElement:body,createElement:el,createElementNS:(_,tag)=>el(tag),createTextNode:data=>Object.assign(el('#text'),{data}),
       getElementById:$,querySelector:q=>root.querySelector(q),querySelectorAll:q=>root.querySelectorAll(q),createTreeWalker:()=>({nextNode:noop}),
       addEventListener:listen,removeEventListener:unlisten},
-    addEventListener:listen,removeEventListener:unlisten,requestAnimationFrame:fn=>{animation=fn},cancelAnimationFrame:()=>{animation=null},ResizeObserver:class{observe(){}disconnect(){}},
+    addEventListener:listen,removeEventListener:unlisten,requestAnimationFrame:fn=>{animation=fn},cancelAnimationFrame:()=>{animation=null},ResizeObserver:class{
+      nodes=new Set()
+      observe(node){this.nodes.add(node);(node.resized??=new Map()).set(this,()=>this.callback([{target:node,contentRect:node.box||{width:0,height:0}}]))}
+      unobserve(node){node.resized?.delete(this);this.nodes.delete(node)}
+      disconnect(){for(const node of this.nodes)this.unobserve(node)}
+      constructor(callback){this.callback=callback}
+    },
     setInterval:noop,setTimeout(fn,ms){timers.set(++i,{fn,ms});return i},clearTimeout:id=>timers.delete(id),
     fetch:()=>{throw Error('Unexpected fetch')},sessionStorage:{getItem:noop,setItem:noop},localStorage:{getItem:key=>key==='egg'?stored:key==='egg.observer'?observerRecord:null,setItem(key,value){if(key==='egg')stored=value;if(key==='egg.observer')observerRecord=value}}
   })
@@ -120,6 +152,7 @@ export async function loadStudio(initial={}, baseline=false, observerRecord=null
   $('stage').append($('world'),$('observer'),$('cams'),$('dock'),$('command'))
   $('dock').append($('caption'),$('body'),$('tools'),$('spoken'))
   $('command').append($('say'),$('private'),$('to'),$('send'));$('say').maxLength=1800
+  $('manner').append(el('button'))
   for(const [id,left,top,width,height] of [
     ['top',0,0,1640,48], ['observer',100,70,1440,840], ['world',100,70,1440,730],
     ['cams',560,80,520,41], ['tools',640,750,360,44], ['caption',560,687,520,50], ['command',100,811,1440,44]
@@ -184,17 +217,23 @@ export async function loadStudio(initial={}, baseline=false, observerRecord=null
   callbacks.state('live');callbacks.ready();await tick()
   let now=performance.now()
   const frame=(ms=17)=>animation(now+=ms)
-  const key=(code,target=$('world'),extra={})=>{
-    const e={code,key:code,target,defaultPrevented:false,preventDefault(){this.defaultPrevented=true},...extra}
-    for(const run of listeners.keydown||[])run(e)
+  const dispatch=(type,target,extra={})=>{
+    const e={type,target,defaultPrevented:false,preventDefault(){this.defaultPrevented=true},
+      stopImmediatePropagation(){this.stopped=true},...extra}
+    const handlers=listeners[type]||[]
+    for(const capture of [true,false])for(const run of handlers){
+      if(captures.has(run)===capture&&!e.stopped)run(e)
+    }
     return e
   }
+  const key=(code,target=$('world'),extra={})=>dispatch('keydown',target,{code,key:code,...extra})
   const reset=()=>{sent.length=sceneCalls.length=reads.length=rays.length=0}
   const hud=()=>$('observer'),master=()=>root.querySelector('.observer-master')
   const roster=()=>hud().querySelector('select'),choose=id=>hud().querySelector('[data-resident="'+id+'"]').click(),layers=()=>hud().querySelector('[aria-controls=observer-options]')
   const clickBody=(name,extra={})=>picked({kind:'resident',name,body:true,point:{x:1,y:1,z:1}},
     {button:0,x:300,y:300,short:true,...extra})
   return {app,root,$,room,scene,heads,walls,frame,key,reset,writes,stored:()=>JSON.parse(stored),sent,sceneCalls,reads,rays,
-    hud,master,roster,choose,layers,clickBody,hover,callbacks,listeners,picked,observerStored:()=>observerRecord}
+    hud,master,roster,choose,layers,clickBody,hover,callbacks,listeners,picked,dispatch,observerStored:()=>observerRecord,
+    measure(){return measure={nodes:0,rects:0,sideRects:0}}}
 }
 

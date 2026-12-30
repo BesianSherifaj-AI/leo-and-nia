@@ -1,118 +1,178 @@
-﻿/*
-Studio resident inventory (n = one resident's name). "Fast" is the raw
-worldSnapshot, normally 30–45 ms, 1500 ms while paused. "Slow" means the
-worker's publicLife/hostView publish, normally 400 ms or on changes. A
-publish may repeat older values. Only fields with their own time stamp give
-the time of the event. room.view() interpolates, so this adapter uses room.s.
+import {msg} from '../lang.js'
+import {jointLimits} from '../joints.js'
+import publicSchema from '../public-schema.js'
 
-| Path for n | Meaning and unit | Last written / published |
-| --- | --- | --- |
-| s.people[n].x/y/z, yaw/pitch, crouch | World position and crouch in metres, heading/pitch in radians | Body physics, turn/pose or host edit; fast, at s.time |
-| s.people[n].walk, vy, air, ground, away, asleep, seated, sitProgress, recline, flying, ride, deskPC | Gait drive, vertical m/s, flags, seat/vehicle/desk IDs and sit blend | Locomotion, seating, physics or host edit; fast |
-| s.people[n].speaking; s.caption / .other | Speech flag; caption has speaker, words, clip metadata and at/until in world seconds | Speech queue/start/stop; fast. HUD uses the flag only |
-| s.people[n].held/heldLeft/belt/pocket/offer/brace; sharedGrip/grip, handMode | Object IDs, offer and grip state | Hand/contact/inventory changes; fast, false/empty fields can be omitted |
-| s.people[n].hand/left, elbows, feet, knees | Solved world pose points in metres (feet also carry heading/contact) | Engine hand/stride solves; fast |
-| s.people[n].joints, pose, posture, seatContact, lean, fall, lower, motor, pedals | Joint angles in degrees; pose, stance, supports, lowering and detailed motor records (mixed units, e.g. palm reachGap in m) | Engine pose/physics/IK/vehicle steps; fast |
-| s.people[n].goals | World-space IK targets. The schema allows them; moves.resolveGoals normally makes them non-enumerable, so personSnapshot normally omits them | Engine goal resolve; comparable only if supplied with the achieved point in the same fast snapshot |
-| s.people[n].action | Current physical operation, its target/side, phase/timing and other operation-specific parameters | Engine action execution; fast. Internal queue and detailed action state are stripped |
-| s.people[n].face, gaze, head, blink, expression, gesture, pointing, facing, edgeTilt, teleportEffect, lastTransfer, body, poseCut | Render inputs/cues, scalar weights, placement and movement markers; not final facial weights | Body/express/interaction updates; fast. Renderer applies its own rig, blink and lip shapes |
-| s.minds[n].residentId, icon, label | Stable identity, activity glyph and game activity label | Resident creation/rename and publicLife; slow, label has no write time |
-| s.minds[n].thinking, host | Request key or no request; may carry a longer-thought marker. Host listening/order flag | Worker dispatch/completion and order state; slow, no per-field time |
-| s.minds[n].doing.{kind,title,ask,by,thought,progress,at,host}, recent | Activity status; at in world s, progress activity-specific. Recent six activities expose kind/label/title/ask, without time or outcome | Agenda start/progress/end; slow. Free text and thought excluded below |
-| s.minds[n].mood / h.minds[n].mood.{energy,focus,fun,social,create}, feeling/feelingHost | Game scores 0–100; declared feeling and host-edited marker | Life updates and host edit; slow, no per-score write time |
-| h.minds[n].tasks[] | Orders and tasks: id/given, text/from, must/secret, status/state, at (creation in world s), result, word, woke. Closed rows retained, completion timestamp omitted | Order queue and task lifecycle; slow. HUD uses state and time from non-secret tasks |
-| h.minds[n].last.{ok,text}; s.minds[n].recent; s.events[] matching who | Latest engine result, recent activity log, and named world events (id/kind/at in world s, optional text/ask/lot) | Engine completion / agenda log / event raised; slow. Practice/done log timestamps and full engine results do not travel in hostView |
-| h.minds[n].food/wet/warm, bag, held/heldLeft/hands/ride, movement.{mine,lessons,posture,last,draft,beat} | Food and wetness 0–100, warmth °C, inventory, grip/vehicle IDs, hand summary, saved moves and lessons, posture, last review text, draft and beat | Sense/motion/inventory or training updates; slow |
-| h.minds[n].pace/guidance/initiative/vision/hearing/heat, s.cast[n].look, h.cast[n] | Hand pace multiplier or auto, configuration/flags, model heat and cast appearance/voice | Host/resident edit; minds slow, cast changes on revision |
-| h.minds[n].label/thinking, book/feeling/goal/thought/past/pages/story/see, error/archiveError/memoryBackpressure; s.minds[n].thought | Host status, memory, diagnostics and restricted prose. Private text, memory and errors are excluded | Slow; per-field write time unavailable |
-| h.stops[n], s.voiceCut[n] | Stop and speech cut IDs | Changed by the worker on stop/cut |
-| h.hud when .n matches: at, clock/date, air/warm, energy/food/wet, hear/touch/smell/taste/body, feeling/goal/thought/see, held/bag/near | First-person panel: world s, formatted clock/date, °C, 0–100 scores, sense and private text, inventory and named hits with distance/position in m | Worker peek refreshes after 0.9 world s or a change while paused; slow |
-| s.deskPhotos, s.phoneDisplays | Desk photos and phone displays; neither identifies pixels submitted to n's model | Photo or display changes. Worker context.image and its request binding are not sent to Studio |
-| s.minds[n].now/next or doing.now/next | Optional published activity status for future packets | Absent in this tree; read only if explicitly supplied |
-*/
-
-export const staleMs = 3000
 export const ageSince = (now, at) => Number.isFinite(at) && Number.isFinite(now) && at <= now ? now - at : null
+export const record = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+export const residentId = value => record(value) && typeof value.residentId === 'string' && value.residentId.trim() ? value.residentId : null
+export const invalid = Symbol('invalid reading')
+export const unmatched = Symbol('identity not matched')
+const absent = value => value === null || value === undefined
+const checked = (value, valid) => absent(value) ? null : valid(value) ? value : invalid
+const count = value => Number.isFinite(value) && value >= 0
+const flag = value => checked(value, n => typeof n === 'boolean')
+const word = value => typeof value === 'string' && value.trim().length > 0
+const code = value => typeof value === 'string' && /^[a-z][a-z\w-]{0,39}$/i.test(value)
+const worldAt = value => checked(value, count)
+const score = value => value === undefined ? null : count(value) && value <= 100 ? value : invalid
 const point = v => [v?.x, v?.y, v?.z].every(Number.isFinite) ? [v.x, v.y, v.z] : null
-const word = v => typeof v === 'string' && v.trim() ? v : null
-const code = v => typeof v === 'string' && /^[a-z][a-z\w-]{0,39}$/i.test(v) ? v : null
-const flag = v => typeof v === 'boolean' ? v : null
-const worldAt = v => Number.isFinite(v) ? v : null
 const statuses = new Set(['waiting', 'active', 'thinking', 'doing', 'done', 'said', 'failed', 'paused', 'stopped'])
+const kinds = new Set(['draw','build','site','invent','football','task','outside','music','dance','hoops','game','garden',
+  'talk','highfive','computer','cook','stargaze','gallery','write','snack','nap','lights','stretch','emote','wander','rest','watch'])
+const publicLabels = new Set(publicSchema.scene.minds['*'].label.slice(1).split('|'))
 const outcomeEvents = {
-  gallery: 'Gallery updated', world: 'Build recorded', fun: 'Interaction recorded', garden: 'Garden work recorded',
-  score: 'Score recorded', game: 'Round finished', lights: 'Lights changed', weather: 'Weather changed'
+  gallery: () => msg('Gallery updated'), world: () => msg('Build recorded'), fun: () => msg('Interaction recorded'),
+  garden: () => msg('Garden work recorded'), score: () => msg('Score recorded'), game: () => msg('Round finished'),
+  lights: () => msg('Lights changed'), weather: () => msg('Weather changed')
 }
 
-// The worker may set this marker while it is still waiting for a lane or a picture.
-export function modelPending(mind) {
+// A dispatch/long-thought marker is evidence of processing.
+export function processing(mind) {
   if (!Object.hasOwn(mind || {}, 'thinking')) return null
   if (mind.thinking === null || mind.thinking === false) return false
-  return word(mind.thinking) && mind.thinking !== 'longer thought' ? true : null
+  return word(mind.thinking) ? true : invalid
 }
 
-function activityStatus(value) {
-  if (typeof value === 'string') return word(value)
-  return value && !value.secret ? word(value.label) || code(value.kind) : null
+export function usableBody(body) {
+  return record(body) && (body.away === undefined || body.away === false) && point(body) !== null
 }
 
-// Inputs are already scoped to ONE resident. at and age use viewer monotonic
-// milliseconds, with at meaning first observed snapshot, not server send time.
-// Original event times are carried separately as world seconds.
-export function residentSignals({body, mind, owner, events} = {}, clock = {}) {
+function secret(value, visited = new Set()) {
+  if (value === null || typeof value !== 'object' || visited.has(value)) return false
+  if (value.secret) return true
+  visited.add(value)
+  return Object.values(value).some(child => secret(child, visited))
+}
+
+export const publicActivityLabel = mind => publicLabels.has(mind?.label) && !secret(mind) ? mind.label : ''
+
+function activity(value) {
+  if (absent(value)) return null
+  return record(value) ? checked(value.kind, kind => kinds.has(kind)) : invalid
+}
+
+function held(value) {
+  if (value === null || value === undefined || value === false || value === '') return false
+  return word(value) ? value : invalid
+}
+
+function request(tasks) {
+  if (absent(tasks)) return null
+  if (!Array.isArray(tasks)) return invalid
+  let latest = null
+  for (const row of tasks) {
+    if (secret(row)) continue
+    if (!record(row)) return invalid
+    const status = row.state ?? row.status, listed = worldAt(row.at)
+    if (!statuses.has(status) || listed === invalid || ![undefined, false, true].includes(row.must)) return invalid
+    if (!latest || (listed ?? -Infinity) >= (latest.listed ?? -Infinity)) latest = {status, listed, order: row.must === true}
+  }
+  return latest
+}
+
+function angles(value) {
+  if (absent(value)) return null
+  if (!record(value)) return invalid
+  const entries = Object.entries(value)
+  for (const [key, angle] of entries) {
+    if (!Object.hasOwn(jointLimits, key) || !Number.isFinite(angle)) return invalid
+    const [min, max] = jointLimits[key]
+    if (angle < min || angle > max) return invalid
+  }
+  return entries.length ? entries : null
+}
+
+function pose(achieved, goal) {
+  const actual = point(achieved), target = point(goal)
+  if (!absent(achieved) && !actual || !absent(goal) && !target) return invalid
+  return actual && (target ? {actual, target} : {actual})
+}
+
+// The caller binds these inputs to one resident and one connection/session.
+export function residentSignals({body, mind, owner, event, scope = {}} = {}) {
   const signals = []
-  function add(id, label, value, unit, source, at, kind = 'observed') {
-    signals.push({id, label, value: value ?? null, unit, source, at: value != null && Number.isFinite(at) ? at : null,
-      age: value == null ? null : ageSince(clock.now, at), kind: value == null ? 'not-measured' : kind})
+  function add(id, label, type, source, read, matched = true, context) {
+    let value, at
+    try {
+      if (context) ({label,source} = context())
+      value = matched ? read() : unmatched
+      if (id === 'doing' && typeof value === 'string') {
+        at = worldAt(mind.doing.at)
+        if (at === invalid) value = invalid
+      }
+    }
+    catch { value = invalid }
+    const kind = value === invalid ? 'invalid' : value === unmatched ? 'unmatched' : absent(value) ? 'not-measured' : 'observed'
+    signals.push({id, label, type, source, kind, value: kind === 'observed' ? value : null, at: typeof at === 'number' ? at : null})
   }
   const b = 'room.s.people[n]', m = 'room.s.minds[n]', o = 'room.h.minds[n]'
-  add('position', 'World position', point(body), 'm', b+'.{x,y,z}', clock.bodyAt)
-  add('speaking', 'Speaking flag', body ? body.speaking === true : null, '', b+'.speaking', clock.bodyAt)
-  add('pending', 'Model request pending', modelPending(mind), '', m+'.thinking', clock.mindAt, 'derived')
-  add('activity', 'Activity', word(mind?.label), '', m+'.label', clock.mindAt, 'declared')
-  if (code(mind?.doing?.kind)) add('doing', 'Activity kind', code(mind.doing.kind), '', m+'.doing.kind', clock.mindAt, 'declared')
-  for (const [key, label] of [['now', 'Doing now'], ['next', 'Next']]) {
-    const direct = activityStatus(mind?.[key])
-    const value = direct ?? activityStatus(mind?.doing?.[key])
-    if (value) add(key, label, value, '', m+(direct ? '.' : '.doing.')+key, clock.mindAt, 'declared')
+  const bodyRow = (id, label, type, path, read) =>
+    add(id,label,type,b+path,() => absent(body) ? null : record(body) ? read(body) : invalid,scope.body !== false)
+  const privateRow = (id,label,type,path,read) =>
+    add(id,label,type,o+path,() => absent(owner) ? null : record(owner) ? read(owner) : invalid,scope.owner !== false)
+
+  bodyRow('position',msg('World position'),'point','.{x,y,z}',p =>
+    point(p) ?? (['x','y','z'].some(k => Object.hasOwn(p,k)) ? invalid : null))
+  bodyRow('speaking',msg('Speaking flag'),'boolean','.speaking',p =>
+    Object.hasOwn(p,'speaking') && p.speaking === null ? invalid : flag(p.speaking) ?? false)
+  add('pending',msg('Resident processing'),'boolean',m+'.thinking',() => processing(mind))
+  add('doing',msg('Activity kind'),'code',m+'.doing.{kind,at}',() => secret(mind) ? null : activity(mind?.doing))
+  add('recent',msg('Latest logged activity'),'code',m+'.recent[].kind',() => secret(mind) ? null :
+    absent(mind?.recent) ? null : Array.isArray(mind.recent) ? activity(mind.recent.at(-1)) : invalid)
+
+  for (const [key,label] of [['energy',msg('Energy')],['focus',msg('Focus')],['fun',msg('Fun')],
+    ['social',msg('Social')],['create',msg('Creativity')]]) {
+    let mood, useOwner
+    add(key,label,'score',m+'.mood.'+key,() => {
+      if (useOwner && scope.owner === false) return unmatched
+      return mood === undefined ? null : record(mood) ? score(mood[key]) : invalid
+    },true,() => {
+      const observed = mind?.mood
+      useOwner = observed === undefined || record(observed) && !Object.hasOwn(observed,key)
+      mood = useOwner ? owner?.mood : observed
+      return {label,source:(useOwner && (owner || scope.owner === false) ? o : m)+'.mood.'+key}
+    })
   }
-  for (const [key, label] of [['energy', 'Energy'], ['focus', 'Focus'], ['fun', 'Fun'], ['social', 'Social'], ['create', 'Creativity']]) {
-    const publicValue = mind?.mood?.[key], fromPublic = Number.isFinite(publicValue)
-    const value = fromPublic ? publicValue : owner?.mood?.[key]
-    add(key, label, Number.isFinite(value) ? value : null, '0–100', (fromPublic || !owner ? m : o)+'.mood.'+key,
-      fromPublic ? clock.mindAt : clock.ownerAt, 'declared')
-  }
-  for (const [side, mine, held, label] of [['right', 'hand', 'held', 'Right'], ['left', 'left', 'heldLeft', 'Left']]) {
-    const supported = side === 'left' && body?.brace === 'left' && word(body.held)
-    if (supported) add(side+'Held', 'Left hand supporting', supported, '', b+'.{brace,held}', clock.bodyAt)
-    else add(side+'Held', label+' hand held item', body && (word(body[held]) ?? false), '', b+'.'+held, clock.bodyAt)
-    for (const [part, partLabel, achieved, path] of [
-      ['', 'palm', body?.[mine], mine], ['Elbow', 'elbow', body?.elbows?.[side], 'elbows.'+side],
-      ['Foot', 'foot', body?.feet?.[side], 'feet.'+side], ['Knee', 'knee', body?.knees?.[side], 'knees.'+side]
-    ]) {
-      const actual = point(achieved), goal = side+part, target = point(body?.goals?.[goal])
-      if (actual) add(goal+'Pose', label+' '+partLabel, target ? {actual, target} : actual, 'm',
-        b+'.'+path+(target ? ' + '+b+'.goals.'+goal : ''), clock.bodyAt)
+  bodyRow('rightHeld',msg('Right hand held item'),'held','.held',p => held(p.held))
+  let supporting, rightHeld
+  const leftHeld = msg('Left hand held item')
+  add('leftHeld',leftHeld,'held',b+'.heldLeft',() => {
+    if (absent(body)) return null
+    if (!record(body) || !absent(body.brace) && ![false,'','left','right'].includes(body.brace) ||
+        body.brace === 'left' && rightHeld === invalid) return invalid
+    return supporting ? rightHeld : held(body.heldLeft)
+  },scope.body !== false, () => {
+    rightHeld = body?.brace === 'left' ? held(body.held) : null
+    supporting = typeof rightHeld === 'string'
+    return {label:supporting ? msg('Left hand supporting') : leftHeld,source:b+(supporting ? '.{brace,held}' : '.heldLeft')}
+  })
+  for (const [side,hand,labels] of [
+    ['right','hand',[msg('Right palm'),msg('Right elbow'),msg('Right foot'),msg('Right knee')]],
+    ['left','left',[msg('Left palm'),msg('Left elbow'),msg('Left foot'),msg('Left knee')]]
+  ]) {
+    for (const [part,label,key] of [['',labels[0],hand],['Elbow',labels[1],'elbows'],
+      ['Foot',labels[2],'feet'],['Knee',labels[3],'knees']]) {
+      const goal = side+part, path = part ? key+'.'+side : key
+      bodyRow(goal+'Pose',label,'pose','.'+path+' + '+b+'.goals.'+goal,p => {
+        if (part && !absent(p[key]) && !record(p[key]) || !absent(p.goals) && !record(p.goals)) return invalid
+        return pose(part ? p[key]?.[side] : p[key],p.goals?.[goal])
+      })
     }
   }
-  const angles = Object.entries(body?.joints || {}).filter(([key, value]) => code(key) && Number.isFinite(value))
-  if (angles.length) add('joints', 'Joint angles', Object.fromEntries(angles), '°', b+'.joints', clock.bodyAt)
-
-  let task = null
-  for (const row of Array.isArray(owner?.tasks) ? owner.tasks : []) {
-    // life.addRow only serializes the secret flag when it is set.
-    if (!row || row.secret || !statuses.has(row.state ?? row.status)) continue
-    if (!task || (worldAt(row.at) ?? -Infinity) >= (worldAt(task.at) ?? -Infinity)) task = row
-  }
-  add('request', 'Request', task ? {status: task.state ?? task.status, worldAt: worldAt(task.at), order: task.must === true} : null,
-    '', o+'.tasks[].{state,status,must,at}', clock.ownerAt, 'declared')
-  const op = code(body?.action?.op)
-  add('motion', 'Motion', op, '', b+'.action.op', clock.bodyAt)
-  add('outcome', 'Outcome', flag(owner?.last?.ok), '', o+'.last.ok', clock.ownerAt)
-  const event = Array.isArray(events) ? events.findLast(e => e && Object.hasOwn(outcomeEvents, e.kind)) : null
-  if (event) add('event', 'World event', {label: outcomeEvents[event.kind], worldAt: worldAt(event.at)},
-    '', 'room.s.events[].{who,kind,at}', clock.mindAt)
-  const recent = Array.isArray(mind?.recent) ? mind.recent.at(-1) : null
-  if (code(recent?.kind)) add('recent', 'Latest logged activity', recent.kind, '', m+'.recent[].kind', clock.mindAt, 'declared')
+  bodyRow('joints',msg('Joint angles'),'joints','.joints',p => angles(p.joints))
+  bodyRow('motion',msg('Current operation'),'code','.action.op',p =>
+    absent(p.action) ? null : record(p.action) && code(p.action.op) ? p.action.op : invalid)
+  privateRow('request',msg('Request'),'task','.tasks[].{state,status,must,at}',p => request(p.tasks))
+  privateRow('outcome',msg('Outcome'),'outcome','.last.ok',p =>
+    absent(p.last) ? null : record(p.last) && typeof p.last.ok === 'boolean' ? p.last.ok : invalid)
+  add('event',msg('World event'),'event','room.s.events[].{id,who,kind,at}',() => {
+    if (absent(event) || secret(event)) return null
+    const at = worldAt(event.at)
+    if (!Object.hasOwn(outcomeEvents,event.kind) || at === invalid) return invalid
+    return {event: event.kind, at}
+  },scope.event !== false)
   return signals
 }
+
+export const eventLabel = kind => outcomeEvents[kind]()
+export const knownEvent = kind => Object.hasOwn(outcomeEvents,kind)

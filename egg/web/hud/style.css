@@ -79,6 +79,8 @@ body.clean #observer{display:none}
   background:linear-gradient(to top,#0b1e2e70,transparent 12px);
 }
 #observer .observer-telemetry{
+  pointer-events:auto;
+  overscroll-behavior:contain;
   box-sizing:border-box;
   min-width:0;
   padding:8px;
@@ -106,12 +108,15 @@ body.clean #observer{display:none}
 #observer .observer-pose path{stroke-width:1.2;vector-effect:non-scaling-stroke}
 #observer .observer-pose-achieved{stroke:var(--observer-accent);fill:var(--observer-accent)}
 #observer .observer-pose-targets{stroke:#ffd494;fill:none}
-#observer .observer-diagnostics-bar{display:flex;align-items:center;gap:6px;height:24px;max-width:100%}
-#observer .observer-diagnostics-bar button{flex:none;min-width:24px;max-width:100%}
-#observer .observer-diagnostics-bar small{
-  padding:3px 5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:var(--observer-panel);
+#observer .observer-diagnostics:not([hidden]){display:flex;flex-direction:column}
+#observer .observer-diagnostics-bar{display:flex;flex:0 0 auto;flex-wrap:wrap;align-items:start;gap:6px;min-height:24px;max-width:100%}
+#observer .observer-diagnostics-bar button{
+  flex:0 1 auto;min-width:min(24px,100%);max-width:100%;white-space:normal;overflow-wrap:anywhere;
 }
-#observer .observer-diagnostics .observer-telemetry{max-height:calc(100% - 24px)}
+#observer .observer-diagnostics-bar small{
+  min-width:0;padding:3px 5px;overflow-wrap:anywhere;background:var(--observer-panel);
+}
+#observer .observer-diagnostics .observer-telemetry{min-height:0}
 #observer .observer-diagnostics svg{display:block;width:100%;height:26px;direction:ltr;background:#102331}
 #observer .observer-diagnostics path{fill:none;stroke:var(--observer-accent);stroke-width:1.5;vector-effect:non-scaling-stroke}
 #observer .observer-diagnostics dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 175px),1fr));gap:6px 10px}

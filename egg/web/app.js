@@ -26,6 +26,7 @@ import {gadgets,machines,machineSize} from './kits.js'
 import {boardSpots} from './places.js'
 import {createHud} from './hud.js'
 import {createObserver,observerError} from './hud/index.js'
+import {observerEvent} from './hud/input.js'
 import {createPictureGate} from './picture-gate.js'
 import {bindLiveMic,createMic} from './mic.js'
 import {openWords} from './micguard.js'
@@ -58,7 +59,7 @@ let mindMode='pending',status=null,view='Orbit',loading=false,room,toastTimer
 const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),4200)}
 let repaint=true,editing=false,brakes=true
 function redraw(){repaint=true}
-const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:startQuality(prefs),people,studioBodies:true,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:{'X-Room-Key':key},hover:e=>{mouse=e}})
+const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:startQuality(prefs),people,studioBodies:true,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:{'X-Room-Key':key},observerEvent,hover:e=>{mouse=e}})
 const shown=curtain(building,()=>room?.s,$('stage'))
 const scene=await building
 const pixelController=createPixelController()
@@ -70,6 +71,7 @@ let mouse=null
 
 // ---------- What the panels may use ----------
 const app={
+  observerEvent,
   who:null,tool:{kind:'select'},brush:{block:'red',data:0,face:'away',shape:'one',high:3,corner:null},form:{shape:'box',w:2,h:1,d:1,turn:0,tilt:0,roll:0,color:'cream',mat:'plain'},prefs,toast,
   get room(){return room},
   eggPc:'leo',pickEggPc(pc,switchInput=true){app.eggPc=pc;if(switchInput)room.send('pcInput',pc,'egg');show('code')},
@@ -173,9 +175,14 @@ try{
   observer=createObserver({root:$('observer'),canvas:$('world'),before:$('help'),
     controls:()=>{
       const eyes=$('hud')
-      return [$('top'),$('cams'),$('caption'),$('hint'),$('body'),$('tools'),$('spoken'),$('command'),
-        $('crew'),$('side'),$('guide'),$('menu'),...(eyes.hidden?[]:eyes.querySelectorAll('.eye-toggle,.eye-details,.left,.right,.mind'))]
+      const stage=$('stage')
+      return [$('top'),$('crew'),$('side'),$('guide'),$('menu'),$('toast'),$('cover'),
+        ...document.querySelectorAll('.layout-edge,dialog'),
+        ...Array.from(stage.children).flatMap(node=>node.matches('.stage-grips')?Array.from(node.children):
+          ['world','observer','dock','hud'].includes(node.id)?[]:[node]),
+        ...$('dock').children,...(eyes.hidden?[]:eyes.querySelectorAll('.eye-toggle,.eye-details,.left,.right,.mind'))]
     },
+    controlRoots:[document.body,$('stage'),$('dock'),$('hud')],
     storage:localStorage,redraw,state:()=>room?.s,
     picture:()=>scene.observerPicture(),connection:()=>room,renderer:()=>scene.picture?.info?.(),
     setFrame:(frame,draw)=>{observerFrame=frame;observerDraw=draw}})
@@ -188,7 +195,7 @@ app.graphics=createGraphics({prefs,save:()=>app.keep(),apply:()=>app.quality()})
 let panels,health
 // ---------- Frame of the page ----------
 let current=null
-const layout=createLayout({prefs,keep:app.keep,scene,getPanel:()=>$('panel'),getActivePanel:()=>current,onSide:on=>panels?.visible(on&&room.live)})
+const layout=createLayout({prefs,keep:app.keep,scene,observerEvent,getPanel:()=>$('panel'),getActivePanel:()=>current,onSide:on=>panels?.visible(on&&room.live)})
 function show(id,reveal=true){
   if(!Object.hasOwn(panels.make,id))id='chat'
   const root=$('panel'),full=layout.state('side')==='full'
@@ -330,7 +337,7 @@ function showListening(now){
   head.replaceChildren(...openWords(now).map(words=>{const part=document.createElement('span');text(part,words);return part}))
   $('spoken-live').hidden=$('live-send').hidden=atOnce
 }
-const liveMic=bindLiveMic({key,room:()=>room,prefs,save:app.keep,refresh:()=>{refresh();line?.showLive(prefs.liveMic)},notify:toast,caption:()=>sound.captions(room?.s||{}),
+const liveMic=bindLiveMic({key,room:()=>room,prefs,observerEvent,save:app.keep,refresh:()=>{refresh();line?.showLive(prefs.liveMic)},notify:toast,caption:()=>sound.captions(room?.s||{}),
   box:$('spoken-live'),form:{requestSubmit:submitLive},button:$('live-mic'),preview:$('mic-partial'),countdown:$('mic-countdown'),
   route:speechRoute,names:()=>Object.keys(room?.s?.minds||{}),paused:()=>!!room?.s?.paused,sound:()=>sound.tap(),
   say:(words,told)=>sendSpoken(words,{live:true,...told}),show:(words,why,told)=>sendSpoken(words,{live:true,...told,show:why}),
@@ -572,7 +579,7 @@ function menu(x,y,title,items){
   const m=$('menu');m.replaceChildren(h('b',null,title),...items.map(([label,run])=>button(label,()=>{m.hidden=true;run()},'',{role:'menuitem'})));m.hidden=false
   m.style.left=Math.max(6,Math.min(innerWidth-m.offsetWidth-6,x))+'px';m.style.top=Math.max(6,Math.min(innerHeight-m.offsetHeight-6,y))+'px';m.children[1]?.focus({preventScroll:true})
 }
-addEventListener('pointerdown',e=>{if(!$('menu').contains(e.target))$('menu').hidden=true},true)
+addEventListener('pointerdown',e=>{if(observerEvent(e))return;if(!$('menu').contains(e.target))$('menu').hidden=true},true)
 // The box or block under the mouse, drawn before anything is placed.
 function preview(){
   const t=app.tool,b=app.brush,walk=view==='Walk'
@@ -592,7 +599,7 @@ const aimed=()=>{const hit=scene.pick(middle());return hit?.name==='You'?scene.g
 const turn={yaw:0,pitch:0,on:false,sent:0,dirty:false}
 async function grab(){try{await $('world').requestPointerLock()}catch{toast(msg('Click into the world once more to look around with the mouse.'))}}
 document.addEventListener('pointerlockchange',()=>{const on=document.pointerLockElement===$('world'),p=room?.s.people?.You;turn.on=on;if(on&&p){turn.yaw=p.yaw;turn.pitch=p.pitch||0}$('cross').hidden=!(view==='Walk')})
-document.addEventListener('mousemove',e=>{if(!turn.on)return;turn.yaw+=e.movementX*.0023;turn.pitch=Math.max(-1.4,Math.min(1.4,turn.pitch-e.movementY*.0023));turn.dirty=true})
+document.addEventListener('mousemove',e=>{if(observerEvent(e))return;if(!turn.on)return;turn.yaw+=e.movementX*.0023;turn.pitch=Math.max(-1.4,Math.min(1.4,turn.pitch-e.movementY*.0023));turn.dirty=true})
 const bodyButtons=[['Put down',()=>room.send('body','drop',undefined,'right')],['Use what I hold',()=>room.send('body','fire')],['Take what is offered',()=>{const n=Object.keys(room.s.minds).find(n=>room.s.people[n].offer==='You');return n?room.send('body','accept',n):toast(msg('Nobody is offering you anything.'))}],['Sit',()=>room.send('body','sit')],['Stand up',()=>room.send('body','stand')],['Get off',()=>room.send('body','off')],['Jump',()=>room.send('jump')],['Leave',()=>room.send('inside',false)]]
 for(const [label,run] of bodyButtons)$('body').append(button(msg(label),run))
 let wasInside=false
@@ -608,15 +615,14 @@ const shortcutText=e=>e.target.isContentEditable||e.target.matches('textarea,sel
   e.target.tagName==='INPUT'&&!['radio','checkbox','range','color','button','submit','reset'].includes(e.target.type)
 const typing=e=>/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)&&!['range','checkbox','color'].includes(e.target.type)
 addEventListener('keydown',e=>{
-  if(!e.defaultPrevented&&observe('owns',e.target)){
-    if(e.key==='Escape'){e.preventDefault();observe('escape',true);return}
-    if(e.code!=='KeyH'&&e.code!=='KeyY')return
-  }
+  const hudEvent=observerEvent(e)
+  if(hudEvent&&!e.defaultPrevented&&e.key==='Escape'){e.preventDefault();observe('escape',true);return}
   if((e.code==='KeyH'||e.code==='KeyY')&&!e.defaultPrevented&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.repeat&&
      !shortcutText(e)&&!e.target.shadowRoot&&!document.querySelector('dialog[open]')){
     if(e.code==='KeyH')return clean(!document.body.classList.contains('clean'))
     if(e.code==='KeyY'&&!e.shiftKey&&!document.pointerLockElement&&observe('toggle')){e.preventDefault();return}
   }
+  if(hudEvent)return
   if(!e.defaultPrevented&&e.key==='Escape'&&liveMic.escape()){$('spoken-live').value='';e.preventDefault();return}
   // The offer of voices stands beside the game and does not close it, so V and T still work then.
   // V also records while the line to the world is down: the words then wait on the screen instead of being lost.
@@ -675,7 +681,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyF')return app.follow(app.who||Object.keys(room.s.minds)[0])
 })
 let speaking=0,swallowV=false,draftV=null
-addEventListener('keyup',e=>{if(e.code==='KeyV'){draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop()}}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
+addEventListener('keyup',e=>{if(observerEvent(e))return;if(e.code==='KeyV'){draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop()}}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
 addEventListener('blur',()=>{draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop(false)}if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
 const repeatKeys=setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
 function clean(on){layout.clean(on);observe('clean',on);if(on)toast(msg('Press H to bring the panels back.'))}
@@ -843,7 +849,7 @@ function renderRefresh(){
 window.addEventListener('drawing-error',e=>toast(e.detail))
 let phonePanel
 room=connect(key,{
-  snapshot(s){observe('sync',s)},
+  snapshot(s){observe('snapshot',s)},
   studio:shown,redraw,
   ready(){
     // Open on the people when they are together. Free restores the wide shot.
@@ -854,7 +860,7 @@ room=connect(key,{
     }
     show(current||prefs.panel,prefs.side);refresh();observe('sync',room.s)},
   change(kind,data){
-    if(kind==='host')observe('host',data,performance.now())
+    if(kind==='host')observe('host',data)
     if(kind==='host'&&data?.heard)line.result(data.heard)
     liveMic.world()
     if(kind==='host'){
@@ -881,6 +887,7 @@ room=connect(key,{
   },
   note:message=>toast(message==='Saved.'?msg('Saved.'):message),
   state(v,why){
+    observe('link')
     closing=false
     // Full snapshots can repeat on one socket. A replacement engine swaps room.h.
     if(v!=='live'||attachment!==room.connection||hostSnapshot!==room.h){
@@ -896,7 +903,7 @@ room=connect(key,{
     if(v==='live'){if(current)panels?.visible(layout.visible('side'));poll()}
     else panels?.visible(false)
   },
-  closed(){resetMind();liveMic.connection(false);line.showLive(false);$('cover').className='';text($('coverText'),msg('Everything is saved. You can close this window.'));setTimeout(()=>window.close(),1500)}
+  closed(){observe('link');resetMind();liveMic.connection(false);line.showLive(false);$('cover').className='';text($('coverText'),msg('Everything is saved. You can close this window.'));setTimeout(()=>window.close(),1500)}
 })
 // His Stop wins, whatever button or word it comes from: an order said before it is shown and not sent.
 const originalSend=room.send.bind(room)

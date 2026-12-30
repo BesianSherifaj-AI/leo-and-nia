@@ -3,7 +3,8 @@ import {msg} from '../lang.js'
 import {labelDetail, placeLabels, projectHead} from './spatial.js'
 import {createInspector} from './inspector.js'
 import {createDiagnostics} from './diagnostics.js'
-import {ageSince, staleMs} from './signals.js'
+import {createEvidence} from './evidence.js'
+import {processing, publicActivityLabel, record, residentId} from './signals.js'
 
 const layers = {labels: 'Labels', inspector: 'Inspector', dock: 'Operator dock', diagnostics: 'Diagnostics'}
 const defaults = {enabled: false, labels: true, inspector: true, dock: true, diagnostics: false}
@@ -58,21 +59,68 @@ export function observerError(before, error) {
 }
 
 const intersects = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+const stageGrip = node => node.parentElement?.matches('.stage-grips')
+function gripShift(node) {
+  const match = /^translate\((-?\d+)px,\s*(-?\d+)px\)$/.exec(node.style.transform ?? '')
+  return match ? [Number(match[1]),Number(match[2])] : [0,0]
+}
 
-export function createObserver({root, canvas, before, controls, storage, redraw, state, picture,
+export function createObserver({root, canvas, before, controls, controlRoots = [], storage, redraw, state, picture,
   connection, renderer, setFrame}) {
   const settings = readSettings(storage)
   const residents = new Map()
-  let ui, master, errorLine, telemetry, pending, lastSight
+  let evidence = createEvidence()
+  let ui, master, errorLine, pending, lastSight, cachedLayout, sizes, mutations
+  let watched = new Set(), diagnosticHeight = 24, live
   let selected = null, clean = false, active = false, mounted = false, generation = 0
-  let failed = false, session, link, layoutDirty = true
+  let failed = false, layoutDirty = true, gripsMoved = false
 
   function reflow() { layoutDirty = true; redraw() }
+  function unwatch() {
+    sizes?.disconnect()
+    mutations?.disconnect()
+    if (sizes) window.removeEventListener('resize', reflow)
+    sizes = mutations = cachedLayout = null
+    watched.clear()
+    diagnosticHeight = 24
+  }
+  function watch() {
+    sizes = new ResizeObserver(entries => guard(() => {
+      if (!active) return
+      for (const {target,contentRect} of entries) if (target === ui.diagnostics.bar &&
+          !ui.diagnostics.contracted && contentRect?.height > 0) {
+        diagnosticHeight = Math.max(24,Math.ceil(contentRect.height))
+      }
+      reflow()
+    }))
+    window.addEventListener('resize', reflow)
+    if (globalThis.MutationObserver) {
+      mutations = new MutationObserver(entries => guard(() => {
+        if (!active) return
+        for (const {target,type,attributeName,oldValue,addedNodes,removedNodes} of entries) {
+          if (type === 'childList') {
+            if ([...addedNodes,...removedNodes].some(node =>
+              node.nodeType === 1 && node !== root && !root.contains(node))) reflow()
+          } else if (target.getAttribute(attributeName) !== oldValue) {
+            if (attributeName === 'style' && watched.has(target) && stageGrip(target)) {
+              gripsMoved = true
+              redraw()
+            } else if (watched.has(target) || target === document.documentElement) reflow()
+          }
+        }
+      }))
+      const options = {childList:true,attributes:true,attributeOldValue:true,attributeFilter:['class','style','hidden','dir']}
+      for (const node of controlRoots) mutations.observe(node,options)
+      mutations.observe(document.documentElement,{attributes:true,attributeOldValue:true,attributeFilter:['dir']})
+    }
+    reflow()
+  }
   function stop(error) {
     if (failed || !mounted) return
     failed = true
     active = false
     pending = null
+    unwatch()
     setFrame(null, null)
     root.hidden = true
     try {
@@ -136,12 +184,18 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
   }
 
   function refreshVisibility() {
+    const wasActive = active
     active = settings.enabled && !clean && !failed && mounted
     setFrame(active ? owned(frame) : null, active && settings.labels ? owned(record => { if (settings.labels) record() }) : null)
     master.setAttribute('aria-pressed', String(settings.enabled && !failed))
     root.hidden = !active
     if (active && !ui) mount()
     if (active) {
+      if (!wasActive) {
+        ui.inspector.reset()
+        ui.diagnostics.reset()
+        watch()
+      }
       for (const key of Object.keys(layers)) {
         ui.switches[key].setAttribute('aria-pressed', String(settings[key]))
         ui.regions[key].hidden = !settings[key]
@@ -149,8 +203,9 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
       sync(state())
       if (!settings.labels) for (const row of residents.values()) delete row.detail
     } else {
-      telemetry = null
+      if (wasActive) unwatch()
       if (ui) {
+        ui.inspector.reset()
         showOptions(false)
         ui.open = false
       }
@@ -163,28 +218,66 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
     if (ui) reflow()
   }
 
+  function link(s = state(), force = false) {
+    if (!mounted || failed) return
+    const room = connection()
+    if (evidence.boundary(room,s)) {
+      selected = null
+      for (const row of residents.values()) row.beacon?.remove()
+      residents.clear()
+      if (ui) {
+        ui.rosterKey = null
+        ui.roster.replaceChildren()
+        layoutDirty = true
+      }
+      ui?.inspector.select(null)
+      ui?.inspector.reset()
+      ui?.diagnostics.reset()
+    }
+    if (active && (force || live !== room?.live)) {
+      live = room?.live
+      if (settings.inspector) ui.inspector.link(room?.live)
+      if (settings.diagnostics) ui.diagnostics.link(room?.live)
+    }
+  }
+
+  function snapshot(s) {
+    if (!mounted || failed) return
+    link(s)
+    evidence.snapshot(s)
+    sync(s)
+  }
+
+  function host(data) {
+    if (!mounted || failed) return
+    const s = state()
+    link(s)
+    evidence.host(s,data)
+    sync(s)
+  }
+
   function sync(s = state()) {
-    if (!mounted || failed || !active && selected === null) return
-    const nextLink = connection()?.connection
-    if (session !== s?.session || link !== nextLink) selected = null
-    session = s?.session
-    link = nextLink
+    if (!mounted || failed) return
+    link(s,true)
+    const minds = evidence.minds(s)
     if (!active) {
       const name = residents.get(selected)?.name
-      const mind = s?.minds?.[name], body = s?.people?.[name]
-      if (!mind || !body || body.away || (mind.residentId || name) !== selected) selected = null
+      const body = s?.people?.[name]
+      if (selected !== null && (!record(body) || body.away || residentId(minds?.[name]) !== selected)) selected = null
       return
     }
     const present = new Set()
     let changed = false
-    for (const [name, mind] of Object.entries(s?.minds || {})) {
+    for (const [name, mind] of Object.entries(minds || {})) {
       const body = s.people?.[name]
-      if (!body || body.away || !mind) continue
-      const id = mind.residentId || name
+      const id = residentId(mind)
+      if (!record(body) || body.away || !id) continue
       present.add(id)
-      const activity = typeof mind.label === 'string' ? mind.label : ''
-      const speaking = body.speaking === true, pending = !!mind.thinking
-      const row = residents.get(id) || {}
+      const previous = residents.get(id)
+      const activity = previous?.mind === mind ? previous.activity : publicActivityLabel(mind)
+      const speaking = evidence.body(s,name,id)?.speaking === true, pending = processing(mind) === true
+      const row = previous || {}
+      row.mind = mind
       if (row.name !== name || row.activity !== activity || row.speaking !== speaking || row.pending !== pending) {
         changed = true
         Object.assign(row, {name, activity, speaking, pending})
@@ -243,21 +336,43 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
     return selected !== null && choose(null) || fromHud
   }
 
-  function layout(viewport, origin) {
+  function measure(viewport, origin) {
     layoutDirty = false
-    const rtl = document.documentElement.dir === 'rtl'
+    const candidates = [...new Set(controls().filter(Boolean))]
+    const nodes = new Set([...controlRoots,root,canvas,ui.diagnostics.bar,...candidates])
+    for (const node of watched) if (!nodes.has(node)) sizes.unobserve(node)
+    for (const node of nodes) if (!watched.has(node)) {
+      sizes.observe(node)
+      if (node !== root && node !== canvas && node !== ui.diagnostics.bar && !controlRoots.includes(node)) {
+        mutations?.observe(node,{attributes:true,attributeOldValue:true,attributeFilter:['style','hidden','class','open']})
+      }
+    }
+    watched = nodes
+    return candidates.flatMap(node => {
+      if (node.hidden || node.matches('dialog') && !node.open || node.id === 'caption' && !node.classList.contains('on')) return []
+      const style = globalThis.getComputedStyle?.(node)
+      if (style?.visibility === 'hidden' || style?.display === 'none' || style?.opacity === '0') return []
+      const box = bounds(node.getBoundingClientRect(), origin)
+      if (!box.width || !box.height) return []
+      if (stageGrip(node)) return [{node,box,shift:gripShift(node)}]
+      return intersects(box, viewport) ? [{box}] : []
+    })
+  }
+
+  function layout(viewport, rtl, measured) {
+    gripsMoved = false
     const gap = 4, edge = 5, {left, right, top, bottom, width, height} = viewport
     const stage = {left: left+edge, right: right-edge, top: top+edge, bottom: bottom-edge}
     const middle = {left: left+width*.175, right: right-width*.175, top: top+height*.175, bottom: bottom-height*.175}
     const bands = [{...stage, bottom: middle.top}, {...stage, top: middle.bottom}]
     const sides = [{...stage, right: middle.left}, {...stage, left: middle.right}]
     if (rtl) sides.reverse()
-    const exclusions = controls().flatMap(node => {
-      if (!node || node.hidden || node.id === 'caption' && !node.classList.contains('on')) return []
-      const style = globalThis.getComputedStyle?.(node)
-      if (style?.visibility === 'hidden' || style?.display === 'none' || style?.opacity === '0') return []
-      const box = bounds(node.getBoundingClientRect(), origin)
-      return box.width && box.height && intersects(box, viewport) ? [box] : []
+    const exclusions = measured.flatMap(({node,box,shift}) => {
+      if (!node) return [box]
+      // Stage grips move by translation within their measured boxes.
+      const [x,y] = gripShift(node), dx = x-shift[0], dy = y-shift[1]
+      const moved = {left:box.left+dx,right:box.right+dx,top:box.top+dy,bottom:box.bottom+dy}
+      return intersects(moved,viewport) ? [moved] : []
     })
 
     function slot(zones, w, h, end = rtl, foot = false, stretch = false) {
@@ -314,11 +429,12 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
     }
     if (settings.diagnostics) {
       const open = ui.diagnostics.expanded
+      const height = open ? diagnosticHeight+52 : diagnosticHeight
       const wide = (open || panelWidth >= 148) &&
-        slot(bands,open ? Math.min(850,stage.right-stage.left) : 252,open ? 76 : 24,rtl,false,open)
+        slot(bands,open ? Math.min(850,stage.right-stage.left) : 252,height,rtl,false,open)
       const compact = !open && !wide
       ui.diagnostics.compact(compact)
-      place(ui.regions.diagnostics,wide || slot(sides,open ? panelWidth : 26,open ? 76 : 24,rtl,false,open))
+      place(ui.regions.diagnostics,wide || slot(sides,open ? panelWidth : 26,open ? height : 24,rtl,false,open))
     }
     return exclusions
   }
@@ -378,27 +494,6 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
     }
   }
 
-  // The connection exposes raw snapshots but keeps its packet receive clock
-  // private. Track the first frame where a new snapshot reference is visible.
-  function observe(s, room) {
-    if (telemetry?.session !== s?.session || telemetry?.connection !== room?.connection || !telemetry) {
-      telemetry = {session: s?.session, connection: room?.connection, people: s?.people, minds: s?.minds}
-      ui.diagnostics.reset()
-    }
-    return telemetry
-  }
-
-  function host(data, now) {
-    sync(state())
-    if (!active || (!settings.inspector && !settings.diagnostics) || !data?.minds) return
-    const room = connection(), s = state(), seen = observe(s, room)
-    seen.owner = data.minds
-    seen.ownerAt = now
-    // The Director packet pairs its private roster with these owner rows.
-    seen.ownerIds = s?.minds
-    if (s?.minds) { seen.minds = s.minds; seen.mindAt = now }
-  }
-
   function sample(now, drawn, idle) {
     const diagnostics = settings.diagnostics && !ui.regions.diagnostics.hidden
     const inspector = settings.inspector && selected !== null
@@ -406,26 +501,31 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
       if (settings.diagnostics) ui.diagnostics.enable(false)
       return
     }
-    const room = connection(), s = state(), seen = observe(s, room)
-    if (s?.people !== seen.people) { seen.people = s?.people; seen.packetAt = s?.people ? now : null }
-    if (s?.minds !== seen.minds) { seen.minds = s?.minds; seen.mindAt = s?.minds ? now : null }
+    const room = connection(), s = state()
     if (diagnostics) {
       ui.diagnostics.enable(true)
-      const rosterAge = ageSince(now, Math.min(seen.packetAt ?? NaN, seen.mindAt ?? NaN))
-      ui.diagnostics.draw(now, drawn, idle, s, room?.h?.worldSpeed, seen, rosterAge, room?.live)
+      ui.diagnostics.draw(now,drawn,idle,room?.live && room.role === 'host' ? s : null,evidence,room?.live)
     } else if (settings.diagnostics) ui.diagnostics.enable(false)
     if (inspector && !ui.regions.inspector.hidden && ui.inspector.due(now)) {
-      const name = residents.get(selected)?.name
-      const mind = s?.minds?.[name], ownerMind = seen.ownerIds?.[name]
-      const owner = ownerMind && mind && (mind.residentId || name) === (ownerMind.residentId || name) ? seen.owner?.[name] : null
-      const events = Array.isArray(s?.events) ? s.events.filter(e => e?.who === name) : null
-      ui.inspector.draw(now, {body: s?.people?.[name], mind, owner, events}, {
-        bodyAt: seen.packetAt, mindAt: seen.mindAt, ownerAt: seen.ownerAt
-      }, room?.live === false)
+      const resident = evidence.resident(s,room,residents.get(selected)?.name,selected)
+      if (resident) ui.inspector.draw(now,resident,s.time)
     }
   }
 
+  function geometry(pictureRect) {
+    const rtl = document.documentElement.dir === 'rtl'
+    const changed = pictureRect && ['left','top','width','height'].some(key => pictureRect[key] !== cachedLayout?.pictureRect?.[key])
+    if (!cachedLayout || layoutDirty || changed || cachedLayout.rtl !== rtl) {
+      const origin = root.getBoundingClientRect()
+      const viewport = bounds(pictureRect ?? canvas.getBoundingClientRect(),origin)
+      const measured = measure(viewport,origin)
+      cachedLayout = {viewport,rtl,pictureRect,measured,exclusions:layout(viewport,rtl,measured)}
+    } else if (gripsMoved) cachedLayout.exclusions = layout(cachedLayout.viewport,rtl,cachedLayout.measured)
+    return cachedLayout
+  }
+
   function frame(now, drawn, idle, covered, elapsed) {
+    link()
     if (!drawn && lastSight?.current && !lastSight.current()) clearLabels()
     let laidOut = false
     if (settings.labels && (drawn || pending || covered)) {
@@ -434,9 +534,8 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
         const observed = picture()
         if (!observed) pending = null
         else if (Math.max(elapsed, performance.now()-now) <= rayBudgetMs || idle && ++pending.tries >= retryLimit) {
-          const origin = root.getBoundingClientRect()
-          const viewport = bounds(observed.viewport, origin)
-          draw(observed, viewport, layout(viewport, origin))
+          const {viewport,exclusions} = geometry(observed.viewport)
+          draw(observed, viewport, exclusions)
           lastSight = observed
           laidOut = true
           pending = null
@@ -444,10 +543,7 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
       }
       if (!laidOut) clearLabels()
     }
-    if (!laidOut && (layoutDirty || drawn)) {
-      const origin = root.getBoundingClientRect()
-      layout(bounds(canvas.getBoundingClientRect(), origin), origin)
-    }
+    if (!laidOut) geometry()
     if (settings.inspector || settings.diagnostics) sample(now, drawn, idle || covered)
   }
 
@@ -469,7 +565,10 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
       'aria-controls': 'observer', 'aria-keyshortcuts': 'Y', title: msg('Toggle observer HUD (Y)')
     })
     master.onpointerdown = e => { if (generation === owner) keepFocus(e) }
-    root.onpointerdown = master.onpointerdown
+    root.onpointerdown = e => {
+      if (generation === owner && (e.target?.closest?.('button') ||
+          document.activeElement?.tagName === 'CANVAS' && document.activeElement !== canvas)) keepFocus(e)
+    }
     before.before(master)
     refreshVisibility()
   }
@@ -477,20 +576,22 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
   function dispose() {
     mounted = active = false
     generation++
+    unwatch()
     setFrame(null, null)
     root.hidden = true
     root.onpointerdown = null
     root.replaceChildren()
     master?.remove()
     errorLine?.remove()
-    errorLine = master = ui = telemetry = pending = lastSight = null
+    errorLine = master = ui = pending = lastSight = null
+    evidence = createEvidence()
     residents.clear()
     selected = null
     failed = false
   }
 
   guard(resume)
-  return {sync, follow, escape, toggle, stop, host,
+  return {sync, snapshot, link, follow, escape, toggle, stop, host,
     owns: node => mounted && (node === master || active && root.contains(node)),
     clean(on) { if (mounted) { clean = on; refreshVisibility() } },
     interrupt() { if (active && settings.diagnostics) ui.diagnostics.reset() },

@@ -1,21 +1,28 @@
-﻿import {button, h, text} from '../ui.js'
+import {button, h} from '../ui.js'
 import {msg} from '../lang.js'
-import {ageSince, modelPending, staleMs} from './signals.js'
+import {ageSince, invalid, processing, record, usableBody, residentId} from './signals.js'
+import {changeClock, missing, readingValue, seenLabel, short, textField, unmeasuredAge} from './readings.js'
 
 const traceMs = 2000, traceTop = 50, maxSamples = 240
-const short = n => Math.round(n*10)/10
-const missing = () => msg('not measured')
+const nonnegative = n => Number.isFinite(n) && n >= 0
+const counter = n => Number.isSafeInteger(n) && n >= 0
+const checked = (value, valid) => value === undefined ? null : valid(value) ? value : invalid
+const qualityLabels = {low:() => msg('low'),medium:() => msg('medium'),high:() => msg('high'),cinema:() => msg('cinema')}
 
 export function createDiagnostics(region, redraw, renderer, owned = action => action) {
   const rate = h('small')
-  let open = false, active = false, narrow = false, next = -Infinity, lastDraw = null, lastPicture = null
-  const samples = []
+  const updateRate = textField(rate)
+  let open = false, active = false, narrow = false, next = -Infinity, lastDraw = null
+  const samples = [], changes = changeClock()
   const toggle = button(msg('Diagnostics'), owned(() => {
     open = !open
     visibility()
     redraw()
   }), 'observer-diagnostics-handle', {'aria-expanded': 'false', 'aria-controls': 'observer-diagnostics-readings',
     'aria-label': msg('Diagnostics'), title: msg('Diagnostics')})
+  toggle.replaceChildren()
+  const updateToggle = textField(toggle)
+  updateToggle(msg('Diagnostics'))
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
   const svg = document.createElementNS(path.namespaceURI || 'http://www.w3.org/2000/svg', 'svg')
   svg.setAttribute('viewBox', '0 0 200 30')
@@ -23,25 +30,35 @@ export function createDiagnostics(region, redraw, renderer, owned = action => ac
   svg.setAttribute('aria-hidden', 'true')
   svg.append(path)
   const summary = h('p')
+  const updateSummary = textField(summary)
   const rows = h('dl')
   const readings = h('div.observer-telemetry', {id: 'observer-diagnostics-readings', tabindex: '0',
     'aria-label': msg('Diagnostics readings')}, summary, svg, rows)
-  region.append(h('div.observer-diagnostics-bar', null, toggle, rate), readings)
+  const bar = h('div.observer-diagnostics-bar', null, toggle, rate)
+  region.append(bar, readings)
 
-  const traceSource = msg('app.js frame(now) after scene.render')
-  const rowsById = new Map()
-  function row(id, label, value, source, age) {
-    let field = rowsById.get(id)
+  const traceSource = 'app.js frame(now) after scene.render'
+  const fields = new Map()
+  const identity = n => n
+  function row(id, label, read, source, now, format = identity, produced = unmeasuredAge, showSeen = true) {
+    let field = fields.get(id)
     if (!field) {
-      field = h('dd')
-      rows.append(h('div', null, h('dt', null, msg(label)), field))
-      rowsById.set(id, field)
+      const value = h('span'), evidence = h('small')
+      rows.append(h('div', null, h('dt', null, label), h('dd', null, value, evidence)))
+      field = {value:textField(value), evidence:textField(evidence)}
+      fields.set(id,field)
     }
-    text(field, msg('{value} · {age} · {source}', {value: value ?? missing(), age, source}))
+    try {
+      const value = read()
+      field.value(readingValue(value === invalid || value === null ? value : format(value)))
+      const age = showSeen ? seenLabel(changes.seen(id,value === invalid ? 'invalid' : value,now)) : null
+      field.evidence(age ? msg(' · {produced} · {seen} · {source}', {produced:produced(),seen:age,source}) :
+        msg(' · {source}', {source}))
+    } catch {
+      field.value(msg('invalid reading'))
+      field.evidence(msg(' · {source}', {source}))
+    }
   }
-
-  const ageText = age => age === null ? msg('age not measured') :
-    msg(age >= staleMs ? 'stale · seen {age} s ago' : 'seen {age} s ago', {age: Math.floor(age/100)/10})
 
   function visibility() {
     if (!!readings.hidden === open) readings.hidden = !open
@@ -65,14 +82,22 @@ export function createDiagnostics(region, redraw, renderer, owned = action => ac
 
   function reset() {
     breakTrace()
-    lastPicture = null
+    changes.clear()
+    next = -Infinity
+    updateRate(missing())
+    updateSummary(msg('Frame intervals · not measured'))
+    path.setAttribute('d','')
+    for (const [id,field] of fields) if (id !== 'link') {
+      field.value(missing())
+      field.evidence(msg(''))
+    }
   }
 
   function compact(on) {
     if (narrow === on) return
     narrow = on
     rate.hidden = on
-    text(toggle, msg(on ? 'D' : 'Diagnostics'))
+    updateToggle(on ? msg('D') : msg('Diagnostics'))
   }
 
   function enable(on) {
@@ -81,11 +106,13 @@ export function createDiagnostics(region, redraw, renderer, owned = action => ac
     if (!on) reset()
   }
 
-  function draw(now, drawn, idle, state, speed, observed, rosterAge, link) {
+  function link(live) {
+    if (open) row('link',msg('Studio link'),() => checked(live, n => typeof n === 'boolean'),
+      'room.live',null,n => n ? msg('Live') : msg('Offline'),unmeasuredAge,false)
+  }
+
+  function draw(now, drawn, idle, state, evidence, live) {
     if (!active) return
-    // Deliberate idle and hidden windows break the trace. A single repaint
-    // after intentional rest is not one interval at a low frame rate.
-    if (drawn) lastPicture = now
     if (idle) breakTrace()
     else if (drawn) {
       if (lastDraw !== null && now > lastDraw) samples.push([now, now-lastDraw])
@@ -98,59 +125,77 @@ export function createDiagnostics(region, redraw, renderer, owned = action => ac
 
     const count = samples.length, total = samples.reduce((sum, [,ms]) => sum+ms, 0)
     const fps = count ? short(1000*count/total) : null
-    const rateValue = fps === null ? missing() : msg('{fps} draws/s', {fps})
-    const end = samples.at(-1)?.[0], traceAge = ageText(ageSince(now, end))
-    text(rate, msg('{value} · {age} · {source}', {value: rateValue, age: traceAge, source: traceSource}))
+    const draws = n => msg('{fps} draws/s', {fps:n})
+    const end = samples.at(-1)?.[0], age = ageSince(now,end)
+    const produced = () => age === null ? unmeasuredAge() : msg('produced {age} s ago', {age:short(age/1000)})
+    try {
+      updateRate(fps === null ? missing() : draws(fps))
+      const detail = String(msg('{age} · {source}',{age:produced(),source:traceSource}))
+      if (rate.getAttribute('title') !== detail) rate.setAttribute('title',detail)
+    }
+    catch { updateRate(msg('invalid reading')) }
     if (!open) return
 
-    const {packetAt, ownerAt, mindAt} = observed
-    const seen = msg('sampled this update')
-    const readingsAge = ageText(ageSince(now, packetAt))
-    row('rate', 'Viewer draw rate', rateValue, traceSource, traceAge)
-    if (count) {
-      const last = samples.at(-1)[1], peak = Math.max(...samples.map(([,ms]) => ms))
-      text(summary, msg('Frame intervals over up to 2 s · last {last} ms · peak {peak} ms · chart range 0–50 ms · {source}',
-        {last: short(last), peak: short(peak), source: traceSource}))
-    } else text(summary, msg('Frame intervals · not measured · {source}', {source: traceSource}))
-    const d = samples.map(([at, ms], i) =>
+    row('rate',msg('Viewer draw rate'),() => fps,traceSource,now,draws,produced)
+    try {
+      if (count) {
+        const last = samples.at(-1)[1], peak = Math.max(...samples.map(([,ms]) => ms))
+        updateSummary(msg('Frame intervals over up to 2 s · last {last} ms · peak {peak} ms · chart range 0–50 ms · {age} · {source}',
+          {last:short(last),peak:short(peak),age:produced(),source:traceSource}))
+      } else updateSummary(msg('Frame intervals · not measured · {source}', {source:traceSource}))
+    } catch { updateSummary(msg('invalid reading')) }
+    const d = samples.map(([at,ms],i) =>
       (i ? 'L' : 'M')+short((1-(end-at)/traceMs)*198+1)+' '+short(29-28*Math.min(1,ms/traceTop))).join(' ') +
       (count === 1 ? 'h1' : '')
-    if (path.getAttribute('d') !== d) path.setAttribute('d', d)
+    if (path.getAttribute('d') !== d) path.setAttribute('d',d)
 
     const info = renderer()
-    const numeric = (id, label, n, source, age = seen, unit = '') => row(id, label,
-      Number.isFinite(n) ? msg(unit ? '{value} {unit}' : '{value}', {value: n, unit: msg(unit)}) : null, source, age)
-    row('quality', 'Picture quality tier', typeof info?.quality === 'string' ? msg(info.quality) : null, 'scene.picture.info().quality', seen)
-    numeric('pictures', 'Pictures drawn', info?.pictures, 'scene.picture.info().pictures')
-    for (const [key, label] of [['calls', 'Scene pass draw calls'], ['triangles', 'Scene pass triangles'],
-      ['points', 'Scene pass points'], ['lines', 'Scene pass lines']]) {
-      numeric(key, label, info?.render?.[key], 'scene.picture.info().render.'+key, ageText(ageSince(now, lastPicture)))
+    const numeric = (id,label,read,source) => row(id,label,() => checked(read(),counter),source,now,
+      n => msg('{value}', {value:n}))
+    row('quality',msg('Picture quality tier'),() => checked(info?.quality,n => typeof n === 'string' && Object.hasOwn(qualityLabels,n)),
+      'scene.picture.info().quality',now,n => qualityLabels[n]())
+    numeric('pictures',msg('Pictures drawn'),() => info?.pictures,'scene.picture.info().pictures')
+    for (const [key,label] of [['calls',msg('Scene pass draw calls')],['triangles',msg('Scene pass triangles')],
+      ['points',msg('Scene pass points')],['lines',msg('Scene pass lines')]]) {
+      numeric(key,label,() => info?.render?.[key],'scene.picture.info().render.'+key)
     }
-    for (const [key, label] of [['textures', 'Allocated textures'], ['geometries', 'Allocated geometries']]) {
-      numeric(key, label, info?.memory?.[key], 'scene.picture.info().memory.'+key)
+    for (const [key,label] of [['textures',msg('Allocated textures')],['geometries',msg('Allocated geometries')]]) {
+      numeric(key,label,() => info?.memory?.[key],'scene.picture.info().memory.'+key)
     }
-    const packetAge = ageSince(now, Math.max(packetAt ?? -Infinity, mindAt ?? -Infinity))
-    row('packet', 'Newest state packet seen by Studio', packetAge === null ? null : msg('{age} s since first seen', {
-      age: Math.floor(packetAge/100)/10
-    }), msg('room.s.people snapshot in frame / room.s.minds on Director packet'), ageText(packetAge))
-    row('link', 'Studio link', typeof link === 'boolean' ? msg(link ? 'Live' : 'Offline') : null, 'room.live', seen)
-    numeric('clock', 'World clock', state?.time, 'room.s.time', readingsAge, 'world s')
-    numeric('speed', 'World speed', speed, 'room.h.worldSpeed', ageText(ageSince(now, ownerAt)), '×')
-    row('paused', 'Paused', typeof state?.paused === 'boolean' ? msg(state.paused ? 'Yes' : 'No') : null, 'room.s.paused', readingsAge)
 
-    const roster = state?.minds && Object.entries(state.minds)
-    const reporting = roster?.filter(([name]) => Object.hasOwn(state.people || {}, name))
-    const busy = roster?.filter(([,mind]) => modelPending(mind) === true).map(([name]) => name)
-    const known = roster?.filter(([,mind]) => modelPending(mind) !== null).length
-    const pending = roster && known ? msg(known < roster.length ? '{names} · some statuses not measured' : '{names}', {
-      names: busy.length ? busy.join(', ') : msg('None reported')
-    }) : null
-    row('requests', 'Model requests pending', pending, 'room.s.minds[n].thinking', ageText(ageSince(now, mindAt)))
-    row('reporting', 'Residents reporting / total', roster ? msg('{reporting} / {total}', {
-      reporting: reporting.length, total: roster.length
-    }) : null, 'room.s.people ∩ room.s.minds / room.s.minds', ageText(rosterAge))
+    const time = checked(state?.time,nonnegative), paused = checked(state?.paused,n => typeof n === 'boolean')
+    const roster = evidence.minds(state)
+    const entries = roster && Object.entries(roster).filter(([,mind]) => residentId(mind))
+    const statuses = entries?.map(([name,mind]) => [name,processing(mind)])
+    const ownBodies = record(state?.people) && entries?.map(([name,mind]) => {
+      const id = residentId(mind), body = evidence.body(state,name,id)
+      return [id,usableBody(body) ? [body.x,body.y,body.z] : null]
+    })
+    const change = changes.seen('state',[typeof time === 'number' ? time : null,typeof paused === 'boolean' ? paused : null,
+      statuses,ownBodies,evidence.speed],now)
+    row('packet',msg('Last state change seen by Studio'),() => change,
+      msg('viewer comparison of world clock, pause, processing, resident positions and speed'),now,seenLabel,unmeasuredAge,false)
+    link(live)
+    row('clock',msg('World clock'),() => time,'room.s.time',now,n => msg('{value} world s',{value:n}))
+    row('speed',msg('World speed'),() => checked(evidence.speed,n => Number.isFinite(n) && n >= .05 && n <= 40),
+      'room.h.worldSpeed',now,n => msg('{value} ×',{value:n}))
+    row('paused',msg('Paused'),() => paused,'room.s.paused',now,n => n ? msg('Yes') : msg('No'))
+    row('processing',msg('Resident processing'),() => {
+      if (statuses?.some(([,status]) => status === invalid)) return invalid
+      const known = statuses?.filter(([,status]) => status !== null)
+      return known?.length ? {busy:known.filter(([,busy]) => busy).map(([name]) => name),partial:known.length < statuses.length} : null
+    },'room.s.minds[n].thinking',now,({busy,partial}) => {
+      const names = busy.length ? busy.join(', ') : msg('None reported')
+      return partial ? msg('{names} · some statuses not measured',{names}) : msg('{names}',{names})
+    })
+    row('reporting',msg('Residents reporting / total'),() => {
+      if (!entries || state?.people === undefined) return null
+      if (!record(state.people) || entries.length !== Object.keys(roster).length) return invalid
+      return {reporting:ownBodies.filter(([,usable]) => usable).length,total:entries.length}
+    },msg('attributed room.s.people[n] / resident IDs in room.s.minds'),now,n => msg('{reporting} / {total}',n))
   }
 
   visibility()
-  return {draw, compact, enable, close, reset, get expanded() { return open }}
+  return {draw, bar, compact, enable, close, reset, link,
+    get expanded() { return open }, get contracted() { return narrow }}
 }

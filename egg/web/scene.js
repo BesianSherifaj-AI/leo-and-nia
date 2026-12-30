@@ -1564,13 +1564,16 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     }
     return name?{kind:'resident',name,point:people[name].root.position.clone()}:under;
   }
-  listen('contextmenu',e=>e.preventDefault());
+  const observerEvent=options.observerEvent
+  listen('contextmenu',e=>{if(observerEvent?.(e))return;e.preventDefault()});
   listen('pointerdown',e=>{
+    if(observerEvent?.(e))return;
     if(e.button>2)return;
     pointer={id:e.pointerId,x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY,button:e.button,pan:e.shiftKey||e.button>0,moved:false,at:e.timeStamp,plain:!e.ctrlKey&&!e.altKey&&!e.metaKey};
     canvas.setPointerCapture(e.pointerId);
   });
   listen('pointermove',e=>{
+    if(observerEvent?.(e))return;
     if(pointer?.id!==e.pointerId){if(!pointer)options.hover?.(e);return}
     const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;
     if(Math.hypot(dx,dy)>4)pointer.moved=true;
@@ -1583,9 +1586,10 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       adjustCamera(0,0,1,-x*scale,y*scale);
     }else adjustCamera(x*-.34,y*.29);
   });
-  listen('pointercancel',()=>{pointer=null});
-  listen('lostpointercapture',e=>{if(pointer?.id===e.pointerId)pointer=null});
+  listen('pointercancel',e=>{if(observerEvent?.(e))return;pointer=null});
+  listen('lostpointercapture',e=>{if(observerEvent?.(e))return;if(pointer?.id===e.pointerId)pointer=null});
   listen('pointerup',e=>{
+    if(observerEvent?.(e))return;
     if(pointer?.id!==e.pointerId)return;
     const {moved,button,pan,at,x,y,plain}=pointer;pointer=null;
     if(!lastCam||moved)return;
@@ -1595,6 +1599,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     onPick?.(pick(e),{button,short,shift:e.shiftKey,ctrl:e.ctrlKey,x:e.clientX,y:e.clientY});
   });
   listen('wheel',e=>{
+    if(observerEvent?.(e))return;
     e.preventDefault();
     const f=Math.exp(clamp(e.deltaY,-200,200)*.0013);
     adjustCamera(0,0,f);
