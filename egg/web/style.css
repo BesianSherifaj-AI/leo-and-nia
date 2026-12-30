@@ -105,6 +105,7 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
 .rows{list-style:none;padding:0;display:grid;gap:3px;max-height:330px;overflow:auto}
 .rows li{display:flex;gap:6px;align-items:center;padding:6px 4px 6px 9px;border-radius:8px;background:var(--bg)}
 .rows li>div{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.35}.rows li small{display:block}
+.rows .order-source{color:#c4cbd4;font-weight:650}.rows .order-source.owner{color:#83e7c1}.rows .order-source.stream{color:#ffd37d}.rows .order-source.resident{color:#b5cdff}.rows .order-source.ai{color:#edc2ff}
 .rows li.now{box-shadow:inset 2px 0 0 var(--sun)}
 .rows li.done{opacity:.6}
 .rows li input{padding:4px 7px}

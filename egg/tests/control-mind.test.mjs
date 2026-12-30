@@ -551,6 +551,18 @@ test('Orders explains the queue boundary and shows the same blocked status as No
   assert.match(back.title,/separate queues/)
 })
 
+test('Orders shows a written source and a distinct color class for every source',async()=>{
+  const kinds=['owner','stream','resident','ai','unknown'],names=['You','Mika','Nia','Model A',null]
+  const p=await openDirector({minds:{Leo:{tasks:kinds.map((sourceKind,i)=>({
+    id:i,status:'waiting',text:'Order '+i,sourceKind,sourceName:names[i]
+  }))},Nia:{}}})
+  resident(p)
+  press(button(p.$('panel').querySelector('.section-list'),'Orders'))
+  const labels=p.$('panel').querySelectorAll('.order-source')
+  assert.deepEqual(Array.from(labels,q=>q.textContent),['Owner · You','Stream · Mika','Resident · Nia','AI · Model A','Unknown source'])
+  assert.deepEqual(Array.from(labels,q=>q.className),kinds.map(k=>'order-source '+k))
+})
+
 test('7. A kept Ask draft survives reopening and both microphones until explicit Send',async()=>{
   const p=await openDirector()
   type(p.$('say'),'draft words')

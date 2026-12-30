@@ -352,7 +352,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   }
 
   // ---- What each window may see -------------------------------------------
-  const task=t=>({id:t.id,given:t.given,text:t.text,from:t.from,must:t.must,status:t.status,at:t.at,result:t.result||t.why,secret:t.secret,queue:t.queue,blocked:life.blockedText(t),
+  const task=t=>({id:t.id,given:t.given,text:t.text,from:t.from,sourceKind:t.sourceKind,sourceName:t.sourceName,must:t.must,status:t.status,at:t.at,result:t.result||t.why,secret:t.secret,queue:t.queue,blocked:life.blockedText(t),
     state:['waiting','thinking','doing','done','said','failed','paused','stopped'].includes(t.state)?t.state:
       t.status==='active'?'doing':t.status==='done'&&t.word?'said':t.status==='done'?'done':t.status==='failed'?'failed':t.status==='stopped'?'stopped':t.status==='paused'?'paused':'waiting',word:!!t.word,woke:t.woke})
   function publicLife(){

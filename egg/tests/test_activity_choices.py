@@ -50,6 +50,24 @@ class ActivityChoices(unittest.TestCase):
         self.assertEqual(express.read("[smile").express, express.read("[smile]").express)
         self.assertEqual(express.read("Hello [nod] there [right hand forward palm"), "Hello there")
 
+    def test_queue_changes_are_a_standalone_model_choice(self):
+        rows = [dict(id="j1", sourceKind="resident", sourceName="Nia", text="Water the rose", status="waiting")]
+        c = {**self.c, "orderRows": rows, "orderFeedback": "Only the owner can change it."}
+        result = dict(orderChange=dict(op="edit", id="j1", text="Water the tulip"))
+
+        def ask(system, prompt, schema, **options):
+            self.assertIn("Water the rose", prompt)
+            self.assertIn("Only the owner can change it.", prompt)
+            self.assertTrue(resident._fits(result, schema))
+            self.assertFalse(resident._fits(dict(result, say="I did it"), schema))
+            self.assertFalse(resident._fits(dict(orderChange=dict(op="edit", id="j1")), schema))
+            self.assertFalse(resident._fits(dict(orderChange=dict(op="clear", id="j1")), schema))
+            self.assertFalse(resident._fits(dict(orderChange=dict(op="drop", id="j1", actor="owner")), schema))
+            return result
+
+        for kind in ("choose", "act"):
+            self.assertEqual(resident.turn(kind, c, "", ask, express.read), result)
+
 
 if __name__ == "__main__":
     unittest.main()
