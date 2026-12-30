@@ -231,17 +231,6 @@
     }
   ],
   "known": {
-    "egg/tests/agency-audit.test.mjs": {
-      "failed": {
-        "script": [
-          "egg/resident.py:# keyword -> say",
-          "egg/resident.py:# code -> silence missing from prompt or schema",
-          "Audited 23 decision types. fail 2",
-          "pass 21 fail 2"
-        ]
-      },
-      "reason": "freedom.py reports two points in egg/resident.py. 1: the decision \"code\" does not tell the resident \"Optional words or bracket cues go in say\", all other decisions do. egg/resident.py leaves it out on purpose (kind != \"code\"), so ask why before anybody adds it. 2: a false alarm, the scanner takes the line `if \"say\" in plain`, which looks at a form, for a keyword search in speech. Both are there since 31b7edf (28 December)."
-    },
     "egg/tests/lab/live_cases.test.mjs": {
       "failed": {
         "script": [
@@ -285,49 +274,6 @@
       },
       "reason": "The game now asks LM Studio for the list of loaded models before each request (inference.py, _require_loaded). The test bridge live_bridge.py refuses every address but the chat one, so no request goes out. Since 31b7edf or earlier."
     },
-    "egg/tests/lang.test.mjs": {
-      "failed": {
-        "button and heading lookups use identifiers that survive a language switch": [
-          "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:",
-          "+ actual - expected",
-          "+ [",
-          "+ 'gui-mind.test.mjs:# .find(b=>b.textContent==='",
-          "+ \"gui-mind.test.mjs:# .find(label=>label.textContent.includes('Repaired layout'))\"",
-          "+ ]",
-          "- []",
-          "at egg/tests/lang.test.mjs: assert.deepEqual(findings,[])"
-        ],
-        "fixed message calls, localized markup and voice UI entries exist in the catalog": [
-          "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:",
-          "+ actual - expected",
-          "+ [",
-          "+ 'app.js:#: Status unknown'",
-          "+ 'app.js:#: Stream preview'",
-          "+ 'computerview.js:#: Screen unavailable.'",
-          "+ 'computerview.js:#: Save Linux picture'",
-          "+ 'computerview.js:#: {name} · live Linux monitor'",
-          "+ 'computerview.js:#: Virtual Egg screen, separate from the Linux computer.'",
-          "+ 'deskpanel.js:#: {name} · Egg workspace'",
-          "+ 'deskpanel.js:#: Save Egg picture'",
-          "+ 'mind-picker.js:#: Model selection'",
-          "+ 'panels.js:#: No recommendation available. Choose a model from the list.'",
-          "+ 'panels.js:#: Remember this model'",
-          "+ 'panels.js:#: Models only load when you click Load this model.'",
-          "+ 'panels.js:#: Select best fit'",
-          "+ 'panels.js:#: Above the limit the Egg may unload its model. Choose and load a model to resume.'",
-          "+ 'panels.js:#: Repaired layout'",
-          "+ 'panels.js:#: Bigger buttons, and small windows without overlaps. New, off until you choose it.'",
-          "+ ]",
-          "- []",
-          "at egg/tests/lang.test.mjs: assert.deepEqual(findings,[])"
-        ],
-        "scan fixed HTML and direct JavaScript UI sinks for visible English": [
-          "AssertionError [ERR_ASSERTION]: index.html: Connect Mind",
-          "at egg/tests/lang.test.mjs: if(/[A-Za-z]{2}/.test(value)&&!exception[value])assert.match(tag,/data-i18n=\"[^\"]*\\btext\\b/,`${file}: ${value}`)"
-        ]
-      },
-      "reason": "New English words in the interface have no entry in the word list for other languages: 16 texts, two of them of the switch \"Repaired layout\", in app.js, computerview.js, deskpanel.js, mind-picker.js and panels.js, and the button \"Connect Mind\" in index.html. Also gui-mind.test.mjs finds a button by its English text. A player who uses another language reads these in English. Five of the texts since af7d693, the rest since 755c7d7 and 2cdfede (all 29 December)."
-    },
     "egg/tests/stage-controls.mjs": {
       "failed": {
         "head spring keeps anatomical limits and leaves the eyes, face and voice alone": [
@@ -350,16 +296,6 @@
         ]
       },
       "reason": "The test is older than two rules. 1: with the head turned fully aside it can nod only 32 degrees, not 50 (egg/web/limits.js, jointTarget). 2: a jump costs energy, also when the host starts it (egg/web/engine.js). Since 31b7edf or earlier."
-    },
-    "egg/tests/start-input.test.mjs": {
-      "failed": {
-        "script": [
-          "ReferenceError: pixelController is not defined",
-          "at egg/tests/start-input.test.mjs: const tick=()=>loop.frame(now+=1000/60)",
-          "at egg/tests/start-input.test.mjs: for(let i=0;i<720;i++)tick()"
-        ]
-      },
-      "reason": "The test runs a piece of egg/web/app.js in a small stand-in page. Since 2cdfede (29 December) this piece also needs pixelController, which the stand-in does not have."
     },
     "room/tests/brain.py": {
       "failed": {

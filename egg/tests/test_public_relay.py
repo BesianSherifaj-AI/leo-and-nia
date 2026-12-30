@@ -2,6 +2,7 @@
 import sys,types,unittest
 from unittest.mock import patch
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 with patch.dict(sys.modules):
     for name in ['websockets','websockets.exceptions','websockets.sync','websockets.sync.server']:
