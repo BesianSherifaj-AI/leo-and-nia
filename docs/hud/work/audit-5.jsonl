@@ -1,0 +1,141 @@
+{"family":"branch","ordinal":554,"at":"web/hands.js:75","token":"ride","kind":"plain","name":null,"reason":"Checks whether boarding has reached the hand-ready phase."}
+{"family":"branch","ordinal":555,"at":"web/hands.js:76","token":"off","kind":"plain","name":null,"reason":"Checks whether getting off has started before engaging the hands."}
+{"family":"branch","ordinal":556,"at":"web/hands.js:77","token":"scope","kind":"plain","name":null,"reason":"Checks whether hands are engaged at the telescope."}
+{"family":"branch","ordinal":557,"at":"web/hands.js:78","token":"cook","kind":"plain","name":null,"reason":"Checks whether cooking has begun before engaging the hands."}
+{"family":"branch","ordinal":558,"at":"web/hands.js:79","token":"blocks","kind":"plain","name":null,"reason":"Restricts the active hand for block placement to the right."}
+{"family":"branch","ordinal":559,"at":"web/hands.js:80","token":"push","kind":"plain","name":null,"reason":"Engages loaded pushing hands according to side and whether both are used."}
+{"family":"branch","ordinal":560,"at":"web/hands.js:81","token":"greet","kind":"plain","name":null,"reason":"Engages greeting hands after contact, using both for a hug."}
+{"family":"branch","ordinal":574,"at":"web/heldarms.js:38","token":"body","kind":"plain","name":null,"reason":"Treats an arm as owned during an active body action."}
+{"family":"branch","ordinal":575,"at":"web/heldarms.js:39","token":"point","kind":"plain","name":null,"reason":"Checks whether the current arm should follow a pointing action."}
+{"family":"branch","ordinal":576,"at":"web/heldarms.js:39","token":"control","kind":"plain","name":null,"reason":"Checks whether the current arm is busy working a control."}
+{"family":"branch","ordinal":577,"at":"web/heldarms.js:39","token":"point","kind":"plain","name":null,"reason":"Gives the pointing arm sustained ownership and the control arm brief ownership."}
+{"family":"branch","ordinal":578,"at":"web/heldarms.js:40","token":"pose","kind":"plain","name":null,"reason":"Marks an arm as occupied when the pose targets its joints."}
+{"family":"branch","ordinal":579,"at":"web/heldarms.js:46","token":"arena","kind":"plain","name":null,"reason":"Marks arms as working during arena activity."}
+{"family":"branch","ordinal":581,"at":"web/integrated-rig.js:533","token":"scope","kind":"plain","name":null,"reason":"Detects telescope stance after arrival or engagement."}
+{"family":"branch","ordinal":583,"at":"web/integrated-rig.js:544","token":"scope","kind":"plain","name":null,"reason":"Tracks a distant telescope approach when stance correction cannot run."}
+{"family":"branch","ordinal":584,"at":"web/integrated-rig.js:555","token":"scope","kind":"plain","name":null,"reason":"Marks a telescope user as still approaching the stance."}
+{"family":"branch","ordinal":585,"at":"web/joints.js:274","token":"draw","kind":"plain","name":null,"reason":"Detects a board drawing grip during the distal joint solve."}
+{"family":"branch","ordinal":611,"at":"web/limits.js:191","token":"greet","kind":"plain","name":null,"reason":"Skips trunk collision adjustment while a greeting is active."}
+{"family":"branch","ordinal":612,"at":"web/limits.js:206","token":"scope","kind":"plain","name":null,"reason":"Ignores the telescope footprint for its active user."}
+{"family":"branch","ordinal":641,"at":"web/makerInput.js:18","token":"sheet","kind":"command","name":"Submit workshop sheet","reason":"Recognizes a submitted sheet for parsing and routing."}
+{"family":"branch","ordinal":642,"at":"web/makerInput.js:19","token":"control","kind":"command","name":"Operate workshop control","reason":"Recognizes an explicit request to operate a workshop control."}
+{"family":"branch","ordinal":697,"at":"web/motion.js:118","token":"getup","kind":"plain","name":null,"reason":"Treats eligible get-up motion as floor contact for knee positioning."}
+{"family":"branch","ordinal":698,"at":"web/motion.js:120","token":"push","kind":"plain","name":null,"reason":"Blends knee turnout with crouch depth and reduces it during pushing."}
+{"family":"branch","ordinal":699,"at":"web/motion.js:125","token":"blocks","kind":"constant","name":null,"reason":"Selects the fixed knee swivel limit for block work versus other activity."}
+{"family":"branch","ordinal":700,"at":"web/motion.js:131","token":"blocks","kind":"plain","name":null,"reason":"Scales and clamps knee swivel based on heading and block work."}
+{"family":"branch","ordinal":701,"at":"web/motion.js:306","token":"getup","kind":"plain","name":null,"reason":"Allows cloth support to lift the rig during floor recovery."}
+{"family":"branch","ordinal":672,"at":"web/motion/approach.js:42","token":"blocks","kind":"plain","name":null,"reason":"Smooths the right hand\u0027s withdrawal as block placement progresses."}
+{"family":"branch","ordinal":673,"at":"web/motion/approach.js:54","token":"blocks","kind":"plain","name":null,"reason":"Smooths the final return to rest after the last block placement."}
+{"family":"branch","ordinal":675,"at":"web/motion/conversation.js:14","token":"idle","kind":"plain","name":null,"reason":"Allows conversational posing only when conflicting body actions are absent."}
+{"family":"branch","ordinal":677,"at":"web/motion/grip.js:43","token":"press","kind":"plain","name":null,"reason":"Uses a button-press grip while the right hand reaches an active press."}
+{"family":"branch","ordinal":678,"at":"web/motion/grip.js:49","token":"take","kind":"plain","name":null,"reason":"Uses the requested pickup target and hand to compute grasp progress."}
+{"family":"branch","ordinal":679,"at":"web/motion/grip.js:52","token":"accept","kind":"plain","name":null,"reason":"Selects the right-hand reach for accepting a handoff."}
+{"family":"branch","ordinal":680,"at":"web/motion/grip.js:52","token":"retrieve","kind":"plain","name":null,"reason":"Selects the right-hand reach for retrieving a carried item."}
+{"family":"branch","ordinal":681,"at":"web/motion/grip.js:53","token":"accept","kind":"plain","name":null,"reason":"Chooses the expected handoff item or the item in the targeted pocket or belt."}
+{"family":"branch","ordinal":682,"at":"web/motion/keys.js:299","token":"type","kind":"plain","name":null,"reason":"Resolves a computer desk when seated there or actively typing."}
+{"family":"branch","ordinal":684,"at":"web/motion/keys.js:316","token":"type","kind":"plain","name":null,"reason":"Detects active desk input for keyboard animation."}
+{"family":"branch","ordinal":686,"at":"web/motion/keys.js:318","token":"perform","kind":"plain","name":null,"reason":"Allows an ongoing musical keyboard performance when no conflicting action is active."}
+{"family":"branch","ordinal":687,"at":"web/motion/partner.js:156","token":"highfive","kind":"plain","name":null,"reason":"Selects partner targeting rules for legacy high-five actions."}
+{"family":"branch","ordinal":691,"at":"web/motion/posture.js:126","token":"greet","kind":"plain","name":null,"reason":"Uses separate roll handling during greetings."}
+{"family":"branch","ordinal":692,"at":"web/motion/posture.js:126","token":"scope","kind":"plain","name":null,"reason":"Uses separate roll handling during telescope activity."}
+{"family":"branch","ordinal":693,"at":"web/motion/posture.js:126","token":"walk","kind":"plain","name":null,"reason":"Uses separate roll handling while walking backward."}
+{"family":"branch","ordinal":694,"at":"web/motion/posture.js:127","token":"getup","kind":"plain","name":null,"reason":"Keeps separate roll handling during floor recovery."}
+{"family":"branch","ordinal":688,"at":"web/motion/posture.js:34","token":"take","kind":"plain","name":null,"reason":"Detects the active pickup arm to position its shoulder before the grasp."}
+{"family":"branch","ordinal":690,"at":"web/motion/posture.js:52","token":"getup","kind":"plain","name":null,"reason":"Treats eligible get-up movement as grounded when calculating hip setback."}
+{"family":"branch","ordinal":695,"at":"web/motion/props.js:105","token":"cook","kind":"plain","name":null,"reason":"Reads the active cooking spoon to update its visible prop."}
+{"family":"branch","ordinal":696,"at":"web/motion/reach.js:261","token":"ride","kind":"plain","name":null,"reason":"Allows free arm motion while reaching the vehicle before sitting."}
+{"family":"branch","ordinal":702,"at":"web/motionwatch.js:98","token":"emote","kind":"constant","name":null,"reason":"Selects the fixed palm separation threshold for recognizing a clap."}
+{"family":"branch","ordinal":703,"at":"web/moves.js:228","token":"move","kind":"plain","name":null,"reason":"Reads a move\u0027s sampled hand targets for pose goals."}
+{"family":"branch","ordinal":704,"at":"web/moves.js:246","token":"move","kind":"plain","name":null,"reason":"Recognizes move actions for movement scoring."}
+{"family":"branch","ordinal":705,"at":"web/moves.js:246","token":"posture","kind":"plain","name":null,"reason":"Recognizes posture requests for the movement action router."}
+{"family":"branch","ordinal":706,"at":"web/moves.js:246","token":"dance","kind":"plain","name":null,"reason":"Recognizes legacy dance scores containing keys or a routine."}
+{"family":"branch","ordinal":707,"at":"web/moves.js:249","token":"posture","kind":"option","name":"Personal posture","reason":"Copies selected weight, lean, and relaxation into the queued posture update."}
+{"family":"branch","ordinal":708,"at":"web/moves.js:440","token":"posture","kind":"option","name":"Personal posture","reason":"Applies or clears the resident\u0027s lasting posture override."}
+{"family":"branch","ordinal":709,"at":"web/muscles.js:108","token":"muscle","kind":"plain","name":null,"reason":"Detects an indexed muscle action in a projected pose."}
+{"family":"branch","ordinal":710,"at":"web/muscles.js:109","token":"muscle","kind":"plain","name":null,"reason":"Resolves the muscle index from its projected index or name."}
+{"family":"branch","ordinal":711,"at":"web/muscles.js:273","token":"muscle","kind":"plain","name":null,"reason":"Reports voluntary muscle effort once the requested duration has elapsed."}
+{"family":"branch","ordinal":739,"at":"web/open.js:314","token":"hair","kind":"option","name":"Hair appearance","reason":"Runs the mirror interaction that saves the selected hairstyle, hair color, or root tint."}
+{"family":"branch","ordinal":740,"at":"web/open.js:315","token":"phone","kind":"command","name":"Use phone","reason":"Executes the queued phone interaction and handles its animation."}
+{"family":"branch","ordinal":741,"at":"web/open.js:316","token":"editor","kind":"command","name":"Run editor command","reason":"Executes the requested editor command and queues physical placement if needed."}
+{"family":"branch","ordinal":742,"at":"web/open.js:320","token":"material","kind":"command","name":"Run material command","reason":"Executes the requested material recipe operation and returns its result."}
+{"family":"branch","ordinal":743,"at":"web/open.js:321","token":"control","kind":"option","name":"Workshop control position","reason":"Applies the selected control value after reaching it, including lasting slider and lever positions."}
+{"family":"branch","ordinal":744,"at":"web/open.js:367","token":"type","kind":"plain","name":null,"reason":"Allows computer typing while seated and blocks incompatible seated actions."}
+{"family":"branch","ordinal":745,"at":"web/open.js:368","token":"ride","kind":"plain","name":null,"reason":"Allows boarding to finish while mounted and blocks incompatible actions."}
+{"family":"branch","ordinal":712,"at":"web/open.js:51","token":"approach","kind":"plain","name":null,"reason":"Checks whether an approach target requires routing inside the Egg."}
+{"family":"branch","ordinal":746,"at":"web/open.js:553","token":"greet","kind":"plain","name":null,"reason":"Finds a matching partner action while computing greeting distance."}
+{"family":"branch","ordinal":748,"at":"web/open.js:629","token":"dribble","kind":"plain","name":null,"reason":"Uses a shorter swing for dribbling than kicking."}
+{"family":"branch","ordinal":749,"at":"web/open.js:758","token":"label","kind":"plain","name":null,"reason":"Chooses signs, chips, or displays for labeling and chests for inventory actions."}
+{"family":"branch","ordinal":750,"at":"web/open.js:766","token":"label","kind":"plain","name":null,"reason":"Waits for the label or chest animation to reach its action point."}
+{"family":"branch","ordinal":751,"at":"web/open.js:768","token":"label","kind":"command","name":"Label sign or program chip","reason":"Writes the requested sign text or installs the requested chip program."}
+{"family":"branch","ordinal":752,"at":"web/open.js:773","token":"store","kind":"command","name":"Store items","reason":"Puts requested items into the chest when executing the store action."}
+{"family":"branch","ordinal":753,"at":"web/orderbook.js:113","token":"draw","kind":"plain","name":null,"reason":"Adds ink evidence to a drawing action record once marks land."}
+{"family":"branch","ordinal":754,"at":"web/orderbook.js:137","token":"circle","kind":"plain","name":null,"reason":"Counts successful laps matching the requested orbit and running state."}
+{"family":"branch","ordinal":755,"at":"web/orderbook.js:143","token":"go","kind":"plain","name":null,"reason":"Records the travel method as evidence for a completed movement step."}
+{"family":"branch","ordinal":758,"at":"web/orderbook.js:157","token":"draw","kind":"plain","name":null,"reason":"Formats a successful drawing action for the order receipt."}
+{"family":"branch","ordinal":759,"at":"web/orderbook.js:158","token":"eat","kind":"plain","name":null,"reason":"Formats a successful eating action and known food for the order receipt."}
+{"family":"branch","ordinal":760,"at":"web/orderbook.js:159","token":"sit","kind":"plain","name":null,"reason":"Formats a successful seating action for the order receipt."}
+{"family":"branch","ordinal":762,"at":"web/orderbook.js:205","token":"draw","kind":"plain","name":null,"reason":"Collects successful drawing actions when checking an order."}
+{"family":"branch","ordinal":763,"at":"web/orderbook.js:205","token":"draw","kind":"plain","name":null,"reason":"Collects drawing attempts to assess partial fulfillment of an order."}
+{"family":"branch","ordinal":818,"at":"web/printer.js:26","token":"make","kind":"plain","name":null,"reason":"Finds an active fabrication action with an identified print on its plate."}
+{"family":"branch","ordinal":826,"at":"web/senses.js:134","token":"spray","kind":"plain","name":null,"reason":"Adds a fresh spray paint smell when residents are spraying or drawing with spray."}
+{"family":"branch","ordinal":869,"at":"web/shots.js:13","token":"talk","kind":"plain","name":null,"reason":"Tags current conversation as a talking activity for the camera."}
+{"family":"branch","ordinal":870,"at":"web/shots.js:14","token":"make","kind":"plain","name":null,"reason":"Tags current fabrication near the printer as a printing activity for the camera."}
+{"family":"branch","ordinal":871,"at":"web/shots.js:17","token":"key","kind":"plain","name":null,"reason":"Recognizes an active keypress as musical activity for the camera."}
+{"family":"branch","ordinal":872,"at":"web/shots.js:17","token":"phrase","kind":"plain","name":null,"reason":"Recognizes an active phrase performance as musical activity for the camera."}
+{"family":"branch","ordinal":873,"at":"web/shots.js:21","token":"stroke","kind":"plain","name":null,"reason":"Recognizes active stroke work as drawing activity for the camera."}
+{"family":"branch","ordinal":875,"at":"web/shots.js:23","token":"scope","kind":"plain","name":null,"reason":"Recognizes telescope use as stargazing activity for the camera."}
+{"family":"branch","ordinal":876,"at":"web/shots.js:264","token":"greet","kind":"plain","name":null,"reason":"Selects paired camera coverage when greeting participants target each other."}
+{"family":"branch","ordinal":877,"at":"web/shots.js:267","token":"walk","kind":"plain","name":null,"reason":"Selects travel camera coverage during walking."}
+{"family":"branch","ordinal":878,"at":"web/shots.js:267","token":"go","kind":"plain","name":null,"reason":"Selects travel camera coverage during a running navigation action."}
+{"family":"branch","ordinal":879,"at":"web/shots.js:268","token":"sitdown","kind":"plain","name":null,"reason":"Selects ground camera coverage while sitting down."}
+{"family":"branch","ordinal":880,"at":"web/shots.js:268","token":"lie","kind":"plain","name":null,"reason":"Selects ground camera coverage while lying down."}
+{"family":"branch","ordinal":881,"at":"web/siteSurvey.js:171","token":"blocks","kind":"plain","name":null,"reason":"Checks block placement results against world cells and records missing blocks."}
+{"family":"branch","ordinal":882,"at":"web/siteSurvey.js:176","token":"forms","kind":"plain","name":null,"reason":"Checks which requested forms were placed and tracks those still missing."}
+{"family":"branch","ordinal":906,"at":"web/sound.js:157","token":"highfive","kind":"plain","name":null,"reason":"Schedules a sound when a high-five action begins."}
+{"family":"branch","ordinal":907,"at":"web/sound.js:158","token":"water","kind":"plain","name":null,"reason":"Plays a sound when a watering action begins."}
+{"family":"branch","ordinal":966,"at":"web/stride.js:1033","token":"turn","kind":"plain","name":null,"reason":"Curves the swinging foot away from the planted shin while turning."}
+{"family":"branch","ordinal":967,"at":"web/stride.js:1039","token":"turn","kind":"plain","name":null,"reason":"Derives pivot intensity from rotation speed to adjust foot roll."}
+{"family":"branch","ordinal":935,"at":"web/stride.js:155","token":"approach","kind":"plain","name":null,"reason":"Marks approach actions as requiring careful steps."}
+{"family":"branch","ordinal":936,"at":"web/stride.js:155","token":"scope","kind":"plain","name":null,"reason":"Marks telescope actions as requiring careful steps."}
+{"family":"branch","ordinal":938,"at":"web/stride.js:157","token":"scope","kind":"plain","name":null,"reason":"Uses close footsteps for telescope activity."}
+{"family":"branch","ordinal":939,"at":"web/stride.js:157","token":"approach","kind":"plain","name":null,"reason":"Uses close footsteps when approaching a board or drawing tool."}
+{"family":"branch","ordinal":941,"at":"web/stride.js:417","token":"ride","kind":"plain","name":null,"reason":"Limits turning speed while boarding before the seat takes over."}
+{"family":"branch","ordinal":942,"at":"web/stride.js:421","token":"ride","kind":"plain","name":null,"reason":"Detects entry into the vehicle for seat transfer."}
+{"family":"branch","ordinal":943,"at":"web/stride.js:421","token":"off","kind":"plain","name":null,"reason":"Includes exiting the vehicle in the seat-transfer state."}
+{"family":"branch","ordinal":944,"at":"web/stride.js:423","token":"ride","kind":"plain","name":null,"reason":"Applies temporary knee flexion after boarding starts."}
+{"family":"branch","ordinal":945,"at":"web/stride.js:426","token":"ride","kind":"plain","name":null,"reason":"Captures the balance pose as the actor transfers into the seat."}
+{"family":"branch","ordinal":946,"at":"web/stride.js:430","token":"ride","kind":"plain","name":null,"reason":"Tracks boarding balance as pedal contact changes."}
+{"family":"branch","ordinal":948,"at":"web/stride.js:451","token":"scope","kind":"plain","name":null,"reason":"Treats telescope stance trimming as a small adjustment that keeps both footprints."}
+{"family":"branch","ordinal":949,"at":"web/stride.js:457","token":"draw","kind":"plain","name":null,"reason":"Detects drawing or active ink targets to adjust gait for overhead reaching."}
+{"family":"branch","ordinal":950,"at":"web/stride.js:478","token":"push","kind":"plain","name":null,"reason":"Detects whether a pushing action calls for a braced stance."}
+{"family":"branch","ordinal":951,"at":"web/stride.js:483","token":"turn","kind":"plain","name":null,"reason":"Predicts the body heading of a turn for the next foot placement."}
+{"family":"branch","ordinal":952,"at":"web/stride.js:523","token":"getup","kind":"plain","name":null,"reason":"Treats eligible get-up motion as floor contact in the stride solver."}
+{"family":"branch","ordinal":953,"at":"web/stride.js:526","token":"stand","kind":"plain","name":null,"reason":"Changes chest transfer while standing up from a seat."}
+{"family":"branch","ordinal":954,"at":"web/stride.js:527","token":"push","kind":"plain","name":null,"reason":"Reads active pushing pressure for the forward body shift."}
+{"family":"branch","ordinal":957,"at":"web/stride.js:660","token":"dribble","kind":"plain","name":null,"reason":"Updates the foot swing for an active kick or dribble."}
+{"family":"branch","ordinal":958,"at":"web/stride.js:661","token":"dribble","kind":"plain","name":null,"reason":"Identifies dribbling and uses its shorter swing duration."}
+{"family":"branch","ordinal":959,"at":"web/stride.js:844","token":"sidestep","kind":"plain","name":null,"reason":"Derives sidestep direction from the sign of the requested amount."}
+{"family":"branch","ordinal":960,"at":"web/stride.js:852","token":"sidestep","kind":"plain","name":null,"reason":"Selects a lateral footstep during sidestepping or lateral drawing movement."}
+{"family":"branch","ordinal":961,"at":"web/stride.js:863","token":"walk","kind":"plain","name":null,"reason":"Uses the planned pace of a walk when calculating steps."}
+{"family":"branch","ordinal":962,"at":"web/stride.js:863","token":"sidestep","kind":"plain","name":null,"reason":"Uses the planned pace of a sidestep when calculating steps."}
+{"family":"branch","ordinal":963,"at":"web/stride.js:864","token":"walk","kind":"plain","name":null,"reason":"Detects a backward walk for timing and placement."}
+{"family":"branch","ordinal":964,"at":"web/stride.js:870","token":"turn","kind":"plain","name":null,"reason":"Caps step duration during turning and backward walking."}
+{"family":"branch","ordinal":965,"at":"web/stride.js:913","token":"turn","kind":"plain","name":null,"reason":"Keeps the target foot clear of the support foot during turns."}
+{"family":"branch","ordinal":968,"at":"web/strokes.js:41","token":"circle","kind":"plain","name":null,"reason":"Interprets a circle with separate horizontal and vertical radii as an ellipse."}
+{"family":"branch","ordinal":969,"at":"web/strokes.js:45","token":"rect","kind":"plain","name":null,"reason":"Normalizes rectangle width and height aliases in drawing input."}
+{"family":"branch","ordinal":971,"at":"web/strokes.js:48","token":"rect","kind":"plain","name":null,"reason":"Uses the stroke width attribute for rectangle styling after reading its geometry."}
+{"family":"branch","ordinal":972,"at":"web/strokes.js:78","token":"line","kind":"plain","name":null,"reason":"Recognizes a line from exactly two coordinate pairs."}
+{"family":"branch","ordinal":973,"at":"web/strokes.js:78","token":"polygon","kind":"plain","name":null,"reason":"Recognizes a polygon from at least three coordinate pairs."}
+{"family":"branch","ordinal":974,"at":"web/strokes.js:81","token":"polygon","kind":"plain","name":null,"reason":"Closes the polygon by appending its starting point."}
+{"family":"branch","ordinal":975,"at":"web/strokes.js:84","token":"rect","kind":"plain","name":null,"reason":"Builds a closed rectangular path from a valid origin and dimensions."}
+{"family":"branch","ordinal":976,"at":"web/strokes.js:85","token":"circle","kind":"plain","name":null,"reason":"Recognizes valid circles and ellipses before approximating their outlines."}
+{"family":"branch","ordinal":977,"at":"web/studio-body.js:100","token":"crouch","kind":"plain","name":null,"reason":"Skips the resting arm pose while the body is crouching or the arm is occupied."}
+{"family":"branch","ordinal":978,"at":"web/substances.js:48","token":"polish","kind":"plain","name":null,"reason":"Selects polishing behavior within the shared polish and sand treatment."}
+{"family":"branch","ordinal":979,"at":"web/thoughtEvents.js:59","token":"control","kind":"plain","name":null,"reason":"Checks whether the requested machine control still exists and can be approached."}
+{"family":"branch","ordinal":980,"at":"web/touch.js:123","token":"climb","kind":"plain","name":null,"reason":"Resets balance tracking during a supported ladder climb."}
+{"family":"branch","ordinal":981,"at":"web/touch.js:181","token":"greet","kind":"plain","name":null,"reason":"Checks whether the first resident has joined an active greeting."}
+{"family":"branch","ordinal":982,"at":"web/touch.js:181","token":"greet","kind":"plain","name":null,"reason":"Checks whether the partner joined the corresponding greeting."}
+{"family":"branch","ordinal":989,"at":"web/wardrobe.js:282","token":"walk","kind":"plain","name":null,"reason":"Uses active walking to estimate initial cloth motion."}
+{"family":"branch","ordinal":990,"at":"web/wardrobe.js:282","token":"go","kind":"plain","name":null,"reason":"Uses active navigation to estimate initial cloth motion."}
+{"family":"branch","ordinal":1004,"at":"web/workFeedback.js:73","token":"open app","kind":"plain","name":null,"reason":"Identifies which app opened for feedback about a refused request."}
+{"family":"branch","ordinal":1052,"at":"web/workshop.js:589","token":"move","kind":"plain","name":null,"reason":"Finds the simulated move to report its preview coordinates."}

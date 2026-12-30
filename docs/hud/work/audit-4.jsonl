@@ -1,0 +1,142 @@
+{"family":"branch","ordinal":27,"at":"ability_place.py:62","token":"gable","kind":"plain","name":null,"reason":"Strips an optional roof word from the gable plan instruction."}
+{"family":"branch","ordinal":28,"at":"act.py:521","token":"drive","kind":"plain","name":null,"reason":"Adds coordinate syntax guidance when resolving a drive destination fails."}
+{"family":"branch","ordinal":29,"at":"act.py:558","token":"material","kind":"plain","name":null,"reason":"Validates the material fields in a proposed action."}
+{"family":"branch","ordinal":30,"at":"act.py:560","token":"control","kind":"plain","name":null,"reason":"Resolves the object that exposes the requested control part."}
+{"family":"branch","ordinal":32,"at":"act.py:570","token":"take","kind":"plain","name":null,"reason":"Tracks whether the proposed take step supplies food."}
+{"family":"branch","ordinal":33,"at":"act.py:572","token":"eat","kind":"plain","name":null,"reason":"Rejects eating without food and updates the simulated food state."}
+{"family":"branch","ordinal":34,"at":"act.py:954","token":"animal","kind":"plain","name":null,"reason":"Resolves the animal name and sanitizes the interaction word."}
+{"family":"branch","ordinal":35,"at":"act.py:957","token":"phone","kind":"plain","name":null,"reason":"Validates the photo recipient and number before building a phone instruction."}
+{"family":"branch","ordinal":36,"at":"act.py:962","token":"start","kind":"plain","name":null,"reason":"Checks that screen selection is used only when starting the computer activity."}
+{"family":"branch","ordinal":37,"at":"act.py:973","token":"write","kind":"plain","name":null,"reason":"Sanitizes and limits text supplied to a write step."}
+{"family":"branch","ordinal":63,"at":"computers.py:732","token":"run","kind":"plain","name":null,"reason":"Extends the bridge timeout by the run request\u0027s wait interval."}
+{"family":"branch","ordinal":64,"at":"computers.py:734","token":"key","kind":"plain","name":null,"reason":"Extends the bridge timeout by the key hold duration."}
+{"family":"branch","ordinal":65,"at":"computers.py:736","token":"type","kind":"plain","name":null,"reason":"Computes additional bridge timeout from typing rate and text length."}
+{"family":"branch","ordinal":66,"at":"computers.py:918","token":"type","kind":"plain","name":null,"reason":"Marks a typing request private when explicitly requested or when it contains a known password."}
+{"family":"branch","ordinal":67,"at":"computers.py:923","token":"put","kind":"plain","name":null,"reason":"Decodes an upload payload for the computer bridge."}
+{"family":"branch","ordinal":68,"at":"computers.py:931","token":"hello","kind":"plain","name":null,"reason":"Builds the computer panel\u0027s handshake response with status and startup preference."}
+{"family":"branch","ordinal":69,"at":"computers.py:942","token":"shot","kind":"command","name":"Capture computer screen","reason":"Dispatches a screenshot request and applies screen visibility rules."}
+{"family":"branch","ordinal":70,"at":"computers.py:944","token":"job","kind":"plain","name":null,"reason":"Polls an existing computer job by its token."}
+{"family":"branch","ordinal":71,"at":"computers.py:946","token":"run","kind":"command","name":"Run computer program","reason":"Dispatches the requested computer program for execution."}
+{"family":"branch","ordinal":72,"at":"computers.py:948","token":"credential","kind":"command","name":"Enter computer credential","reason":"Enters the stored credential into the running computer."}
+{"family":"branch","ordinal":73,"at":"computers.py:950","token":"password","kind":"option","name":"Computer password","reason":"Passes the chosen password to the setter that persists it in the computer profile."}
+{"family":"branch","ordinal":74,"at":"computers.py:953","token":"watch","kind":"command","name":"Watch computer screen","reason":"Starts a short screen-monitoring lease at the requested frame rate or clears active leases."}
+{"family":"branch","ordinal":75,"at":"computers.py:972","token":"type","kind":"plain","name":null,"reason":"Redacts private typed text from the computer result."}
+{"family":"branch","ordinal":76,"at":"computers.py:973","token":"get","kind":"plain","name":null,"reason":"Checks the download size and encodes the returned file bytes."}
+{"family":"branch","ordinal":78,"at":"decisions.py:129","token":"erase","kind":"plain","name":null,"reason":"Normalizes an empty erase path into a full wipe during the clear stage."}
+{"family":"branch","ordinal":79,"at":"decisions.py:143","token":"take","kind":"plain","name":null,"reason":"Rejects take actions without a named graspable item."}
+{"family":"branch","ordinal":80,"at":"decisions.py:145","token":"take","kind":"plain","name":null,"reason":"Rejects attempts to take an item other than the requested one."}
+{"family":"branch","ordinal":81,"at":"decisions.py:147","token":"drop","kind":"plain","name":null,"reason":"Rejects a destination on the drop action and directs callers to place."}
+{"family":"branch","ordinal":82,"at":"decisions.py:151","token":"place","kind":"plain","name":null,"reason":"Validates the surface named by a place action."}
+{"family":"branch","ordinal":83,"at":"decisions.py:155","token":"approach","kind":"plain","name":null,"reason":"Validates the target of search, look, and approach actions."}
+{"family":"branch","ordinal":84,"at":"decisions.py:157","token":"gaze","kind":"plain","name":null,"reason":"Requires a numeric amount for targetless gaze and several movement actions."}
+{"family":"branch","ordinal":85,"at":"decisions.py:160","token":"raise","kind":"plain","name":null,"reason":"Requires an explicit left or right arm for raising."}
+{"family":"branch","ordinal":87,"at":"decisions.py:169","token":"build","kind":"plain","name":null,"reason":"Validates the build material and table cell."}
+{"family":"branch","ordinal":88,"at":"decisions.py:172","token":"spray","kind":"plain","name":null,"reason":"Validates stroke points for board drawing, erasing, or spraying."}
+{"family":"branch","ordinal":89,"at":"decisions.py:178","token":"wipe","kind":"plain","name":null,"reason":"Assigns the board as the target of a wipe."}
+{"family":"branch","ordinal":90,"at":"decisions.py:180","token":"sit","kind":"plain","name":null,"reason":"Assigns the bench as the target of a sit action."}
+{"family":"branch","ordinal":133,"at":"web/agenda.js:1007","token":"type","kind":"plain","name":null,"reason":"Clears the typing progress flag after a failed computer typing action."}
+{"family":"branch","ordinal":128,"at":"web/agenda.js:836","token":"sheet","kind":"plain","name":null,"reason":"Formats a workshop sheet operation as text for the resident\u0027s job."}
+{"family":"branch","ordinal":129,"at":"web/agenda.js:836","token":"control","kind":"plain","name":null,"reason":"Formats the target and value of a workshop control operation as text."}
+{"family":"branch","ordinal":118,"at":"web/agenda.js:84","token":"nap","kind":"plain","name":null,"reason":"Treats a resident actively napping as sleeping."}
+{"family":"branch","ordinal":119,"at":"web/agenda.js:84","token":"nap","kind":"plain","name":null,"reason":"Treats a resident with a queued nap as sleeping."}
+{"family":"branch","ordinal":130,"at":"web/agenda.js:868","token":"control","kind":"plain","name":null,"reason":"Packages the control target and action sequence into the resident\u0027s current job."}
+{"family":"branch","ordinal":134,"at":"web/agent.js:504","token":"phone","kind":"plain","name":null,"reason":"Labels certain phone actions as world edits when summarizing the completed job."}
+{"family":"branch","ordinal":135,"at":"web/agent.js:526","token":"hair","kind":"plain","name":null,"reason":"Ends an interrupted hair job and reports that the hair was unchanged."}
+{"family":"branch","ordinal":149,"at":"web/benchpanel.js:125","token":"round","kind":"option","name":"Workshop shape mode","reason":"Shows radius controls and hides the second operand when Round is selected."}
+{"family":"branch","ordinal":144,"at":"web/benchpanel.js:74","token":"round","kind":"option","name":"Workshop round radius","reason":"Copies the chosen radius into the round shape definition."}
+{"family":"branch","ordinal":145,"at":"web/benchpanel.js:78","token":"turn","kind":"option","name":"Workshop turn profile","reason":"Reads the chosen profile points into the turned shape definition."}
+{"family":"branch","ordinal":146,"at":"web/benchpanel.js:78","token":"pull","kind":"option","name":"Workshop pull profile","reason":"Reads the chosen profile points into the pulled shape definition."}
+{"family":"branch","ordinal":147,"at":"web/benchpanel.js:80","token":"turn","kind":"option","name":"Workshop turn angle","reason":"Copies the chosen angle into the turned shape definition."}
+{"family":"branch","ordinal":148,"at":"web/benchpanel.js:84","token":"use","kind":"option","name":"Workshop library shape","reason":"Stores the selected saved shape reference in the new shape definition."}
+{"family":"branch","ordinal":160,"at":"web/blockcommands.js:146","token":"blocks","kind":"plain","name":null,"reason":"Assigns a shared turn ID to queued block operations."}
+{"family":"branch","ordinal":161,"at":"web/blockkit.js:132","token":"use","kind":"plain","name":null,"reason":"Recursively includes library shapes referenced by asset nodes."}
+{"family":"branch","ordinal":162,"at":"web/board.js:120","token":"wipe","kind":"plain","name":null,"reason":"Delays drawing while someone else wipes the same board."}
+{"family":"branch","ordinal":163,"at":"web/boundaries.js:19","token":"blocks","kind":"plain","name":null,"reason":"Draws a boundary square around a resident laying blocks."}
+{"family":"branch","ordinal":164,"at":"web/boundaries.js:73","token":"blocks","kind":"plain","name":null,"reason":"Adds active builders\u0027 positions to the boundary guide\u0027s refresh key."}
+{"family":"branch","ordinal":166,"at":"web/buildturn.js:140","token":"copy","kind":"plain","name":null,"reason":"Requires a valid destination for a building copy or move."}
+{"family":"branch","ordinal":167,"at":"web/buildturn.js:144","token":"turn","kind":"command","name":"Turn building part","reason":"Selects rotation and swaps the edited part\u0027s width and depth."}
+{"family":"branch","ordinal":168,"at":"web/buildturn.js:144","token":"mirror","kind":"command","name":"Mirror building part","reason":"Selects reflection for the building transform."}
+{"family":"branch","ordinal":170,"at":"web/cloth-panel.js:118","token":"drop","kind":"command","name":"Drop hanging cloth","reason":"Releases the hanging cloth when its holder drops it with the right hand."}
+{"family":"branch","ordinal":171,"at":"web/cloth-panel.js:118","token":"fire","kind":"command","name":"Release hanging cloth","reason":"Releases the hanging cloth when its holder uses it again."}
+{"family":"branch","ordinal":181,"at":"web/code.js:1431","token":"-","kind":"plain","name":null,"reason":"Dispatches addition, subtraction, or multiplication for numeric operands."}
+{"family":"branch","ordinal":182,"at":"web/code.js:1432","token":"-","kind":"plain","name":null,"reason":"Evaluates the selected integer arithmetic operation."}
+{"family":"branch","ordinal":184,"at":"web/code.js:1509","token":"-","kind":"plain","name":null,"reason":"Calculates the result of the selected numeric operation, including subtraction."}
+{"family":"branch","ordinal":185,"at":"web/code.js:1795","token":"not","kind":"plain","name":null,"reason":"Evaluates Python logical negation using interpreter truthiness."}
+{"family":"branch","ordinal":187,"at":"web/code.js:1797","token":"-","kind":"plain","name":null,"reason":"Applies unary negation, bitwise inversion, or unary plus to a big integer."}
+{"family":"branch","ordinal":188,"at":"web/code.js:1799","token":"-","kind":"plain","name":null,"reason":"Applies the unary sign to a numeric value."}
+{"family":"branch","ordinal":189,"at":"web/code.js:1804","token":"and","kind":"plain","name":null,"reason":"Short circuits conjunction when the left operand is falsey."}
+{"family":"branch","ordinal":190,"at":"web/code.js:1804","token":"or","kind":"plain","name":null,"reason":"Short circuits disjunction when the left operand is truthy."}
+{"family":"branch","ordinal":191,"at":"web/code.js:1804","token":"and","kind":"plain","name":null,"reason":"Uses the operator and left operand truthiness to decide whether to evaluate the right operand."}
+{"family":"branch","ordinal":192,"at":"web/code.js:2714","token":"perm","kind":"plain","name":null,"reason":"Defaults the permutation count to the input size when omitted."}
+{"family":"branch","ordinal":193,"at":"web/code.js:2717","token":"comb","kind":"plain","name":null,"reason":"Uses combination symmetry to reduce the number of multiplication steps."}
+{"family":"branch","ordinal":194,"at":"web/code.js:2721","token":"comb","kind":"plain","name":null,"reason":"Divides each combination product step by its iteration index."}
+{"family":"branch","ordinal":172,"at":"web/code.js:359","token":"not","kind":"plain","name":null,"reason":"Parses the two-word Python membership operator not in."}
+{"family":"branch","ordinal":173,"at":"web/code.js:360","token":"is","kind":"plain","name":null,"reason":"Parses the two-word Python identity operator is not."}
+{"family":"branch","ordinal":174,"at":"web/code.js:619","token":"-","kind":"plain","name":null,"reason":"Performs wide integer arithmetic and bitwise operations, including subtraction."}
+{"family":"branch","ordinal":176,"at":"web/code.js:785","token":"is not","kind":"plain","name":null,"reason":"Inverts the identity test when the operator is is not."}
+{"family":"branch","ordinal":177,"at":"web/code.js:785","token":"is","kind":"plain","name":null,"reason":"Evaluates the Python identity comparison."}
+{"family":"branch","ordinal":178,"at":"web/code.js:786","token":"in","kind":"plain","name":null,"reason":"Evaluates membership and inverts the result for not in."}
+{"family":"branch","ordinal":199,"at":"web/computerview.js:416","token":"password","kind":"plain","name":null,"reason":"Selects the pending request flag used during a password change."}
+{"family":"branch","ordinal":200,"at":"web/computerview.js:430","token":"original","kind":"command","name":"Reset computer installation","reason":"Prompts for confirmation before dispatching a reset to the original installation."}
+{"family":"branch","ordinal":201,"at":"web/computerview.js:432","token":"start","kind":"command","name":"Start computer","reason":"Opens the Linux drive view after a successful computer start."}
+{"family":"branch","ordinal":195,"at":"web/computerview.js:50","token":"move","kind":"plain","name":null,"reason":"Identifies an incoming pointer move eligible for queue coalescing."}
+{"family":"branch","ordinal":196,"at":"web/computerview.js:50","token":"move","kind":"plain","name":null,"reason":"Checks whether the last pending event is a replaceable pointer move."}
+{"family":"branch","ordinal":197,"at":"web/computerview.js:51","token":"up","kind":"plain","name":null,"reason":"Uses the pointer release queue limit when admitting an event."}
+{"family":"branch","ordinal":198,"at":"web/computerview.js:51","token":"keyup","kind":"plain","name":null,"reason":"Uses the keyboard release queue limit when admitting an event."}
+{"family":"branch","ordinal":202,"at":"web/control-app.js:264","token":"object","kind":"plain","name":null,"reason":"Extracts the target object\u0027s kind and ID for the tool request."}
+{"family":"branch","ordinal":203,"at":"web/decor.js:405","token":"water","kind":"plain","name":null,"reason":"Shows and positions the watering can and stream during watering."}
+{"family":"branch","ordinal":204,"at":"web/decor.js:410","token":"write","kind":"plain","name":null,"reason":"Displays the held book during writing."}
+{"family":"branch","ordinal":205,"at":"web/decor.js:410","token":"blueprint","kind":"plain","name":null,"reason":"Displays the held book once the blueprint action reaches its destination."}
+{"family":"branch","ordinal":207,"at":"web/deskapps.js:37","token":"page","kind":"plain","name":null,"reason":"Validates the page command\u0027s nonnegative offset."}
+{"family":"branch","ordinal":208,"at":"web/deskapps.js:38","token":"search","kind":"plain","name":null,"reason":"Rejects search text longer than eighty characters."}
+{"family":"branch","ordinal":209,"at":"web/deskapps.js:43","token":"show","kind":"plain","name":null,"reason":"Requires a numeric note index for the show instruction."}
+{"family":"branch","ordinal":210,"at":"web/deskapps.js:44","token":"add","kind":"plain","name":null,"reason":"Requires database fields before adding a row."}
+{"family":"branch","ordinal":211,"at":"web/deskapps.js:45","token":"show","kind":"plain","name":null,"reason":"Requires a numeric slide number for the show instruction."}
+{"family":"branch","ordinal":212,"at":"web/deskapps.js:50","token":"paste","kind":"plain","name":null,"reason":"Rejects a paste instruction when the clipboard is empty."}
+{"family":"branch","ordinal":230,"at":"web/deskdecision.js:27","token":"type","kind":"plain","name":null,"reason":"Allows a known credential through only in an explicitly private typing step."}
+{"family":"branch","ordinal":262,"at":"web/deskgesture.js:16","token":"key","kind":"plain","name":null,"reason":"Extracts the final key from a shortcut for gesture animation."}
+{"family":"branch","ordinal":263,"at":"web/deskglance.js:182","token":"pin","kind":"option","name":"Pinned desktop apps","reason":"Reads saved app pins for the Settings summary and shows available apps when choosing a pin."}
+{"family":"branch","ordinal":264,"at":"web/deskpanel.js:13","token":"import","kind":"command","name":"Import model","reason":"Dispatches parts from an import request to the room in chunks."}
+{"family":"branch","ordinal":288,"at":"web/director.js:175","token":"fall","kind":"plain","name":null,"reason":"Treats a fall as an event in the camera director\u0027s subject scoring."}
+{"family":"branch","ordinal":310,"at":"web/engine.js:90","token":"write","kind":"plain","name":null,"reason":"Recovers a legacy private note and clears the write action."}
+{"family":"branch","ordinal":449,"at":"web/express.js:470","token":"pose","kind":"plain","name":null,"reason":"Suppresses chest pulse animation during an explicit pose."}
+{"family":"branch","ordinal":450,"at":"web/eye-memory.js:236","token":"emote","kind":"plain","name":null,"reason":"Detects the contact window within a clap emote."}
+{"family":"branch","ordinal":451,"at":"web/eye-memory.js:237","token":"throw","kind":"plain","name":null,"reason":"Detects when a throw has reached its visual cue."}
+{"family":"branch","ordinal":452,"at":"web/eye-memory.js:238","token":"give","kind":"plain","name":null,"reason":"Detects when a give action has extended long enough."}
+{"family":"branch","ordinal":486,"at":"web/framing.js:302","token":"cook","kind":"plain","name":null,"reason":"Allows a candidate kitchen shot when an in-frame resident is cooking."}
+{"family":"branch","ordinal":487,"at":"web/framing.js:386","token":"cook","kind":"plain","name":null,"reason":"Includes the spoon\u0027s motion bounds in protected framing while cooking."}
+{"family":"branch","ordinal":488,"at":"web/goals.js:168","token":"pose","kind":"plain","name":null,"reason":"Finds the last successful pose result for the requested joint."}
+{"family":"branch","ordinal":489,"at":"web/goals.js:181","token":"place","kind":"plain","name":null,"reason":"Finds the latest place or drop result to verify a placement goal."}
+{"family":"branch","ordinal":490,"at":"web/goals.js:181","token":"drop","kind":"plain","name":null,"reason":"Allows a drop result to be considered when verifying placement."}
+{"family":"branch","ordinal":491,"at":"web/goals.js:185","token":"place","kind":"plain","name":null,"reason":"Checks whether the placement reached its target or the task permits dropping."}
+{"family":"branch","ordinal":492,"at":"web/goals.js:222","token":"take","kind":"plain","name":null,"reason":"Rejects taking an item other than the goal item."}
+{"family":"branch","ordinal":493,"at":"web/goals.js:223","token":"take","kind":"plain","name":null,"reason":"Rejects taking an item with a hand already holding something else."}
+{"family":"branch","ordinal":494,"at":"web/goals.js:224","token":"drop","kind":"plain","name":null,"reason":"Rejects dropping from a hand without the requested item."}
+{"family":"branch","ordinal":495,"at":"web/goals.js:225","token":"drop","kind":"plain","name":null,"reason":"Rejects an ambiguous drop when both hands are occupied."}
+{"family":"branch","ordinal":496,"at":"web/goals.js:240","token":"approach","kind":"plain","name":null,"reason":"Restricts movement instructions to reaching the center while that goal is active."}
+{"family":"branch","ordinal":497,"at":"web/goals.js:245","token":"retrieve","kind":"plain","name":null,"reason":"Predicts right-hand contents after retrieving a stored item."}
+{"family":"branch","ordinal":498,"at":"web/goals.js:246","token":"swap","kind":"plain","name":null,"reason":"Predicts hand contents after a swap."}
+{"family":"branch","ordinal":499,"at":"web/goals.js:247","token":"take","kind":"plain","name":null,"reason":"Predicts which hand would hold the taken item."}
+{"family":"branch","ordinal":500,"at":"web/goals.js:251","token":"stow","kind":"plain","name":null,"reason":"Prevents stowing the requested item while validating a placement or offer sequence."}
+{"family":"branch","ordinal":502,"at":"web/goals.js:259","token":"place","kind":"plain","name":null,"reason":"Requires a place action to name the intended destination."}
+{"family":"branch","ordinal":503,"at":"web/goals.js:259","token":"drop","kind":"plain","name":null,"reason":"Accepts dropping only when allowed by the placement goal."}
+{"family":"branch","ordinal":504,"at":"web/goals.js:266","token":"give","kind":"plain","name":null,"reason":"Requires give to be the final action in a sequence."}
+{"family":"branch","ordinal":505,"at":"web/goals.js:267","token":"give","kind":"plain","name":null,"reason":"Rejects releasing the item or offering it to the wrong recipient."}
+{"family":"branch","ordinal":506,"at":"web/goals.js:269","token":"accept","kind":"plain","name":null,"reason":"Rejects accepting an item from the wrong giver."}
+{"family":"branch","ordinal":507,"at":"web/goals.js:273","token":"wipe","kind":"plain","name":null,"reason":"Rejects a full wipe during a partial erase task."}
+{"family":"branch","ordinal":508,"at":"web/goals.js:273","token":"erase","kind":"plain","name":null,"reason":"Requires an erase path during the partial erase task."}
+{"family":"branch","ordinal":561,"at":"web/hands.js:158","token":"getup","kind":"plain","name":null,"reason":"Blends floor posture while the resident is getting up."}
+{"family":"branch","ordinal":562,"at":"web/hands.js:188","token":"blocks","kind":"plain","name":null,"reason":"Raises the free forearm during block placement to clear nearby blocks."}
+{"family":"branch","ordinal":563,"at":"web/hands.js:220","token":"jump","kind":"plain","name":null,"reason":"Animates free arms in response to jump push-off."}
+{"family":"branch","ordinal":564,"at":"web/hands.js:356","token":"take","kind":"plain","name":null,"reason":"Uses the take action\u0027s reach position when calculating hand reach."}
+{"family":"branch","ordinal":565,"at":"web/hands.js:356","token":"place","kind":"plain","name":null,"reason":"Uses the requested placement position when calculating hand reach."}
+{"family":"branch","ordinal":566,"at":"web/hands.js:403","token":"ride","kind":"plain","name":null,"reason":"Limits hand reach when entering a vehicle."}
+{"family":"branch","ordinal":567,"at":"web/hands.js:403","token":"off","kind":"plain","name":null,"reason":"Limits hand reach when exiting a vehicle."}
+{"family":"branch","ordinal":568,"at":"web/hands.js:480","token":"draw","kind":"plain","name":null,"reason":"Detects active pen contact during drawing."}
+{"family":"branch","ordinal":569,"at":"web/hands.js:492","token":"take","kind":"plain","name":null,"reason":"Blends the grip height while lifting a cradled item."}
+{"family":"branch","ordinal":571,"at":"web/hands.js:497","token":"salute","kind":"plain","name":null,"reason":"Calculates salute animation progress for an empty active hand."}
+{"family":"branch","ordinal":572,"at":"web/hands.js:504","token":"scope","kind":"plain","name":null,"reason":"Reads the current scope movement for the knob grip animation."}
+{"family":"branch","ordinal":573,"at":"web/hands.js:518","token":"phone","kind":"plain","name":null,"reason":"Animates a thumb press during actual phone input."}
+{"family":"branch","ordinal":549,"at":"web/hands.js:71","token":"phone","kind":"plain","name":null,"reason":"Marks only the reaching hand as busy during phone use."}
+{"family":"branch","ordinal":550,"at":"web/hands.js:72","token":"take","kind":"plain","name":null,"reason":"Determines which hands are busy during a take action."}
+{"family":"branch","ordinal":551,"at":"web/hands.js:72","token":"drop","kind":"plain","name":null,"reason":"Determines which hands are busy during a drop action."}

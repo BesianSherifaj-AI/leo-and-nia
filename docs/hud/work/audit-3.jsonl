@@ -1,0 +1,160 @@
+{"family":"branch","ordinal":15,"at":"ability_computer.py:352","token":"drag","kind":"command","name":"Drag on computer","reason":"Validates the drag endpoints and duration for a desktop action."}
+{"family":"branch","ordinal":20,"at":"ability_computer.py:372","token":"search","kind":"command","name":"Search on computer","reason":"Validates the search query and builds the desktop search request."}
+{"family":"branch","ordinal":24,"at":"ability_computer.py:392","token":"wait","kind":"command","name":"Wait at computer","reason":"Sets the duration for a single desktop wait action."}
+{"family":"branch","ordinal":31,"at":"act.py:563","token":"use","kind":"command","name":"Use input","reason":"Checks that the action names an available input."}
+{"family":"branch","ordinal":54,"at":"computers.py:418","token":"open","kind":"command","name":"Open on computer","reason":"Validates which program, file or address to open."}
+{"family":"branch","ordinal":86,"at":"decisions.py:167","token":"pose","kind":"command","name":"Pose joint","reason":"Rejects a pose action unless it names a supported practice joint."}
+{"family":"branch","ordinal":77,"at":"decisions.py:97","token":"take","kind":"command","name":"Take item","reason":"Offers an eligible take action with a target and hand."}
+{"family":"binding","ordinal":5,"at":"express.py:336","token":"dilate pupils","kind":"command","name":"Dilate pupils","reason":"Defaults the pupil dilation gesture to full dilation."}
+{"family":"config","ordinal":26,"at":"providers.py:532","token":"provider","kind":"option","name":"Model provider","reason":"Checks the selected model provider when deciding how to handle a failed request."}
+{"family":"branch","ordinal":120,"at":"web/agenda.js:301","token":"ship","kind":"plain","name":null,"reason":"Checks whether another builder is shipping something before letting this builder proceed."}
+{"family":"branch","ordinal":121,"at":"web/agenda.js:306","token":"nap","kind":"plain","name":null,"reason":"Identifies the completed nap result for the agenda to handle."}
+{"family":"branch","ordinal":125,"at":"web/agenda.js:761","token":"refuse","kind":"plain","name":null,"reason":"Records a refused workshop response as a failed agenda step."}
+{"family":"menu","ordinal":11,"at":"web/app.js:216","token":"Auto","kind":"option","name":"Resident hand pace","reason":"Opens the menu for choosing the resident’s hand pace, including Auto."}
+{"family":"branch","ordinal":141,"at":"web/arenaMatch.js:113","token":"start","kind":"command","name":"Start arena match","reason":"Starts the arena countdown after both guests are ready and in position."}
+{"family":"branch","ordinal":143,"at":"web/arenaMatch.js:123","token":"resume","kind":"command","name":"Resume arena match","reason":"Restores the match phase when the host resumes and players meet the return requirements."}
+{"family":"menu","ordinal":19,"at":"web/arenaPanel.js:40","token":"Copy stream link","kind":"command","name":"Copy arena stream link","reason":"Copies the arena camera’s stream link."}
+{"family":"menu","ordinal":20,"at":"web/arenaPanel.js:41","token":"Move in world editor","kind":"command","name":"Open arena in world editor","reason":"Opens the world editor to move the arena."}
+{"family":"branch","ordinal":165,"at":"web/buildturn.js:140","token":"move","kind":"command","name":"Move marked build","reason":"Requires a valid destination for moving a marked part or building."}
+{"family":"branch","ordinal":183,"at":"web/code.js:1474","token":"-","kind":"plain","name":null,"reason":"Returns an empty set when subtracting or symmetric-differencing a set with itself."}
+{"family":"branch","ordinal":186,"at":"web/code.js:1796","token":"-","kind":"plain","name":null,"reason":"Dispatches unary minus on an interpreter instance to its negation method."}
+{"family":"branch","ordinal":175,"at":"web/code.js:785","token":"is","kind":"plain","name":null,"reason":"Implements the interpreter’s identity and negated identity comparisons."}
+{"family":"branch","ordinal":180,"at":"web/code.js:786","token":"in","kind":"plain","name":null,"reason":"Tests whether the right operand contains the left operand."}
+{"family":"branch","ordinal":179,"at":"web/code.js:786","token":"not in","kind":"plain","name":null,"reason":"Returns the inverse membership result for the interpreter’s not-in operator."}
+{"family":"binding","ordinal":65,"at":"web/control-app.js:790","token":"KeyG","kind":"command","name":"Open garage","reason":"Routes an unmodified G press to the garage shortcut from the World or Vehicles panel."}
+{"family":"branch","ordinal":206,"at":"web/deskapps.js:36","token":"position","kind":"option","name":"Desktop window position","reason":"Validates coordinates for the window position stored in the desktop profile layout."}
+{"family":"branch","ordinal":213,"at":"web/deskapps.js:51","token":"cancel","kind":"command","name":"Cancel calendar reminder","reason":"Rejects reminder cancellation without a reminder number."}
+{"family":"branch","ordinal":219,"at":"web/deskapps.js:79","token":"open","kind":"plain","name":null,"reason":"Formats a recovery hint when an attempt to open a saved game fails."}
+{"family":"branch","ordinal":240,"at":"web/deskdocs.js:35","token":"add","kind":"command","name":"Add database row","reason":"Appends the supplied entry to the in-game database."}
+{"family":"branch","ordinal":245,"at":"web/deskdocs.js:50","token":"back","kind":"command","name":"Previous slide","reason":"Decrements the current slide index for the back action."}
+{"family":"branch","ordinal":246,"at":"web/deskdocs.js:53","token":"present","kind":"command","name":"Start slide presentation","reason":"Requires slide content before the present command can start presentation."}
+{"family":"branch","ordinal":265,"at":"web/deskpose.js:4","token":"sit","kind":"command","name":"Sit at computer","reason":"Selects the requested computer station for a sit action."}
+{"family":"branch","ordinal":266,"at":"web/desksoftware.js:11","token":"write","kind":"command","name":"Write program","reason":"Checks and replaces the source in the in-game code editor."}
+{"family":"branch","ordinal":277,"at":"web/desksoftware.js:45","token":"uninstall","kind":"command","name":"Uninstall desktop program","reason":"Removes the selected program from the desktop profile’s installed list."}
+{"family":"binding","ordinal":87,"at":"web/desktop.js:170","token":"Backspace","kind":"command","name":"Delete search character","reason":"Deletes the last character from the open desktop menu’s query."}
+{"family":"branch","ordinal":302,"at":"web/drawing.js:111","token":"circle","kind":"command","name":"Draw circle","reason":"Converts a three-argument circle’s radius into equal width and height."}
+{"family":"branch","ordinal":309,"at":"web/drawing.js:121","token":"rays","kind":"command","name":"Draw rays","reason":"Generates radial line segments after validating ray count and radii."}
+{"family":"branch","ordinal":289,"at":"web/drawing.js:71","token":"M","kind":"plain","name":null,"reason":"Starts a new subpath for the vector parser’s move-to instruction."}
+{"family":"branch","ordinal":293,"at":"web/drawing.js:76","token":"Z","kind":"plain","name":null,"reason":"Closes the vector subpath by emitting its starting point."}
+{"family":"branch","ordinal":345,"at":"web/engine.js:1019","token":"erase","kind":"plain","name":null,"reason":"Renders an erase segment as a white stroke with a fixed width."}
+{"family":"branch","ordinal":354,"at":"web/engine.js:1084","token":"move","kind":"command","name":"Perform move","reason":"Dispatches a requested move or posture to the movement engine."}
+{"family":"branch","ordinal":360,"at":"web/engine.js:1095","token":"drop","kind":"command","name":"Drop cloth","reason":"Routes applicable drop actions to the cloth handler."}
+{"family":"branch","ordinal":362,"at":"web/engine.js:1096","token":"getup","kind":"command","name":"Get up from lying down","reason":"Routes getup for a reclined resident into the floor posture transition."}
+{"family":"branch","ordinal":364,"at":"web/engine.js:1100","token":"lie","kind":"command","name":"Lie down","reason":"Checks that the resident has enough unobstructed floor space to lie down."}
+{"family":"branch","ordinal":370,"at":"web/engine.js:1131","token":"go","kind":"plain","name":null,"reason":"Distinguishes grounded travel from flying or teleporting during a go action."}
+{"family":"branch","ordinal":384,"at":"web/engine.js:1217","token":"turn","kind":"command","name":"Turn body","reason":"Starts the timed animation for a turn or tilt action."}
+{"family":"branch","ordinal":389,"at":"web/engine.js:1240","token":"jump","kind":"command","name":"Jump","reason":"Begins processing a jump and selects the required jump power."}
+{"family":"branch","ordinal":391,"at":"web/engine.js:1267","token":"raise","kind":"command","name":"Raise hand","reason":"Checks the requested side and height before raising a hand."}
+{"family":"branch","ordinal":396,"at":"web/engine.js:1316","token":"look","kind":"command","name":"Look at target","reason":"Routes a look action through target validation and sight checks."}
+{"family":"branch","ordinal":398,"at":"web/engine.js:1318","token":"approach","kind":"command","name":"Approach target","reason":"Rejects approaching an item the resident already carries."}
+{"family":"branch","ordinal":425,"at":"web/engine.js:1592","token":"place","kind":"command","name":"Place item","reason":"Finds a reachable placement point or reports why placement failed."}
+{"family":"branch","ordinal":428,"at":"web/engine.js:1634","token":"place","kind":"plain","name":null,"reason":"Records animation state for lowering the hand after placing an item."}
+{"family":"branch","ordinal":429,"at":"web/engine.js:1644","token":"spray","kind":"command","name":"Spray paint","reason":"Starts targeting a surface other than the board for spray painting."}
+{"family":"branch","ordinal":432,"at":"web/engine.js:1691","token":"wipe","kind":"command","name":"Wipe board","reason":"Rejects a wipe when another resident already holds a reservation on that board."}
+{"family":"branch","ordinal":436,"at":"web/engine.js:1730","token":"wipe","kind":"constant","name":null,"reason":"Uses a fixed tool rise to animate wiping."}
+{"family":"branch","ordinal":441,"at":"web/engine.js:1827","token":"wipe","kind":"plain","name":null,"reason":"Reports successful board wiping when the contact motion finishes."}
+{"family":"branch","ordinal":314,"at":"web/engine.js:295","token":"lay","kind":"plain","name":null,"reason":"Creates hand-lowering recovery state when interrupted during block laying."}
+{"family":"branch","ordinal":315,"at":"web/engine.js:304","token":"move","kind":"plain","name":null,"reason":"Finalizes an interrupted saved movement before clearing the action queue."}
+{"family":"branch","ordinal":316,"at":"web/engine.js:339","token":"move","kind":"plain","name":null,"reason":"Halts active moves as part of clearing creations."}
+{"family":"branch","ordinal":319,"at":"web/engine.js:447","token":"type","kind":"command","name":"Type text","reason":"Copies the supplied text into the private script field of a queued typing action."}
+{"family":"branch","ordinal":337,"at":"web/engine.js:488","token":"move","kind":"plain","name":null,"reason":"Finalizes a recorded move and substitutes its completion message."}
+{"family":"branch","ordinal":461,"at":"web/focus.js:148","token":"search","kind":"command","name":"Search surroundings","reason":"Sets up a survey for a resident’s requested search."}
+{"family":"branch","ordinal":462,"at":"web/focus.js:149","token":"search","kind":"command","name":"Search surroundings","reason":"Rejects a search without a target name."}
+{"family":"branch","ordinal":468,"at":"web/focus.js:160","token":"floor","kind":"command","name":"Look at floor","reason":"Sets a downward gaze target for the floor action."}
+{"family":"branch","ordinal":474,"at":"web/focus.js:177","token":"contact","kind":"command","name":"Make eye contact","reason":"Requires a visible person as the target of an eye-contact request."}
+{"family":"branch","ordinal":501,"at":"web/goals.js:256","token":"drop","kind":"plain","name":null,"reason":"Determines which hand a drop action uses when checking an order."}
+{"family":"branch","ordinal":509,"at":"web/goals.js:338","token":"raise","kind":"plain","name":null,"reason":"Looks up a successful recorded hand raise as evidence for an answer."}
+{"family":"branch","ordinal":510,"at":"web/god.js:290","token":"press","kind":"command","name":"Press block control","reason":"Dispatches a block press directly without putting it into edit history."}
+{"family":"branch","ordinal":520,"at":"web/god.js:317","token":"spawn","kind":"command","name":"Spawn gadget","reason":"Resolves the requested gadget and checks placement permissions before spawning it."}
+{"family":"branch","ordinal":525,"at":"web/god.js:354","token":"speed","kind":"option","name":"Drawing speed","reason":"Sets the world’s drawing speed within the adjustable range."}
+{"family":"branch","ordinal":528,"at":"web/god.js:357","token":"ink","kind":"command","name":"Ink board","reason":"Validates the host’s stroke points and draws them on the board."}
+{"family":"branch","ordinal":534,"at":"web/god.js:377","token":"drop","kind":"command","name":"Delete artwork","reason":"Removes the specified art from the album and gallery."}
+{"family":"branch","ordinal":536,"at":"web/god.js:379","token":"hang","kind":"command","name":"Hang artwork","reason":"Places the requested art in a gallery slot if it isn’t already hung."}
+{"family":"branch","ordinal":548,"at":"web/god.js:443","token":"clear","kind":"command","name":"Clear book entries","reason":"Empties the selected book’s entries."}
+{"family":"branch","ordinal":570,"at":"web/hands.js:496","token":"push","kind":"plain","name":null,"reason":"Derives empty-hand shove pressure from the active push animation."}
+{"family":"branch","ordinal":553,"at":"web/hands.js:74","token":"control","kind":"plain","name":null,"reason":"Checks whether the active control gesture uses this hand."}
+{"family":"branch","ordinal":552,"at":"web/hands.js:74","token":"point","kind":"plain","name":null,"reason":"Checks whether the active pointing gesture uses this hand."}
+{"family":"branch","ordinal":580,"at":"web/heldarms.js:50","token":"greet","kind":"plain","name":null,"reason":"Skips left-arm involvement for greetings other than a hug."}
+{"family":"binding","ordinal":100,"at":"web/human.js:43","token":"ENOENT","kind":"plain","name":null,"reason":"Falls back to the unsplit model when the first split file is missing."}
+{"family":"binding","ordinal":101,"at":"web/human.js:720","token":"_l","kind":"plain","name":null,"reason":"Finds the opposite leg’s rig suffix for trouser animation."}
+{"family":"branch","ordinal":582,"at":"web/integrated-rig.js:537","token":"scope","kind":"plain","name":null,"reason":"Detects telescope approach to calculate the rig’s preparatory hip sag."}
+{"family":"branch","ordinal":586,"at":"web/life.js:1664","token":"note","kind":"plain","name":null,"reason":"Requests text for a resident’s own note and routes it to private memory or agenda state."}
+{"family":"branch","ordinal":587,"at":"web/life.js:1670","token":"move","kind":"plain","name":null,"reason":"Chooses a reflex game move in demo mode or prepares a model turn."}
+{"family":"branch","ordinal":592,"at":"web/life.js:2747","token":"drop","kind":"command","name":"Drop resident order","reason":"Ignores an order removal request if its expected revision is stale."}
+{"family":"branch","ordinal":607,"at":"web/life.js:2792","token":"up","kind":"command","name":"Move task up","reason":"Moves a resident task one position earlier in the queue."}
+{"family":"branch","ordinal":624,"at":"web/linuxdesktop.js:227","token":"search","kind":"plain","name":null,"reason":"Charges focus for a web search before sending the desktop step."}
+{"family":"branch","ordinal":625,"at":"web/linuxdesktop.js:227","token":"read","kind":"plain","name":null,"reason":"Charges focus for reading a web page before sending the desktop step."}
+{"family":"branch","ordinal":627,"at":"web/linuxdesktop.js:232","token":"bring","kind":"command","name":"Bring desktop asset","reason":"Builds an import request with the requested path and currently used assets."}
+{"family":"branch","ordinal":628,"at":"web/linuxdesktop.js:233","token":"export","kind":"command","name":"Export imported model","reason":"Prepares an imported model for export through the desktop service."}
+{"family":"branch","ordinal":629,"at":"web/linuxdesktop.js:242","token":"run","kind":"command","name":"Run terminal command","reason":"Tracks an unfinished job returned by a terminal run request."}
+{"family":"branch","ordinal":615,"at":"web/linuxdesktop.js:37","token":"wait","kind":"command","name":"Wait at computer","reason":"Validates the duration of a single desktop wait."}
+{"family":"branch","ordinal":618,"at":"web/linuxdesktop.js:42","token":"type","kind":"command","name":"Type on desktop","reason":"Rejects a typing request longer than 4,000 characters."}
+{"family":"branch","ordinal":663,"at":"web/modeller.js:127","token":"brush","kind":"command","name":"Apply model brush","reason":"Adds a brush stroke with the supplied parameters to the model draft."}
+{"family":"branch","ordinal":650,"at":"web/modeller.js:92","token":"new","kind":"command","name":"New model","reason":"Replaces the working model draft with a fresh one."}
+{"family":"branch","ordinal":651,"at":"web/modeller.js:93","token":"undo","kind":"command","name":"Undo model edit","reason":"Selects the most recent undo history entry for the draft."}
+{"family":"branch","ordinal":674,"at":"web/motion/carry.js:90","token":"take","kind":"plain","name":null,"reason":"Tests whether another resident’s take action matches the prerequisites for a shared lift."}
+{"family":"branch","ordinal":676,"at":"web/motion/grip.js:42","token":"control","kind":"plain","name":null,"reason":"Detects an empty hand operating a control to choose a grip pose."}
+{"family":"branch","ordinal":683,"at":"web/motion/keys.js:302","token":"idle","kind":"plain","name":null,"reason":"Allows desk input animation while the resident is idle or has no active action."}
+{"family":"branch","ordinal":685,"at":"web/motion/keys.js:318","token":"idle","kind":"plain","name":null,"reason":"Uses action state to determine whether live instrument animation can play."}
+{"family":"branch","ordinal":689,"at":"web/motion/posture.js:35","token":"control","kind":"plain","name":null,"reason":"Detects control use by this hand so posture solving includes its reach."}
+{"family":"branch","ordinal":738,"at":"web/open.js:198","token":"blocks","kind":"constant","name":null,"reason":"Uses fixed turn rates for block work and other movement."}
+{"family":"branch","ordinal":747,"at":"web/open.js:608","token":"dribble","kind":"command","name":"Dribble ball","reason":"Completes dribbling at the destination or fails when the ball is lost."}
+{"family":"branch","ordinal":717,"at":"web/open.js:62","token":"go","kind":"command","name":"Go to destination","reason":"Validates the requested travel style and stores it for this trip."}
+{"family":"branch","ordinal":726,"at":"web/open.js:75","token":"collect","kind":"command","name":"Collect item","reason":"Copies the item identifier into the queued collect step."}
+{"family":"branch","ordinal":727,"at":"web/open.js:76","token":"blocks","kind":"command","name":"Work with blocks","reason":"Validates and normalizes the list of blocks in a requested action."}
+{"family":"branch","ordinal":756,"at":"web/orderbook.js:143","token":"eat","kind":"plain","name":null,"reason":"Records confirmed apple or orange consumption in an action receipt."}
+{"family":"branch","ordinal":757,"at":"web/orderbook.js:156","token":"follow","kind":"plain","name":null,"reason":"Summarizes a completed follow action for the order receipt."}
+{"family":"branch","ordinal":761,"at":"web/orderbook.js:200","token":"eat","kind":"plain","name":null,"reason":"Checks recorded consumption against the food requested by an order."}
+{"family":"branch","ordinal":765,"at":"web/orderbook.js:257","token":"circle","kind":"plain","name":null,"reason":"Matches already-chosen circling steps to the orbit whose laps must be limited."}
+{"family":"branch","ordinal":768,"at":"web/pace.js:66","token":"erase","kind":"plain","name":null,"reason":"Selects the remaining-duration estimate for erasing, wiping or drawing."}
+{"family":"branch","ordinal":772,"at":"web/pace.js:71","token":"cook","kind":"constant","name":null,"reason":"Uses a fixed twenty-second fallback when estimating cooking duration."}
+{"family":"menu","ordinal":110,"at":"web/panels.js:180","token":"Voice preview","kind":"command","name":"Open voice preview","reason":"Opens the voice preview interface from the resident’s Voice panel."}
+{"family":"config","ordinal":100,"at":"web/panels.js:324","token":"slots","kind":"option","name":"Concurrent model slots","reason":"Copies the running model’s slot count into the choice edited by the concurrency slider."}
+{"family":"config","ordinal":104,"at":"web/panels.js:326","token":"gpu","kind":"option","name":"Run on graphics card","reason":"Converts the GPU toggle into the offload setting passed to model loading."}
+{"family":"menu","ordinal":161,"at":"web/panels.js:339","token":"Select best fit","kind":"command","name":"Select best-fit model","reason":"Fills the model, engine and GPU selections from the current recommendation."}
+{"family":"menu","ordinal":213,"at":"web/phonepanel.js:208","token":"Open phone in its own window","kind":"command","name":"Pop out phone","reason":"Opens the phone interface in a separate window."}
+{"family":"branch","ordinal":811,"at":"web/planSketch.js:185","token":"furniture","kind":"command","name":"Add plan furniture","reason":"Builds a furniture group at the coordinates supplied in the plan."}
+{"family":"branch","ordinal":816,"at":"web/planSketch.js:209","token":"stairs","kind":"plain","name":null,"reason":"Warns when the plan’s stair rise is too steep for its run."}
+{"family":"branch","ordinal":817,"at":"web/planSketch.js:212","token":"cut","kind":"plain","name":null,"reason":"Clears the last-created selection after a plan cut produces no pieces."}
+{"family":"branch","ordinal":789,"at":"web/planSketch.js:58","token":"model","kind":"command","name":"Place referenced model in plan","reason":"Reads the model reference from a model placement instruction."}
+{"family":"branch","ordinal":821,"at":"web/printer.js:214","token":"take","kind":"command","name":"Take print from tray","reason":"Removes the specified completed print from the tray and gives it to the caller."}
+{"family":"branch","ordinal":824,"at":"web/quickturn.js:91","token":"circle","kind":"plain","name":null,"reason":"Formats circling movement with the destination’s name."}
+{"family":"menu","ordinal":225,"at":"web/residentpanel.js:88","token":"Wide view and detail","kind":"command","name":"Open resident Focus panel","reason":"Switches the resident inspector to its Focus panel and captures the view."}
+{"family":"config","ordinal":123,"at":"web/scene.js:88","token":"quality","kind":"option","name":"Graphics quality","reason":"Passes the chosen quality preset to scene picture creation."}
+{"family":"config","ordinal":129,"at":"web/scene.js:91","token":"quality","kind":"option","name":"Graphics quality","reason":"Applies the chosen initial material quality with high as the fallback."}
+{"family":"binding","ordinal":139,"at":"web/screen-app.js:506","token":"F2","kind":"command","name":"Open Director","reason":"Opens Director once per F2 press."}
+{"family":"branch","ordinal":827,"at":"web/senses.js:134","token":"draw","kind":"plain","name":null,"reason":"Detects drawing with a spray tool to add spray-paint smell."}
+{"family":"branch","ordinal":834,"at":"web/sheet.js:30","token":"cube","kind":"plain","name":null,"reason":"Normalizes the cube and sphere aliases to box and ball operations."}
+{"family":"binding","ordinal":152,"at":"web/sheet.js:470","token":"rot","kind":"plain","name":null,"reason":"Parses the rotation vector of an authored assembly part."}
+{"family":"branch","ordinal":864,"at":"web/sheet.js:630","token":"build","kind":"command","name":"Build workshop assembly","reason":"Enqueues the workshop build instruction and accepts the optional word it."}
+{"family":"branch","ordinal":863,"at":"web/sheet.js:630","token":"test","kind":"command","name":"Test workshop assembly","reason":"Enqueues the workshop test instruction from the sheet."}
+{"family":"branch","ordinal":868,"at":"web/sheet.js:667","token":"new","kind":"plain","name":null,"reason":"Finds the current draft boundary when ordering build and test instructions."}
+{"family":"branch","ordinal":874,"at":"web/shots.js:21","token":"draw","kind":"plain","name":null,"reason":"Maps drawing activity to the drawing shot category."}
+{"family":"branch","ordinal":883,"at":"web/sketchbook.js:130","token":"look","kind":"plain","name":null,"reason":"Skips the look instruction while processing sketchbook marks."}
+{"family":"config","ordinal":162,"at":"web/sketchbook.js:90","token":"fill","kind":"plain","name":null,"reason":"Drops a mark’s fill pattern when the updated mark has no fill."}
+{"family":"branch","ordinal":889,"at":"web/snapshot.js:15","token":"muscle","kind":"plain","name":null,"reason":"Exposes only the muscle animation coordinates needed for the public snapshot."}
+{"family":"branch","ordinal":897,"at":"web/solids.js:272","token":"turn","kind":"plain","name":null,"reason":"Selects closed-profile validation when generating a lathed solid."}
+{"family":"config","ordinal":180,"at":"web/spokensend.js:9","token":"unsure","kind":"plain","name":null,"reason":"Attaches the uncertainty flag to one spoken chat message."}
+{"family":"branch","ordinal":923,"at":"web/stage.js:320","token":"routine","kind":"command","name":"Play stage routine","reason":"Loads a saved routine’s steps and runs them for the selected residents."}
+{"family":"branch","ordinal":928,"at":"web/stage.js:333","token":"pull","kind":"command","name":"Pull stage limb","reason":"Validates the limb and offset for a temporary pull gesture."}
+{"family":"branch","ordinal":914,"at":"web/stage.js:75","token":"dance","kind":"command","name":"Dance on stage","reason":"Checks that the stage dance requests a supported dance."}
+{"family":"binding","ordinal":161,"at":"web/stageroom.js:15","token":"bpm","kind":"option","name":"Stage tempo","reason":"Accepts the user’s integer stage tempo between 60 and 180 BPM."}
+{"family":"branch","ordinal":937,"at":"web/stride.js:155","token":"ride","kind":"plain","name":null,"reason":"Classifies mounting a ride as movement that needs careful steps."}
+{"family":"branch","ordinal":940,"at":"web/stride.js:253","token":"getup","kind":"constant","name":null,"reason":"Sets a fixed arm-settling timer during the getup animation."}
+{"family":"branch","ordinal":947,"at":"web/stride.js:450","token":"blocks","kind":"plain","name":null,"reason":"Keeps foot plants during small block-work stance adjustments."}
+{"family":"branch","ordinal":955,"at":"web/stride.js:634","token":"climb","kind":"plain","name":null,"reason":"Detects active ladder climbing before coordinating the feet."}
+{"family":"branch","ordinal":956,"at":"web/stride.js:660","token":"kick","kind":"plain","name":null,"reason":"Selects the foot animation for a kick or dribble swing."}
+{"family":"branch","ordinal":970,"at":"web/strokes.js:46","token":"rect","kind":"plain","name":null,"reason":"Checks that a rectangle or other supported shape has all required attributes."}
+{"family":"menu","ordinal":245,"at":"web/studiopanel.js:103","token":"Model and memory","kind":"command","name":"Open Model and memory","reason":"Closes Help and opens the Mind panel."}
+{"family":"branch","ordinal":987,"at":"web/vehicleactions.js:24","token":"garage","kind":"command","name":"Use garage tool","reason":"Dispatches the garage action to the vehicle fitting tool."}
+{"family":"menu","ordinal":248,"at":"web/voicepanel.js:128","token":"Install old voice pack","kind":"command","name":"Install old voice pack","reason":"Starts the old voice pack installation flow."}
+{"family":"menu","ordinal":253,"at":"web/wearpanel.js:168","token":"Reset","kind":"command","name":"Reset outfit draft","reason":"Reloads the outfit draft from the current resident outfit."}
+{"family":"branch","ordinal":996,"at":"web/worker.js:693","token":"give","kind":"command","name":"Give item to resident","reason":"Dispatches the host’s request to give a resident an item."}
+{"family":"branch","ordinal":1006,"at":"web/workshop.js:299","token":"box","kind":"command","name":"Add box solid","reason":"Creates a box node and validates the provided dimensions."}
+{"family":"branch","ordinal":1009,"at":"web/workshop.js:300","token":"use","kind":"command","name":"Use saved solid","reason":"Resolves the reference for inserting an existing solid into the draft."}
+{"family":"branch","ordinal":1012,"at":"web/workshop.js:305","token":"turn","kind":"command","name":"Turn solid profile","reason":"Reads the angle for turning a profile, defaulting to a full revolution."}
+{"family":"branch","ordinal":1036,"at":"web/workshop.js:514","token":"sheet","kind":"command","name":"Apply workshop sheet","reason":"Parses a submitted workshop sheet using the previous sheet as context."}
+{"family":"branch","ordinal":1043,"at":"web/workshop.js:547","token":"look","kind":"option","name":"Workshop view mode","reason":"Applies the chosen inspection mode to the workshop draft and reports the active view."}
+{"family":"branch","ordinal":1045,"at":"web/workshop.js:548","token":"stand","kind":"command","name":"Run workshop test stand","reason":"Runs an assembly on the in-game test stand with the supplied control values."}
+{"family":"branch","ordinal":1046,"at":"web/workshop.js:549","token":"test","kind":"command","name":"Test workshop draft","reason":"Checks the workshop draft and puts build-blocking faults first."}
+{"family":"branch","ordinal":1055,"at":"web/worldeditor.js:372","token":"lock","kind":"option","name":"World editor object lock","reason":"Sets or clears the persistent edit lock on each selected object."}
