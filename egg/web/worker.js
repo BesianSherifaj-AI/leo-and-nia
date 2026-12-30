@@ -53,7 +53,7 @@ import {feelText} from './touch.js'
 import {createSpeech} from './speech.js'
 import {stepWorldPace,worldSpeed,speechActive} from './pace.js'
 import {createRecorder} from './recorder.js'
-import {serializeSnapshot,worldSnapshot} from './snapshot.js'
+import {seatPose,serializeSnapshot,worldSnapshot} from './snapshot.js'
 
 import {useApprovedRigs} from './garmentState.js'
 import {canShow} from './bodies.js'
@@ -393,7 +393,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   function hostView(){
     const recent=times.filter(t=>performance.now()-t[0]<60000)
     return {session:s.session,stops,settings:s.settings,skills:s.skills,requests:s.requests,model,saved:saveStatus,saveError,inside:!s.people.You.away,hud:hud(),place:s.place,sky:skyText(s),wishes:s.settings.wishes,wildlife:s.wildlife,
-      worldSpeed:worldSpeed(s),speechSlow:speechActive(s)||!!s.paceClock,
+      worldSpeed:worldSpeed(s),speechSlow:speechActive(s)||!!s.paceClock,seatPose:seatPose(s.people.You)??null,
       load:{open:asked.size,minute:recent.length,wait:recent.length?Math.round(recent.reduce((a,t)=>a+t[1],0)/recent.length)/1000:0},
       count:{blocks:index(s).map.size,things:s.things.length,album:s.album.length},
       minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n];return [n,{mood:m.mood,pace:m.pace??'auto',guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:[...life.orderList(n),...m.tasks.filter((r,i,list)=>i>=list.length-24||r.must&&['active','waiting','paused'].includes(r.status))].map(task),book:m.book,error:m.error||'',archiveError:m.archiveError||'',memoryBackpressure:!!m.memoryBackpressure,feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',thoughtAt:m.thoughtAt||null,modelState:life.modelState(n),...mindDetails(m),past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
@@ -513,8 +513,8 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       heavy(out,view,'files',(s.fileRev||0)+'/'+Object.entries(s.files||{}).map(([k,f])=>k+f.at).join()+'/'+Object.values(s.grid.code||{}).map(c=>c.name+c.error).join(),()=>({files:s.files||{},code:s.grid.code||{}}))
       heavy(out,view,'casting',s.castRev||0,()=>({cast:s.cast}))
       // The Stage needs the controls and an unread dot, never the host's mail or chat.
-      const {inside,saved,worldSpeed,speechSlow,damaged,hud,phone:mail}=view
-      const stageView={inside,saved,worldSpeed,speechSlow,damaged:damaged?.map(()=>'Damaged entry'),settings:{speed:view.settings.speed},
+      const {inside,saved,worldSpeed,speechSlow,seatPose,damaged,hud,phone:mail}=view
+      const stageView={inside,saved,worldSpeed,speechSlow,seatPose,damaged:damaged?.map(()=>'Damaged entry'),settings:{speed:view.settings.speed},
         hud:hud&&{n:hud.n,clock:hud.clock,near:hud.near,smell:hud.smell,touch:hud.touch}}
       if(mail){
         stageView.phoneWaiting=!!mail.call?.ringing?.includes('You')||mail.messages.some(m=>m.from!=='You'&&!Object.hasOwn(m.read,'You'))

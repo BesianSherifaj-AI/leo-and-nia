@@ -37,12 +37,18 @@ svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:
 #cards.many button{height:44px;grid-template-columns:36px minmax(0,1fr) auto}
 #cards.many .face{width:36px;height:36px;grid-row:auto;font-size:15px}
 #cards.many :is(.name,.doing){align-self:center;font-size:15px}
-#bottom{position:absolute;inset:auto 0 12px;display:grid;justify-items:center;gap:8px;pointer-events:none}
-#bottom .island{display:flex;align-items:center;gap:2px;pointer-events:auto}
-#bottom #body{position:relative;max-width:100%;flex-wrap:wrap;justify-content:center}
-#seat-status{position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(100%, 320px);padding:5px 10px;border-radius:8px;background:var(--ground);color:var(--ink);font-weight:700;line-height:1.25;text-align:center;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
+#bottom{position:absolute;inset:auto 4px 12px;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:8px;pointer-events:none}
+#bottom .island{display:flex;align-items:center;gap:2px;max-width:100%;flex-wrap:wrap;justify-content:center;pointer-events:auto}
+#bottom #body{position:relative}
+#body button{min-width:0;max-width:100%;text-align:center;white-space:normal;overflow-wrap:anywhere}
+#seat-status{order:-1;flex:0 0 100%;min-width:0;padding:5px 10px;border-radius:8px;background:var(--ground);color:var(--ink);font-weight:700;line-height:1.25;text-align:center;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
 #seat-status.seat-flash,#body button.seat-flash{background:#ffc533;color:#17191c;box-shadow:0 0 0 3px #ffc533}
-#bars{display:flex;gap:8px}
+@media(max-width:450px){
+  #bottom #body:not([hidden]){display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #body #seat-status{grid-column:1/-1}
+  #body button{padding-inline:4px}
+}
+#bars{display:flex;gap:8px;max-width:100%;flex-wrap:wrap;justify-content:center}
 #bars button{position:relative;flex-direction:column;gap:1px;min-width:var(--key);height:48px;padding:0 6px;font-size:13px}
 #bars kbd{position:absolute;inset:2px 5px auto auto;font:11px/1 inherit;color:var(--soft)}
 #bars [aria-pressed=true] kbd{color:inherit}

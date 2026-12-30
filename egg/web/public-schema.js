@@ -9,7 +9,7 @@ export default {
     "blocks": ["geometry"], "forms": ["geometry"], "sheets": "ink", "inks": "ink", "inkTail": "ink"
   },
   "S": {"host": {
-    "inside": true, "saved": "=Saved|Saving…|Save failed", "worldSpeed": true, "speechSlow": true,
+    "inside": true, "saved": "=Saved|Saving…|Save failed", "worldSpeed": true, "speechSlow": true, "seatPose":{"op":"=sit|stand","at":"number"},
     "phoneWaiting": true, "damaged": ["=Damaged entry"], "settings": {"speed": true},
     "hud": {"n": true, "clock": true, "near": [{"$": "name kind d x y z"}], "smell": [true], "touch": [true]}
   }},
@@ -17,7 +17,7 @@ export default {
     "names": [true], "owners":{"*":"uuid"}, "messages": [], "call": {"live": [true], "ringing": [true], "from": true, "at": true, "next": "number", "lines": []}
   }}},
   "H": {"error": "=The save failed, so the room stays open.|Not connected right now.|Message not sent. Check the text and recipient.|That did not work. See Director.", "note": "=Stop first.|Ask recorded in chat only. Mind is offline. Connect a model and send again for a reply.|Activity unavailable while offline. Use a built-in order or Stage.|Planning is offline. Use a built-in order or Stage.|Chat only. No residents are here.|Chat only. The recipient and the address disagree. Check both before sending an order.|Chat only. Try “walk two steps forward”, “turn right” or “jump”. Ask needs a connected model.|Order could not start. Check the resident panel.|Message not sent. Check the text and recipient.|Sounded the horn.|Signalling left.|Signalling right.|Indicators off.|Dents repaired.|No boot fitted.|No wipers fitted.|lights on.|lights off.|wipers on.|wipers off.|boot on.|boot off.", "receipt": "uuid", "ok": true},
-  "preferences":{"thirdPerson":"boolean","crewWidth":"number","sideWidth":"number","crewState":"=closed|normal|full","sideState":"=closed|normal|full","graphics":{"base":"=low|mid|high","detail":"number","auto":"boolean","shadows":"=off|low|medium|high","effects":"=low|medium|high","surfaces":"=low|medium|high","size":"=low|medium|high","world":"=simple|full"},"quality":"=low|mid|high","$":"tags master voice piano effects music panel crew side speech sayNow liveMicDelay guiRepair"},
+  "preferences":{"crewWidth":"number","sideWidth":"number","crewState":"=closed|normal|full","sideState":"=closed|normal|full","graphics":{"base":"=low|mid|high","detail":"number","auto":"boolean","shadows":"=off|low|medium|high","effects":"=low|medium|high","surfaces":"=low|medium|high","size":"=low|medium|high","world":"=simple|full"},"quality":"=low|mid|high","$":"tags master voice piano effects music panel crew side speech sayNow liveMicDelay guiRepair"},
   "signal":{"kind":"=note|error","at":true,"text":"=That did not work. See Director.|Open Director first."},
   "ink": {"wall": "geometry", "garden": "geometry"},
   "scene": {

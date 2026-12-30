@@ -74,10 +74,16 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
 #caption.on{opacity:1}
 #tools,#body{display:flex;gap:3px;background:var(--bg);border-radius:var(--radius);padding:4px;box-shadow:var(--shadow);max-width:100%;flex-wrap:wrap;justify-content:center}
 #body{position:relative}
-#seat-status{position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(100%, 320px);padding:5px 10px;border-radius:8px;background:#101317;color:#fff;font-weight:700;line-height:1.25;text-align:center;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
-#seat-status.seat-flash,#body button.seat-flash{background:#ffc533;color:#17191c;box-shadow:0 0 0 3px #ffc533}
+#seat-status{order:-1;flex:0 0 100%;min-width:0;padding:5px 10px;border-radius:8px;background:#101317;color:#fff;font-weight:700;line-height:1.25;text-align:center;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
 #tools button,#body button{background:none;display:flex;align-items:center;gap:6px;padding:6px 10px}
+#body button{min-width:0;max-width:100%;justify-content:center;text-align:center;white-space:normal;overflow-wrap:anywhere}
 #tools button:hover,#body button:hover{background:var(--lift)}
+#seat-status.seat-flash,#body button.seat-flash{background:#ffc533;color:#17191c;box-shadow:0 0 0 3px #ffc533}
+@container(max-width:440px){
+  #body:not([hidden]){display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #body #seat-status{grid-column:1/-1}
+  #body button{min-height:32px;padding:2px 3px;font-size:11px;line-height:1.15}
+}
 #tools button[aria-pressed=true]{background:var(--sun);color:#23190a}
 #tools kbd{font:600 10px/1 inherit;opacity:.6}
 #command{display:flex;gap:6px;width:min(720px,100%);background:var(--bg);border-radius:var(--radius);padding:6px;box-shadow:var(--shadow)}
@@ -230,6 +236,7 @@ body.clean{grid-template-rows:0 minmax(0,1fr)}body.clean #stage{margin:0;border-
   body:not(.clean){grid-template-columns:138px minmax(0,1fr)}
   body:not(.clean) #stage{min-width:0;margin:0 5px 5px 0}
   body:not(.clean) #dock{bottom:174px}
+  :root:not([data-gui="2"]) body:not(.clean):has(#body:not([hidden])) #side{bottom:min(370px,calc(100dvh - 112px))}
   body:not(.clean) #command{display:grid;grid-template-columns:minmax(64px,1.1fr) minmax(44px,.8fr) minmax(64px,1.1fr) minmax(46px,.8fr);align-items:stretch;width:100%;max-width:none;gap:4px;padding:4px;box-sizing:border-box}
   body:not(.clean) #ask-guide,body:not(.clean) #manner{grid-column:1/-1;width:auto}
   body:not(.clean) #to{grid-column:1;width:100%;max-width:none;min-width:64px;box-sizing:border-box}

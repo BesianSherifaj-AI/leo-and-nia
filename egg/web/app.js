@@ -41,6 +41,7 @@ import {createPixelController,viewerBuffer} from './render29/pixel-controller.js
 import {stopping,stopTargets} from './spoken.js'
 import {createSpokenLine} from './spokenline.js'
 import {createSpokenSend} from './spokensend.js'
+import {stepPreference} from './step-camera.js'
 
 void startLanguage()
 $('language').append(languagePicker())
@@ -48,7 +49,7 @@ const box=(kind,k,v)=>{try{return v===undefined?kind.getItem(k):kind.setItem(k,v
 // The key arrives in the address fragment, which browsers never send anywhere.
 const key=location.hash.slice(1)||box(sessionStorage,'studio')||''
 box(sessionStorage,'studio',key);history.replaceState(null,'','/')
-const prefs={thirdPerson:false,quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true,liveMic:false,liveMicDelay:0,guiRepair:false}
+const prefs={thirdPerson:box(localStorage,stepPreference('studio'))==='true',quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true,liveMic:false,liveMicDelay:0,guiRepair:false}
 try{Object.assign(prefs,publicView('preferences',JSON.parse(box(localStorage,'egg')||'{}')))}catch{}
 prefs.liveMic=false // The microphone opens only by a click in this window, even if an old setting says true.
 prefs.guiRepair=prefs.guiRepair===true
@@ -475,12 +476,12 @@ const boxOf=(a,b,high)=>[a,[b[0],Math.max(a[1],b[1])+high-1,b[2]]]
 const openSamples=id=>materialPanel(app,id)
 $('tools').append(button([glyph('samples'),h('span',null,msg('Materials'))],()=>openSamples(),'',{title:msg('Browse materials')}))
 function picked(hit,{button:which,x,y,shift}){
-  if(hit?.kind==='material')return openSamples(hit.id)
   $('menu').hidden=true
   if(view==='Walk'){
     if(document.pointerLockElement!==$('world')){grab();return}
     hit=aimed()
   }
+  if(hit?.kind==='material')return openSamples(hit.id)
   if(hit?.kind==='resident'&&hit.name==='You')hit=scene.ground({clientX:x,clientY:y})
   const t=app.tool,b=app.brush,send=(...a)=>room.send(...a)
   if(!hit)return
@@ -579,11 +580,11 @@ for(const [label,run] of bodyButtons){const b=button(msg(label),run);$('body').a
 const seatStatus=createSeatStatus($('body'),standButton)
 const stepView=button('',toggleStepView,'',{title:msg('Switch player camera (N)')});$('body').append(stepView)
 function updateStepView(){localize(stepView,prefs.thirdPerson?msg('Third person (N)'):msg('First person (N)'));pressed(stepView,!!prefs.thirdPerson);scene.stepCamera?.(prefs.thirdPerson)}
-function toggleStepView(){prefs.thirdPerson=!prefs.thirdPerson;app.keep();updateStepView();redraw()}
+function toggleStepView(){prefs.thirdPerson=!prefs.thirdPerson;box(localStorage,stepPreference('studio'),String(prefs.thirdPerson));updateStepView();redraw()}
 updateStepView()
 let wasInside=false
 function inside(){
-  const on=!!room.h.inside;seatStatus.update(on,room.s.people.You);if(on===wasInside)return
+  const on=!!room.h.inside;seatStatus.update(on,room.s.people.You,room.h.seatPose);if(on===wasInside)return
   wasInside=on;$('body').hidden=!on;$('cross').hidden=!on;look(on?'Walk':'Orbit')
   if(on){const p=room.s.people.You;turn.yaw=p.yaw;turn.pitch=p.pitch||0;toast(msg('Click into the world to look around with the mouse. W A S D walks, Shift runs, Space jumps, Esc lets the mouse go.'))}
 }
@@ -825,6 +826,7 @@ room=connect(key,{
     if(kind==='host'&&data?.heard)line.result(data.heard)
     liveMic.world()
     if(kind==='host'){
+      seatStatus.update(!!room.h.inside,room.s.people?.You,room.h.seatPose)
       if(data.stops){
         for(const [n,id] of Object.entries(data.stops))if(id>(seenStops[n]||0))app.cancelDraft(n)
         seenStops={...data.stops}
@@ -982,10 +984,10 @@ function frame(now){
     // Placement previews clear after the draw, so paint the cleared frame too.
     repaint=covered||editing
     editing=app.tool.kind!=='select'
-    scene.render(covered?s:panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),idle?0:Math.min(.1,(now-lastPicture)/1000))
+    scene.render(covered?s:panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),idle?0:Math.min(.1,(now-lastPicture)/1000),view==='Walk'&&!!room.h.inside)
     lastPicture=now
   }
-  else if(asleep){scene.render(s,lens,0);lastPicture=now}
+  else if(asleep){scene.render(s,lens,0,view==='Walk'&&!!room.h.inside);lastPicture=now}
   else if(idle&&!repaint)lastPicture=now // Don't count intentional rest as animation time.
   if(draw&&!covered&&(room.h.hud||!$('hud').hidden))hud.update(view,room.h.hud,s)
   const tube=$('tube'),hideTube=lens!=='Scope'||!s.scope;if(tube.hidden!==hideTube)tube.hidden=hideTube;if(!tube.hidden)text(tube.firstChild,s.scope.name?msg('{name}, field {fov}',{name:s.scope.name,fov:field_(s.scope.fov)}):msg('Field {fov}',{fov:field_(s.scope.fov)}))

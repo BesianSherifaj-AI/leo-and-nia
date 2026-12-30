@@ -133,7 +133,7 @@ export const isSolid=c=>!!c&&!!kinds[c[0]]?.solid&&!open(c)
 // Finished pieces from the rug stand on their lots in bigger blocks. They are solid as well.
 const pieces=new WeakMap()
 function pieceAt(s,x,y,z){
-  if(!s.world.length)return false
+  if(!s.world?.length)return false
   let list=pieces.get(s)
   if(!list||list.mark!==s.world.length+'/'+s.world.at(-1)?.id){
     list=s.world.map(w=>({t:lots[w.lot],set:new Set(w.cells.map(c=>c[0]+c[2]*10+c[1]*100)),tall:Math.max(...w.cells.map(c=>c[1]))+1}))
@@ -163,7 +163,7 @@ function pieceAt(s,x,y,z){
   return false
 }
 function blockAt(s,x,y,z){
-  const i=Math.floor(x/B),j=Math.floor(y/B),k=Math.floor(z/B),c=cell(s,i,j,k)
+  const i=Math.floor(x/B),j=Math.floor(y/B),k=Math.floor(z/B),c=s.grid?cell(s,i,j,k):s.blocks?.[key(i,j,k)]
   return isSolid(c)&&!!section(kinds[c[0]],c[1],x/B-i,z/B-k,y/B-j)||!!pieceAt(s,x,y,z)
 }
 export const solidAt=(s,x,y,z)=>y<0||blockAt(s,x,y,z)||!!formAt(s,x,y,z)

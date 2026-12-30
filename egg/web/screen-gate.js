@@ -49,7 +49,9 @@ export function createFilter(){
     return [n,{doing:d?{kind,progress:d.progress??null}:null,thinking:!!m.thinking,thought:count.count,plain}]
   }))}
   function host(h={}){const hud=h.hud?{n:h.hud.n,clock:h.hud.clock,smell:smell(h.hud.smell),touch:smell(h.hud.touch),near:(h.hud.near||[]).map(q=>{const v={name:q.name,d:q.d,x:q.x,y:q.y,z:q.z};if(['person','thing','building'].includes(q.kind))v.kind=q.kind;return v})}:null
-    return {inside:!!h.inside,settings:{speed:Number.isFinite(h.settings?.speed)?h.settings.speed:1},worldSpeed:h.worldSpeed,speechSlow:!!h.speechSlow,saved:h.saved==='Save failed'?false:true,hud}
+    const seatPose=h.seatPose
+    return {inside:!!h.inside,settings:{speed:Number.isFinite(h.settings?.speed)?h.settings.speed:1},worldSpeed:h.worldSpeed,speechSlow:!!h.speechSlow,saved:h.saved==='Save failed'?false:true,hud,
+      seatPose:seatPose&&(seatPose.op==='sit'||seatPose.op==='stand')&&Number.isFinite(seatPose.at)?{op:seatPose.op,at:seatPose.at}:null}
   }
   // Only what moves comes fresh for each picture.
   function view(raw,s){return {...state(s||raw||{}),time:raw?.time,caption:raw?.caption,people:raw?.people,items:raw?.items,gear:raw?.gear}}

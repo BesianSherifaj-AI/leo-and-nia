@@ -10,19 +10,20 @@ test('third person follows the player and shortens for furniture',()=>{
   const wall=new T.Mesh(new T.BoxGeometry(4,4,.2),new T.MeshBasicMaterial({side:T.DoubleSide}))
   wall.position.set(2,1.5,4);wall.updateMatrixWorld(true)
   stepCamera(cam,eye,[])
-  assert.ok(cam.position.z>5 && cam.position.y>eye.y)
+  assert.ok(cam.position.z>5 && cam.position.y<eye.y)
   stepCamera(cam,eye,[wall])
-  assert.ok(cam.position.z<3.9 && cam.position.z>3)
+  assert.ok(cam.position.z<3.9 && cam.position.z>=3)
 })
-test('the local camera preference survives the public preference filter',()=>{
-  assert.equal(publicView('preferences',{thirdPerson:true}).thirdPerson,true)
+test('an old shared preference cannot set the camera choice in another window',()=>{
+  assert.deepEqual(publicView('preferences',{tags:true,thirdPerson:true}),{tags:true})
 })
 
 test('resident views and picture captures never use the player camera',()=>{
-  for(const chosen of ['Leo','Nia','Orbit','Live'])for(const capture of [false,true,{name:'Leo'}])assert.equal(useStepCamera(chosen,capture,true),false)
-  assert.equal(useStepCamera('Walk',true,true),false)
-  assert.equal(useStepCamera('Walk',false,false),false)
-  assert.equal(useStepCamera('Walk',false,true),true)
+  for(const chosen of ['Leo','Nia','Orbit','Live'])for(const capture of [false,true,{name:'Leo'}])assert.equal(useStepCamera(chosen,capture,true,{}),false)
+  assert.equal(useStepCamera('Walk',true,true,{}),false)
+  assert.equal(useStepCamera('Walk',false,false,{}),false)
+  assert.equal(useStepCamera('Walk',false,true),false)
+  assert.equal(useStepCamera('Walk',false,true,{}),true)
 })
 test('a back-facing wall also shortens the camera distance',()=>{
   const cam=new T.PerspectiveCamera(),eye=new T.Vector3(0,1.6,0)

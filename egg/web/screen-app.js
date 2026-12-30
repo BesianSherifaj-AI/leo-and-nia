@@ -1,4 +1,5 @@
 import {createSeatStatus} from './seat-status.js'
+import {stepPreference} from './step-camera.js'
 import {isDay} from './sky-phase.js'
 import {publicView} from './public-view.js'
 // The Stage: the one game screen, also the one that viewers see. The world and harmless controls.
@@ -42,7 +43,7 @@ const stored=()=>{try{const v=JSON.parse(localStorage.getItem('egg')||'{}');retu
   if(own(qualities,old.quality))prefs.quality=old.quality
   if(old.graphics)prefs.graphics=old.graphics
   if(typeof old.tags==='boolean')prefs.tags=old.tags
-  if(typeof old.thirdPerson==='boolean')prefs.thirdPerson=old.thirdPerson
+  try{prefs.thirdPerson=localStorage.getItem(stepPreference('screen'))==='true'}catch{}
   for(const k of volumes)if(old[k]>=0&&old[k]<=1)prefs[k]=Number(old[k])
 }
 function saveGraphics(){
@@ -406,7 +407,7 @@ for(const [label,run] of [[msg('Put down'),()=>gate.send('body','drop',undefined
 const seatStatus=createSeatStatus($('body'),standButton)
 const stepView=button('',toggleStepView,'',{title:msg('Switch player camera (N)')});$('body').append(stepView)
 function updateStepView(){localize(stepView,prefs.thirdPerson?msg('Third person (N)'):msg('First person (N)'));press(stepView,prefs.thirdPerson);scene?.stepCamera?.(prefs.thirdPerson)}
-function toggleStepView(){keep('thirdPerson',!prefs.thirdPerson);updateStepView();redraw()}
+function toggleStepView(){prefs.thirdPerson=!prefs.thirdPerson;try{localStorage.setItem(stepPreference('screen'),String(prefs.thirdPerson))}catch{}updateStepView();redraw()}
 function doorMenu(){
   const locked=!!gate.s.locked
   menu(...under($('door')),locked?msg('The door is locked'):msg('The door is open'),locked?[[msg('Open the door'),()=>gate.send('lock',false)]]:[[msg('Call everybody in, then lock'),()=>gate.send('lock',true,true)],[msg('Lock it now'),()=>gate.send('lock',true)]])
@@ -437,7 +438,7 @@ function crew(s){
   const doing=$('card').querySelector('.doing');when(doing,s.minds[cardOf].plain,()=>text(doing,msg(s.minds[cardOf].plain)))
 }
 function inside(s,on){
-  seatStatus.update(on,s.people.You)
+  seatStatus.update(on,s.people.You,gate.h.seatPose)
   if(on===wasInside)return
   wasInside=on;closeCard();show($('body'),on);look(on?'Walk':'Orbit')
   if(on){turn.yaw=s.people.You.yaw;turn.pitch=s.people.You.pitch||0;popup(msg('Click into the world to look around with the mouse. W A S D walks, Shift runs, Space jumps, Esc lets the mouse go.'))}
@@ -569,11 +570,11 @@ function frame(now){
   const draw=(!idle||repaint)&&pictures(now,!!navigator.scheduling?.isInputPending?.())&&!asleep
   if(draw){
     repaint=covered||editing;editing=tool.kind!=='select'
-    scene.render(s,carFrame(s,gate,scene,lens,carNote,now,held),idle?0:Math.min(.1,(now-lastPicture)/1000))
+    scene.render(s,carFrame(s,gate,scene,lens,carNote,now,held),idle?0:Math.min(.1,(now-lastPicture)/1000),view==='Walk'&&!!gate.h.inside)
     lastPicture=now
     if(!covered){preview();nameNear(s)}
   }
-  else if(asleep){scene.render(s,lens,0);lastPicture=now}
+  else if(asleep){scene.render(s,lens,0,view==='Walk'&&!!gate.h.inside);lastPicture=now}
   else if(idle&&!repaint)lastPicture=now
   const tube=lens==='Scope'&&!!s.scope,degrees=v=>(v<1?v.toFixed(1):Math.round(v))+'°'
   show($('tube'),tube)

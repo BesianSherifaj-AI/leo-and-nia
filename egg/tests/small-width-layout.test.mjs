@@ -24,3 +24,48 @@ test('catalog ranges track the columns and fixed stride',()=>{
     assert.ok(r.start<=10*columns&&r.end>=13*columns)
   }
 })
+
+for(const width of [320,390,800])for(const repaired of [false,true])for(const studio of [false,true]){
+  test(`6: ${studio?'Studio':'New screen'} reserves rows and width for Step in at ${width}×500 (layout repair ${repaired})`,()=>{
+    const css=read(studio?'style.css':'screen.css')
+    const notice=css.match(/#seat-status\{([^}]+)\}/)?.[1]
+    assert.match(notice,/flex:0 0 100%/)
+    assert.match(notice,/overflow-wrap:anywhere/)
+    assert.doesNotMatch(notice,/position:absolute/)
+    const buttons=css.match(/#body button\{([^}]*overflow-wrap:anywhere[^}]*)\}/)?.[1]
+    assert.match(buttons,/white-space:normal/)
+    assert.match(buttons,/min-width:0/)
+    if(studio&&repaired){
+      const repair=read('gui-repair.css')
+      assert.match(repair,/#body:not\(\[hidden\]\)\{[^}]*height:auto/)
+      assert.match(repair,/#seat-status\{[^}]*grid-column:1\/-1/)
+      const limit=width<=720?3:9
+      const media=width<=720?'@media(max-width:720px)':'@media(min-width:721px) and (max-width:980px) and (max-height:560px)'
+      const section=repair.slice(repair.lastIndexOf(media)+media.length).split('@media')[0]
+      assert.match(section,new RegExp(`#body:not\\(\\[hidden\\]\\)\\{grid-template-columns:repeat\\(${limit},minmax\\(0,1fr\\)\\)`))
+      const gap=3,padding=8,noticeHeight=32,rows=Math.ceil(9/limit)
+      const reserve=Number(section.match(/body:has\(#body:not\(\[hidden\]\)\)\{--step:(\d+)px/)[1])
+      assert.ok(reserve>=rows*(32+gap)+noticeHeight+padding)
+    }
+    if(studio&&!repaired&&width<=390){
+      assert.match(css,/@container\(max-width:440px\)\{\s*#body:not\(\[hidden\]\)\{display:grid;width:100%;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/)
+      assert.match(css,/body:not\(\.clean\):has\(#body:not\(\[hidden\]\)\) #side\{bottom:min\(370px,calc\(100dvh - 112px\)\)/)
+    }
+    if(!studio){
+      assert.match(css,/#bottom\{[^}]*grid-template-columns:minmax\(0,1fr\)/)
+      assert.match(css,/#bottom \.island\{[^}]*max-width:100%[^}]*flex-wrap:wrap/)
+      assert.match(css,/#bars\{[^}]*max-width:100%[^}]*flex-wrap:wrap/)
+      if(width<=390)assert.match(css,/@media\(max-width:450px\)\{\s*#bottom #body:not\(\[hidden\]\)\{display:grid;width:100%;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/)
+    }
+  })
+}
+test('7: the Studio flash rule follows the base and hover button rules',()=>{
+  const css=read('style.css')
+  assert.ok(css.indexOf('#body button.seat-flash')>css.indexOf('#body button:hover'))
+})
+test('1: compact Studio offsets the crosshair and picture by the same tray',()=>{
+  const css=read('studio.css'),compact=css.split('@container (max-width:700px)')[1]?.split('@container')[0]
+  assert.match(css,/#stage #world\{height:calc\(100% - var\(--tray\)\)\}/)
+  assert.match(css,/#stage #cross\{top:calc\(50% - var\(--tray\)\/2\)\}/)
+  assert.match(compact,/#stage>:is\(#world,#cross\)\{--tray:144px\}/)
+})

@@ -1,6 +1,7 @@
 import {fitSpeechBubble} from './speech-frame.js'
 import {eyePoint} from './motion/eyes.js'
-import {stepCamera,useStepCamera} from './step-camera.js'
+import {stepAim,stepCamera,stepReach,stepSolids,useStepCamera} from './step-camera.js'
+import {solidAt} from './grid.js'
 import {copyShot,easeFollow} from './camera.js'
 import {createPhones} from './phoneview.js'
 import {createClothView} from './cloth-view.js'
@@ -692,9 +693,9 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     },after);
     debut.set(name,job);
   }
-  const bodyScene={add(root){
+  const renderedBodies=new WeakSet(),bodyScene={add(root){
     const name=root.userData.name;
-    scene.add(root);
+    scene.add(root);renderedBodies.add(root);
     const job=picture.prepare(root);
     dressing.set(name,job);
     job.catch(e=>console.warn('Body preparation:',e.message)).finally(()=>{
@@ -1005,7 +1006,10 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     pan.x=clamp(pan.x,-panLimit,panLimit);pan.z=clamp(pan.z,-panLimit,panLimit);
     invalidate();
   }
-  const focus=vec(),before=vec(),walkEye=vec();
+  const focus=vec(),before=vec(),walkEye=vec(),stepFeet=vec(),stepMotion={};
+  const stepTerrain=(x,y,z)=>!!latest&&solidAt(latest,x,y,z)
+  const stepInstances=o=>!!o.userData.thingIds||o.count<=28&&o.castShadow&&o.frustumCulled;
+  let stepInside=false,stepActive=false,stepObjects=[];
   const countCrowd=sceneCrowdCounter(options.exactCrowd===true)
   function view(s,chosen,aspect,capture=false,dt=0,aimEye){
     const practice=practiceOnly||!!s.practiceRoom,free=chosen==='Live',top=chosen==='Top',scoped=chosen==='Scope'&&!!s.scope;
@@ -1014,6 +1018,9 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     // Keep the nested desk lights in the render list when switching to the lens.
     if(decor)decor.room.visible=!practice&&!screened;for(const o of [bench,table,skylight,plants,fixtures,tray])if(o)o.visible=!scoped&&!practice&&!screened;
     const who=chosen==='Walk'?'You':chosen,own=s.people[who]&&!s.people[who].away;
+    const stepping=useStepCamera(chosen,capture,thirdPerson&&stepInside,s.people.You);
+    let showStepBody=false;
+    if(!capture){stepActive=stepping;if(!stepping){stepMotion.length=undefined;stepObjects=[]}}
     const orbit=!top&&!own||free;
     const main=s.people.Leo||Object.values(s.people)[0];
     if(follow&&!capture&&s.people[follow]&&!s.people[follow].away){
@@ -1053,12 +1060,15 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       const {yaw,pitch}=gazeAngles(p,cam.position);
       cam.rotation.set(clamp(pitch+(capture?0:eyePitch),-1.55,1.55),-yaw-(capture?0:eyeYaw),0,'YXZ');
       if(chosen==='Walk'&&!capture)walkEye.copy(cam.position);
-      if(useStepCamera(chosen,capture,thirdPerson)){
-        const obstacles=[];scene.updateMatrixWorld(true);scene.traverseVisible(o=>{
-          if(!o.isMesh||o.isSkinnedMesh||o.userData.sky||o.material===shadeMat||o.material===ringMat||o.material===ghostMat)return
-          for(let q=o;q;q=q.parent)if(Object.values(people).some(p=>p.root===q))return
-          obstacles.push(o)
-        });stepCamera(cam,cam.position.clone(),obstacles)
+      if(stepping){
+        const absent=new Set([practice?null:studio,decor?.fx,decor?.heavens?.root,buildGrid]);
+        for(const {root,shadow} of Object.values(people)){absent.add(root);absent.add(shadow)}
+        if(practice)for(const o of egg)absent.add(o)
+        for(const [id,{g,shade}] of props){absent.add(shade);if(!g.visible||heldBy.get(id)==='You')absent.add(g)}
+        scene.updateMatrixWorld(true);
+        stepObjects=stepSolids(scene,o=>!o.isSkinnedMesh&&(!o.isInstancedMesh||stepInstances(o))&&!o.userData.sky&&o.material!==shadeMat&&o.material!==ringMat&&o.material!==ghostMat,
+          o=>absent.has(o)||renderedBodies.has(o)||o.name==='Terrace stage'&&!s.stage?.active);
+        showStepBody=stepCamera(cam,walkEye,stepObjects,{feet:stepFeet.set(p.x,p.y,p.z),bodyScale:people.You?.size,motion:stepMotion,dt,solid:stepTerrain})
       }
     }
     if(scoped)focus.set(5.6+Math.sin(s.scope.az*RAD)*25,0,-.75-Math.cos(s.scope.az*RAD)*25);else if(free)focus.copy(shot.target);else if(orbit)focus.copy(target);else if(top)focus.set(cam.position.x,0,cam.position.z);else focus.set(s.people[who].x,0,s.people[who].z);
@@ -1097,7 +1107,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       const tangent=(p.x-target.x)*Math.cos(azimuth)-(p.z-target.z)*Math.sin(azimuth);
       const blocks=operatorOrbit&&follow!==name&&name==='You'&&forward>1.8&&Math.abs(tangent)<1.2&&elevation<.55&&distance<10.5;
       // Nobody fills the whole picture when they stand right in front of your nose.
-      root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62);head.visible=throat.visible=orbit||top||who!==name||capture==='device'||useStepCamera(chosen,capture,thirdPerson);
+      root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62)&&!(stepping&&name==='You'&&!showStepBody);head.visible=throat.visible=orbit||top||who!==name||capture==='device'||showStepBody;
       bodies?.view(name,people[name],cam,{head:head.visible,many:crowd});arena.head(name,head.visible&&root.visible);
       if(blocks)shadow.visible=false;
       tag.visible=!practice&&!capture&&(top||orbit)&&!blocks&&s.show?.names!==false&&!(free&&(options.tags===false||shot.kind==='Valley'||shot.kind==='Stage'));
@@ -1176,7 +1186,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     }
   }
   const screen=viewport(canvas,options.redraw||((state,chosen)=>{invalidate();render(state,chosen)}))
-  function render(state,chosen='Orbit',dt=0){
+  function render(state,chosen='Orbit',dt=0,onFoot=false){
     if(!screen.frame(state,chosen)||!picture.due())return
     const {width:w,height:h}=screen.size
     if(mode!==chosen)picture.changeView()
@@ -1194,7 +1204,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       picture.resize(w,h,Math.min(options.ratio||1.65,window.devicePixelRatio||1,Math.sqrt((options.pixels||3200000)/(w*h))));
 
     }
-    mode=chosen;latest=state;clock.alive=!state.paused;clock.dt=clock.alive?dt:0;clock.t+=clock.dt;sync(state);
+    mode=chosen;latest=state;stepInside=onFoot;clock.alive=!state.paused;clock.dt=clock.alive?dt:0;clock.t+=clock.dt;sync(state);
     lastCam=view(state,mode,w/h,false,dt);
     animals?.update(state.wildlife,state.time,lastCam.position,practiceOnly||state.practiceRoom)
     weather.update(state,dt);
@@ -1298,7 +1308,9 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       return relief.during(bodies?.ready(name)?null:people[name],camera,'B',()=>draw(camera,turn));
     }finally{
       eye.near=near
-      gl.setRenderTarget(before);lastCam=view(s,mode,width/height||1);
+      gl.setRenderTarget(before);
+      const display=stepActive&&latest||s;if(display!==s)sync(display);
+      lastCam=view(display,mode,width/height||1);
       invalidate();
     }
   }
@@ -1381,12 +1393,19 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   window.addEventListener('resize',invalidate,{signal:input.signal});
   function aim(e){
     const bounds=canvas.getBoundingClientRect();
-    ray.setFromCamera(at2.set((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2),lastCam);if(mode==='Walk'&&thirdPerson)ray.ray.origin.copy(walkEye);return bounds;
+    if(stepActive)stepAim(ray,lastCam);
+    else ray.setFromCamera(at2.set((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2),lastCam);
+    return bounds;
   }
+  const reachable=hit=>!stepActive||hit&&stepReach(walkEye,hit.point,stepObjects,stepTerrain)?hit:null;
   // The block cell or the spot on the ground under the mouse. Cheap enough for every movement.
   function beneath(e){
     if(!lastCam||!decor)return null;
-    aim(e);const {origin:o,direction:d}=ray.ray,hit=decor.wild.blocks.hit(o,d,land.edge*3),flat=d.y<-1e-4?-o.y/d.y:Infinity;
+    aim(e);return reachable(groundHit());
+  }
+  function groundHit(){
+    if(!decor)return null;
+    const {origin:o,direction:d}=ray.ray,hit=decor.wild.blocks.hit(o,d,land.edge*3),flat=d.y<-1e-4?-o.y/d.y:Infinity;
     // Free shapes: walk along the line of sight until it is inside one of them.
     if(latest?.forms?.length){
       const far=Math.min(land.edge*3,flat,hit&&!hit.ground?hit.t:Infinity);let step=.12;
@@ -1399,27 +1418,30 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   // Whatever is under the mouse: a resident, a gadget, a loose thing, a board, a block or the ground.
   function pick(e){
     if(!lastCam)return null;
-    const under=beneath(e),bounds=aim(e),candidates=[];
+    const bounds=aim(e),under=groundHit(),candidates=[];
     // Refresh the simple picking proxies only when the host actually clicks.
     for(const [name,avatar] of Object.entries(people))if(avatar.root.visible&&bodies?.ready(name)){
       avatar.update(latest.people[name],heard?.(name));avatar.root.updateMatrixWorld(true);
     }
-    scene.traverseVisible(m=>{if(mode==='Walk'&&thirdPerson){for(let q=m;q;q=q.parent)if(q===people.You?.root)return}if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&(!m.isInstancedMesh||m.userData.thingIds))&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
+    scene.traverseVisible(m=>{if(stepActive){for(let q=m;q;q=q.parent)if(q===people.You?.root)return}if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&(!m.isInstancedMesh||m.userData.thingIds||stepActive&&stepInstances(m)))&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
     const first=relief.during(displayedOwner,lastCam,displayedVariant,()=>ray.intersectObjects(candidates,false)[0]);
     const chip=samples?.pick(ray);
-    if(chip&&chip.distance<=(first?.distance??Infinity)+.001&&chip.distance<(under?.far??Infinity))return chip;
-    if(first&&(!under||under.kind==='ground'||first.distance<under.far)){
+    if(chip&&chip.distance<=(first?.distance??Infinity)+.001&&chip.distance<(under?.far??Infinity))return reachable(chip);
+    if(first&&(!under||(stepActive?first.distance<=under.far+.001:under.kind==='ground'||first.distance<under.far))){
       const o=first.object,data=o.userData;
-      if(data.name&&people[data.name])return {kind:'resident',name:data.name,point:first.point};
-      if(data.thing||data.thingIds)return {kind:'thing',id:data.thing||data.thingIds[first.instanceId],point:first.point,next:under?.next};
-      for(const [id,{g}] of Object.entries(objects)){let q=o;while(q&&q!==g)q=q.parent;if(q)return {kind:'item',id,point:first.point,next:under?.next}}
-      if(data.board)return {kind:'board',id:data.board,uv:first.uv,point:first.point};
+      if(data.name&&people[data.name])return reachable({kind:'resident',name:data.name,point:first.point});
+      if(data.thing||data.thingIds)return reachable({kind:'thing',id:data.thing||data.thingIds[first.instanceId],point:first.point,next:under?.next});
+      for(const [id,{g}] of Object.entries(objects)){let q=o;while(q&&q!==g)q=q.parent;if(q)return reachable({kind:'item',id,point:first.point,next:under?.next})}
+      if(data.board)return reachable({kind:'board',id:data.board,uv:first.uv,point:first.point});
+      if(stepActive&&first.point.y>.12)return reachable({kind:'scenery',point:first.point});
+      if(stepActive&&under&&first.distance<under.far-.02)return null;
       if(under?.kind==='ground'&&first.point.y>.12)return {kind:'scenery',point:under.point,next:under.next};
     }
+    if(stepActive)return reachable(under);
     // Seen from far above, an entire person can be smaller than a fingertip.
     let nearest=18,name=null;
     for(const [key,o] of Object.entries(people)){
-      if(!o.root.visible||mode==='Walk'&&thirdPerson&&key==='You')continue;
+      if(!o.root.visible)continue;
       const v=o.root.position.clone().project(lastCam),gap=Math.hypot((v.x+1)*bounds.width/2+bounds.left-e.clientX,(1-v.y)*bounds.height/2+bounds.top-e.clientY);
       if(gap<nearest){nearest=gap;name=key}
     }
