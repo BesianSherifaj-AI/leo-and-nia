@@ -210,22 +210,31 @@ test('all physical presets complete, without host actions earning skills, answer
   const {s,command,status,run}=rig()
   command('keep')
   const m=s.minds.Leo
+  const start=s.time,energy=m.mood.energy,recovery=.25,jumpCost=1,cap=100
+  let jumpAt
+  const recovered=(from,at)=>Math.min(cap,from+(s.time-at)*recovery)
+  let afterDebit
+  const checkEnergy=move=>{
+    const expected=jumpAt==null?recovered(energy,start):recovered(afterDebit,jumpAt)
+    assert.ok(Math.abs(m.mood.energy-expected)<1e-8,`${move}: energy ${m.mood.energy}, expected ${expected}`)
+  }
   m.current='pending';m.requests.pending={status:'active'}
   for(const move of stageMoves){
     command('move',{move})
     if(move==='jump'){
-      const before=m.mood.energy
+      afterDebit=recovered(energy,start)-jumpCost
+      jumpAt=s.time
       run()
-      assert.ok(Math.abs(m.mood.energy-(before-1+.25*dt))<1e-8)
+      checkEnergy('jump debit')
     }
     for(let i=0;status().move&&i<480;i++)run()
     assert.equal(status().move,'',move);assert.equal(status().limit,'',move)
+    checkEnergy(move)
   }
   command('move',{steps:[{op:'body',frames:[{time:.6,joints:{leftShoulder:80},turn:20}]}]})
   run(90)
-  const {energy,...mood}=m.mood,{energy:peerEnergy,...peerMood}=s.minds.Nia.mood
-  assert.deepEqual(mood,peerMood)
-  assert.ok(energy>=peerEnergy-1&&energy<=peerEnergy)
+  checkEnergy('end of sequence')
+  assert.deepEqual(m.mood,{...s.minds.Nia.mood,energy:m.mood.energy})
   assert.deepEqual(m.requests.pending,{status:'active'})
   assert.deepEqual(s.skills.Leo,{});assert.equal(m.practice.length,0)
 })

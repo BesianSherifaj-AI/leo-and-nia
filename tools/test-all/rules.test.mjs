@@ -160,22 +160,37 @@ test('plain Python asserts look like tests and repository data is listed', () =>
   for (const file of groups.extra || []) assert.ok(counts[file], file)
 })
 
-test('the real known list does not excuse another fault in the same file', () => {
+test('current and historical known failures do not excuse another fault in the same file', () => {
   const {known} = JSON.parse(fs.readFileSync(path.join(root, 'tools/test-all/groups.json'), 'utf8'))
-  const verdictOf = (file, change) => {
-    const entry = known[file]
+  // Representative rows from the removed entries in e04ddc8.
+  const language = {failed: {'scan fixed HTML and direct JavaScript UI sinks for visible English': [
+    'AssertionError [ERR_ASSERTION]: index.html: Connect Mind']}}
+  const roomBrain = {failed: {script: ['AssertionError:',
+    'at room/tests/brain.py: assert call.call_args.args[0] == model']}}
+  const liveBridge = {failed: {script: ['AssertionError: Traceback (most recent call last):',
+    'File "[tree]/egg/tests/lab/test_live_bridge.py", line #, in <module>']}}
+  const liveCases = {failed: {script: ['AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:',
+    'false !== true']}, log: ['rest-solo {"finished":false', 'Exceeded request: Nia 65 s resting']}
+  const same = rows => rows
+  const verdictOf = (entry, change = same, log = (entry.log || []).join(' '), allowance = entry) => {
     const failed = Object.entries(entry.failed).map(([name, rows]) => ({name, reason: 'x', rows: change([...rows])}))
     const value = {status: 'fail', failed}
-    applyKnown(value, entry, (entry.log || []).join(' '))
+    applyKnown(value, allowance, log)
     return isNew(value)
   }
-  for (const file of Object.keys(known)) assert.equal(verdictOf(file, rows => rows), false, file)
-  assert.equal(verdictOf('egg/tests/lang.test.mjs', rows => [...rows, "+ 'app.js:#: A new text'"]), true)
-  for (const file of ['room/tests/brain.py', 'egg/tests/lab/test_live_bridge.py']) {
-    assert.equal(verdictOf(file, () => ['AssertionError: the resident ignored Stop']), true, file)
+  for (const [file, entry] of Object.entries(known)) assert.equal(verdictOf(entry), false, file)
+  for (const [file, entry] of Object.entries({
+    'egg/tests/lang.test.mjs': language, 'room/tests/brain.py': roomBrain,
+    'egg/tests/lab/test_live_bridge.py': liveBridge, 'egg/tests/lab/live_cases.test.mjs': liveCases
+  })) {
+    assert.equal(verdictOf(entry), false, file)
+    assert.equal(verdictOf(entry, same, undefined, known[file] ?? null), true, file)
   }
-  assert.equal(verdictOf('egg/tests/lab/live_cases.test.mjs', rows => rows.map(row =>
-    row.replace('rest-solo', 'silence'))), true)
+  assert.equal(verdictOf(language, rows => [...rows, "+ 'app.js:#: A new text'"]), true)
+  for (const entry of [roomBrain, liveBridge]) {
+    assert.equal(verdictOf(entry, () => ['AssertionError: the resident ignored Stop']), true)
+  }
+  assert.equal(verdictOf(liveCases, same, liveCases.log.join(' ').replace('rest-solo', 'silence')), true)
 })
 
 test('only a missed limit that is on the list is called slow', () => {

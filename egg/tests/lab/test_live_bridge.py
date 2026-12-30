@@ -17,6 +17,7 @@ def fake_child(mode):
                 context=32768, vision=False)
     pending = iter([{"invalid": True}, {"say": "Përshëndetje!"}, {"say": "Mirë."}])
     calls = []
+    schemas = []
 
     def request(path, payload=None, timeout=3):
         if path == "/api/v1/models":
@@ -33,21 +34,12 @@ def fake_child(mode):
         assert calls[-1] == "ps"
         calls.append("post")
         if mode in ("baseline", "variant"):
-            schema = payload["response_format"]["json_schema"]["schema"]
-            branches = schema["anyOf"]
-            work, = [b for b in branches if {"kind", "steps"} <= set(b["required"])]
-            other, = [b for b in branches if b["required"] == ["kind"]]
-            assert any(b["required"] == ["quick"] for b in branches)
-            assert any(b["required"] == ["answer"] for b in branches)
-            order = calls.count("post") == 1
-            assert any(b["required"] == ["steps", "finished"] for b in branches) == order
-            assert work["properties"]["kind"]["enum"] == (["order"] if order else ["yes"])
-            assert work["required"] == ["kind", "steps", "finished"]
-            assert other["required"] == ["kind"] and "finished" not in other["properties"]
-            assert "talk" in other["properties"]["kind"]["enum"]
-            assert ("cannot" if order else "no") in other["properties"]["kind"]["enum"]
-            answer = {"kind": "order" if order else "yes", "steps": [{"do": "sit"}]}
-            answer["finished"] = order
+            schemas.append(payload["response_format"]["json_schema"]["schema"])
+            turn = len(schemas)
+            order = turn < 3
+            answer = {"steps": [{"do": "sit"}], "finished": order}
+            if turn != 2:
+                answer["kind"] = "order" if order else "yes"
             return {"choices": [{"message": {"content": json.dumps(answer)}}]}
         if mode == "fail":
             raise RuntimeError("LM Studio HTTP 400. SECRET_SERVER_DATA")
@@ -70,9 +62,33 @@ def fake_child(mode):
         code = live_bridge.main(variant=mode == "variant")
         inference.stop()
     assert calls.count("post") == {"success": 3, "fail": 1, "timeout": 1, "capped": 1,
-                                  "baseline": 2, "variant": 2}.get(mode, 0), (mode, calls)
+                                  "baseline": 3, "variant": 3}.get(mode, 0), (mode, calls)
     assert calls.count("ps") == calls.count("post") + (2 if mode in ("changed", "unconfirmed") else 1)
+    for turn, schema in enumerate(schemas, 1):
+        check_hear_schema(schema, order=turn < 3)
     return code
+
+
+def check_hear_schema(schema, *, order):
+    branches = schema["anyOf"]
+    expected = [["kind", "steps", "finished"]]
+    if order:
+        expected.append(["steps", "finished"])
+    work_branches = [b for b in branches if "steps" in b.get("properties", {})
+                     or "steps" in b.get("required", [])]
+    assert sorted(b.get("required", []) for b in work_branches) == expected
+    assert all("steps" in b["properties"] and b["additionalProperties"] is False for b in work_branches)
+    work, = [b for b in work_branches if "kind" in b["required"]]
+    if order:
+        direct, = [b for b in work_branches if b["required"] == ["steps", "finished"]]
+        assert set(direct["properties"]) == {"steps", "finished", "note"}
+    other, = [b for b in branches if b["required"] == ["kind"]]
+    assert any(b["required"] == ["quick"] for b in branches)
+    assert any(b["required"] == ["answer"] for b in branches)
+    assert work["properties"]["kind"]["enum"] == (["order"] if order else ["yes"])
+    assert "finished" not in other["properties"]
+    assert "talk" in other["properties"]["kind"]["enum"]
+    assert ("cannot" if order else "no") in other["properties"]["kind"]["enum"]
 
 
 def run(mode, lines):
@@ -109,16 +125,19 @@ def test_bridge():
                         ("fail", "LM Studio HTTP 400.")):
         row, = run(mode, lines[:1] if mode == "fail" else lines)
         assert row["id"] == 0 and not row["ok"] and row["error"] == error and not row["raw"], row
+    orders = (True, True, False)
     hear = [json.dumps(dict(id=i, kind="hear", c={"name": "Nia", "agency": 2, "source": "host",
                                                   "must": order, "free": not order, "text": "Sit."}))
-            for i, order in enumerate((True, False))]
+            for i, order in enumerate(orders)]
     for mode in ("baseline", "variant"):
         rows = run(mode, hear)
-        assert len(rows) == 2
-        for row, order in zip(rows, (True, False)):
+        assert len(rows) == len(orders)
+        for i, (row, order) in enumerate(zip(rows, orders)):
             assert row["ok"] and row["reply"]["kind"] == ("order" if order else "yes"), row
+            assert row["id"] == i
             assert row["reply"]["steps"] == [{"do": "sit"}]
             assert row["reply"]["finished"] is order
+        assert rows[1]["raw"] == [{"steps": [{"do": "sit"}], "finished": True}]
     print("Offline bridge: 10 subprocess scenarios passed")
 
 

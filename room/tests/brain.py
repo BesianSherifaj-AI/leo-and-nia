@@ -49,13 +49,24 @@ state = {"mode":"room","message":"Turn right!", "senses":{"visible":visible},
 for name,other_model in [("Leo","evolution-nia"),("Nia","evolution-leo")]:
     state["name"] = name
     with patch.dict("os.environ",{"SIM_MODEL":""}), \
+            patch.object(ai,"available_models",return_value={}) as discover, \
             patch.object(ai,"_infer",return_value='{"action":{"type":"wait"},"reply":"No."}') as call:
         result = ai.think(state)
         assert call.call_args.args[0] == "egg-awareness"
         assert f"You are {name}" in call.call_args.args[1]
         assert result["action"] == {"type":"wait"} and result["reply"] == "No."
-        reject(RuntimeError, ai.think, dict(state,profile={"thinking":other_model}))
         assert call.call_count == 1
+        discover.assert_not_called()
+        call.reset_mock()
+        for field in ("thinking","vision"):
+            try:
+                ai.think(dict(state,profile={field:other_model}))
+            except RuntimeError as e:
+                assert str(e)=="Dedicated model belongs to another resident", (name,field,e)
+            else:
+                raise AssertionError(f"{name} accepted {other_model} for {field}")
+            discover.assert_not_called()
+            call.assert_not_called()
 reject(ValueError, ai.think, dict(state,name="unknown"))
 reject(ValueError, ai.think, dict(state,image="bad"))
 reject(ValueError, ai.think, dict(state,senses={"visible":[]}))
