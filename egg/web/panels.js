@@ -204,7 +204,7 @@ export function createPanels(app){
     const n=app.who
     if(!n||!H().minds?.[n])return overview(c)
     const m=()=>H().minds?.[n]||{mood:{},tasks:[],book:[]},cast=()=>H().cast?.[n]||{look:{},voice:{}},edit=o=>send('resident','edit',n,o),pub=()=>s().minds?.[n]||{}
-    const right=h('span'),left=h('span'),handNote=h('span')
+    const right=h('span'),left=h('span'),handNote=h('span'),kept=h('span')
     const title=h('input',{value:n,maxLength:16,'aria-label':msg('Name')}),now=h('div'),last=h('small'),hands=h('p.note',null,right,' · ',left,handNote)
     title.onchange=()=>{const v=title.value.trim();if(v&&v!==n){app.renamed(n,v);send('resident','rename',n,v)}}
     title.onkeydown=e=>{if(e.key==='Enter')title.blur()}
@@ -217,6 +217,8 @@ export function createPanels(app){
       text(left,l?msg('Left hand is holding {item}',{item:nameOf(l)}):a?.left==='working'?msg('Left hand is working'):
         a?.left==='posed'?msg('Left hand is posed'):msg('Left hand is free'))
       text(handNote,q.hands?' · '+q.hands:'')
+      text(kept,q.keptOrder?msg('Pose kept from your order: {order}',{order:q.keptOrder}):'')
+      kept.hidden=!q.keptOrder
     })
     // Orders and plans.
     const job=h('input',{placeholder:msg('Add to the list, for example: water the garden'),maxLength:300,'aria-label':msg('New task')}),add=h('form.row',null,job,h('button',null,msg('Add')))
@@ -266,7 +268,7 @@ export function createPanels(app){
     const hairControl=paint('hair',msg('Hair'));hairControl.dataset.panelControl='hair-colour'
     const styleControl=c.pick(msg('Hair style'),styles.map(v=>[v,msg(v==='halfup'?'Half up':cap(v))]),()=>cast().look.style,v=>edit({look:{style:v}}));styleControl.dataset.panelControl='hair-style'
     return [h('h2',{style:{'--who':tone(n)}},h('span.face',null,n[0]),title),
-      group(msg('Right now'),now,last,c.pick(msg('Hand pace'),paceChoices,()=>String(m().pace??'auto'),v=>edit({pace:v==='auto'?'auto':Number(v)})),h('div.chips',null,button(msg('Stop'),()=>send('stop',n)),button(msg('Set free'),()=>send('free',n)),button(msg('Follow'),()=>app.follow(n)),button(msg('Their eyes'),()=>app.look(n)),button(msg('Pick up'),()=>app.carry({kind:'resident',id:n})),button(msg('Bring to me'),()=>app.bring(n)),button(msg('Send somewhere'),()=>app.arm({kind:'send',who:n})))),
+      group(msg('Right now'),now,last,kept,c.pick(msg('Hand pace'),paceChoices,()=>String(m().pace??'auto'),v=>edit({pace:v==='auto'?'auto':Number(v)})),h('div.chips',null,button(msg('Stop'),()=>send('stop',n)),button(msg('Set free'),()=>send('free',n)),button(msg('Follow'),()=>app.follow(n)),button(msg('Their eyes'),()=>app.look(n)),button(msg('Pick up'),()=>app.carry({kind:'resident',id:n})),button(msg('Bring to me'),()=>app.bring(n)),button(msg('Send somewhere'),()=>app.arm({kind:'send',who:n})))),
       group(msg('Orders and plans'),tasks,add,note(msg('They finish your orders from top to bottom and rest or choose freely afterwards.'))),
       group(msg('Host override · Start an activity'),go),
       group(msg('Own moves'),moves),

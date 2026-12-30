@@ -420,7 +420,7 @@ const policies={
     const p=s.people[n]
     if(p.held||down(p))return act(emptyHand(p,a))
     if(a.step)return done
-    if(!near(p,'piano'))return act([{op:'station',target:'piano'}])
+    if(!near(p,'piano',undefined,s))return act([{op:'station',target:'piano'}])
     if(!a.notes)return {need:'tune'}
     if(made(s,n,a,'perform'))return {act:[{op:'emote',target:'bow'}],after:()=>{a.step=1}}
     return act([{op:'perform',text:a.title,ask:a.ask,notes:a.notes}])
@@ -679,7 +679,7 @@ const own={
     if(a.composing)return musicTask(s,n,a)
     if(p.held||a.next&&down(p))return act(emptyHand(p,a))
     if(a.next){
-      if(!near(p,'piano'))return act([{op:'station',target:'piano'}])
+      if(!near(p,'piano',undefined,s))return act([{op:'station',target:'piano'}])
       const notes=a.next;a.next=null
       // A pianist thinks about the next phrase while the hands still play this one.
       return {act:[{op:'perform',text:a.title||(a.secret?'':a.idea)||'Making it up',ask:a.ask,notes,bpm:a.nextBpm,quiet:!!a.begun}],after:()=>{a.begun=true},ahead:a.then||a.turn>=limits.music?null:'phrase'}

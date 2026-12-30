@@ -62,7 +62,7 @@ test('F8 an occupied destination with a clear approach uses the adjacent spot',(
   Object.assign(q,{x:0,z:18})
   const r=run(s,{op:'go',to:{x:0,z:18}})
   assert.ok(r?.ok,r?.result)
-  assert.match(r.result,/free spot beside the occupied destination/)
+  assert.equal(r.result,'Stopped beside the spot: Nia is standing on it.')
   assert.deepEqual([q.x,q.z],[0,18])
   assert.ok(Math.abs(Math.hypot(p.x-q.x,p.z-q.z)-.64)<=.045)
 })

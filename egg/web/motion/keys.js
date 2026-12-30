@@ -1,7 +1,7 @@
 // The score owns timing, instrument geometry and fingering. This is the only
 // place that converts a contact into a wrist, knuckles and independent pads.
 import {playingFingers,placement,worldPoint,layouts} from '../fingering.js'
-import {typingKey,keyPosition} from '../deskkeys.js'
+import {typingKey,keyPosition,seatedKeySkin,typingStroke} from '../deskkeys.js'
 import {deskPoint,eggDesk,nearbyPC,seatPC} from '../deskstations.js'
 import {ease5} from '../gait.js'
 
@@ -12,6 +12,10 @@ const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
 const letters=[' ','45rtfgvb67yuhjnm','3edc8ik,','2wsx9ol.','1qaz0p;/']
 function keyboard(s,n,a,t,pc,egg,linux){
   if(linux)return typingKey(s,pc)
+  if(a.keyClock){
+    const elapsed=s.time-a.keyClock.at
+    return elapsed<-.17?null:typingStroke(s,pc,a.keyClock,Math.max(0,elapsed*a.keyClock.rate))
+  }
   if(egg.desk?.doc?.typing&&(!egg.desk.by||egg.desk.by===n))return typingKey(s,pc)
   if(egg.monitor?.key&&egg.desk?.by===n)return typingKey(s,pc)
   const text=a.script||a.text
@@ -122,8 +126,10 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
         const reachIn=small&&q.point.seated?.007:row>.055&&row<.06?(q.finger===3?.033:q.finger===2?.018:0):row>.035&&row<.04&&q.finger===3?.010:0
         if(reachBack||reachIn)goal=across(goal,f,0,0,reachIn-reachBack)
         if(small&&row>=.002&&q.point.preparing)goal.y+=.007
+        // Give the idle fingers clearance while the broader hand reaches the number row.
+        if(!small&&row<.002&&(q.finger===3||q.finger===4))goal.y+=.004
       }
-      const slope=standing?.16:-.07
+      const slope=standing?.16:seated&&!small&&q?.finger===5&&q.point.x>home[0].x+.03?-.185:-.07
       normal={x:-f.x*slope,y:-1,z:-f.z*slope}
     }
     if(mouse&&right){
@@ -236,7 +242,7 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
     // through the press so a partial attack cannot reset it to a fist.
     const attack=keys&&r.t>s.time-s.tune.at
     // On the shorter rig the loaded skin pad sits above its distal marker.
-    const skin=small?(point.seated?.004:kind==='piano'&&rows.length>1&&digit==='thumb'?.002:0):0
+    const skin=point.seated?seatedKeySkin(s,n):small&&kind==='piano'&&rows.length>1&&digit==='thumb'?.002:0
     m.pads[digit]={x:point.x,y:point.y-skin-(attack?(r.finger===1?.045:.043)*(1-r.down):0),z:point.z,weight:desk?entry:r.down*entry,...(attack?{pressWeight:entry}:{})}
   }
   if(desk&&!m.pads.thumb){
@@ -246,6 +252,14 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
       const rear=keyPosition('j',pc,s).x-space.x
       space.x+=Math.max(rear,Math.min(0,p[slot].x-.040-space.x))*(small?.65:.45)-(small?.005:.020)
       if(small)space.y+=.001
+      if(q?.finger>1){
+        const homeKey=home[q.finger-2]
+        const near=q.point.x>homeKey.x+.028,slide=q.point.z-homeKey.z
+        const wide=near&&!small&&Math.abs(slide)>.07,maxShift=wide?.077:.045
+        space.z+=Math.max(-maxShift,Math.min(maxShift,slide))
+        if(near)space.x-=wide?.006:small?.018:.025
+        if(wide)space.y-=.004
+      }
     }
     m.hover={thumb:{x:space.x,y:space.y,z:space.z,weight:seated?entry:.86*entry*unit((.119-gap(space,p[slot]))/.038)}}
   }
@@ -261,10 +275,10 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
     for(let i=0;i<4;i++){
       const digit=digits[i+1],cap=home[i]
       if(m.pads[digit])continue
-      const z=cap.z+shift
+      const z=cap.z+(far&&i===2?shift*.55:shift)
       const inner=home[0].z+sign*.023,outer=home[3].z-sign*.008
-      const lift=far?(i===1?.013:i===2?-.003:0):0
-      m.hover[digit]={x:cap.x+(i===3?.009:0)+row,y:cap.y+(seated?.013:.0015)+lift,
+      const lift=far?(i===1?.013:i===2?.002:0):0
+      m.hover[digit]={x:cap.x+(i===3?.009:far&&i===2?.011:0)+row,y:cap.y+(seated?.013:.0015)+lift,
         z:seated?Math.max(Math.min(inner,outer),Math.min(Math.max(inner,outer),z)):z,weight:entry}
     }
     if(preview){
@@ -402,8 +416,8 @@ export function playHands(s,n,dt){
       state.cursor={x:cursor.x,y:cursor.y}
       mouse=!k&&t<state.mouseUntil
     }
-    if(k)notes.push({point:k,down:unit(k.depth/.0035),finger:fingerFor(k.key),hand:k.hand})
-    preview=!linux&&!egg.desk?.doc?.typing?.seated&&keyboardPlan(s,n,a,t,pc,egg,p.seated==='computer'&&seatPC(p)===pc)
+    if(k)notes.push({point:k,down:unit(k.depth/.0035),finger:k.seated&&k.key==='0'&&!seatedKeySkin(s,n)?4:fingerFor(k.key),hand:k.hand})
+    preview=!linux&&!a.keyClock&&!egg.desk?.doc?.typing?.seated&&keyboardPlan(s,n,a,t,pc,egg,p.seated==='computer'&&seatPC(p)===pc)
     if(k&&(!a.lastKey||Math.abs(a.lastKey.z-k.z)>.145))a.checkKeys=t
     if(k)a.lastKey=k
     const down=a.checkKeys!=null?unit(1-(t-a.checkKeys)/.47):0

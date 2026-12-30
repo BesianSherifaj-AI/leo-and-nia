@@ -562,6 +562,31 @@ function onBoard(p,a,b,work){
   }
 }
 const sheet=(s,a)=>a.board&&a.board!=='wall'?s.boards[a.board]:s
+const pianoCollision=new WeakMap()
+function pianoZone(zone,x,z,stance){
+  const dx=x-zone.x,dz=z-zone.z,lateral=zone.c*dx-zone.sn*dz,depth=zone.sn*dx+zone.c*dz
+  if(Math.abs(lateral)<.89&&depth>-.48&&depth<.327)return 'piano'
+  const atKeys=stance===2||stance===1&&Math.abs(lateral)<.014&&Math.abs(depth-pianoStool.stand)<.014
+  if(Math.abs(lateral)<pianoStool.width*.5+.27&&Math.abs(depth-pianoStool.depth)<pianoStool.halfDepth+(atKeys?.145:.263))return 'piano stool'
+  return ''
+}
+function pianoBlock(s,me,x,z){
+  let zone=pianoCollision.get(s)
+  if(!zone||zone.time!==s.time){
+    const at=instrumentPlacement(s,'piano')
+    zone={time:s.time,x:at[0],z:at[2],c:Math.cos(at[3]),sn:Math.sin(at[3]),walkers:new WeakMap()}
+    pianoCollision.set(s,zone)
+  }
+  const a=me.action,stance=a?.pianoExit?2:a?.op==='station'&&a.target?.toLowerCase()==='piano'?(a.pianoSide?2:1):0
+  const hit=pianoZone(zone,x,z,stance)
+  if(!hit)return ''
+  let from=zone.walkers.get(me)
+  if(!from||from.x!==me.x||from.z!==me.z||from.stance!==stance){
+    from={x:me.x,z:me.z,stance,hit:pianoZone(zone,me.x,me.z,stance)}
+    zone.walkers.set(me,from)
+  }
+  return from.hit===hit?'':hit
+}
 function blocked(s,n,x,z,y,ghost,escaping){
   if(frame)({x,z}=toWorld(frame,x,z))
   const ring=s.stageControls?.people?.[n]?.keep
@@ -595,17 +620,8 @@ function blocked(s,n,x,z,y,ghost,escaping){
     // Someone already inside a new footprint may always walk out of it.
     const me=s.people[n]
     const solids=roomSolids(s)
-    const at=instrumentPlacement(s,'piano'),c=Math.cos(at[3]),sn=Math.sin(at[3])
-    const pianoZone=q=>{
-      const dx=q.x-at[0],dz=q.z-at[2],lateral=c*dx-sn*dz,depth=sn*dx+c*dz
-      if(Math.abs(lateral)<.89&&depth>-.48&&depth<.327)return 'piano'
-      const atKeys=me.action?.op==='station'&&me.action.target?.toLowerCase()==='piano'&&
-        (me.action.pianoSide||Math.abs(lateral)<.014&&Math.abs(depth-pianoStool.stand)<.014)
-      if(Math.abs(lateral)<pianoStool.width*.5+.27&&Math.abs(depth-pianoStool.depth)<pianoStool.halfDepth+(atKeys?.145:.263))return 'piano stool'
-      return ''
-    }
-    const piano=pianoZone({x,z})
-    if(piano&&pianoZone(me)!==piano)return piano
+    const piano=pianoBlock(s,me,x,z)
+    if(piano)return piano
     for(const id in solids){
       if(id==='piano')continue
       const t=solids[id],within=q=>t.round?Math.hypot(q.x-t.x,q.z-t.z)<t.rx+.24:Math.abs(q.x-t.x)<t.rx+.24&&Math.abs(q.z-t.z)<t.rz+.24

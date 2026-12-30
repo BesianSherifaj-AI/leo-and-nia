@@ -3,6 +3,7 @@ import {saveFile,checkSource,runComputer,programInfo,deskInput,endProgram,connec
 import {store,pathFor} from './deskdrive.js'
 import {openApp,isMusicRequest} from './deskapps.js'
 import {activeDesk,seatPC} from './deskstations.js'
+import {seatedKeyLead,seatedTyping,typingLength} from './deskkeys.js'
 export {openApp}
 
 export function editSource(src,r){
@@ -31,12 +32,16 @@ function change(a,text){
 export function startTyping(s,n,a,r){
   const pc=s.pcs?.[activeDesk(s)]
   if(pc)pc.input='egg'
+  const person=s.people?.[n],seated=person?.seated==='computer'&&seatPC(person)===activeDesk(s)
   if(r.do==='open app'||r.do==='mouse'||r.do==='key'){
     const text=r.do==='open app'?r.program||r.name:r.name
-    const seconds=Math.min(25,Math.max(.38,(text?.length||1)/16))
-    if(s.desk&&text&&!(a.secret&&r.do==='open app'&&isMusicRequest(r.name,r.program))){
-      s.desk.input={by:n,text,mouse:r.do==='mouse',at:s.time,rate:text.length/seconds,until:s.time+seconds}
-      s.desk.rev++
+    const keys=seated&&text&&r.do!=='mouse'?seatedTyping(s,n,text,r.do==='key'?text:undefined):null
+    const seconds=keys?seatedKeyLead+typingLength(keys)/keys.rate:Math.min(25,Math.max(.38,(text?.length||1)/16))
+    if((s.desk||keys&&!a.secret)&&text&&!(a.secret&&r.do==='open app'&&isMusicRequest(r.name,r.program))){
+      const desk=s.desk||openDesk(s,'home',{},n)
+      desk.input={by:n,text,mouse:r.do==='mouse',at:s.time,rate:text.length/seconds,until:s.time+seconds,
+        ...(keys?{...keys,at:s.time+seatedKeyLead}:{})}
+      desk.rev++
     }
     return seconds
   }
@@ -49,12 +54,9 @@ export function startTyping(s,n,a,r){
   while(j<Math.min(old.length,next.length)-i&&old.at(-1-j)===next.at(-1-j))j++
   const text=next.slice(i,next.length-j)
   if(!text)return .32
-  const person=s.people?.[n],seated=person?.seated==='computer'&&seatPC(person)===activeDesk(s)
-  const look=s.cast?.[n]?.look,small=look?.body?look.body==='woman':n==='Nia'
-  // The shorter hand needs more time to move across the same keyboard.
-  const seconds=Math.min(seated?90:45,Math.max(.35,text.length/(seated?(small?4:5.4):16)))
-  const ready=seated?.34:0
-  const desk=openDesk(s,'code',{typing:{head:next.slice(0,i),text,tail:next.slice(next.length-j),rate:text.length/seconds,...(seated?{seated:true}:{})}},n,a.name||'Program')
+  const keys=seated?seatedTyping(s,n,text):{text,rate:text.length/Math.min(45,Math.max(.35,text.length/16))}
+  const seconds=typingLength(keys)/keys.rate,ready=seated?seatedKeyLead:0
+  const desk=openDesk(s,'code',{typing:{head:next.slice(0,i),...keys,tail:next.slice(next.length-j)}},n,a.name||'Program')
   desk.at+=ready
   return seconds+ready
 }

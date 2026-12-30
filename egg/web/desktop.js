@@ -20,6 +20,7 @@ import {view} from './workshop.js'
 import {clockText,dateText} from './clock.js'
 import modelApp from './apps/model.js'
 import code from './apps/code.js'
+import {typedLength} from './deskkeys.js'
 import games from './apps/games.js'
 import music from './apps/music.js'
 import paint from './apps/paint.js'
@@ -114,12 +115,13 @@ export function createDesktop(canvas){
     const id=d.app,t=s.time||0,m=s.monitor,typing=d.doc?.typing
     app=programs.get(id)
     const q=s.screen,now=clock(s),load=activity(s)
-    const part=typing?Math.max(0,Math.min(typing.text.length,Math.floor((t-d.at)*typing.rate))):0
+    const part=typing?typedLength(typing,t-d.at):0
     const anim=app.fps&&id==='music'&&(d.doc?.playing||s.tune&&!s.tune.over)?Math.floor(t*Math.min(app.fps,30)):0
     const ink=id==='paint'&&(s.sheets?.wall||s.lines)
     if(ink&&(doc?.lines!==ink||ink.at(-1)!==lastStroke)){dirty=true;lastStroke=ink.at(-1)}
     const frame=id==='paint'?ink?.length:id==='games'?m?.visual??(s.arena?.league?JSON.stringify(s.arena.league.rows):m?.serial):id==='workshop'&&s.work?.screen?.thing?Math.floor(t*8):id==='sky'?now+s.sky?.weather:id==='printer'?printerSummary(s):id==='files'?s.fileIndex?.length+'/'+s.gallery?.length+'/'+s.things?.length:id==='code'?m?.error:app.frame?.(s)
-    const typed=d.input&&t<d.input.until&&!d.input.mouse?d.input.text.slice(0,Math.floor((t-d.input.at)*d.input.rate)).slice(-32):''
+    const input=d.input,count=input&&t>=input.at&&t<input.until&&!input.mouse?typedLength(input,t-input.at):0
+    const typed=count?(input.key??input.text.slice(0,count)).slice(-32):''
     const body=[id,d.rev,q?.id,frame,part,anim,getLanguage(),id==='files'?s.fileIndex?.at(-1)?.at:''].join('/')
     const notice=typed|| (d.ui?.quiet?'':d.notice&&t-d.noticeAt<4?d.notice:q?.text&&t>=q.at&&t-q.at<3.5&&!typing&&q.id===d.screen?String(q.text).split('\n')[0].slice(0,42):'')
     const bar=[id,d.by,now,load,notice].join('/')
