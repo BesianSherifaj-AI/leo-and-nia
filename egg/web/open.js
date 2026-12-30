@@ -1,4 +1,4 @@
-import {hugDuration,shoulderDuration} from './motion/partner.js'
+import {handshakeAligned,hugDuration,shoulderDuration} from './motion/partner.js'
 import {buildingPose,faceBlock} from './motion/construction.js'
 import {stirStation,stirPot,stir} from './motion/stir.js'
 import {arenaSpace} from './arenaSite.js'
@@ -161,10 +161,10 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   // Budget travel once, so a moving target cannot keep extending a task forever.
   // Go already has its own distance-based timeout.
   if(a.op!=='go')a.walkAllowance??=Math.max(0,1.3*tripDistance(p,goal)/speed-8)
-  if(a.goal&&dist(a.goal,goal)>.7||!a.legs){a.goal={x:goal.x,z:goal.z};a.legs=legs(p,goal);a.way=null}
+  if(a.goal&&dist(a.goal,goal)>.7||!a.legs){a.goal={x:goal.x,z:goal.z};a.legs=legs(p,goal);a.way=null;a.bypass=null}
   else if(a.legs.length)a.legs[a.legs.length-1]=goal
   if(s.locked&&a.legs.length>1&&(zone(p)==='in')!==(zone(goal)==='in')){p.touch='The door of the Egg is locked, the host has closed it';return failWalk(p.touch)}
-  while(a.legs.length>1&&dist(p,a.legs[0])<=(a.legs[0].pass||.3)){a.legs.shift();a.way=null}
+  while(a.legs.length>1&&dist(p,a.legs[0])<=(a.legs[0].pass||.3)){a.legs.shift();a.way=null;a.bypass=null}
   const leg=a.legs[0],last=a.legs.length===1,close=last?near:leg.pass*.6
   if(last&&dist(p,goal)<=near+.01){p.walk=0;return true}
   const free=(x,z,y)=>!k.blocked(s,n,x,z,y,true)
@@ -193,7 +193,8 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   // The planned meeting point can be on this side of a table. Replacing it
   // with the other person's centre sends the last step back into the table.
   const meeting=goal.who&&!a.way[0].who&&dist(a.way[0],goal)<=near
-  const next=a.way.length===1&&last&&!meeting?goal:a.way[0],d=dist(p,next),dy=wrap(angle(p,next)-p.yaw)
+  if(a.bypass?.length&&dist(p,a.bypass[0])<.035)a.bypass.shift()
+  const next=a.bypass?.[0]||(a.way.length===1&&last&&!meeting?goal:a.way[0]),d=dist(p,next),dy=wrap(angle(p,next)-p.yaw)
   // Leave time for a loaded foot to turn before bending for the next block.
   const turn=dt*(a.op==='blocks'?4:6)
   p.yaw=wrap(p.yaw+clamp(dy,-turn,turn));p.pitch+=clamp(-.12-p.pitch,-dt*2,dt*2);k.rest(p)
@@ -206,17 +207,38 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   const who=String(p.touch||'').replace('Blocked by ','')
   a.stuck=(a.stuck||0)+dt
   if(s.people[who]){
-    // Walk around somebody. When both keep dodging, they squeeze past each other.
-    const side=(a.side??=n<who?1:-1)*step
-    if(!k.move(s,n,Math.cos(p.yaw)*side,Math.sin(p.yaw)*side)&&a.stuck>.7)p.pass=s.time+1.4
-    return
+    const clear=(x,z,y)=>!k.blocked(s,n,x,z,y)
+    if(a.stuck>.45&&s.time>=(a.pedestrianReplan||0)){
+      a.pedestrianReplan=s.time+1.2
+      const r=plan(s,n,p,leg,close,clear,600)
+      if(r.path?.length){a.way=r.path;a.bypass=null;return}
+    }
+    if(!a.bypass?.length){
+      const x=sx/step,z=sz/step
+      for(const sign of [1,-1]){
+        const side={x:p.x-z*.64*sign,z:p.z+x*.64*sign}
+        const ahead={x:side.x+x*.88,z:side.z+z*.88}
+        if(!straight(s,n,p,side,clear,p.y)||!straight(s,n,side,ahead,clear,p.y))continue
+        a.bypass=[side,ahead];return
+      }
+    }
+    if(a.stuck>1.2)a.bypass=null
+    stepAside(s,n,p,s.people[who],step,k);return
   }
+  if(a.bypass?.length){a.bypass=null;return}
   // Slide along an edge, then think again.
   const ex=sx,ez=sz
   // The smallest turn that is free wins, first on the side that worked last time.
   let slid=false;const lean=a.lean||1
   for(const o of [.3,.6,.9,1.2,1.5,1.8])for(const q of [lean,-lean])if(!slid&&k.move(s,n,ex*Math.cos(o*q)-ez*Math.sin(o*q),ex*Math.sin(o*q)+ez*Math.cos(o*q))){slid=true;a.lean=q}
   if(!slid||a.stuck>.5){a.way=null;a.stuck=0;if((a.tries=(a.tries||0)+1)>9)return failWalk('No clear route on foot; '+(p.touch||'an obstacle blocks the way'))}
+}
+function stepAside(s,n,p,q,step,k){
+  // Opposing walkers take opposite sides of the aisle. When a wall occupies
+  // that side, try the other side, then yield space backwards.
+  const r=dist(p,q),x=r?(p.x-q.x)/r:Math.cos(p.yaw),z=r?(p.z-q.z)/r:Math.sin(p.yaw)
+  return k.move(s,n,(-z+.12*x)*step,(x+.12*z)*step)||
+    k.move(s,n,(z+.12*x)*step,(-x+.12*z)*step)||k.move(s,n,x*step,z*step)
 }
 const face=(p,to,dt,k,rate=5)=>{const d=wrap(angle(p,to)-p.yaw);p.yaw=wrap(p.yaw+clamp(d,-dt*rate,dt*rate));k.rest(p);return Math.abs(d)<.07}
 const lookAt=(p,to,dt)=>{const v=Math.atan2((to.y??1)-(p.y+1.6-p.crouch),Math.max(.3,dist(p,to)));p.pitch+=clamp(clamp(v,-1.2,1)-p.pitch,-dt*3,dt*3)}
@@ -484,7 +506,7 @@ export function open(s,n,p,a,dt,end,k){
       const v=dt*run*(a.speed||1)/Math.max(.01,d)
       if(k.move(s,n,(to.x-p.x)*v,(to.z-p.z)*v)){a.stuck=Math.max(0,(a.stuck||0)-dt*.5);return}
       a.stuck=(a.stuck||0)+dt
-      if(s.people[p.touch.replace('Blocked by ','')]){const o={x:(p.x-t.x)/r,z:(p.z-t.z)/r};if(!k.move(s,n,o.x*dt*run,o.z*dt*run)&&a.stuck>.8)p.pass=s.time+1;return}
+      if(s.people[p.touch.replace('Blocked by ','')]){stepAside(s,n,p,s.people[p.touch.replace('Blocked by ','')],dt*run,k);return}
       if(a.stuck>.25){a.stuck=0;for(let o=.6;o<PI;o+=.15)if(!shut(now+o*way,r)){a.around=now+(o+.08)*way;a.legs=null;a.tries=0;return}a.around=now+1.2*way}
       return
     }
@@ -550,13 +572,15 @@ export function open(s,n,p,a,dt,end,k){
       const q=s.people[a.to],m=s.minds[a.to];a.limit=60
       if(!q||q.away||a.to===n)return fail('That person is not here')
       if(p.held||a.kind==='hug'&&p.heldLeft)return fail('Free the working hand first')
-      const gap=a.kind==='hug'||a.kind==='shoulder touch'?.5:a.kind==='hold hands'?.62:.86,mate=q.action?.op==='greet'&&q.action.to===n&&q.action.kind===a.kind?q.action:null
+      const shake=a.kind==='handshake',gap=a.kind==='hug'||a.kind==='shoulder touch'?.5:a.kind==='hold hands'?.62:.86,mate=q.action?.op==='greet'&&q.action.to===n&&q.action.kind===a.kind?q.action:null
+      if(shake&&a.joined!=null&&!a.gripComplete&&(!mate||!handshakeAligned(p,q)))return fail('Lost alignment with '+a.to+' during the handshake')
+      if(shake&&a.joined==null&&a.met!=null&&dist(p,q)>gap+.12)delete a.met
       if(!a.met){
         // One walks, or both walk towards each other.
         if(dist(p,q)>gap+.12){
           if(a.t>40+(a.walkAllowance||0))return fail('Could not reach '+a.to)
           if(mate&&dist(p,q)<gap+.7&&n>a.to){face(p,q,dt,k);p.walk=0;return}
-          if(walk(s,n,p,a,q,gap+.05,dt,k,1.55)===false)return fail('Could not reach '+a.to)
+          if(walk(s,n,p,a,q,gap+.05,dt,k,1.55)===false)return fail(a.walkFailure||'Could not reach '+a.to)
           return
         }
         a.met=a.t;p.walk=0
@@ -567,6 +591,12 @@ export function open(s,n,p,a,dt,end,k){
       if(!a.asked){a.asked=true;if(m&&!mate){m.asks??=[];m.asks.push({from:n,kind:a.kind,at:s.time});say(s,a.to,n+' is offering you a '+a.kind)}}
       const ready=mate?.met!==undefined,mid=u=>({x:(p.x+q.x)/2,y:Math.min(p.y,q.y)+u,z:(p.z+q.z)/2})
       if(!a.joined){
+        if(shake){
+          if(ready&&handshakeAligned(p,q)){
+            a.joined=a.t;mate.joined=mate.t;a.joinAt=mate.joinAt=s.time
+          }else if(waited>(a.seconds||9))return fail(a.to+(mate?' did not align for the handshake':' did not return the handshake'))
+          return
+        }
         // The hand is out. The other one decides whether to take it.
         const u=ease(clamp(waited/.4,0,1)),hold={'high five':1.7,'hug':1.25}[a.kind]||1.06
         p.hand=k.mix(p.hand,{...k.local(p,a.kind==='hug'?.3:.1,hold,gap*.46)},u)
@@ -575,7 +605,7 @@ export function open(s,n,p,a,dt,end,k){
         if(waited>(a.seconds||9)){k.rest(p);return fail(a.to+' did not return the '+a.kind)}
         return
       }
-      const t=a.t-a.joined,length=a.kind==='hold hands'?(a.seconds||8):a.kind==='hug'?hugDuration:a.kind==='handshake'?2.1:a.kind==='shoulder touch'?shoulderDuration:1.1,u=ease(clamp(Math.min(t/.25,(length-t)/.3),0,1))
+      const t=a.joinAt==null?a.t-a.joined:s.time-a.joinAt,length=a.kind==='hold hands'?(a.seconds||8):a.kind==='hug'?hugDuration:shake?2.1:a.kind==='shoulder touch'?shoulderDuration:1.1,u=ease(clamp(Math.min(t/.25,(length-t)/.3),0,1))
       // The two acceptances may be one tick apart. At the final boundary
       // retain this person's last palm while the free return takes over.
       if(a.gripPose&&t>=length-2*dt)Object.assign(p,a.gripPose)
@@ -590,6 +620,7 @@ export function open(s,n,p,a,dt,end,k){
       if(t<length)return
       p.joints={};k.rest(p)
       if(!a.contact)return fail('No shared contact')
+      if(shake&&mate?.contact)mate.gripComplete=true
       for(const [x,y] of [[n,a.to]]){const mood=s.minds[x]?.mood;if(mood)mood.social=Math.min(100,mood.social+14)}
       s.bonds??={};const pair=[n,a.to].sort().join('+');s.bonds[pair]=(s.bonds[pair]||0)+1
       return end(true,'Shared a '+a.kind+' with '+a.to)
@@ -617,7 +648,7 @@ export function open(s,n,p,a,dt,end,k){
           const go=dist(p,q)
           if(go>.09){
             if(go>5||zone(p)!==zone(b)){if(walk(s,n,p,a,q,.2,dt,k,pace)===false)return fail('Could not get to the ball')}
-            else{const v=Math.min(dt*pace,go)/go,yaw=wrap(angle(p,q)-p.yaw);p.yaw=wrap(p.yaw+clamp(yaw,-dt*9,dt*9));k.rest(p);if(!k.move(s,n,(q.x-p.x)*v,(q.z-p.z)*v)){a.stuck=(a.stuck||0)+dt;if(!k.move(s,n,-(q.z-p.z)*v,(q.x-p.x)*v)&&a.stuck>.6)p.pass=s.time+.8;if(a.stuck>5)return fail('Somebody is in the way. '+p.touch)}}
+            else{const v=Math.min(dt*pace,go)/go,yaw=wrap(angle(p,q)-p.yaw);p.yaw=wrap(p.yaw+clamp(yaw,-dt*9,dt*9));k.rest(p);if(!k.move(s,n,(q.x-p.x)*v,(q.z-p.z)*v)){a.stuck=(a.stuck||0)+dt;const other=s.people[p.touch.replace('Blocked by ','')];if(other)stepAside(s,n,p,other,v*go,k);else k.move(s,n,-(q.z-p.z)*v,(q.x-p.x)*v);if(a.stuck>5)return fail('Somebody is in the way. '+p.touch)}}
             if(a.t>34+(a.walkAllowance||0))return fail('Could not reach the ball')
             return
           }

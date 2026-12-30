@@ -4,7 +4,8 @@ import {resolveArena,siteAt} from './arenaSite.js'
 import {initPhones,retireAddresses} from './messages.js'
 import {recoverSaved} from './recovery.js'
 import {releaseTracking,stanceInConversation} from './motion/conversation.js'
-import {playHands} from './motion/keys.js'
+import {playHands,releaseKeys} from './motion/keys.js'
+import {handshakeAligned} from './motion/partner.js'
 import {pushItem} from './motion/push.js'
 import {travel,ease5} from './gait.js'
 import {blocksWalker} from './vehicle.js'
@@ -292,7 +293,7 @@ function relax(s,p,a){
   if(a?.lead){delete p.joints.eyeYaw;delete p.joints.headYaw}
   if(a&&openOps.includes(a.op)){p.joints={};p.offer=null;if(!p.seated&&!p.sitProgress)p.crouch=a.op==='take'?(a.bend||0):p.ground?.62:0;return}
   if(!a||!activityOps.includes(a.op))return
-  if(a.op==='perform'&&s.tune)s.tune.over=true
+  if(a.op==='perform'&&s.people[s.tune?.by]===p)s.tune.over=true
   p.asleep=false;p.joints={}
   if(a.op==='lay'&&p.crouch>0&&!p.ground){
     p.lower={at:s.time,origin:{...p.hand},bend:p.crouch,building:true}
@@ -300,12 +301,24 @@ function relax(s,p,a){
   }
   if(!p.seated&&!p.sitProgress)p.crouch=p.ground?.62:0
 }
+function reciprocal(s,n,a){
+  const q=a?.op==='greet'&&s.people[a.to],b=q?.action
+  return a?.joined!=null&&b?.op==='greet'&&b.to===n&&b.kind===a.kind&&b.joined!=null&&q
+}
+function leaveAction(s,n,p,a,ok,stopped=false){
+  const q=!ok&&reciprocal(s,n,a)
+  if(a?.op==='type'||a?.op==='perform')releaseKeys(p)
+  if(a?.kind==='handshake'&&p.motor?.right)delete p.motor.right.gripAxis
+  p.walk=0;relax(s,p,a);p.action=null
+  if(stopped){p.offer=null;delete p.lower}
+  moves.resolveGoals(p);rest(p);attach(s,p)
+  if(q)finish(s,a.to,false,n+' ended the '+a.kind,true)
+}
 export function halt(s,name){
   const p=s.people[name];if(!p)return
   if(p.sharedGrip)releaseSharedGrip(s,p)
   if(p.action?.op==='move'&&p.action.state)moves.completeMove(s,name,p,p.action,'Interrupted')
-  p.queue=[];p.walk=0;relax(s,p,p.action);p.action=null;p.offer=null;delete p.lower
-  moves.resolveGoals(p);rest(p);attach(s,p)
+  p.queue=[];leaveAction(s,name,p,p.action,false,true)
 }
 export function reset(s,kind){
   if(kind==='Skills'){
@@ -481,7 +494,7 @@ export function enqueue(s,name,actions){
   if(batch[0]?.op==='arena'&&['quit','timeout'].includes(batch[0].command)&&s.arena?.match?.players.includes(name))halt(s,name)
   p.queue.push(...batch)
 }
-function finish(s,n,ok,why){
+function finish(s,n,ok,why,keepQueue=false){
   const p=s.people[n],a=p.action,m=s.minds[n]
   if(ok&&['draw','erase','wipe','spray','lay','write','cook','type','make'].includes(a.op)){
     const verb={draw:'drawn',erase:'erased',wipe:'wiped',spray:'sprayed',lay:'laid',write:'written',cook:'cooked',type:'typed',make:'made'}[a.op]
@@ -489,9 +502,8 @@ function finish(s,n,ok,why){
   }
   if(a.op==='move'&&a.state)why=moves.completeMove(s,n,p,a,why).text
   if(!ok&&['take','push','place'].includes(a.op))p.crouch=a.bend
-  p.touch=why;p.walk=0;relax(s,p,a);p.action=null
-  if(!ok)p.queue=[]
-  rest(p);attach(s,p)
+  p.touch=why;leaveAction(s,n,p,a,ok)
+  if(!ok&&!keepQueue)p.queue=[]
   // An override reports to the host, never to the resident's practice log.
   if(a.stage&&typeof a.stage==='object'){Object.assign(a.stage,{ok,why});return}
   // Whoever stands in the way feels that somebody wants to pass. Moving aside or not is up to them.
@@ -531,7 +543,7 @@ function onBoard(p,a,b,work){
   }
 }
 const sheet=(s,a)=>a.board&&a.board!=='wall'?s.boards[a.board]:s
-function blocked(s,n,x,z,y,ghost){
+function blocked(s,n,x,z,y,ghost,escaping){
   if(frame)({x,z}=toWorld(frame,x,z))
   const ring=s.stageControls?.people?.[n]?.keep
   if(ring&&Math.hypot(x-ring.x,z-ring.z)>ring.radius+1e-7)return 'the host’s stage boundary'
@@ -549,7 +561,7 @@ function blocked(s,n,x,z,y,ghost){
       if(z>6.9&&z<land.gate&&Math.abs(x)>land.rail&&Math.abs(x)<land.rail+.45)return 'railing'
       if(r>land.edge)return 'the end of the land'
     }
-    if(r>land.shell||z>6.9)return outdoors(s,n,x,z,y,ghost)
+    if(r>land.shell||z>6.9)return outdoors(s,n,x,z,y,ghost,escaping)
   }
   if(!s.practiceRoom&&z< -3.46&&z> -4.9&&Math.abs(x)<2.43){
     const p=s.people[n]
@@ -571,15 +583,23 @@ function blocked(s,n,x,z,y,ghost){
     for(const [px,pz] of pots)if(Math.hypot(x-px,z-pz)<.55&&Math.hypot(me.x-px,me.z-pz)>=.55)return 'plant'
     if(s.plot&&inPlot({x,z},.2)&&!inPlot(me,.2))return 'build'
   }
-  if(!ghost)for(const [who,q] of Object.entries(s.people))if(who!==n&&!q.away&&!q.ride&&Math.hypot(q.x-x,q.z-z)<.58&&!passing(s,s.people[n],q)&&
-    Math.hypot(q.x-x,q.z-z)<=dist(q,s.people[n])+1e-9)return who
+  const person=!ghost&&residentObstacle(s,n,x,z,y,escaping)
+  if(person)return person
   if(s.items.cube&&dist(s.items.cube,{x,z})<.51&&y<.5&&!owner(s,'cube'))return 'cube'
   return ''
 }
 export {blocked as obstacleAt}
-// Two people who have been in each other's way for a while squeeze past.
-const passing=(s,me,q)=>me&&(me.pass>s.time||Math.hypot(q.x-me.x,q.z-me.z)<.5)
-function outdoors(s,n,x,z,y,ghost){
+function residentObstacle(s,n,x,z,y,escaping){
+  const me=s.people[n],from=frame&&me?toWorld(frame,me.x,me.z):me
+  for(const [who,q] of Object.entries(s.people)){
+    if(who===n||q.away||q.ride||Math.abs(q.y-(y||0))>=1.6)continue
+    const gap=Math.hypot(q.x-x,q.z-z)
+    if(gap>=.58)continue
+    if(!escaping||!from||gap<=dist(q,from)+1e-9||(from.x-q.x)*(x-from.x)+(from.z-q.z)*(z-from.z)< -1e-9)return who
+  }
+  return ''
+}
+function outdoors(s,n,x,z,y,ghost,escaping){
   if(arenaObstacle(s,x,z)&&!arenaObstacle(s,s.people[n]?.x,s.people[n]?.z))return 'arena stands'
   if(treeAt(s,x,z))return 'a tree'
   if(Math.hypot(x-pond.x,z-pond.z)<pond.r||Math.hypot(x-tarn.x,z-tarn.z)<tarn.r)return 'the pond'
@@ -595,8 +615,7 @@ function outdoors(s,n,x,z,y,ghost){
   }
   for(const t of s.things||[])if(t.big&&t.id!==s.people[n]?.ride&&blocksWalker(t,x,z,s.people[n]))return t.name
   if(noRoom(s,x,z,y||0))return 'blocks'
-  if(!ghost)for(const [who,q] of Object.entries(s.people))if(who!==n&&!q.away&&!q.ride&&Math.abs(q.y-(y||0))<1.6&&Math.hypot(q.x-x,q.z-z)<.52&&!passing(s,s.people[n],q))return who
-  return ''
+  return ghost?'':residentObstacle(s,n,x,z,y,escaping)
 }
 export function move(s,n,dx,dz){
   const p=s.people[n],steps=Math.ceil(Math.hypot(dx,dz)/.08)
@@ -607,7 +626,7 @@ export function move(s,n,dx,dz){
   dx*=gaitScale;dz*=gaitScale
   for(let i=1;i<=steps;i++){
     const x=p.x+dx*i/steps,z=p.z+dz*i/steps
-    const obstacle=blocked(s,n,x,z,p.y)||p.brace&&cubeBlock(s,n,carryPoint({...p,x,z}))
+    const obstacle=blocked(s,n,x,z,p.y,false,true)||p.brace&&cubeBlock(s,n,carryPoint({...p,x,z}))
     if(obstacle){p.touch='Blocked by '+obstacle;return false}
   }
   if(p.offer){p.offer=null;p.touch='Offer withdrawn'}
@@ -2236,6 +2255,11 @@ export function tick(s,seconds,stage){
     resolvePairs(s,dt)
     stage?.resolve(dt)
     stepCarry(s,dt)
+    for(const [n,p] of Object.entries(s.people)){
+      const a=p.action
+      if(a?.kind==='handshake'&&a.joined!=null&&!a.gripComplete&&!handshakeAligned(p,reciprocal(s,n,a)))
+        finish(s,n,false,'Lost alignment with '+a.to+' during the handshake')
+    }
     for(const p of Object.values(s.people)){
       if(constrainJoints(p,false))arms(p)
       attach(s,p)

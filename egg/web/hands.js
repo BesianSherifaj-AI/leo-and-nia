@@ -78,8 +78,17 @@ function working(p,side){
   if(a.op==='cook')return a.began!=null
   if(a.op==='blocks')return right
   if(a.op==='push')return !!a.load&&(right||a.pair)
-  if(a.op==='greet')return !!a.met&&(right||a.kind==='hug')
+  if(a.op==='greet')return (a.kind==='handshake'?a.joined!=null:!!a.met)&&(right||a.kind==='hug')
   return twoHands.has(a.op)||right&&oneHand.has(a.op)
+}
+export function handActivity(p,side){
+  const a=p.action,j=p.joints,m=p.motor?.[side]
+  if(m?.keyed!=null)return 'working'
+  if(p.goals?.[side]||p.goals?.[side+'Elbow']||p.gesture?.[side]||
+    ['raise','wave','salute','point','body','pose','greet','highfive'].includes(a?.op)&&working(p,side)||
+    ['Shoulder','ShoulderOut','Elbow','Wrist','Hand','Thumb','Index','Middle','Ring','Pinky'].some(key=>j?.[side+key]))return 'posed'
+  if(a&&working(p,side)||p.ride||side==='right'&&p.offer)return 'working'
+  return 'free'
 }
 function direction(g,j,side,sign){
   const a=g?.palm
@@ -385,6 +394,7 @@ export function solveHands(s,n,dt){
     const work=working(p,side),busy=!!(work||posed&&!pole)
     const g=busy?null:world??(!posed?p.gesture?.[side]:null)
     const h=m[side]??={curl:{},effort:0}
+    if(h.gripAxis)delete h.gripAxis
     h.load=id?(mass[id]||0)/(p.brace?2:1):0;h.busy=busy;h.blocked=null;h.part=null
     h.error=h.elbowError=h.reachGap=0;h.clipped=work&&requested?'working':null
     const ease=world?.ease??pole?.ease??(g?p.gesture?.ease??.28:.24)

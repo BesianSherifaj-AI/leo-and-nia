@@ -10,6 +10,12 @@ const mix=(a,b,u)=>({x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,z:a.z+(b.z-a.z)*u})
 const free=p=>p.motor&&!p.away&&!p.held&&!p.brace&&!p.fall&&!p.air&&!p.ride&&!p.asleep&&!p.seated
 const pad=.016 // palm centre to its contact plane, in metres
 export const hugDuration=3.3,shoulderDuration=1.8
+export function handshakeAligned(p,q){
+  if(!q||!free(p)||!free(q))return false
+  const x=q.x-p.x,z=q.z-p.z,d=Math.hypot(x,z)
+  return d>=.55&&d<=1.02&&Math.abs(p.y-q.y)<=.18&&
+    x*Math.sin(p.yaw)-z*Math.cos(p.yaw)>=.94*d&&z*Math.cos(q.yaw)-x*Math.sin(q.yaw)>=.94*d
+}
 
 // Use the same moving centreline as the worker's torso capsules.
 function trunk(p,h,r=0,f=0){
@@ -149,6 +155,7 @@ export function resolvePartners(s,dt){
     const a=s.people[n].action
     if(a?.kind==='hug')a.upperBack=null
     if(a?.kind==='shoulder touch')a.shoulderContact=false
+    if(a?.kind==='handshake')a.gripContact=false
   }
   for(const n in s.people){
     const p=s.people[n],a=p.action
@@ -158,10 +165,11 @@ export function resolvePartners(s,dt){
     if(!free(p)||!free(q))continue
     if(legacy?b.target!==n:b.to!==n||b.kind!==a.kind||a.joined==null||b.joined==null)continue
     const kind=legacy?'high five':a.kind,d=Math.hypot(q.x-p.x,q.z-p.z)
+    if(kind==='handshake'&&!handshakeAligned(p,q))continue
     if(d<.35||d>1.12||Math.abs(p.y-q.y)>.18)continue
     const x=(q.x-p.x)/d,z=(q.z-p.z)/d
     if(x*Math.sin(p.yaw)-z*Math.cos(p.yaw)<.94||z*Math.cos(q.yaw)-x*Math.sin(q.yaw)<.94)continue
-    const t=Math.min(a.t-(a.joined||0),b.t-(b.joined||0))
+    const t=a.joinAt==null?Math.min(a.t-(a.joined||0),b.t-(b.joined||0)):s.time-a.joinAt
     if(kind==='hug'){
       if(!p.heldLeft&&!q.heldLeft&&d<=.65){
         // Keep the wrap independent of invitation order or scaled height.
@@ -186,8 +194,8 @@ export function resolvePartners(s,dt){
     const close=smooth((.20-distance(a.gripPose?.hand||p.hand,b.gripPose?.hand||q.hand))/.16)
     const release=legacy?(a.hit?smooth((a.t-a.done+.32)/.32):0):
       smooth((t-(high?.583:shake?1.76:(a.seconds||8)-.34))/.34)
-    const space=pad+(high?.103*(1-smooth((t-.39)/.18)):0)
-    for(const [u,sign] of [[p,1],[q,-1]]){
+    const space=(shake?.016+.0025*clamp((d-.86)/.08):pad)+(high?.103*(1-smooth((t-.39)/.18)):0)
+    for(const [u,sign,name] of [[p,1,n],[q,-1,k]]){
       if(high&&!legacy){
         const drive=smooth(t/.47)*(1-smooth((t-.535)/.36))
         u.motor.lean+=drive*(sign>0?.115:.072)
@@ -202,8 +210,19 @@ export function resolvePartners(s,dt){
       }
       const goal={x:mid.x-sign*nx*space,y:mid.y,z:mid.z-sign*nz*space}
       const rest=trunk(u,-.07,.24,.075)
-      reach(u,'right',mix(goal,rest,release),{x:nx*sign,y:0,z:nz*sign},dt,-z*sign,x*sign,
-        high?.49:.55,1,high?.035:.16+.41*close)
+      const normal={x:nx*sign,y:0,z:nz*sign}
+      let curl=high?.035:.16+.41*close
+      if(shake){
+        // Stagger the palms along the reach so the fingers close around
+        // their far edges. An identical half-closed pose meshes the fingers.
+        goal.x+=x*sign*.0165;goal.y-=sign*.0059;goal.z+=z*sign*.0165
+        normal.x+=x*sign*.1625;normal.y=-sign*.20;normal.z+=z*sign*.1625
+        const grip=smooth((t-.26)/.35)*(1-release)
+        curl=.10+grip*(build(s,name).small?.208:.32)
+        u.motor.right.gripAxis={x:x*sign,y:-.91,z:z*sign,weight:smooth(t/.43)*(1-release)}
+      }
+      const error=reach(u,'right',mix(goal,rest,release),normal,dt,-z*sign,x*sign,high?.49:.55,1,curl)
+      if(shake){u.motor.right.curl.thumb*=.25;u.action.gripContact=t>=.61&&release===0&&error<=.004}
     }
     if(legacy&&distance(p.hand,q.hand)<=.037&&t>.35)a.contact=b.contact=true
   }
