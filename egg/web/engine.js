@@ -72,6 +72,10 @@ export function upgrade(s){
   s.settings.eyes=['small','normal','large'].includes(s.settings.eyes)?s.settings.eyes:'normal'
   for(const m of Object.values(s.minds||{})){upgradeMind(m);if(m.reviewPending){m.reviewPending=false;delete m.reviewPendingDay;m.reviewAttemptDay=''}m.pace??='auto'}
   retireAddresses(s)
+  // Owner chat from the joined build stored the display clock in prompt history's field.
+  for(const row of s.chat)if(row.from==='You'&&Object.hasOwn(row,'clock')){
+    row.displayClock??=row.clock;delete row.clock
+  }
   for(const [n,m] of Object.entries(s.minds)){
     if(!m.residentId){
       m.residentId=crypto.randomUUID()

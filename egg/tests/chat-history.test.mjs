@@ -4,7 +4,7 @@ import {clockStamp} from '../web/clock.js'
 import {connect} from '../web/remote.js'
 import {realWorker} from './screen-rig.mjs'
 
-test('typed and spoken owner chat carry a date and the same Egg clock as residents',t=>realWorker(t,async r=>{
+test('typed and spoken owner chat carry a date and a display-only Egg clock',t=>realWorker(t,async r=>{
   r.s.sky.sync=false;r.s.sky.hour=9.25
   const clock=clockStamp(r.s)
   await r.input('attach')
@@ -17,7 +17,8 @@ test('typed and spoken owner chat carry a date and the same Egg clock as residen
     assert.ok(row,text)
     assert.equal(!!row.spoken,spoken)
     assert.ok(Number.isFinite(Date.parse(row.date)))
-    assert.equal(row.clock,clock,text)
+    assert.equal(row.displayClock,clock,text)
+    assert.equal(row.clock,undefined,text)
   }
 }))
 

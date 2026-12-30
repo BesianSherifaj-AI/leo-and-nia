@@ -5,6 +5,7 @@ import {test} from 'node:test'
 import {registerHooks} from 'node:module'
 import {readFileSync} from 'node:fs'
 import {h} from '../web/ui.js'
+import {cascade,element} from './layout-cascade.mjs'
 // In-memory DOM and boundary stubs adapted from audit-gui.test.mjs.
 
 class Element {
@@ -756,25 +757,54 @@ test('Said and Done retain real rows and do not redraw on scroll',async()=>{
     assert.equal(log.firstChild,first)
     assert.equal(log.scrollTop,900)
     rows.push({id:100,from:'Nia',who:'Nia',channel:'Room',text:'new'})
-    tab('person').click();tab('chat').click();await tick()
+    tab('person').click();log.scrollTop=0;tab('chat').click();await tick()
     assert.equal(log.scrollTop,900)
   }
 })
 
+test('reopening Chat resumes following after the tab change reflows and detaches the viewport',async()=>{
+  const rows=chatLines(102,'reopen')
+  panel('[value=talk]').click();await tick()
+  await updateChat(rows.slice(0,100))
+  const log=panel('.talk'),latest=panel('.chat-latest'),dataset=$('panel').dataset
+  let id=dataset.id
+  Object.defineProperty(dataset,'id',{configurable:true,get:()=>id,set:value=>{
+    if(id==='chat'&&value!=='chat')log.scrollTop=0
+    id=value
+  }})
+  try{
+    for(const count of [100,102]){
+      log.scrollHeight=5000;log.scrollTop=log.scrollHeight-log.clientHeight;log.onscroll()
+      tab('person').click()
+      assert.equal(log.scrollTop,0,'the viewport lost its offset as the owner left Chat')
+      await updateChat(rows.slice(0,count))
+      log.scrollHeight=count*50
+      tab('chat').click();await tick()
+      assert.equal(log.scrollTop,log.scrollHeight-log.clientHeight)
+      assert.equal(latest.hidden,true)
+    }
+  }finally{Object.defineProperty(dataset,'id',{configurable:true,enumerable:true,writable:true,value:id})}
+})
+
 test('Chat shows timestamps, thinking and a latest control for incoming messages',async()=>{
-  room.h.chat=[{id:'time',from:'Leo',channel:'Room',text:'dated',date:'2026-12-30T12:34:00Z',clock:'09:10'}]
+  const rows=[{id:'time',from:'Leo',channel:'Room',text:'dated',date:'2026-12-30T12:34:00Z',clock:'09:10'}]
   room.s.minds.Leo.thinking=true
-  tab('person').click();tab('chat').click();await tick();panel('[value=talk]').click();await tick();tab('person').click();tab('chat').click();await tick()
-  const log=panel('.talk'),time=log.querySelector('time'),latest=panel('.chat-latest')
-  assert.ok(time,log.textContent);assert.match(time.textContent,/^\d{2}:\d{2}$/);assert.match(time.title,/09:10/)
-  assert.match(panel('.chat-thinking').textContent,/Leo is thinking/)
-  log.scrollHeight=3000;log.scrollTop=100;log.onscroll()
-  assert.equal(latest.hidden,false)
-  room.h.chat.push({id:'new',from:'Nia',channel:'Room',text:'new'})
-  tab('person').click();tab('chat').click();await tick()
-  assert.match(latest.textContent,/1/)
-  latest.click();assert.ok(log.scrollTop>100)
-  room.s.minds.Leo.thinking=false;tab('person').click();tab('chat').click();await tick()
+  try{
+    panel('[value=talk]').click();await tick()
+    await updateChat(rows)
+    const log=panel('.talk'),time=log.querySelector('time'),latest=panel('.chat-latest')
+    assert.ok(time,log.textContent);assert.match(time.textContent,/^\d{2}:\d{2}$/);assert.match(time.title,/09:10/)
+    assert.match(panel('.chat-thinking').textContent,/Leo is thinking/)
+    log.scrollHeight=3000;log.scrollTop=3000;log.onscroll()
+    log.scrollTop=100;log.onscroll()
+    assert.equal(latest.hidden,false)
+    await updateChat([...rows,{id:'new',from:'Nia',channel:'Room',text:'new'}])
+    assert.match(latest.textContent,/1/)
+    latest.click();assert.ok(log.scrollTop>100)
+  }finally{
+    room.s.minds.Leo.thinking=false
+    await updateChat(room.h.chat)
+  }
   assert.equal(panel('.chat-thinking').hidden,true)
 })
 
@@ -798,7 +828,7 @@ test('Chat preserves a visible row when older rows disappear and follows an owne
     assert.equal(log.children[3].dataset.chatId,'anchor-5')
     room.h.chat.push({id:'mine',from:'You',channel:'Room',text:'hello'})
     tab('person').click();tab('chat').click();await tick()
-    assert.equal(log.scrollTop,log.scrollHeight)
+    assert.equal(log.scrollTop,log.scrollHeight-log.clientHeight)
     assert.equal(log.querySelectorAll('time').length,0)
   }finally{log.replaceChildren=replace;if(original)Element.prototype.getBoundingClientRect=original;else delete Element.prototype.getBoundingClientRect}
 })
@@ -876,42 +906,70 @@ test('Chat keeps a 900-row history in place and only creates nodes for new rows'
   }finally{document.createElement=create}
 })
 
-test('thinking-only changes keep Chat pinned while following',async()=>{
+test('thinking-only changes do not write scroll offsets at or near the bottom',async()=>{
   await updateChat(chatLines(25,'think'))
   const thinking=panel('.chat-thinking'),log=panel('.talk')
-  const descriptors={scrollTop:Object.getOwnPropertyDescriptor(log,'scrollTop'),clientHeight:Object.getOwnPropertyDescriptor(log,'clientHeight')}
-  let offset=0
+  const scrollTop=Object.getOwnPropertyDescriptor(log,'scrollTop'),writes=[]
   log.scrollHeight=1000
-  Object.defineProperties(log,{
-    clientHeight:{configurable:true,get:()=>420-(thinking.hidden?0:26)},
-    scrollTop:{configurable:true,get:()=>offset,set:value=>{offset=Math.max(0,Math.min(value,log.scrollHeight-log.clientHeight))}}
-  })
+  let offset=log.scrollHeight-log.clientHeight
+  Object.defineProperty(log,'scrollTop',{configurable:true,get:()=>offset,set:value=>{writes.push(value);offset=value}})
   try{
-    log.scrollTop=log.scrollHeight;log.onscroll()
-    room.s.minds.Nia.thinking=true
-    await updateChat(room.h.chat)
-    assert.equal(thinking.textContent,'Nia is thinking')
-    assert.equal(log.scrollTop+log.clientHeight,log.scrollHeight)
+    for(const distance of [0,35]){
+      offset=log.scrollHeight-log.clientHeight-distance;log.onscroll()
+      for(const on of [true,false]){
+        room.s.minds.Nia.thinking=on
+        await updateChat(room.h.chat)
+        assert.equal(thinking.textContent,on?'Nia is thinking':'')
+      }
+    }
+    assert.deepEqual(writes,[])
   }finally{
-    Object.defineProperties(log,descriptors)
+    Object.defineProperty(log,'scrollTop',scrollTop)
     room.s.minds.Nia.thinking=false
     await updateChat(room.h.chat)
   }
 })
 
-test('Chat reserves the thinking line outside the scroll viewport while reading older rows',async()=>{
+test('appending Chat rows does not write the scroll offset when no correction is needed',async()=>{
+  const rows=chatLines(27,'writes')
+  await updateChat(rows.slice(0,25))
+  const log=panel('.talk'),scrollTop=Object.getOwnPropertyDescriptor(log,'scrollTop'),writes=[]
+  log.scrollHeight=1000
+  let offset=300
+  Object.defineProperty(log,'scrollTop',{configurable:true,get:()=>offset,set:value=>{writes.push(value);offset=value}})
+  try{
+    log.onscroll()
+    await updateChat(rows.slice(0,26))
+    assert.deepEqual(writes,[])
+    assert.equal(log.scrollTop,300)
+    offset=log.scrollHeight-log.clientHeight;log.onscroll()
+    log.scrollHeight+=20
+    await updateChat(rows)
+    assert.deepEqual(writes,[log.scrollHeight-log.clientHeight])
+  }finally{Object.defineProperty(log,'scrollTop',scrollTop)}
+})
+
+test('the page cascade reserves both Chat controls while reading older rows',async()=>{
   await updateChat(chatLines(25,'read'))
-  const thinking=panel('.chat-thinking'),log=panel('.talk')
-  const css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8')
-  const reserved=/\.chat-thinking\[hidden\]\{[^}]*display:[^;}]+!important[^}]*visibility:hidden/.test(css)
-  const top=()=>thinking.hidden&&!reserved?80:106
+  const thinking=panel('.chat-thinking'),latest=panel('.chat-latest'),log=panel('.talk')
+  const director=new URL(import.meta.url).searchParams.has('director'),page=director?'control.html':'index.html'
+  const html=element('html',{classes:director?'director':''}),body=element('body',{parent:html})
+  const parent=element('div',{id:'panel',attrs:{'data-id':'chat'},parent:body}),style=cascade(page)
+  const hiddenDisplays=[]
+  for(const node of [thinking,latest]){
+    assert.equal(node.parentElement,log.parentElement)
+    const tag=node.tagName.toLowerCase(),classes=node.className
+    const shown=element(tag,{classes,parent}),hidden=element(tag,{classes,attrs:{hidden:''},parent})
+    hiddenDisplays.push(style(hidden,'display','none'))
+    assert.equal(style(shown,'visibility','visible'),'visible',page+' '+classes)
+    assert.equal(style(hidden,'visibility','visible'),'hidden',page+' '+classes)
+  }
+  assert.deepEqual(hiddenDisplays,['block','inline-block'],page+' reserves the thinking line and latest button')
   log.scrollHeight=1000;log.scrollTop=300;log.onscroll()
-  const visibleTop=top()
   try{
     room.s.minds.Nia.thinking=true
     await updateChat(room.h.chat)
-    assert.notEqual(thinking.parentElement,log)
-    assert.equal(top(),visibleTop)
+    assert.equal(thinking.hidden,false)
     assert.equal(log.scrollTop,300)
   }finally{
     room.s.minds.Nia.thinking=false
@@ -921,7 +979,7 @@ test('Chat reserves the thinking line outside the scroll viewport while reading 
 
 test('Said reveals earlier messages, follows new updates and clears history with the live feed or session',async()=>{
   const rows=chatLines(301,'history')
-  const oldSession=room.h.session
+  const oldSession=room.h.session,connection=room.connection
   let requests=0
   room.earlierChat=async()=>{requests++;return {session:oldSession,rows:rows.slice(0,300)}}
   try{
@@ -934,6 +992,14 @@ test('Said reveals earlier messages, follows new updates and clears history with
     assert.equal(requests,1)
     assert.equal(log.children.length,300)
     assert.equal(log.firstChild.dataset.chatId,'history-0')
+    assert.equal(earlier.hidden,true)
+    log.scrollHeight=15000;log.scrollTop=1000;log.onscroll()
+    const earlierRow=log.children[20]
+    room.connection++
+    await updateChat(rows.slice(40,300))
+    assert.equal(log.children.length,300)
+    assert.equal(log.children[20],earlierRow)
+    assert.equal(log.scrollTop,1000)
     assert.equal(earlier.hidden,true)
     await updateChat(rows.slice(41))
     assert.equal(log.children.length,301)
@@ -949,7 +1015,15 @@ test('Said reveals earlier messages, follows new updates and clears history with
     await updateChat(rows.slice(41))
     assert.equal(log.children.length,260)
     assert.equal(earlier.hidden,false)
-  }finally{room.h.session=oldSession;delete room.earlierChat;await updateChat([])}
+    let reply
+    room.earlierChat=()=>new Promise(resolve=>{reply=resolve})
+    const pending=earlier.onclick()
+    room.connection++
+    reply({session:room.h.session,rows})
+    await pending
+    assert.equal(log.children.length,260,'a late reply from the previous connection is ignored')
+    assert.equal(earlier.hidden,false)
+  }finally{room.h.session=oldSession;room.connection=connection;delete room.earlierChat;await updateChat([])}
 })
 
 test('new Chat labels use the current language and localize their values',async()=>{
@@ -964,7 +1038,7 @@ test('new Chat labels use the current language and localize their values',async(
     return {nextNode:()=>nodes.next().value}
   }
   const rows=chatLines(261,'localized')
-  rows[0].from='You';rows[0].clock='09:15:00';rows[0].date='2026-12-30T12:34:56Z'
+  rows[0].from='You';rows[0].displayClock='09:15:00';rows[0].date='2026-12-30T12:34:56Z'
   room.earlierChat=async()=>null
   try{
     assert.equal(await setLanguage('de',{save:false}),true)
