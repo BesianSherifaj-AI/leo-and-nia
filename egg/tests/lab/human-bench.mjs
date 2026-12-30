@@ -200,6 +200,22 @@ export async function runBench({keys=Object.keys(scenes),speeds=[1,3,10],strip=f
 export function table(out,n=20){
   return out.rows(n).map(({job,time,joint,metric,value,limit})=>[job,time.toFixed(3),joint,metric,value.toFixed(4),limit].join('\t')).join('\n')
 }
+// Time seated frames on the same fitted scene path used by the contact tests.
+export function seatedFrameTiming(render){
+  const wall=[]
+  return {frame(active){
+    if(!active)return render()
+    const start=performance.now()
+    const pose=render()
+    wall.push(performance.now()-start)
+    return pose
+  },report(){
+    const sorted=[...wall].sort((a,b)=>a-b),n=sorted.length
+    const mean=sorted.reduce((sum,ms)=>sum+ms,0)/n
+    const percent=p=>sorted[Math.ceil(p*n)-1]
+    return n+' seated fitted frames, ms mean/p50/p95/p99 '+[mean,percent(.5),percent(.95),percent(.99)].map(ms=>(ms??0).toFixed(3)).join('/')
+  }}
+}
 // Report worker pose time, fitted skeleton time and the default world separately.
 // Do not combine the sampled stages into a single tail percentile.
 export async function timing(){

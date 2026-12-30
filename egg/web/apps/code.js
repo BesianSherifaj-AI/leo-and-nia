@@ -1,6 +1,8 @@
+import {typedLength} from '../deskkeys.js'
+
 export function sourceNow(q,t){
   if(!q.typing)return {source:q.program||'',index:q.caret??q.program?.length??0}
-  const {head,text,tail,rate}=q.typing,part=text.slice(0,Math.max(0,Math.floor((t-q.at)*rate)))
+  const {head,text,tail}=q.typing,part=text.slice(0,typedLength(q.typing,t-q.at))
   return {source:head+part+tail,index:head.length+part.length}
 }
 export default {

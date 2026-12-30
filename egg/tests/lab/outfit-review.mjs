@@ -1,6 +1,6 @@
 // Silent fitting-room fixtures. Only the lab supplies these targets.
 import {stations} from '../../web/places.js'
-import {playingFingers} from '../../web/fingering.js'
+import {pianoReady,playingFingers} from '../../web/fingering.js'
 
 export default function(s,{query,engine,report}){
   const who=query.get('who')||'Leo',pose=query.get('fit')
@@ -15,7 +15,7 @@ export default function(s,{query,engine,report}){
   s.people[who==='Leo'?'Nia':'Leo'].away=true
   const p=s.people[who]
   const desk=['desk','typing','mouse','key'].includes(pose),keys=pose==='piano'
-  Object.assign(p,keys?stations.piano[0]:desk?stations.computer[0]:{x:0,z:0,yaw:Math.PI})
+  Object.assign(p,keys?pianoReady(s):desk?stations.computer[0]:{x:0,z:0,yaw:Math.PI})
   if(query.has('cut'))s.cast[who].look.outfit=query.get('cut')
   engine.snapPose(s,who)
   function advance(frames,...actions){
@@ -35,7 +35,15 @@ export default function(s,{query,engine,report}){
     s.monitor=pose==='mouse'?{mouse:{x:36,y:48,down:true}}:{key:{name:query.get('key')||'j',until:s.time+1}}
     advance(30)
   }
-  if(pose==='typing')advance(55,{op:'type',seconds:3,text:'a short note',standing:query.has('standing')})
+  if(pose==='typing'){
+    const standing=query.has('standing'),action={op:'type',seconds:3,text:'a short note',standing}
+    if(standing)advance(55,action)
+    else{
+      advance(1,action)
+      const clock=p.action.keyClock
+      advance(Math.round((clock.at+.665/clock.rate-s.time)*60))
+    }
+  }
   if(pose==='stand')advance(63)
   if(pose==='walk')advance(22,{op:'walk',amount:2})
   if(pose==='lie')advance(170,{op:'sitdown'},{op:'lie'})

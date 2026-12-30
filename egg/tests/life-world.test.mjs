@@ -7,6 +7,7 @@ import {drawings,builds} from '../web/library.js'
 import {strokes} from '../web/drawing.js'
 import {expand,settle} from '../web/build.js'
 import {compose,styleNames} from '../web/music.js'
+import {pianoReady} from '../web/fingering.js'
 import {lots,stations,solids} from '../web/places.js'
 import {between} from '../web/remote.js'
 import {createDirector,hidden} from '../web/director.js'
@@ -37,7 +38,7 @@ test('private conversation never becomes a caption',async()=>{
   assert.ok(!JSON.stringify(life.facts('Nia')).includes('private words'))
 })
 test('an interrupted recital goes silent',()=>{
-  const {s}=rig();Object.assign(s.people.Leo,{x:-4.78,z:.9,yaw:-1.57})
+  const {s}=rig();Object.assign(s.people.Leo,pianoReady(s))
   enqueue(s,'Leo',[{op:'perform',text:'x',notes:compose('calm').notes}]);tick(s,.9);tick(s,.9)
   assert.ok(s.tune&&!s.tune.over);halt(s,'Leo');assert.ok(s.tune.over)
 })

@@ -210,7 +210,8 @@ export function winner(cells){
   return cells.every(Boolean)?{who:'draw'}:null
 }
 export const inPlot=(p,margin=0)=>Math.abs(p.x-plot.x)<plot.half+margin&&Math.abs(p.z-plot.z)<plot.half+margin
-export const near=(p,id,r=.42)=>stations[id].some(t=>Math.hypot(p.x-t.x,p.z-t.z)<r)
+export const near=(p,id,r=id==='piano'?.05:.42,s)=>
+  (id==='piano'?[pianoReady(s)]:stations[id]).some(t=>Math.hypot(p.x-t.x,p.z-t.z)<r)
 
 // Where to stand for the next cells: the closest open edge of the rug.
 function edges(point){
@@ -259,6 +260,12 @@ export function activity(s,n,p,a,dt,end,k){
         }
       }
       if(!a.arrived){
+        if(id==='piano'&&!a.pianoSide){
+          const x=p.x-a.spot.x,z=p.z-a.spot.z,c=Math.cos(a.spot.yaw),sn=Math.sin(a.spot.yaw)
+          const behind=z*c-x*sn
+          // Recover a standing resident saved between the old seat and the keys.
+          if(Math.abs(x*c+z*sn)<.05&&behind>=0&&behind<.35)a.pianoSide=true
+        }
         if(id==='piano'&&!a.pianoSide&&Math.hypot(p.x-a.spot.x,p.z-a.spot.z)>.15){
           a.entry??=[pianoReady(s,-1.03),pianoReady(s,1.03)]
             .filter(q=>!k.blocked(s,n,q.x,q.z,p.y))
@@ -277,6 +284,7 @@ export function activity(s,n,p,a,dt,end,k){
           if(d>.008){
             const step=Math.min(d,dt*.75)/d
             if(!k.move(s,n,x*step,z*step))return fail(p.touch+'; no clear path to the piano')
+            a.pianoMoved=true
             return
           }
         }else{
@@ -287,7 +295,9 @@ export function activity(s,n,p,a,dt,end,k){
         a.arrived=true;p.walk=0
       }
       look(id==='telescope'?.12:id==='gallery'||id==='hoop'?.12:id==='stage'?-.05:-.42)
-      if(turn(a.spot.yaw))end(true,'At the '+id)
+      if(!turn(a.spot.yaw))return
+      if(a.pianoMoved&&a.t<(a.planted??=a.t+.28))return
+      end(true,'At the '+id)
       return
     }
     case 'hang':{
@@ -410,7 +420,7 @@ export function activity(s,n,p,a,dt,end,k){
     }
     case 'perform':{
       const ready=pianoReady(s)
-      if(Math.hypot(p.x-ready.x,p.z-ready.z)>.42)return fail('Go to the piano first')
+      if(!near(p,'piano',undefined,s))return fail('Go to the piano first')
       if(!Array.isArray(a.notes)||!a.notes.length)return fail('No melody to play')
       if(!turn(ready.yaw))return
       look(-.36)

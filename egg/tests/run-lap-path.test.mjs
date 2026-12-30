@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createWorld,enqueue,tick} from '../web/engine.js'
+import {createWorld,enqueue,move,tick} from '../web/engine.js'
 import {plan,straight} from '../web/nav.js'
 import {surfaces} from '../web/places.js'
 
@@ -61,4 +61,32 @@ for(const {name,run,reverse} of laps)test(name+' '+(run?'runs':'walks')+' three 
   assert.ok(turns>2.98&&turns<3.03,'actual revolutions '+turns)
   assert.ok(peak<=(run?3.31:1.56),'step exceeded pace '+peak)
   if(run)assert.ok(peak>3)
+})
+
+test('a run bypasses a standing resident before using the destination stopping radius',()=>{
+  const s=createWorld(),{Leo:p,Nia:q}=s.people
+  s.people.You.away=true
+  Object.assign(p,{x:0,z:15,yaw:Math.PI});Object.assign(q,{x:0,z:17})
+  enqueue(s,'Leo',[{op:'go',to:{x:0,z:20},run:true,near:.65}])
+  let bypass=false,nearest=Infinity
+  for(let i=0;i<400&&(p.action||p.queue.length);i++){
+    tick(s,.025)
+    bypass||=!!p.action?.bypass?.length
+    nearest=Math.min(nearest,Math.hypot(p.x-q.x,p.z-q.z))
+  }
+  assert.ok(bypass,'the runner used a side point')
+  assert.ok(s.minds.Leo.result?.ok,s.minds.Leo.result?.result||'the runner did not finish')
+  assert.ok(p.z>19.3&&nearest>=.58)
+  assert.deepEqual([q.x,q.z],[0,17])
+})
+
+test('collision probes share the piano placement within a tick and refresh it the next tick',()=>{
+  const s=createWorld()
+  let lookups=0
+  s.instruments=new Proxy({}, {get(target,key){if(key==='piano')lookups++;return target[key]}})
+  for(let i=0;i<20;i++)assert.ok(move(s,'Leo',.002,0))
+  assert.equal(lookups,1)
+  s.time+=1/60
+  assert.ok(move(s,'Leo',.002,0))
+  assert.equal(lookups,2)
 })

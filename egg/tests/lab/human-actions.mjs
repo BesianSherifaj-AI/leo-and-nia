@@ -1,6 +1,7 @@
 import {createWorld,enqueue,halt,snapPose,tick,createStage,applyImpulse} from '../../web/engine.js'
 import {danceMoves} from '../../web/activities.js'
 import {greetings} from '../../web/open.js'
+import {pianoReady} from '../../web/fingering.js'
 import {stations} from '../../web/places.js'
 import {place,middle,put} from '../../web/grid.js'
 import {startRoads} from '../../web/vehicle.js'
@@ -84,7 +85,7 @@ export const humanCases={
     set(p,-3.1,1.6,PI);s.plot={by:name,name:'Study',cells:[[5,0,5,'#228833']],done:0,helpers:[name]}
   }),
   ship:one('ship',{},2.6,({s,name})=>{s.plot={by:name,name:'Study',cells:[[5,0,5,'#228833']],done:1,helpers:[name]}}),
-  perform:one('perform',{notes:[[0,60,.23],[.2,63,.23],[.4,67,.23]],quiet:true},2.6,spot('piano')),
+  perform:one('perform',{notes:[[0,60,.23],[.2,63,.23],[.4,67,.23]],quiet:true},2.6,({s,p})=>Object.assign(p,pianoReady(s))),
   dance:one('dance',{moves:[{move:'step left',tenths:6},{move:'turn right',tenths:8},{move:'clap',tenths:7}]},2.7),
   emote:one('emote',{target:'happy',amount:2},2.5),
   highfive:scene(2.5,({other})=>[act('highfive',{target:other})],c=>{paired(c);enqueue(c.s,c.other,[act('highfive',{target:c.name})])}),

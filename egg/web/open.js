@@ -12,12 +12,14 @@ import {pivot,stance,knob} from './eyepiece.js'
 import {vehicleTick,legacySpeed} from './vehicle.js'
 import {driveFields,board,navigate,fitting} from './vehicleactions.js'
 import {typeHands} from './deskpose.js'
+import {seatedKeyLead,seatedTyping,seatedTypingSource,typingLength} from './deskkeys.js'
 import {chairUser,deskLabel,deskPC,deskSolid,deskSpot,eggDesk,pcForStation,seatPC,stationForPC} from './deskstations.js'
 import {jumpStart,jumpResult} from './movementReport.js'
 import {printerStep,onBed,collectPrint} from './printer.js'
 import * as bench from './workshop.js'
 import {handled} from './circuits.js'
 import {heldJoints,jointGroup,settleArms} from './heldarms.js'
+import {msg} from './lang.js'
 // What a body can do anywhere on the land. Every step is a real movement with a measured
 // result: go, follow, circle, point, move single joints, take a hand, kick, place and dig
 // blocks, press, build a gadget, shoot foam balls, ride and drive.
@@ -164,12 +166,33 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   const budgetFor=length=>{a.walkAllowance=Math.max(a.walkAllowance||0,Math.max(0,1.3*length/speed-8))}
   // Budget travel once, so a moving target cannot keep extending a task forever.
   // Go already has its own distance-based timeout.
+  a.pianoExited??=s.practiceRoom||p.y>=.12||dist(p,pianoReady(s))>=.05
+  if(!a.pianoExited&&dist(p,goal)>near+.01){
+    if(p.motor?.stool){p.walk=0;return}
+    if(!a.pianoExit){
+      const clear=(x,z,y)=>!k.blocked(s,n,x,z,y)
+      a.pianoExit=[pianoReady(s,-1.03),pianoReady(s,1.03)].sort((u,v)=>dist(u,goal)-dist(v,goal))
+        .find(q=>straight(s,n,p,q,clear,p.y))
+      if(!a.pianoExit)return failWalk(String(msg('Both ways away from the piano stool are blocked.')))
+    }
+    const q=a.pianoExit,d=dist(p,q)
+    if(d>.018){
+      const turn=wrap(q.yaw-p.yaw)
+      p.yaw=wrap(p.yaw+clamp(turn,-dt*5,dt*5))
+      if(Math.abs(turn)>.05){k.rest(p);return}
+      const step=Math.min(d,dt*.75)/d
+      if(!k.move(s,n,(q.x-p.x)*step,(q.z-p.z)*step))return failWalk(p.touch)
+      return
+    }
+    delete a.pianoExit;a.pianoExited=true
+  }
   let taken=''
   if(a.op==='go'&&!goal.who&&dist(p,goal)<2){
     const who=k.blocked(s,n,goal.x,goal.z,p.y)
     const occupant=s.people[who]
     if(occupant&&!occupant.walk&&dist(p,goal)>near+.01){
-      taken='The place is taken by '+who
+      taken=String(msg('The place is taken by {resident}',{resident:who}))
+      a.walkOccupant=who
       const clear=(x,z,y)=>!k.blocked(s,n,x,z,y)
       if(!a.walkBeside||!clear(a.walkBeside.x,a.walkBeside.z,p.y)){
         if((a.placeAttempts=(a.placeAttempts||0)+1)>3)return failWalk(taken)
@@ -184,7 +207,7 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
       }
       goal=a.walkBeside;near=.035
     }else if(a.walkBeside){
-      a.walkBeside=null;a.legs=a.way=a.bypass=null
+      a.walkBeside=null;delete a.walkOccupant;a.legs=a.way=a.bypass=null
     }
   }
   if(a.op!=='go')a.walkAllowance??=Math.max(0,1.3*tripDistance(p,goal)/speed-8)
@@ -475,7 +498,8 @@ export function open(s,n,p,a,dt,end,k){
       if(!a.gate)lookAt(p,t,dt)
       if(Number.isFinite(goal.yaw)){const d=wrap(goal.yaw-p.yaw);p.yaw=wrap(p.yaw+clamp(d,-dt*5,dt*5));k.rest(p);if(Math.abs(d)>.05)return}
       else if(dist(p,t)>.3&&!face(p,t,dt,k))return
-      return end(true,'Arrived at '+t.name+(a.gate?', in front of its way in on the '+a.gate.side+' side. '+(a.gate.closed?'Its door is closed. ':'')+'Inside is straight ahead':a.walkBeside?' at a free spot beside the occupied destination':'')+(a.runEnded?(a.runDisabled?'. Running is off in host settings; continued on foot.':'. Energy ran out; continued on foot.'):''))
+      if(a.walkBeside&&a.walkOccupant)return end(true,String(msg('Stopped beside the spot: {resident} is standing on it.',{resident:a.walkOccupant})))
+      return end(true,'Arrived at '+t.name+(a.gate?', in front of its way in on the '+a.gate.side+' side. '+(a.gate.closed?'Its door is closed. ':'')+'Inside is straight ahead':'')+(a.runEnded?(a.runDisabled?'. Running is off in host settings; continued on foot.':'. Energy ran out; continued on foot.'):''))
     }
     case 'follow':{
       const t=whereIs(s,n,a.to);a.limit=1e9
@@ -896,7 +920,7 @@ export function open(s,n,p,a,dt,end,k){
       return end(true,'Cooked “'+name+'”. It is '+r.state+' and in my hand now')
     }
     case 'type':{
-      const pc=a.pc??=deskPC(s,n),at=deskSpot(pc,s),target=deskSolid(pc,s);a.limit=60
+      const pc=a.pc??=deskPC(s,n),at=deskSpot(pc,s),target=deskSolid(pc,s);a.limit??=60
       if(!at)return fail('No open floor space for '+deskLabel(pc)+'.')
       const seated=p.seated==='computer'&&seatPC(p)
       if(seated&&seated!==pc)return fail('Stand up before moving to '+deskLabel(pc)+'.')
@@ -906,11 +930,16 @@ export function open(s,n,p,a,dt,end,k){
       if(!a.on&&!face(p,target,dt,k))return
       if(a.on==null&&s.pcs?.[pc])s.pcs[pc].input='egg'
       a.on??=a.t;const handDt=k.workDelta(s,n,dt)
+      if(seated&&a.keyClock===undefined){
+        const text=a.script||a.text
+        a.keyClock=seatedTypingSource(s,pc,n)||(text?{...seatedTyping(s,n,text),at:s.time-dt+seatedKeyLead}:null)
+        if(a.keyClock)a.limit=Math.max(a.limit,a.t+(a.keyClock.at-s.time)+typingLength(a.keyClock)/a.keyClock.rate+1)
+      }
       if(a.workElapsed==null)a.workElapsed=Math.max(0,a.t-a.on)
       else a.workElapsed+=handDt
       const t=a.workElapsed,u=Math.min(1,t*3);p.pitch+=clamp(-.3-p.pitch,-dt*2,dt*2)
       if(typeHands(s,n,p,a,k,t,u,handDt)){sound(s,'0,0,0','key',1);Object.assign(s.grid.shots.at(-1),{x:target.x+.02,y:.8,z:target.z})}
-      if(t<(a.seconds||2))return
+      if(a.keyClock?(s.time-a.keyClock.at)*a.keyClock.rate<typingLength(a.keyClock):t<(a.seconds||2))return
       return end(true,'Typed it in')
     }
     case 'scope':{

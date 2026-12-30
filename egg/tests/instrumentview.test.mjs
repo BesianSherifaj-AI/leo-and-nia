@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import * as T from '../web/vendor/three.module.min.js'
 import {createInstruments} from '../web/instrumentview.js'
 import {performanceOf} from '../web/instruments.js'
-import {applyMusicPose,layouts,fingering,playingFingers,playingHands,placement,worldPoint,jumpTime} from '../web/fingering.js'
+import {applyMusicPose,layouts,fingering,playingFingers,playingHands,placement,worldPoint,jumpTime,pianoReady} from '../web/fingering.js'
 import * as engine from '../web/engine.js'
 
 const key=(m,hand,t=0,d=.2)=>[t,m,d,.6,'piano','1',{hand}]
@@ -33,7 +33,7 @@ const keyboard=parts.piano.children.find(m=>m.isInstancedMesh&&m.count===88)
 const getY=m=>{const mat=new T.Matrix4();keyboard.getMatrixAt(m-21,mat);return mat.elements[13]}
 const rest=getY(67)
 const s=engine.createWorld(),p=s.people.Leo
-Object.assign(p,{x:-4.87,z:.9,yaw:-Math.PI/2})
+Object.assign(p,pianoReady(s))
 engine.snapPose(s,'Leo')
 engine.enqueue(s,'Leo',[{op:'perform',notes:[[.56,67,.3,.7]]}])
 let press,contact,release,peak=0,capError=0

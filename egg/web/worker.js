@@ -55,6 +55,7 @@ import {restHands,step as express} from './express.js'
 import {follow} from './cues.js'
 import {feelText} from './touch.js'
 import {handActivity} from './hands.js'
+import {keptOrder} from './heldarms.js'
 import {createSpeech} from './speech.js'
 import {stepWorldPace,worldSpeed,speechActive} from './pace.js'
 import {createRecorder} from './recorder.js'
@@ -412,7 +413,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n],blocked=life.blockDetails(n,life.currentBlock(n)),label=life.label(n)
         const result=m.result
         return [n,{mood:m.mood,pace:m.pace??'auto',guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:[...life.orderList(n),...m.tasks.filter((r,i,list)=>i>=list.length-24||['active','waiting','paused'].includes(r.status))].map(t=>task(n,t)),book:m.book,error:m.error||'',archiveError:m.archiveError||'',memoryBackpressure:!!m.memoryBackpressure,feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',thoughtAt:m.thoughtAt||null,modelState:life.modelState(n),...privateMindDetails(n,m,p,label),past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
-        movement:moveInfo(s,n),held:p.held||null,heldLeft:p.heldLeft||null,hands:feelText(s,n),handActivity:{right:handActivity(p,'right'),left:handActivity(p,'left')},ride:p.ride||null,label,blocked,thinking:life.thinking(n),last:result?{ok:result.ok,text:result.result}:null,see:m.doing?.see||''}]}))}
+        movement:moveInfo(s,n),held:p.held||null,heldLeft:p.heldLeft||null,hands:feelText(s,n),handActivity:{right:handActivity(p,'right'),left:handActivity(p,'left')},keptOrder:keptOrder(p),ride:p.ride||null,label,blocked,thinking:life.thinking(n),last:result?{ok:result.ok,text:result.result}:null,see:m.doing?.see||''}]}))}
   }
   // A big save is sent once. After that only what changed.
   function heavy(out,snap,id,value,make){if(full||prev[id]!==value){Object.assign(snap,make());prev[id]=value}}

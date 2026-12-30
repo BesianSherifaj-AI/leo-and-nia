@@ -161,7 +161,7 @@ export function placement(s,id,by){
   return l.home
 }
 export const pianoStool={depth:.69,width:.70,halfDepth:.1625,stand:.355}
-export function pianoReady(s,lateral=0){
+export function pianoReady(s={},lateral=0){
   const at=placement(s,'piano'),p=worldPoint([lateral,0,pianoStool.stand],at)
   return {...p,yaw:-at[3]}
 }
