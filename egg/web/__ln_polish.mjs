@@ -1,6 +1,7 @@
 // Private Studio V4. Only after the existing preview verified the exact bytes,
 // four opaque materials, garment coverage, skin and hierarchy. No game hooks.
 import * as T from './vendor/three.module.min.js'
+import {scalpVertex} from './scalp-paint.js'
 
 const specs = {
   Leo:{
@@ -19,6 +20,8 @@ const specs = {
 }
 const names=['Studio outfit','Face and hands','Features','Hair']
 const active=new WeakMap()
+const undyed={value:new T.Vector4(0,0,0,0)}
+const hairRoot=s=>s===specs.Leo?'vec3(.052,.027,.016)':'vec3(.043,.023,.016)'
 const requireOk=(x,msg)=>{if(!x)throw Error('Private Studio '+msg)}
 const gl=n=>n.toFixed(6)
 const once=(s,token,insert)=>{
@@ -126,14 +129,6 @@ function skinShader(s){
       -lip*vec3(.025,.226,.129)+grain*vec3(.031,.018,.015));
     tone+=lnCheek(p)*vec3(.013,.045,.032);
     tone=mix(tone,vec3(.225,.179,.155),lnBrow(p)*(.73+.10*grain));
-    ${leo?`
-    // Leo has no separate scalp surface. A feathered transition under the
-    // crown roots closes the light gaps at the temples above the sideburns.
-    float line=16.+60.*smoothstep(-3.,31.,p.z)-2.*smoothstep(50.,79.,p.z);
-    float cover=smoothstep(-8.,6.,p.y-line+grain*2.5)*smoothstep(-50.,-19.,p.z);
-    cover*=1.-smoothstep(76.,80.,p.x)*(1.-smoothstep(23.,39.,p.y));
-    tone=mix(tone,vec3(.101,.079,.070)*(1.+.14*grain),cover);
-    ` : ''}
     return tone;
   }`
 }
@@ -179,7 +174,7 @@ function hairFragment(s){
   float lnK=vLnGuide.x,lnEnd=vLnGuide.y;
   float lnVar=vLnGuide.z-.5;
   if(lnK<1.5){
-    vec3 hair=${s===specs.Leo?'vec3(.052,.027,.016)':'vec3(.043,.023,.016)'};
+    vec3 hair=mix(${hairRoot(s)},lnHairDye.rgb,lnHairDye.a);
     float loose=smoothstep(.5,1.,lnK);
     float belowEar=smoothstep(43.,110.,${gl(s.eye[1])}-vLnRest.y);
     float edge=loose*belowEar*smoothstep(.20,1.,lnEnd);
@@ -213,8 +208,9 @@ function hairFragment(s){
   }`
 }
 
-function prepareShader(shader,i,s,root){
+function prepareShader(shader,i,s,root,dye){
   const hair=i===3,skin=i===1
+  if(skin)scalpVertex(shader,'detailed',s===specs.Leo?'leo':'nia')
   const common='varying vec3 vLnRest;\n'+(hair?'varying vec3 vLnGuide;\n':'')
   let vs=common+shader.vertexShader,fs=common+shader.fragmentShader
   vs=once(vs,'#include <begin_vertex>','vLnRest=1000.*position;')
@@ -225,9 +221,14 @@ function prepareShader(shader,i,s,root){
     // Tube interiors use the same continuous cap lighting across facets.
     fs=once(fs,'#include <normal_fragment_maps>','normal=normalize(vNormal);')
   }
-  if(skin||hair)fs=skinShader(s)+'\n'+fs
+  if(skin||hair){
+    shader.uniforms.lnHairDye=dye
+    fs='uniform vec4 lnHairDye;\n'+skinShader(s)+'\n'+fs
+  }
   const shade=skin?`
     diffuseColor.rgb*=lnSkin(vLnRest);
+    vec3 root=mix(${hairRoot(s)},lnHairDye.rgb,lnHairDye.a);
+    diffuseColor.rgb=mix(diffuseColor.rgb,root*.88,scalpCover);
     totalEmissiveRadiance+=diffuseColor.rgb*vec3(.018,.014,.012);
   `:hair?hairFragment(s):`
     // Keep the original pupils and catchlights. Desaturate only the iris
@@ -259,7 +260,7 @@ function prepareShader(shader,i,s,root){
   shader.fragmentShader=fs
 }
 
-export function installStudioPolish(scene,spec){
+export function installStudioPolish(scene,spec,hairDye=undyed){
   const s=specs[spec?.body]
   requireOk(s&&spec.version==='v4'&&s.sha===spec.sha256&&T.REVISION==='180','identity')
   const meshes=[]
@@ -283,9 +284,9 @@ export function installStudioPolish(scene,spec){
     changed.push({m,compile,cache})
     m.onBeforeCompile=function(shader,renderer){
       compile.call(this,shader,renderer)
-      prepareShader(shader,i,s,root)
+      prepareShader(shader,i,s,root,hairDye)
     }
-    m.customProgramCacheKey=()=>prior+'-studio-polish-2-face4-'+spec.body+'-'+i
+    m.customProgramCacheKey=()=>prior+'-studio-polish-3-face4-'+spec.body+'-'+i
     m.needsUpdate=true
   }
   const material=meshes[3].material

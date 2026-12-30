@@ -193,7 +193,7 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
             const run=async()=>{
               const [m,{studioPrepare}]=await Promise.all([import('./__ln_preview.mjs'),import('./__ln_polish5.mjs')])
               if(ctl.signal.aborted||o.gone||o.ticket!==ticket)return
-              await m.attach(body,studioPrepare(prepare,spec),spec,ctl.signal,headers)
+              await m.attach(body,studioPrepare(prepare,spec,body.hairDye),spec,ctl.signal,headers)
             }
             await Promise.race([run(),new Promise(resolve=>{timer=setTimeout(()=>{ctl.abort();resolve()},360000)})])
           }catch{ctl.abort();console.warn('Using the standard rig for '+name)}finally{

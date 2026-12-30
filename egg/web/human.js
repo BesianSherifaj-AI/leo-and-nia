@@ -16,6 +16,7 @@ import {looks} from './cast.js'
 import {cloth,contactFolds,skinFinish} from './cloth.js'
 import {createWear} from './wardrobe.js'
 import {prepareRig,createRigWear,createRigSettle,createScopeStance,rigShape,faceSupport} from './integrated-rig.js'
+import {bindScalp,hairSwatch} from './scalp-paint.js'
 
 const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=36
 let tones
@@ -1106,6 +1107,12 @@ export async function loadHuman(who,look={},options={}){
     }
   }
   const wear=(rig?createRigWear:createWear)({who,skeleton,body:{parts,model,outfits,defaults:looks[who==='nia'?'Nia':'Leo']}})
+  const hairDye=rig&&{value:new T.Vector4(0,0,0,0)}
+  const ribbons=rig&&parts.filter(({o})=>/^(Leo|Nia)_hair(?:_fine)?001$/.test(o.name))
+    .map(({o})=>({color:o.material.color,original:o.material.color.clone()}))
+  const dye=rig&&new T.Color(),defaultHair=looks[who==='nia'?'Nia':'Leo'].hair
+  if(rig)bindScalp(model.getObjectByName('Near_Head').material,who,
+    model.getObjectByName((who==='leo'?'Leo':'Nia')+'_hair001').material.color)
   function show(){
     portrait?.setVisible?.(head)
     groom?.setVisible?.(head)
@@ -1128,6 +1135,12 @@ export async function loadHuman(who,look={},options={}){
       if(rig)for(const k of ['wear','outfit','build','face','beard','size','height','tag'])if(!(k in next))delete current[k]
     }
     Object.assign(current,next)
+    if(rig){
+      const dyed=hairSwatch(current.hair)&&current.hair.toLowerCase()!==defaultHair
+      if(dyed)dye.set(current.hair)
+      hairDye.value.set(dye.r,dye.g,dye.b,Number(dyed))
+      for(const {color,original} of ribbons)color.copy(dyed?dye:original)
+    }
     if('outfit' in next&&!('wear' in next))current.wear=null
     wear.setLook(current)
     if(!Object.hasOwn(outfits,current.outfit))current.outfit='casual'
@@ -1209,7 +1222,7 @@ export async function loadHuman(who,look={},options={}){
   if(!options.deferWear)await wear.ready
   for(const p of attached)p.setDetail?.('near')
   const body={who,root,model,bones,rest,marks,skeleton,muscles,head:portrait,faces,meshes,look:current,shapes,shape,setLook,
-    ...(rig?{rig,faceSupport}:{}),
+    ...(rig?{rig,faceSupport,hairDye}:{}),
     wear,
     reuseIdle(value){reuse=value&&detail==='far'},
     settle,stand:rig?(p,info)=>{settle.before(info);return stance(p,info)}:null,
