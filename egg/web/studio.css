@@ -222,10 +222,23 @@ body.layout-empty:has(#saveWarning:not([hidden])) #stage{position:relative;inset
 
 /* A fixed tool shelf keeps the whole camera frame available for inspection. */
 :root{--tray:108px}
-#stage #world{height:calc(100% - var(--tray))}
-#stage #tube,#stage #hud{bottom:var(--tray)}
-#stage #cross{top:calc(50% - var(--tray)/2)}
-#stage #dock{bottom:var(--bar);left:0;right:0}
+body{--step:0px}
+/* Two control rows and one optional notice row, plus gaps, padding and borders. */
+body:has(#body:not([hidden])){--step:112px;--step-compact:147px}
+body:has(#stage>.stage-grips){--step:0px}
+#stage{--dock-gap:8px;--step-space:0px}
+#stage:has(#body:not([hidden])):not(:has(>.stage-grips))>:is(#world,#hud,#tube,#cross){--step-space:calc(var(--step) + var(--dock-gap))}
+#stage #world{height:calc(100% - var(--tray) - var(--step-space))}
+#stage #tube,#stage #hud{bottom:calc(var(--tray) + var(--step-space))}
+#stage #cross{top:calc(50% - (var(--tray) + var(--step-space))/2)}
+#stage #dock{bottom:var(--bar);left:0;right:0;gap:var(--dock-gap)}
+#stage:not(:has(>.stage-grips)) #body:not([hidden]){box-sizing:border-box;height:var(--step);flex:none;width:100%;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:3px;padding:4px;border-width:1px}
+#stage #body button{height:auto;min-height:32px;padding:0 2px;font-size:10px;line-height:1}
+#stage #body #seat-status{grid-column:1/-1;min-height:32px;font-size:11px;line-height:1}
+@container(max-width:440px){
+  :root:not([data-gui="2"]) #stage:has(#body:not([hidden])):not(:has(>.stage-grips))>:is(#dock,#world,#hud,#tube,#cross){--step:var(--step-compact)}
+  :root:not([data-gui="2"]) #stage:not(:has(>.stage-grips)) #body:not([hidden]){grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 #stage #tools{width:100%;background:var(--card);border:0;box-shadow:none;padding:4px;border-radius:9px}
 #stage #tools button{justify-content:center;flex:1 0 auto}
 #stage #tools button:hover{background:var(--lift)}
@@ -277,6 +290,7 @@ body.clean #stage #cross{top:50%}
   #secret{grid-row:1;grid-column:4;justify-self:end}
   #say-wrap,#mic,#live-mic,#send{grid-row:2}
   :root:not([data-gui="2"]) #stage>:is(#world,#cross){--tray:144px}
+  #stage:has(#body:not([hidden]))>:is(#world,#hud,#tube,#cross){--tray:var(--compact-step-tray,144px)}
   #stage #dock{bottom:96px}
 }
 
@@ -787,7 +801,6 @@ body.clean #stage #dock{margin-bottom:0}
 #command #connect-mind:hover{background:#23535b}
 @container(max-width:700px){
   #stage:has(#ask-guide:not([hidden])) > :is(#world,#hud,#tube,#cross){--tray:calc(144px + var(--ask-space))}
-  body:not(.clean):not(.layout-empty) #stage:has(#ask-guide:not([hidden])) #world{height:calc(100% - var(--tray))}
 }
 @container(max-width:415px){
   #stage:has(#ask-guide:not([hidden])) > :is(#command,#dock,#world,#hud,#tube,#cross){--ask-space:54px}

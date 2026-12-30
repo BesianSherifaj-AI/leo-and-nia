@@ -79,11 +79,6 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
 #body button{min-width:0;max-width:100%;justify-content:center;text-align:center;white-space:normal;overflow-wrap:anywhere}
 #tools button:hover,#body button:hover{background:var(--lift)}
 #seat-status.seat-flash,#body button.seat-flash{background:#ffc533;color:#17191c;box-shadow:0 0 0 3px #ffc533}
-@container(max-width:440px){
-  #body:not([hidden]){display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr))}
-  #body #seat-status{grid-column:1/-1}
-  #body button{min-height:32px;padding:2px 3px;font-size:11px;line-height:1.15}
-}
 #tools button[aria-pressed=true]{background:var(--sun);color:#23190a}
 #tools kbd{font:600 10px/1 inherit;opacity:.6}
 #command{display:flex;gap:6px;width:min(720px,100%);background:var(--bg);border-radius:var(--radius);padding:6px;box-shadow:var(--shadow)}
