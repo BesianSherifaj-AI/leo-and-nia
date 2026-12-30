@@ -106,7 +106,7 @@ async function loadStudio(){
   }
   const room={live:true,role:'host',connection:1,s:{minds,people:{Leo:{},Nia:{}},sky:{hour:2}},h:{settings:{},minds,chat:[],session:'fixture'},
     send(...args){if(!this.live)return false;sent.push(args);return true},api}
-  const scene={ready:new Promise(noop),hear:noop,select:noop,setQuality:noop,picture:{info:()=>({pictures:0}),choose:()=>({ok:true})}}
+  const scene={ready:new Promise(noop),hear:noop,select:noop,setQuality:noop,syncViewport:()=>({width:1200,height:800}),picture:{info:()=>({pictures:0}),choose:()=>({ok:true})}}
   let callbacks
   globalThis.guiFixtures={
     'remote.js':{between:noop,connect:(_,c)=>{callbacks=c;return room}},
