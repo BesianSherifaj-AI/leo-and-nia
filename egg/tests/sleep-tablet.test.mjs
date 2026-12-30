@@ -6,6 +6,7 @@ import * as lifeModule from '../web/life.js'
 import {targetsByActivity} from '../web/agenda.js'
 import {addResident} from '../web/cast.js'
 import {rig,mind} from './life-rig.js'
+import {whereIs} from '../web/open.js'
 
 // Said by Nia in the first long run with the real model, while she stayed awake.
 const recorded="Rock. That's three ties now, Leo — you and I must be on the same wavelength. Shh, I'm going to sleep. Wake me if you throw scissors."
@@ -144,8 +145,9 @@ test('a wake order while lying down carries out its new movement',async()=>{
   life.hear('Nia','Room','Go to sleep.','Nia');let asleep=false;await run(30,()=>{asleep ||= s.people.Nia.asleep&&s.people.Nia.ground})
   assert.ok(asleep)
   life.hear('Nia','Room','Walk to the piano.','Nia');await run(20)
-  const piano={x:-1.9,z:1.5}
+  const piano=whereIs(s,'Nia','piano')
   assert.ok(Math.hypot(s.people.Nia.x-piano.x,s.people.Nia.z-piano.z)<3)
+  assert.ok(s.minds.Nia.result?.op==='go'&&s.minds.Nia.result.ok)
   assert.equal(hears,2);assert.ok(s.minds.Nia.tasks.some(t=>t.woke&&t.text==='Walk to the piano.'))
 })
 

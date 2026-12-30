@@ -271,7 +271,7 @@ export function createJointPass(body){
   const byName=Object.fromEntries(phases.all.map(j=>[j.name,j]))
   const contacts=contactChains(body,byName,shoulderExtension,adultJoints.forearm.y)
   let ready=false,session,previousDt=0
-  return (dt,world,p,phase='all')=>{
+  const apply=(dt,world,p,phase='all')=>{
     if(world!=null&&session!==world){session=world;ready=false;previousDt=0}
     const step=dt>1e-8&&Number.isFinite(dt)?dt:0
     const budget=previousDt?(step+previousDt)*.5:step
@@ -307,13 +307,8 @@ export function createJointPass(body){
       }
       if(boardGrip&&j.name==='upperarm_r')clearance.align(bone,p.hand)
       project(j,target)
-      const arm=phase==='digits'&&p?.motor?.[j.name.endsWith('_r')?'right':'left']
-      // The computed key trajectory already times the lift and depression.
-      // Keep the anatomical angle limits without adding a second attack.
-      const keyboard=arm?.seatedKeys
       if(ready&&step){
-        if(keyboard)j.x=j.y=j.z=0
-        else if(!target.equals(j.last)||j.x||j.y||j.z)advance(j,step,budget)
+        if(!target.equals(j.last)||j.x||j.y||j.z)advance(j,step,budget)
       }else if(ready&&dt===0)target.copy(j.last)
       else j.x=j.y=j.z=0
       j.last.copy(target)
@@ -324,4 +319,15 @@ export function createJointPass(body){
     if(step)previousDt=step
     ready=true
   }
+  // Probe the next finger pose without committing the velocity or last pose.
+  apply.predictDigit=(bone,dt,world,hold)=>{
+    const j=byName[bone.name]
+    if(!j||!ready||world!=null&&world!==session||!(dt>1e-8)||!Number.isFinite(dt))return
+    const {x,y,z}=j
+    if(hold){bone.quaternion.copy(j.last);return}
+    project(j,bone.quaternion)
+    advance(j,dt,previousDt?(dt+previousDt)*.5:dt)
+    j.x=x;j.y=y;j.z=z
+  }
+  return apply
 }

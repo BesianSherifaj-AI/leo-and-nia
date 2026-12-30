@@ -26,7 +26,7 @@ export {jointLimits,createStage,hold,release,reviewMove,readMove,moveInfo,setPos
 export {applyImpulse} from './touch.js'
 import {kindOf,h,width,depth,itemHeight,itemWidth,itemDepth} from './item-spec.js'
 import {madeObstacle} from './imports.js'
-import {gravity,massFor,materialBounce,carryPace,liftFacts} from './weight.js'
+import {gravity,massFor,materialBounce,carryPace,liftFacts,heavyCarryOff,heavyCarryReason} from './weight.js'
 export {kindOf}
 import {build} from './creative.js'
 import {wipePath,drawPath,sampleDrawing,boardOffset} from './board.js'
@@ -959,6 +959,30 @@ function freeSpace(s,item,t){
     Math.abs(t.x-b.x)<itemWidth(item,a)+itemWidth(id,b)+.008&&Math.abs(t.z-b.z)<itemDepth(item,a)+itemDepth(id,b)+.008&&
     Math.abs(t.y-b.y)<itemHeight(item,a)+itemHeight(id,b))
 }
+const settingDown=new WeakSet()
+function setDownHeavyLoads(s){
+  for(const [n,p] of Object.entries(s.people)){
+    if(!heavyCarryOff(s,n)||p.away||p.air||p.ride||p.fall)continue
+    const slots=['held','heldLeft'].sort((a,b)=>massFor(s,p[b])-massFor(s,p[a]))
+    for(const slot of slots){
+      if(!heavyCarryOff(s,n))break
+      const id=p[slot],b=s.items[id]
+      if(!b)continue
+      const partners=b.carriers?.map(who=>s.people[who])||[p]
+      if(partners.some(q=>!q||q.away||q.air||q.ride||q.fall))continue
+      const half=itemHeight(id,b)??.12,w=itemWidth(id,b)??.12,d=itemDepth(id,b)??.12
+      const floor=inside(b)?0:propFloor(s,b.x,b.z,b.y-half,.002)
+      if(partners.some(q=>Math.abs(q.y-floor)>.04)||!freeSpace(s,id,{x:b.x,y:floor+half,z:b.z}))continue
+      if(Object.values(s.people).some(q=>!q.away&&!partners.includes(q)&&q.y<b.y+half&&q.y+1.7>floor&&
+        Math.abs(q.x-b.x)<w+.24&&Math.abs(q.z-b.z)<d+.24))continue
+      if([[-w,-d],[-w,d],[w,-d],[w,d]].some(([dx,dz])=>blocked(s,n,b.x+dx,b.z+dz,floor,true)))continue
+      ungrip(s,p,slot)
+      b.vx=b.vy=b.vz=0
+      settingDown.add(b)
+      for(const q of partners)q.touch=heavyCarryReason()
+    }
+  }
+}
 // The prop solver keeps boxes axis aligned. At a turn, slide both contact
 // points along the faces without moving the centre or changing ownership.
 function brace(p,b){
@@ -991,6 +1015,7 @@ function takeCube(s,n,p,a,b,dt,end){
   const capacity=liftFacts(s,n,'cube',{both:true})
   if(!a.both||p.heldLeft||p.held&&!p.brace)return fail('The cube needs both hands free. Take it without choosing a side.')
   if(!capacity.canLift&&shareOverlappingTake(s,n,p,a,b,capacity.loadKg))return takeSharedGrip(s,n,p,a,b,dt,kit,end)
+  if(capacity.disabled)return fail(capacity.text)
   if(a.edgeLoad){
     const result=edgeLoad(s,n,p,a,b,capacity)
     if(result!==false)return fail((result||capacity.text)+' A shared cube lift uses overlapping takes from opposite sides.')
@@ -1499,6 +1524,7 @@ function act(s,n,p,dt){
     if(!b)return fail('Not graspable')
     const assessment=liftFacts(s,n,id,{both:!!a.both})
     if(a.partner||shareOverlappingTake(s,n,p,a,b,assessment.loadKg))return takeSharedGrip(s,n,p,a,b,dt,kit,end)
+    if(assessment.disabled)return fail(assessment.text)
     if(b.half&&Math.max(...b.half)>.47)return fail('This import is '+(2*Math.max(...b.half)).toFixed(2)+' m across. One hand can carry up to 0.94 m.')
     if(!assessment.canLift&&!canTryEdge(id))return fail(assessment.text)
     if(a.both)return fail('Only the cube has a two-hand grip.')
@@ -2175,6 +2201,9 @@ function physics(s,dt,events){
     for(let i=0;i<loose.length;i++){
       const row=loose[i],[id,b,,half]=row
       const px=b.x,pz=b.z
+      // A power switch lowers a carried load through the ordinary support solver.
+      const lowering=settingDown.has(b)
+      if(lowering)b.vy=Math.max(-.55,b.vy)
       row[5]=b.y;row[6]=b.vy
       b.x+=b.vx*dt;b.z+=b.vz*dt
       bounds(row,px,pz,s.open&&!s.practiceRoom&&(!s.locked||Math.hypot(px,pz)>land.shell-.1),s.locked)
@@ -2199,7 +2228,8 @@ function physics(s,dt,events){
       }
       if(b.y<=floor||ridingSlope){
         const surface=wild&&surfaceBelow(s,b.x,floor-half,b.z)
-        const contact=ridingSlope?dt:placeOnFloor(s,id,b,floor,row[5],row[6],dt,surface?.bouncy??(surface?.soft?.1:bounce(id,b)))
+        const contact=ridingSlope?dt:placeOnFloor(s,id,b,floor,row[5],row[6],dt,lowering?0:surface?.bouncy??(surface?.soft?.1:bounce(id,b)))
+        if(lowering)settingDown.delete(b)
         if(ridingSlope||!b.vy){
           grounded.add(b)
           friction(b,contact,surface?.slick?.08:surface?.soft?8:id==='football'?.95:id==='ball'?1.65:id==='cube'?4.5:3)
@@ -2341,6 +2371,7 @@ export function tick(s,seconds,stage){
       if(constrainJoints(p,false))arms(p)
       attach(s,p)
     }
+    if(s.settings?.powers?.carry===false)setDownHeavyLoads(s)
     physics(s,dt,events)
     stepCloth(s,dt)
     stepTouch(s,dt,events)

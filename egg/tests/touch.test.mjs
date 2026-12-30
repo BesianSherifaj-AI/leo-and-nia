@@ -97,7 +97,10 @@ for(const kind of ['handshake','high five','hug'])test(kind+' meets in either up
       const there=b.sense.body.contacts.some(c=>c.other.startsWith('Leo'))
       if(here&&there){
         met=true
-        if(kind!=='hug')assert.ok(Math.abs(distance(a.hand,b.hand)-.032)<=.005001)
+        if(kind==='handshake'){
+          const staggered={x:b.hand.x+.033,y:b.hand.y-.0118,z:b.hand.z+.032}
+          assert.ok(distance(a.hand,staggered)<=.005001)
+        }else if(kind==='high five')assert.ok(Math.abs(distance(a.hand,b.hand)-.032)<=.005001)
       }
       assert.ok(report(s).split(/\s+/).length<=40)
     }

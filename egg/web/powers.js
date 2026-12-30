@@ -1,5 +1,5 @@
 import {zone} from './nav.js'
-import {carryLoadKg,carryLimitKg} from './weight.js'
+import {heavyLoad} from './weight.js'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
 const energyCosts={jump:1,highJump:3,flyTakeoff:3,teleport:8,run:.7,fly:2.2,carry:.4}
@@ -146,7 +146,7 @@ export function stepPowers(s,dt){
     const socialActivity=['music','perform','animal'].includes(activity)?1.5:1
     const focus=(p.asleep?3:zone(p)==='out'?1.3:1)*socialActivity*foodRate(s,n,'focus')*.1
     mood.focus=clamp((mood.focus||0)+focus*dt,0,100)
-    if(carryLoadKg(s,n)>carryLimitKg(s,n)/2)drain(s,n,'carry',dt)
+    if(heavyLoad(s,n))drain(s,n,'carry',dt)
   }
 }
 const clock=seconds=>{

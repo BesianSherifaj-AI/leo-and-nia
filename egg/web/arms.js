@@ -5,6 +5,7 @@ import {Vector3,Quaternion,Matrix4} from './vendor/three.module.min.js'
 import {segmentDistance2,jointCurl} from './limits.js'
 import {gripFor} from './motion/grip.js'
 import {adultJoints,linkDistance,shoulderExtension} from './joints.js'
+import {keyTop} from './deskkeys.js'
 
 const vec=()=>new Vector3(),quat=()=>new Quaternion(),rad=Math.PI/180
 const turns=[-1,1]
@@ -28,6 +29,7 @@ function fingers(body,key,sign,f,n,palm){
   const digits=[]
   const local=vec(),aim=vec(),bow=vec(),dir=vec(),basis=vec(),axis=vec(),cross=vec(),q=quat(),parent=quat(),turn=quat()
   const offset=vec(),tip=vec()
+  const neutralPose=[quat(),quat(),quat()],bestPose=[quat(),quat(),quat()],askedPose=[quat(),quat(),quat()],originalPose=[quat(),quat(),quat()]
   const feedback={offset,turn:0}
   let minTurn,maxTurn
   const range=(angle,limits)=>clamp(angle,limits[0]*rad,limits[1]*rad)
@@ -169,11 +171,59 @@ function fingers(body,key,sign,f,n,palm){
       spread,relaxed,lastCurl:-1,lastSpread:-1})
   }
   function gripStop(a,b,diameter){return Math.atan(a/diameter)+Math.atan(b/diameter)}
+  function tipWorld(d,handQ,centre,scale){
+    tip.copy(d.axes[2]).multiplyScalar(d.lengths[2])
+    for(let i=2;i>=0;i--){
+      const bone=d.joints[i].bone
+      tip.applyQuaternion(bone.quaternion).add(bone.position)
+    }
+    return tip.sub(palm).applyQuaternion(handQ).multiplyScalar(scale).add(centre)
+  }
+  function fitHover(d,pad,handQ,centre,scale,predict){
+    // Measure clearance after the same rate limit the rendered pose will use.
+    // An unloaded finger may curl toward a nearer target while the palm travels.
+    const low=keyTop+.005,high=keyTop+.014
+    const error=()=>{
+      for(const joint of d.joints)predict(joint.bone)
+      const y=tipWorld(d,handQ,centre,scale).y
+      return Math.max(low-y,y-high,Math.abs(tip.x-pad.x)-.026,0)
+    }
+    for(let i=0;i<3;i++)originalPose[i].copy(bestPose[i].copy(d.joints[i].bone.quaternion))
+    let best=error()
+    function consider(){
+      for(let i=0;i<3;i++)askedPose[i].copy(d.joints[i].bone.quaternion)
+      const miss=error()
+      if(miss>=best)return
+      best=miss
+      for(let i=0;i<3;i++)bestPose[i].copy(askedPose[i])
+    }
+    if(best>.0002){
+      for(const amount of [.008,-.008,.016,-.016,.024,-.024]){
+        for(let i=0;i<3;i++)d.joints[i].bone.quaternion.copy(neutralPose[i])
+        press(d,{...pad,y:pad.y+amount},handQ,centre,scale,d.index===0,false,true)
+        consider()
+        if(best<=.0002)break
+      }
+    }
+    if(best>.0002)for(const i of [0,1])for(const bend of [-.20,.20,-.40,.40]){
+      for(let k=0;k<3;k++)d.joints[k].bone.quaternion.copy(originalPose[k])
+      d.joints[i].bone.quaternion.premultiply(turn.setFromAxisAngle(i?d.joints[i].hinge:across,bend))
+      consider()
+      if(best<=.0002)break
+    }
+    if(best>.0002){
+      for(const joint of d.joints)predict(joint.bone,true)
+      consider()
+    }
+    for(let i=0;i<3;i++)d.joints[i].bone.quaternion.copy(bestPose[i])
+  }
   const side=sign>0?'right':'left'
-  return (motor,j,held,handQ,centre,scale,preview=false)=>{
+  return (motor,j,held,handQ,centre,scale,preview=false,predictDigit,hoverFit=false)=>{
     const grip=held&&!motor?.curl?gripFor(held):null
     const spread=clamp(motor?.spread??grip?.spread??.22)
     let contacts=0
+    const preparing=predictDigit&&!hoverFit&&motor?.seatedKeys&&Object.values(motor.hover||{}).some(pad=>pad.pressWeight!=null)
+    let low=Infinity,high=-Infinity
     minTurn=-Infinity
     maxTurn=Infinity
     offset.set(0,0,0)
@@ -182,6 +232,7 @@ function fingers(body,key,sign,f,n,palm){
       if(preview&&command==null)continue
       const override=motor?.fingers?.[d.field]??motor?.fingers?.[d.index]
       const pad=motor?.pads?.[d.field]??motor?.nib?.pads?.[d.field]??motor?.hover?.[d.field]
+      const hover=hoverFit&&motor?.hover?.[d.field]===pad&&pad?.weight>=.98&&pad.pressWeight==null
       const c=clamp(override??motor?.curl?.[d.field]??grip?.curl[d.index]??command??d.relaxed)
       // These local rotations travel with the wrist. World-space contacts
       // must solve every frame and invalidate the first free pose after lift.
@@ -198,6 +249,7 @@ function fingers(body,key,sign,f,n,palm){
         base.bone.quaternion.copy(base.q).slerp(base.open,spread).slerp(base.closed,c)
         mid.bone.quaternion.setFromAxisAngle(mid.hinge,mid.flex*c).multiply(mid.q)
         tip.bone.quaternion.setFromAxisAngle(tip.hinge,tip.flex*c).multiply(tip.q)
+        if(hover)for(let i=0;i<3;i++)neutralPose[i].copy(d.joints[i].bone.quaternion)
         if(pad)press(d,pad,handQ,centre,scale,motor.keyNormal?.y===-1||!!motor.phone||motor.nib?.board,false,motor.seatedKeys)
       }else{
         const [base,mid,tip]=d.joints
@@ -212,29 +264,34 @@ function fingers(body,key,sign,f,n,palm){
           .multiply(spin.setFromAxisAngle(across,mcp)).multiply(base.q)
         mid.bone.quaternion.setFromAxisAngle(mid.hinge,pip).multiply(mid.q)
         tip.bone.quaternion.setFromAxisAngle(tip.hinge,dip).multiply(tip.q)
+        if(hover)for(let i=0;i<3;i++)neutralPose[i].copy(d.joints[i].bone.quaternion)
         if(pad){
           if(motor.nib?.upright)pressTripod(d,pad,handQ,centre,scale)
           else press(d,pad,handQ,centre,scale,false,!!motor.nib&&pad.weight>.18,motor.seatedKeys)
         }
       }
+      if(hover)fitHover(d,pad,handQ,centre,scale,predictDigit)
       if(!pad)for(const joint of d.joints)joint.desired.copy(joint.bone.quaternion)
       const surfacePad=motor?.keyNormal&&(motor.pads?.[d.field]||motor.seatedKeys&&motor.hover?.[d.field]?.pressWeight!=null)||
         motor?.nib&&!motor.nib.board&&motor.nib.pads?.[d.field]
+      if(preparing&&pad&&!surfacePad&&pad.weight>=.98){
+        for(const joint of d.joints)predictDigit(joint.bone)
+        const y=tipWorld(d,handQ,centre,scale).y
+        low=Math.min(low,y);high=Math.max(high,y)
+      }
       if(!surfacePad||pad.weight<.98)continue
       // The palm can settle along a keyboard or desk as the finger pads
       // meet their contacts. There is no need to lengthen a phalanx.
-      tip.copy(d.axes[2]).multiplyScalar(d.lengths[2])
-      for(let i=2;i>=0;i--){
-        const bone=d.joints[i].bone
-        tip.applyQuaternion(bone.quaternion).add(bone.position)
-      }
-      tip.sub(palm).applyQuaternion(handQ).multiplyScalar(scale).add(centre)
+      if(predictDigit&&!hoverFit)for(const joint of d.joints)predictDigit(joint.bone)
+      tipWorld(d,handQ,centre,scale)
       local.subVectors(pad,tip)
       const weight=motor?.musicAim?(.0006+local.length()):1
       offset.addScaledVector(local,weight)
       contacts+=weight
     }
     if(contacts)offset.divideScalar(contacts)
+    if(preparing&&low<keyTop+.003&&high<keyTop+.016)
+      offset.y=Math.max(offset.y,Math.min(keyTop+.003-low,keyTop+.016-high,.006))
     feedback.turn=minTurn<=maxTurn?clamp(0,minTurn,maxTurn):(minTurn+maxTurn)*.5
     return feedback
   }
@@ -537,7 +594,7 @@ function makeArm(body,side,sign,leg){
     joint.copy(socket).addScaledVector(axis,along).addScaledVector(pole,radius)
   }
 
-  function update(p,dt){
+  function update(p,dt,predictDigit){
     const point=sign>0?p.hand:p.left
     hint=p.elbows?.[side]
     directed=finite(p.goals?.[side+'Elbow'])
@@ -768,7 +825,7 @@ function makeArm(body,side,sign,leg){
       const last=motor?.seatedKeys?6:motor?.nib||motor?.musicAim?4:2
       let turned=0
       for(let i=0;i<=last;i++){
-        const {offset:move,turn}=poseDigits(shape,j,held,handQ,actualPalm,scale)
+        const {offset:move,turn}=poseDigits(shape,j,held,handQ,actualPalm,scale,false,motor?.seatedKeys&&i<last?predictDigit:undefined)
         if(i===last)break
         const retune=!!motor?.nib&&!motor.nib.upright&&Math.abs(turn)>.015
         if(retune){
@@ -781,10 +838,13 @@ function makeArm(body,side,sign,leg){
           orientWrist()
           goal.copy(palm).applyQuaternion(handQ).multiplyScalar(-scale).add(target)
         }else{
-          if(move.lengthSq()<.0005**2)break
+          if(move.lengthSq()<.0005**2){
+            if(motor?.seatedKeys)poseDigits(shape,j,held,handQ,actualPalm,scale)
+            break
+          }
           const step=motor?.seatedKeys?.027:picking?.009:.015
           if(move.lengthSq()>step*step)move.setLength(step)
-          goal.copy(end).add(move)
+          goal.copy(end).addScaledVector(move,motor?.seatedKeys?.5:1)
         }
         solve(goal,b,0,true,retune)
         lastPole.copy(pole)
@@ -824,13 +884,14 @@ function makeArm(body,side,sign,leg){
       upperTwist.quaternion.setFromAxisAngle(upperAxis,-.40*releaseTwist(prevUpper)).multiply(rest[upperTwist.name].q)
     }
   }
-  update.contacts=p=>{
+  update.contacts=(p,predictDigit)=>{
     if(!contactShape)return
     hand.updateWorldMatrix(true,false)
     contactPalm.copy(palm).applyMatrix4(hand.matrixWorld)
     hand.matrixWorld.decompose(tmp,contactQ,contactScale)
-    if(contactPalm.distanceToSquared(actualPalm)>.0004**2||Math.abs(contactQ.dot(handQ))<.999998)
-      poseDigits(contactShape,p.joints,contactHeld,contactQ,contactPalm,contactScale.y)
+    const hoverFit=contactShape.seatedKeys&&!!predictDigit
+    if(hoverFit||contactPalm.distanceToSquared(actualPalm)>.0004**2||Math.abs(contactQ.dot(handQ))<.999998)
+      poseDigits(contactShape,p.joints,contactHeld,contactQ,contactPalm,contactScale.y,false,hoverFit?predictDigit:undefined,hoverFit)
   }
   update.preview=j=>poseDigits(null,j,null,null,null,1,true)
   return update
@@ -853,12 +914,12 @@ export function createArms(body,legs){
   const right=makeArm(body,'right',1,legs?.[1]),left=makeArm(body,'left',-1,legs?.[0])
   return {
     update(p,info){
-      right(p,info?.dt)
-      left(p,info?.dt)
+      right(p,info?.dt,info?.predictDigit)
+      left(p,info?.dt,info?.predictDigit)
     },
-    contacts(p){
-      right.contacts?.(p)
-      left.contacts?.(p)
+    contacts(p,predictDigit){
+      right.contacts?.(p,predictDigit)
+      left.contacts?.(p,predictDigit)
     },
     preview(j){
       right.preview?.(j)

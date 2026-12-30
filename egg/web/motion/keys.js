@@ -188,7 +188,7 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
     goal=q.point;normal={x:sign*f.z,y:0,z:-sign*f.x};axis={x:0,y:1,z:0}
   }
   if(q&&keys){start.until=s.time+.055;start.hover={...goal,y:goal.y+.009}}
-  const speed=stick?5.8:strings?3.4:keys?1.57:seated?1.6:2.6
+  const speed=stick?5.8:strings?3.4:keys?1.57:seated?.92:2.6
   const distance=gap(goal,start.last)
   // The first scored drum can replace the ready position halfway through
   // lift-off. Carry the wrist through the transfer with the stick.
@@ -236,13 +236,17 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
     // through the press so a partial attack cannot reset it to a fist.
     const attack=keys&&r.t>s.time-s.tune.at
     // On the shorter rig the loaded skin pad sits above its distal marker.
-    const skin=small?(point.seated?.003:kind==='piano'&&rows.length>1&&digit==='thumb'?.002:0):0
+    const skin=small?(point.seated?.004:kind==='piano'&&rows.length>1&&digit==='thumb'?.002:0):0
     m.pads[digit]={x:point.x,y:point.y-skin-(attack?(r.finger===1?.045:.043)*(1-r.down):0),z:point.z,weight:desk?entry:r.down*entry,...(attack?{pressWeight:entry}:{})}
   }
   if(desk&&!m.pads.thumb){
     const space=keyPosition(' ',pc,s)
     space.z-=sign*.024;space.y+=seated?.014:.006
-    if(seated&&!small)space.x-=.020
+    if(seated){
+      const rear=keyPosition('j',pc,s).x-space.x
+      space.x+=Math.max(rear,Math.min(0,p[slot].x-.040-space.x))*(small?.65:.45)-(small?.005:.020)
+      if(small)space.y+=.001
+    }
     m.hover={thumb:{x:space.x,y:space.y,z:space.z,weight:seated?entry:.86*entry*unit((.119-gap(space,p[slot]))/.038)}}
   }
   if(desk){
@@ -252,12 +256,15 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
     const origin=active&&home[active.finger-2]
     const shift=origin?Math.max(-.038,Math.min(.038,active.point.z-origin.z)):0
     const row=seated&&origin?Math.max(-.013,Math.min(.013,active.point.x-origin.x))*.55:0
+    // The broader hand needs extra clearance at the middle knuckle on the far row.
+    const far=!small&&seated&&origin&&active.point.x<origin.x-.03
     for(let i=0;i<4;i++){
       const digit=digits[i+1],cap=home[i]
       if(m.pads[digit])continue
       const z=cap.z+shift
       const inner=home[0].z+sign*.023,outer=home[3].z-sign*.008
-      m.hover[digit]={x:cap.x+(i===3?.009:0)+row,y:cap.y+(seated?.013:.0015),
+      const lift=far?(i===1?.013:i===2?-.003:0):0
+      m.hover[digit]={x:cap.x+(i===3?.009:0)+row,y:cap.y+(seated?.013:.0015)+lift,
         z:seated?Math.max(Math.min(inner,outer),Math.min(Math.max(inner,outer),z)):z,weight:entry}
     }
     if(preview){
@@ -266,7 +273,7 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
     }
     if(seated&&q?.point.preparing){
       const {x,y,z}=q.point
-      m.hover[digits[q.finger-1]]={x,y:y+.009,z,weight:entry,pressWeight:entry}
+      m.hover[digits[q.finger-1]]={x:x+(q.finger===1?-.004:0),y:y+.009,z,weight:entry,pressWeight:entry}
     }
   }
 }

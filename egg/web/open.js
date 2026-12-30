@@ -226,7 +226,7 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   const turn=dt*(a.op==='blocks'?4:6)
   p.yaw=wrap(p.yaw+clamp(dy,-turn,turn));p.pitch+=clamp(-.12-p.pitch,-dt*2,dt*2);k.rest(p)
   if(Math.abs(dy)>1.1)return
-  if(speed>=3)speed=runPace(a,speed,d-(last&&a.way.length===1&&!meeting?near:0),dt)
+  if(speed>=3)speed=runPace(a,speed,d-(!a.bypass?.length&&last&&a.way.length===1&&!meeting?near:0),dt)
   const step=Math.min(dt*speed*(Math.abs(dy)>.4?.55:1),d)
   if(d<1e-4){a.way.shift();if(!a.way.length)a.way=null;return}
   const sx=(next.x-p.x)/d*step,sz=(next.z-p.z)/d*step
