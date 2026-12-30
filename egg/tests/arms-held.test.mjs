@@ -58,7 +58,7 @@ test('held arms stay up, round trip through upgrade, and survive locomotion',()=
   }
 })
 
-test('an active order owns its temporary pose and its words stay off the scene wire',()=>{
+test('a completed order still owns its pose and its words stay off the scene wire',()=>{
   for(const end of ['done','removed','replaced','work']){
     const s=createWorld(),p=s.people.Leo,m=s.minds.Leo
     const text='Raise both arms for the private rehearsal.'
@@ -68,11 +68,16 @@ test('an active order owns its temporary pose and its words stay off the scene w
     assert.ok(palmsUp(p))
     assert.equal(keptOrder(p),text)
     assert.doesNotMatch(JSON.stringify(fittedScene({Leo:p})),/private rehearsal|armsHeld|keptOrder/)
-    if(end==='done')row.status='done'
+    if(end==='done'){row.status='done';m.doing=null}
     if(end==='removed')m.tasks=[]
     if(end==='replaced')row.text='Make music.'
     if(end==='work')enqueue(s,'Leo',[{op:'go',to:'table'}])
     for(let i=0;i<180;i++)tick(s,1/60)
+    if(end==='done'){
+      assert.equal(keptOrder(p),text)
+      assert.ok(palmsUp(p))
+      continue
+    }
     assert.equal(keptOrder(p),undefined,end)
     assert.equal(p.armsHeld,undefined,end)
     assert.ok(p.hand.y<1.1&&p.left.y<1.1,end)

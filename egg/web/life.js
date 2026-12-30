@@ -3,7 +3,7 @@ import {programInfo} from './deskprogram.js'
 import {planCells} from './site-turn.js'
 import {createDeepThoughts,sentence as thoughtSentence} from './deepthink.js'
 import {spend,refund,restoreFocus,powerFacts,refusal} from './powers.js'
-import {dropArms} from './heldarms.js'
+import {dropArms,keptOrder} from './heldarms.js'
 import {createQuick} from './quickturn.js'
 // Free time. Asks each resident what they want to do, and then asks again for every
 // stroke, block, phrase, throw and word. The answers become small steps for the
@@ -2156,7 +2156,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         if(!m.doing&&row){
           if(missed)closeRow(n,row.id,'failed',missed)
           else closeRow(n,row.id,'done',receipt||a.told||a.log?.at(-1)?.replace(/^- /,'')||'Done')
-          if(row.small)m.tasks=m.tasks.filter(q=>q!==row)
+          if(row.small&&!keptOrder(s.people[n],row.id))m.tasks=m.tasks.filter(q=>q!==row)
         }
         if(room&&!demo())for(const k of members.length>2?[n]:members){
           if(s.minds[k])keepTalk(k,members.filter(v=>v!==k).join(', '),
@@ -2277,7 +2277,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(row.must)row.given=r.given??(s.orderSeq=(s.orderSeq||0)+1)
     const i=m.tasks.findIndex(q=>ripe(q)&&(ownerRow(row)?!ownerRow(q):!q.must))
     if(row.must&&i>=0)m.tasks.splice(i,0,row);else m.tasks.push(row)
-    const over=m.tasks.filter(q=>!ripe(q)&&q.status!=='active');for(const q of over.slice(0,-12))m.tasks.splice(m.tasks.indexOf(q),1)
+    const over=m.tasks.filter(q=>!ripe(q)&&q.status!=='active');for(const q of over.slice(0,-12))if(!keptOrder(s.people[n],q.id))m.tasks.splice(m.tasks.indexOf(q),1)
     // Three pieces of interrupted free-time work are enough.
     const own=m.tasks.filter(q=>ripe(q)&&!q.from&&!q.must);for(const q of own.slice(0,-3))m.tasks.splice(m.tasks.indexOf(q),1)
     changed()
