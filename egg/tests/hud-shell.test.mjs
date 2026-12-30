@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {test} from 'node:test'
+import {test as nodeTest} from 'node:test'
 import {registerHooks} from 'node:module'
 import {existsSync, readFileSync} from 'node:fs'
 import * as T from '../web/vendor/three.module.min.js'
@@ -8,26 +8,36 @@ import {labelDetail, placeLabels, projectHead} from '../web/hud/spatial.js'
 
 // In-memory Studio setup adapted from astra-layout.test.mjs and gui-mind.test.mjs.
 const noop=()=>{}
+const test=import.meta.main?nodeTest:noop
 const studioHtml=new URL('../web/index.html',import.meta.url)
 const perspective=new T.PerspectiveCamera(90,2,.1,100)
 perspective.updateMatrixWorld()
 let serial=0
 Object.defineProperty(globalThis,'sessionStorage',{value:{},writable:true,configurable:true})
 class Element {
-  constructor(tag){
+  constructor(tag, writes){
+    this.writes=writes
     this.tagName=tag.toUpperCase();this.nodeType=tag==='#text'?3:1
     this.childNodes=[];this.attributes={};this.dataset={};this.className='';this.value=''
     this.scrollHeight=this.scrollTop=0;this.clientHeight=420
-    this.style={setProperty(k,v){this[k]=v},getPropertyValue(k){return this[k]}}
+    this.style=new Proxy({setProperty(k,v){this[k]=v},getPropertyValue(k){return this[k]}}, {
+      set:(style,k,v)=>{this.write('style:'+k);style[k]=v;return true}
+    })
     this.classList={
       contains:k=>this.className.split(' ').includes(k),
-      toggle:(k,on)=>{this.className=[...this.className.split(' ').filter(c=>c&&c!==k),...(on?[k]:[])].join(' ')},
+      toggle:(k,on)=>{this.write('class:'+k);this.className=[...this.className.split(' ').filter(c=>c&&c!==k),...(on?[k]:[])].join(' ')},
       add:k=>this.classList.toggle(k,true), remove:k=>this.classList.toggle(k,false)
     }
   }
+  write(op){
+    const region=this.closest('#observer-inspector')||this.closest('#observer-diagnostics')||this.closest('#observer')
+    if(region)this.writes.push({region:region.id,node:this,op})
+  }
   get parentNode(){return this.parentElement}
   get value(){return this._value||""}
-  set value(v){this._value=this.tagName==="SELECT"&&!this.children.some(n=>n.value===String(v))?"":String(v)}
+  set value(v){this.write('value');this._value=this.tagName==="SELECT"&&!this.children.some(n=>n.value===String(v))?"":String(v)}
+  set hidden(v){this.write('hidden');this._hidden=v}
+  get hidden(){return this._hidden}
   get children(){return this.childNodes.filter(n=>n.nodeType===1)}
   get options(){return this.children}
   get firstChild(){return this.childNodes[0]}
@@ -40,12 +50,12 @@ class Element {
   get offsetHeight(){return this.classList.contains('observer-beacon')?32:this.getBoundingClientRect().height}
   getBoundingClientRect(){return this.box||{left:0,top:0,width:0,height:0}}
   set textContent(v){this.replaceChildren(v)}
-  setAttribute(k,v){this.attributes[k]=String(v);if(k==='id')this.id=v;if(k.startsWith('data-'))this.dataset[k.slice(5).replace(/-(.)/g,(_,c)=>c.toUpperCase())]=String(v)}
+  setAttribute(k,v){this.write('attr:'+k);this.attributes[k]=String(v);if(k==='id')this.id=v;if(k.startsWith('data-'))this.dataset[k.slice(5).replace(/-(.)/g,(_,c)=>c.toUpperCase())]=String(v)}
   getAttribute(k){return this.attributes[k]??null}
   hasAttribute(k){return k in this.attributes}
-  removeAttribute(k){delete this.attributes[k];if(k==="data-gui")delete this.dataset.gui}
-  remove(){if(this.parentElement)this.parentElement.childNodes=this.parentElement.childNodes.filter(n=>n!==this);this.parentElement=null}
-  insertBefore(n,next){n.remove();n.parentElement=this;this.childNodes.splice(next?this.childNodes.indexOf(next):this.childNodes.length,0,n)}
+  removeAttribute(k){this.write('remove:'+k);delete this.attributes[k];if(k==="data-gui")delete this.dataset.gui}
+  remove(){if(this.parentElement){this.write('remove');this.parentElement.childNodes=this.parentElement.childNodes.filter(n=>n!==this)}this.parentElement=null}
+  insertBefore(n,next){this.write('insert');n.remove();n.parentElement=this;this.childNodes.splice(next?this.childNodes.indexOf(next):this.childNodes.length,0,n)}
   append(...nodes){for(const n of nodes)this.insertBefore(n instanceof Element?n:document.createTextNode(String(n)))}
   prepend(n){this.insertBefore(n,this.childNodes[0])}
   before(n){this.parentElement.insertBefore(n,this)}
@@ -72,16 +82,16 @@ class Element {
   addEventListener(){}
   showModal(){this.open=true}
   close(){this.open=false;this.onclose?.()}
-  focus(){document.activeElement=this}
-  blur(){document.activeElement=document.body}
+  focus(){const previous=document.activeElement;if(previous!==this){document.activeElement=this;previous?.onblur?.()}}
+  blur(){if(document.activeElement===this)document.body.focus()}
   click(){if(!this.disabled)this.onclick?.({target:this})}
 }
 
-async function loadStudio(initial={}, withoutObserver=false){
+export async function loadStudio(initial={}, withoutObserver=false){
   let stored=JSON.stringify({crew:true,side:true,toured:true,...initial})
   const listeners={},timers=new Map()
   let i=0,animation
-  const el=tag=>new Element(tag)
+  const writes=[], el=tag=>new Element(tag,writes)
   const root=el('html'),body=el('body')
 
   root.append(body)
@@ -178,7 +188,7 @@ async function loadStudio(initial={}, withoutObserver=false){
   const roster=()=>hud().querySelector('select'),layers=()=>hud().querySelector('[aria-controls=observer-options]')
   const clickBody=(name,extra={})=>picked({kind:'resident',name,body:true,point:{x:1,y:1,z:1}},
     {button:0,x:300,y:300,short:true,...extra})
-  return {app,root,$,room,scene,heads,walls,frame,key,reset,stored:()=>JSON.parse(stored),sent,sceneCalls,reads,rays,
+  return {app,root,$,room,scene,heads,walls,frame,key,reset,writes,stored:()=>JSON.parse(stored),sent,sceneCalls,reads,rays,
     hud,master,roster,layers,clickBody,hover,callbacks,listeners}
 }
 

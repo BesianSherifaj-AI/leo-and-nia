@@ -151,10 +151,16 @@ const app={
   liveMicDelay(value){if(value===0)parkLive('Press Send.');liveMic.delay(value)},
   refresh:()=>refresh()
 }
+let observerTelemetry
 const observer=createObserver({root:$('observer'),canvas:$('world'),before:$('help'),
   topControls:$('top'),cameraControls:$('cams'),dockControls:[$('caption'),$('body'),$('tools'),$('spoken'),$('command')],
+  sideControls:()=>{
+    const eyes=$('hud')
+    return [$('crew'),$('side'),...(eyes.hidden?[]:eyes.querySelectorAll('.eye-toggle,.eye-details,.left,.right,.mind'))]
+  },
   prefs:observerPrefs,save:value=>{observerPrefs=value;app.keep()},redraw,state:()=>room?.s,
-  picture:()=>scene.observerPicture()})
+  picture:()=>scene.observerPicture(),connection:()=>room,renderer:()=>scene.picture?.info?.(),
+  setTelemetry:callbacks=>{observerTelemetry=callbacks}})
 function tellDetail(asked,drawn){toast(msg('Picture detail ×{asked} does not fit this window. Drawn at ×{drawn}.',{asked,drawn}))}
 app.graphics=createGraphics({prefs,save:()=>app.keep(),apply:()=>app.quality()})
 let panels,health
@@ -581,6 +587,15 @@ function inside(){
 const held=new Set(),moveKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','KeyQ','KeyE'])
 const typing=e=>/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)&&!['range','checkbox','color'].includes(e.target.type)
 addEventListener('keydown',e=>{
+  if(observerTelemetry?.owns(e.target)){
+    if(e.key==='Escape'){
+      if(observerTelemetry?.close(e.target))e.preventDefault()
+    }else if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.repeat){
+      if(e.code==='KeyH')clean(true)
+      if(e.code==='KeyY'&&!e.shiftKey&&!document.pointerLockElement){e.preventDefault();observer.toggle()}
+    }
+    return
+  }
   if(!e.defaultPrevented&&e.key==='Escape'&&liveMic.escape()){$('spoken-live').value='';e.preventDefault();return}
   // The offer of voices stands beside the game and does not close it, so V and T still work then.
   // V also records while the line to the world is down: the words then wait on the screen instead of being lost.
@@ -823,6 +838,7 @@ room=connect(key,{
     show(current||prefs.panel,prefs.side);refresh()},
   change(kind,data){
     if(observer.active)observer.sync(room.s)
+    if(kind==='host')observerTelemetry?.host(data,performance.now())
     if(kind==='host'&&data?.heard)line.result(data.heard)
     liveMic.world()
     if(kind==='host'){
@@ -936,7 +952,10 @@ const hud=createHud($('hud'),scene),field_=v=>(v<1?v.toFixed(1):Math.round(v))+'
 const pictures=createPictureGate()
 const paintEvents=new AbortController()
 for(const event of ['click','input','change','keydown','keyup','visibilitychange'])
-  document.addEventListener(event,e=>{if(e.target!==$('say'))redraw()},{capture:true,signal:paintEvents.signal})
+  document.addEventListener(event,e=>{
+    if(e.target!==$('say'))redraw()
+    if(event==='visibilitychange'&&document.hidden)observerTelemetry?.interrupt()
+  },{capture:true,signal:paintEvents.signal})
 scene.ready.then(redraw,redraw)
 shown.then(redraw)
 function resumeHud(){redraw();hud.resume();observer.resume();panels.visible(layout.visible('side')&&room.live);window.addEventListener('pagehide',suspendHud,{once:true})}
@@ -995,6 +1014,7 @@ function frame(now){
   if(view==='Walk'&&now-looked>220&&app.tool.kind==='select'){looked=now;const a=aimed(),c=a?.kind==='block'&&room.s.blocks?.[a.cell.join()];hint(!turn.on?'Click to look around':a?.kind==='resident'?a.name:a?.kind==='thing'?room.s.things.find(t=>t.id===a.id)?.name:a?.kind==='item'?nameOf(a.id):c&&kinds[c[0]]?.use?cap(blockLabel(c[0])):'')}
   const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.3;if(on)text($('caption'),[c,c.other].filter(Boolean).map(r=>r.who+': '+(r.part||r.text)).join('   ·   '));if(on!==captionOn){captionOn=on;$('caption').classList.toggle('on',on)}
   if(observer.active&&drawn&&!covered)observer.draw(Math.max(dt*1000,performance.now()-now))
+  observerTelemetry?.frame(now,!!drawn&&!covered,idle||asleep||covered)
 }
 animation=requestAnimationFrame(frame)
 window.egg={room,scene,app}

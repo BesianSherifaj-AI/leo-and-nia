@@ -1,6 +1,9 @@
 import {button, h, text} from '../ui.js'
 import {msg} from '../lang.js'
 import {labelDetail, placeLabels, projectHead} from './spatial.js'
+import {createInspector} from './inspector.js'
+import {createDiagnostics} from './diagnostics.js'
+import {ageSince, staleMs} from './signals.js'
 
 const layers = {labels: 'Labels', inspector: 'Inspector', dock: 'Operator dock', diagnostics: 'Diagnostics'}
 const defaults = {enabled: false, labels: true, inspector: true, dock: true, diagnostics: false}
@@ -13,17 +16,45 @@ function bounds(node, origin) {
 }
 
 function position(node, left, top, width, height) {
-  node.style.left = left+'px'
-  node.style.top = top+'px'
-  if (width !== undefined) node.style.width = width+'px'
-  if (height !== undefined) node.style.height = height+'px'
+  pixel(node, 'left', left)
+  pixel(node, 'top', top)
+  if (width !== undefined) pixel(node, 'width', width)
+  if (height !== undefined) pixel(node, 'height', height)
 }
 
-export function createObserver({root, canvas, before, topControls, cameraControls, dockControls, prefs, save, redraw, state, picture}) {
+function pixel(node, key, value) {
+  const px = value+'px'
+  if (node.style[key] !== px) node.style[key] = px
+}
+
+function hide(node, hidden) {
+  if (!!node.hidden !== hidden) node.hidden = hidden
+}
+
+export function createObserver({root, canvas, before, topControls, cameraControls, dockControls, sideControls = () => [],
+  prefs, save, redraw, state, picture, connection = () => null, renderer = () => null, setTelemetry = () => {}}) {
   const settings = {...defaults}
   for (const key of Object.keys(settings)) if (typeof prefs?.[key] === 'boolean') settings[key] = prefs[key]
   const residents = new Map()
-  let ui, selected = null, clean = false, suspended = false
+  let ui, selected = null, clean = false, suspended = false, telemetry, layoutDirty = true, telemetryFailed = false
+  function reflow() { layoutDirty = true; redraw() }
+  function guard(run, ...args) {
+    if (telemetryFailed) return
+    try { return run(...args) }
+    catch {
+      telemetryFailed = true
+      setTelemetry(null)
+      telemetry = null
+      if (ui) for (const key of ['inspector', 'diagnostics']) hide(ui.regions[key], true)
+      console.warn('Studio HUD telemetry suspended after an update failed.')
+    }
+  }
+  const telemetryCallbacks = {
+    frame: (...args) => guard(sample, ...args), host: (...args) => guard(host, ...args),
+    owns: node => guard(() => ui && (ui.regions.inspector.contains(node) || ui.regions.diagnostics.contains(node))),
+    close: node => guard(() => (ui.regions.inspector.contains(node) ? ui.inspector : ui.diagnostics).close()),
+    interrupt: () => guard(() => { if (settings.diagnostics) ui.diagnostics.reset() })
+  }
 
   const master = button(msg('HUD'), () => toggle(), 'observer-master', {
     'aria-controls': 'observer', 'aria-keyshortcuts': 'Y', title: msg('Toggle observer HUD (Y)')
@@ -45,14 +76,28 @@ export function createObserver({root, canvas, before, topControls, cameraControl
       options.append(switches[key])
     }
     root.append(regions.labels, identity, regions.inspector, regions.dock, regions.diagnostics, options)
-    ui = {identity, roster, options, optionsButton, switches, regions, rosterKey: null}
+    for (const region of [regions.inspector, regions.diagnostics]) {
+      region.onpointerdown = e => {
+        const focused = document.activeElement
+        if (focused?.tagName === 'CANVAS' && focused !== canvas) e.preventDefault()
+      }
+    }
+    const inspector = createInspector(regions.inspector, () => {
+      if (inspector.expanded) diagnostics.close(false)
+      reflow()
+    })
+    const diagnostics = createDiagnostics(regions.diagnostics, () => {
+      if (diagnostics.expanded) inspector.close(false)
+      reflow()
+    }, renderer)
+    ui = {identity, roster, options, optionsButton, switches, regions, inspector, diagnostics, rosterKey: null}
   }
 
   function showOptions(on, restoreFocus = false) {
     ui.options.hidden = !on
     ui.optionsButton.setAttribute('aria-expanded', String(on))
     if (restoreFocus) ui.optionsButton.focus()
-    redraw()
+    reflow()
   }
 
   function set(key, value) {
@@ -69,10 +114,13 @@ export function createObserver({root, canvas, before, topControls, cameraControl
     if (active) {
       for (const key of Object.keys(layers)) {
         ui.switches[key].setAttribute('aria-pressed', String(settings[key]))
-        ui.regions[key].hidden = !settings[key]
+        ui.regions[key].hidden = !settings[key] || telemetryFailed && (key === 'inspector' || key === 'diagnostics')
       }
       sync()
     }
+    if (!active || !settings.inspector && !settings.diagnostics) telemetry = null
+    setTelemetry(active && !telemetryFailed && (settings.inspector || settings.diagnostics) ? telemetryCallbacks : null)
+    if (!active || !settings.diagnostics) ui?.diagnostics.enable(false)
     if (ui && (!active || !settings.labels)) {
       for (const row of residents.values()) {
         if (row.beacon) row.beacon.hidden = true
@@ -81,7 +129,7 @@ export function createObserver({root, canvas, before, topControls, cameraControl
       }
     }
     if (!active && ui && !ui.options.hidden) showOptions(false)
-    if (ui) redraw()
+    if (ui) reflow()
   }
 
   function sync(s = state(), repaint = true) {
@@ -109,7 +157,10 @@ export function createObserver({root, canvas, before, topControls, cameraControl
       residents.delete(id)
       changed = true
     }
-    if (!residents.has(selected)) selected = null
+    if (!residents.has(selected) && selected !== null) {
+      selected = null
+    }
+    if (settings.inspector && !telemetryFailed) guard(ui.inspector.select, selected, residents.get(selected)?.name)
     const rosterKey = JSON.stringify(names)
     if (ui.rosterKey !== rosterKey) {
       ui.roster.replaceChildren(h('option', {value: ''}, msg('Select resident')),
@@ -123,7 +174,8 @@ export function createObserver({root, canvas, before, topControls, cameraControl
   function choose(id) {
     if (root.hidden || id !== null && !residents.has(id)) return false
     selected = id
-    ui.roster.value = id || ''
+    if (ui.roster.value !== (id || '')) ui.roster.value = id || ''
+    if (settings.inspector && !telemetryFailed) guard(ui.inspector.select, id, residents.get(id)?.name)
     redraw()
     return true
   }
@@ -141,10 +193,12 @@ export function createObserver({root, canvas, before, topControls, cameraControl
       showOptions(false, true)
       return true
     }
+    if (!telemetryFailed && ((settings.inspector && ui.inspector.close()) || (settings.diagnostics && ui.diagnostics.close()))) return true
     return selected !== null && choose(null)
   }
 
   function layout(viewport, origin) {
+    layoutDirty = false
     const edge = 16, gap = 6, identityHeight = 32, diagnosticsHeight = 24, stripHeight = 44
     const visibleBox = node => {
       if (!node || node.hidden) return null
@@ -156,11 +210,12 @@ export function createObserver({root, canvas, before, topControls, cameraControl
     const top = visibleBox(topControls), camera = visibleBox(cameraControls)
     const dock = dockControls.map(visibleBox).filter(Boolean)
     const available = Math.max(0, viewport.width - edge*2)
-    const left = viewport.left + edge
+    const left = viewport.left + edge, right = viewport.right - edge
     let identityTop = Math.max(viewport.top + edge, top ? top.bottom + gap : 0)
     let identityWidth = Math.min(252, available)
-    if (camera && camera.top < identityTop + identityHeight + gap && camera.bottom > identityTop && camera.right > left) {
-      const beside = camera.left - left - gap
+    if (camera && camera.top < identityTop + identityHeight + gap && camera.bottom > identityTop &&
+        camera.right > left && camera.left < left+identityWidth) {
+      const beside = camera.left-left-gap
       if (beside >= 160) identityWidth = Math.min(beside, identityWidth)
       else identityTop = camera.bottom + gap
     }
@@ -169,31 +224,59 @@ export function createObserver({root, canvas, before, topControls, cameraControl
     const dockEdge = Math.min(viewport.bottom, ...dock
       .filter(box => box.bottom > bottomBand).map(box => box.top-gap))
     const fitsStrip = available > 0 && dockEdge - stripHeight >= bottomBand
-    const diagnosticsTop = identityTop + identityHeight + gap
-    const fitsDiagnostics = available > 0 && diagnosticsTop + diagnosticsHeight <= topBand
-    const railAllowance = Math.max(0, Math.floor(viewport.width*.175 - edge))
-    const railWidth = railAllowance >= 232 ? 232 : Math.min(24, railAllowance)
-    const railTop = Math.max(identityTop, camera?.bottom + gap || 0)
-    const railHeight = Math.max(0, dockEdge - (settings.dock && fitsStrip ? stripHeight + gap : 0) - railTop)
-
-    ui.identity.hidden = !identityWidth || identityTop + identityHeight > dockEdge
+    const optionsTop = identityTop + identityHeight + gap
+    const optionsBox = ui.options.hidden ? null : bounds(ui.options, origin)
+    hide(ui.identity, !identityWidth || identityTop + identityHeight > dockEdge)
     position(ui.identity, left, identityTop, identityWidth)
-    position(ui.options, left, diagnosticsTop, identityWidth)
-    ui.options.style.maxHeight = Math.max(0, dockEdge-diagnosticsTop-gap)+'px'
+    position(ui.options, left, optionsTop, identityWidth)
+    pixel(ui.options, 'maxHeight', Math.max(0, dockEdge-optionsTop-gap))
     const exclusions = [top, camera, ...dock].filter(Boolean)
-    if (!ui.identity.hidden) exclusions.push({left, top: identityTop, right: left+identityWidth, bottom: diagnosticsTop-gap})
-    if (!ui.options.hidden) exclusions.push(bounds(ui.options, origin))
-    for (const [key, x, y, width, height] of [
-      ['diagnostics', left, diagnosticsTop, identityWidth, fitsDiagnostics ? diagnosticsHeight : 0],
-      ['dock', left, dockEdge-stripHeight, available, fitsStrip ? stripHeight : 0],
-      ['inspector', viewport.right-edge-railWidth, railTop, railWidth, railHeight]
-    ]) {
+    const identityBox = ui.identity.hidden ? null : {left, top: identityTop, right: left+identityWidth, bottom: optionsTop-gap}
+    if (identityBox) exclusions.push(identityBox)
+    if (optionsBox) exclusions.push(optionsBox)
+    function place(key, x, y, width, height) {
       const region = ui.regions[key]
-      region.hidden = !settings[key] || !width || !height
-      if (region.hidden) continue
+      hide(region, !settings[key] || !width || !height)
+      if (region.hidden) return
       position(region, x, y, width, height)
       exclusions.push({left: x, top: y, right: x+width, bottom: y+height})
     }
+    place('dock', left, dockEdge-stripHeight, available, fitsStrip ? stripHeight : 0)
+    if (!telemetryFailed && (settings.inspector || settings.diagnostics)) guard(() => {
+      const obstacles = [...sideControls().map(visibleBox), camera, identityBox, optionsBox].filter(Boolean)
+        .sort((a, b) => a.top-b.top)
+      const below = (x, w, y, h = Infinity) => obstacles.reduce((top, box) =>
+        box.left < x+w && x < box.right && box.bottom > top && box.top < top+h ? box.bottom+gap : top, y)
+      const rtl = document.documentElement.dir === 'rtl'
+      const allowance = Math.max(0, Math.floor(viewport.width*.175 - edge))
+      const narrow = allowance < 148
+      const bottom = dockEdge - (settings.dock && fitsStrip ? stripHeight + gap : 0)
+      if (settings.inspector) {
+        const end = w => rtl ? left : right-w
+        const top = Math.max(identityTop, camera?.bottom + gap || 0)
+        const fullWidth = Math.min(232, narrow ? available : allowance)
+        ui.inspector.layout(narrow, bottom-below(end(fullWidth), fullWidth, top) >= 80)
+        const collapsed = narrow && !ui.inspector.expanded
+        const width = collapsed ? Math.min(24, allowance) : fullWidth
+        const y = below(end(width), width, top, collapsed ? 24 : Infinity)
+        place('inspector', end(width), y, width, collapsed ? (bottom-y >= 24 ? 24 : 0) : Math.max(0, bottom-y))
+      }
+      if (settings.diagnostics) {
+        const start = w => rtl ? right-w : left
+        const open = ui.diagnostics.expanded
+        const wide = Math.min(open && !narrow ? 850 : 252, available)
+        const top = Math.max(optionsTop, optionsBox ? optionsBox.bottom+gap : optionsTop)
+        const bandY = below(start(wide), wide, top, open ? Math.max(0, topBand-top) : diagnosticsHeight)
+        // Collapse to the inline start edge where the top band is too short.
+        const edgeHandle = narrow || bandY+(open ? 76 : diagnosticsHeight) > topBand
+        const width = edgeHandle ? (open ? Math.min(wide, narrow ? available : allowance) : Math.min(24, available)) : wide
+        const y = edgeHandle ? below(start(width), width, top, open ? Infinity : diagnosticsHeight) : bandY
+        const height = open ? Math.max(0, Math.min(edgeHandle ? bottom : topBand, bottom)-y) :
+          (y+diagnosticsHeight <= bottom ? diagnosticsHeight : 0)
+        ui.diagnostics.compact(edgeHandle && !open)
+        place('diagnostics', start(width), y, width, height)
+      }
+    })
     return exclusions
   }
 
@@ -254,6 +337,56 @@ export function createObserver({root, canvas, before, topControls, cameraControl
     }
   }
 
+  // The connection exposes raw snapshots but keeps its packet receive clock
+  // private. Track the first frame where a new snapshot reference is visible.
+  function observe(s, room) {
+    if (telemetry?.session !== s?.session || telemetry?.connection !== room?.connection || !telemetry) {
+      telemetry = {session: s?.session, connection: room?.connection, people: s?.people, minds: s?.minds}
+      ui.diagnostics.reset()
+    }
+    return telemetry
+  }
+
+  function host(data, now) {
+    if ((!settings.inspector && !settings.diagnostics) || !data?.minds) return
+    const room = connection(), s = state(), seen = observe(s, room)
+    seen.owner = data.minds
+    seen.ownerAt = now
+    // The Director packet pairs its private roster with these owner rows.
+    seen.ownerIds = s?.minds
+    if (s?.minds) { seen.minds = s.minds; seen.mindAt = now }
+  }
+
+  function sample(now, drawn, idle) {
+    if (layoutDirty) {
+      const origin = root.getBoundingClientRect()
+      layout(bounds(canvas, origin), origin)
+    }
+    const diagnostics = settings.diagnostics && !ui.regions.diagnostics.hidden
+    const inspector = settings.inspector && selected !== null
+    if (!diagnostics && !inspector) {
+      if (settings.diagnostics) ui.diagnostics.enable(false)
+      return
+    }
+    const room = connection(), s = state(), seen = observe(s, room)
+    if (s?.people !== seen.people) { seen.people = s?.people; seen.packetAt = s?.people ? now : null }
+    if (s?.minds !== seen.minds) { seen.minds = s?.minds; seen.mindAt = s?.minds ? now : null }
+    if (diagnostics) {
+      ui.diagnostics.enable(true)
+      const rosterAge = ageSince(now, Math.min(seen.packetAt ?? NaN, seen.mindAt ?? NaN))
+      ui.diagnostics.draw(now, drawn, idle, s, room?.h?.worldSpeed, seen, rosterAge, room?.live)
+    } else if (settings.diagnostics) ui.diagnostics.enable(false)
+    if (inspector && !ui.regions.inspector.hidden && ui.inspector.due(now)) {
+      const name = residents.get(selected)?.name
+      const mind = s?.minds?.[name], ownerMind = seen.ownerIds?.[name]
+      const owner = ownerMind && mind && (mind.residentId || name) === (ownerMind.residentId || name) ? seen.owner?.[name] : null
+      const events = Array.isArray(s?.events) ? s.events.filter(e => e?.who === name) : null
+      ui.inspector.draw(now, {body: s?.people?.[name], mind, owner, events}, {
+        bodyAt: seen.packetAt, mindAt: seen.mindAt, ownerAt: seen.ownerAt
+      }, room?.live === false)
+    }
+  }
+
   function toggle() { set('enabled', !settings.enabled) }
 
   function resume() {
@@ -269,6 +402,8 @@ export function createObserver({root, canvas, before, topControls, cameraControl
     master.remove()
     residents.clear()
     selected = null
+    telemetry = null
+    setTelemetry(null)
     ui = null
   }
 
