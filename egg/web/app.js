@@ -25,6 +25,7 @@ import {kinds,dirs,B} from './grid.js'
 import {gadgets,machines,machineSize} from './kits.js'
 import {boardSpots} from './places.js'
 import {createHud} from './hud.js'
+import {createObserver} from './hud/index.js'
 import {createPictureGate} from './picture-gate.js'
 import {bindLiveMic,createMic} from './mic.js'
 import {openWords} from './micguard.js'
@@ -48,7 +49,8 @@ const box=(kind,k,v)=>{try{return v===undefined?kind.getItem(k):kind.setItem(k,v
 const key=location.hash.slice(1)||box(sessionStorage,'studio')||''
 box(sessionStorage,'studio',key);history.replaceState(null,'','/')
 const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true,liveMic:false,liveMicDelay:0,guiRepair:false}
-try{Object.assign(prefs,publicView('preferences',JSON.parse(box(localStorage,'egg')||'{}')))}catch{}
+let observerPrefs
+try{const saved=JSON.parse(box(localStorage,'egg')||'{}');Object.assign(prefs,publicView('preferences',saved));observerPrefs=saved?.observer}catch{}
 prefs.liveMic=false // The microphone opens only by a click in this window, even if an old setting says true.
 prefs.guiRepair=prefs.guiRepair===true
 if(prefs.guiRepair)document.documentElement.dataset.gui='2'
@@ -73,7 +75,7 @@ const app={
   get room(){return room},
   eggPc:'leo',pickEggPc(pc,switchInput=true){app.eggPc=pc;if(switchInput)room.send('pcInput',pc,'egg');show('code')},
   scene,get view(){return view},
-  keep(){box(localStorage,'egg',JSON.stringify(publicView('preferences',prefs)))},
+  keep(){box(localStorage,'egg',JSON.stringify({...publicView('preferences',prefs),observer:observerPrefs}))},
   layoutRepair(){if(prefs.guiRepair===true)document.documentElement.dataset.gui='2';else document.documentElement.removeAttribute('data-gui');app.keep();layout.apply(false)},
   async copyStream(options={}){
     if(!status?.liveUrl)return toast(msg('The stream link is not ready yet.'))
@@ -149,6 +151,10 @@ const app={
   liveMicDelay(value){if(value===0)parkLive('Press Send.');liveMic.delay(value)},
   refresh:()=>refresh()
 }
+const observer=createObserver({root:$('observer'),canvas:$('world'),before:$('help'),
+  topControls:$('top'),cameraControls:$('cams'),dockControls:[$('caption'),$('body'),$('tools'),$('spoken'),$('command')],
+  prefs:observerPrefs,save:value=>{observerPrefs=value;app.keep()},redraw,state:()=>room?.s,
+  picture:()=>scene.observerPicture()})
 function tellDetail(asked,drawn){toast(msg('Picture detail ×{asked} does not fit this window. Drawn at ×{drawn}.',{asked,drawn}))}
 app.graphics=createGraphics({prefs,save:()=>app.keep(),apply:()=>app.quality()})
 let panels,health
@@ -460,7 +466,7 @@ const spot=hit=>{const [x,y,z]=hit.next||[0,0,0];return hit.kind==='block'?{x:(x
 const boxOf=(a,b,high)=>[a,[b[0],Math.max(a[1],b[1])+high-1,b[2]]]
 const openSamples=id=>materialPanel(app,id)
 $('tools').append(button([glyph('samples'),h('span',null,msg('Materials'))],()=>openSamples(),'',{title:msg('Browse materials')}))
-function picked(hit,{button:which,x,y,shift}){
+function picked(hit,{button:which,x,y,shift,short}){
   if(hit?.kind==='material')return openSamples(hit.id)
   $('menu').hidden=true
   if(view==='Walk'){
@@ -498,7 +504,10 @@ function picked(hit,{button:which,x,y,shift}){
   if(cell&&kinds[cell[0]]?.use)return send('block','press',hit.cell)
   if(view==='Walk')return touch(hit)
   if(t.kind==='use'){if(hit.kind==='thing')send('thing','use',hit.id);return}
-  if(hit.kind==='resident')return app.select(hit.name)
+  if(hit.kind==='resident'){
+    if(observer.active&&t.kind==='select'&&which===0&&short&&hit.body&&observer.pick(hit.name))return
+    return app.select(hit.name)
+  }
   if(hit.kind==='board'){panels.make.boards.pick(hit.id);return show('boards')}
   if(hit.kind==='form'&&t.kind!=='use')return menu(x,y,...menuFor(hit))
   if(hit.kind==='thing'||hit.kind==='item')return menu(x,y,...menuFor(hit))
@@ -577,7 +586,15 @@ addEventListener('keydown',e=>{
   // V also records while the line to the world is down: the words then wait on the screen instead of being lost.
   const always=e.code==='KeyV'||e.code==='KeyT'
   if(e.defaultPrevented||document.querySelector(always?'dialog:modal':'dialog[open]')||e.target.shadowRoot||!room||!always&&!room.live)return
-  if(e.key==='Escape'){if(line.hasHeld()){line.dismissHeld();e.preventDefault();return}if(!$('menu').hidden){$('menu').hidden=true;return}if(document.body.classList.contains('clean'))return clean(false);if(typing(e))return e.target.blur();if(app.brush.corner){app.brush.corner=null;return hint()}return app.arm({kind:'select'})}
+  if(e.key==='Escape'){
+    if(line.hasHeld()){line.dismissHeld();e.preventDefault();return}
+    if(!$('menu').hidden){$('menu').hidden=true;return}
+    if(document.body.classList.contains('clean'))return clean(false)
+    if(typing(e)&&!observer.owns(e.target))return e.target.blur()
+    if(app.brush.corner){app.brush.corner=null;return hint()}
+    if(!document.pointerLockElement&&app.tool.kind==='select'&&observer.escape()){e.preventDefault();return}
+    return app.arm({kind:'select'})
+  }
   const textFocus=e.target.tagName==='TEXTAREA'||e.target.tagName==='SELECT'||(e.target.tagName==='INPUT'&&!['checkbox','radio','range'].includes(e.target.type))||e.target.isContentEditable
   if(e.code==='KeyT'&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!textFocus){e.preventDefault();return $('stopAll').click()}
   if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&e.code==='KeyV'){
@@ -621,12 +638,16 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyR'){const all=Object.keys(faceWord);app.brush.face=all[(all.indexOf(app.brush.face)+1)%all.length];hint();return refresh()}
   if(e.code==='KeyF')return app.follow(app.who||Object.keys(room.s.minds)[0])
   if(e.code==='KeyH')return clean(!document.body.classList.contains('clean'))
+  if(e.code==='KeyY'&&!e.shiftKey&&!document.pointerLockElement&&
+     (e.target===$('world')||e.target===document.body||observer.owns(e.target))){
+    e.preventDefault();observer.toggle()
+  }
 })
 let speaking=0,swallowV=false,draftV=null
 addEventListener('keyup',e=>{if(e.code==='KeyV'){draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop()}}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
 addEventListener('blur',()=>{draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop(false)}if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
 const repeatKeys=setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
-function clean(on){layout.clean(on);if(on)toast(msg('Press H to bring the panels back.'))}
+function clean(on){layout.clean(on);observer.clean(on);if(on)toast(msg('Press H to bring the panels back.'))}
 function drive(dt){
   if(!held.size||room.h.inside)return
   const on=(...k)=>k.some(c=>held.has(c)),speed=dt*Math.max(2.5,scene.far*.7)*(on('ShiftLeft')?2.5:1),r=on('KeyD','ArrowRight')-on('KeyA','ArrowLeft'),f=on('KeyW','ArrowUp')-on('KeyS','ArrowDown')
@@ -801,6 +822,7 @@ room=connect(key,{
     }
     show(current||prefs.panel,prefs.side);refresh()},
   change(kind,data){
+    if(observer.active)observer.sync(room.s)
     if(kind==='host'&&data?.heard)line.result(data.heard)
     liveMic.world()
     if(kind==='host'){
@@ -917,9 +939,9 @@ for(const event of ['click','input','change','keydown','keyup','visibilitychange
   document.addEventListener(event,e=>{if(e.target!==$('say'))redraw()},{capture:true,signal:paintEvents.signal})
 scene.ready.then(redraw,redraw)
 shown.then(redraw)
-function resumeHud(){redraw();hud.resume();panels.visible(layout.visible('side')&&room.live);window.addEventListener('pagehide',suspendHud,{once:true})}
+function resumeHud(){redraw();hud.resume();observer.resume();panels.visible(layout.visible('side')&&room.live);window.addEventListener('pagehide',suspendHud,{once:true})}
 function suspendHud(e){
-  hud.dispose();panels.visible(false)
+  hud.dispose();observer.dispose();panels.visible(false)
   if(e.persisted){window.addEventListener('pageshow',resumeHud,{once:true});return}
   paintEvents.abort();cancelAnimationFrame(animation)
   selection?.abort();selection=null;cancelPoll();clearInterval(repeatKeys);clearInterval(statusTimer);clearTimeout(toastTimer)
@@ -957,11 +979,12 @@ function frame(now){
   const idle=s.paused&&!covered&&!held.size&&!s.people.You?.ride&&app.tool.kind==='select'&&
     (view==='Orbit'||view==='Top'||s.minds?.[view])
   const draw=(!idle||repaint)&&pictures(now,!!navigator.scheduling?.isInputPending?.())&&!document.hidden&&!asleep
+  let drawn
   if(draw){
     // Placement previews clear after the draw, so paint the cleared frame too.
     repaint=covered||editing
     editing=app.tool.kind!=='select'
-    scene.render(covered?s:panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),idle?0:Math.min(.1,(now-lastPicture)/1000))
+    drawn=scene.render(covered?s:panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),idle?0:Math.min(.1,(now-lastPicture)/1000))
     lastPicture=now
   }
   else if(asleep){scene.render(s,lens,0);lastPicture=now}
@@ -971,6 +994,7 @@ function frame(now){
   if(draw&&!covered)preview()
   if(view==='Walk'&&now-looked>220&&app.tool.kind==='select'){looked=now;const a=aimed(),c=a?.kind==='block'&&room.s.blocks?.[a.cell.join()];hint(!turn.on?'Click to look around':a?.kind==='resident'?a.name:a?.kind==='thing'?room.s.things.find(t=>t.id===a.id)?.name:a?.kind==='item'?nameOf(a.id):c&&kinds[c[0]]?.use?cap(blockLabel(c[0])):'')}
   const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.3;if(on)text($('caption'),[c,c.other].filter(Boolean).map(r=>r.who+': '+(r.part||r.text)).join('   ·   '));if(on!==captionOn){captionOn=on;$('caption').classList.toggle('on',on)}
+  if(observer.active&&drawn&&!covered)observer.draw(Math.max(dt*1000,performance.now()-now))
 }
 animation=requestAnimationFrame(frame)
 window.egg={room,scene,app}

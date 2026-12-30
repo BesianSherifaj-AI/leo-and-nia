@@ -305,6 +305,7 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
     }
     if(!dest)pictures++
     if(opening)opening.frame(performance.now()-began,prep.settledNow)
+    return true
   }
   function info(){
     const q=pictureTier(tiers,control.tier,control.ceiling,choice)

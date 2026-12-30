@@ -79,6 +79,42 @@ export function sceneCrowdCounter(exact=false){
   }
 }
 
+// Share the visible depth candidates across queries for one displayed picture.
+// Reuse the picking ray without keeping its distance limits on subsequent picks.
+export function sceneOcclusion(scene,cam,ray,aim){
+  const solid=m=>m&&m.visible&&m.depthWrite&&(!m.transparent||m.opacity>=.6)&&!(m.transmission>.4);
+  const hits=[],matrix=cam.matrixWorld.elements;
+  let candidates;
+  return (name,{nx,ny,depth})=>{
+    if(!candidates){
+      candidates=[];
+      scene.traverseVisible(mesh=>{
+        if(!mesh.isMesh||!mesh.layers.test(cam.layers)||mesh.userData.sky||
+           !(Array.isArray(mesh.material)?mesh.material.some(solid):solid(mesh.material)))return;
+        // Orchard slots are recycled as the camera moves. The leaf cards are pass-through.
+        if(mesh.isInstancedMesh&&mesh.parent?.name==='Orchard'){
+          if(!mesh.name.endsWith(' wood'))return;
+          mesh.computeBoundingSphere();
+        }
+        candidates.push(mesh);
+      });
+    }
+    aim(nx,ny);
+    const d=ray.ray.direction,forward=-(d.x*matrix[8]+d.y*matrix[9]+d.z*matrix[10]);
+    if(forward<=0)return false;
+    const {near,far}=ray;
+    ray.near=cam.near/forward;ray.far=depth/forward-.001;
+    try{
+      for(const mesh of candidates){
+        if(mesh.userData.name===name)continue;
+        hits.length=0;mesh.raycast(ray,hits);
+        if(hits.some(hit=>solid(Array.isArray(mesh.material)?mesh.material[hit.face?.materialIndex]:mesh.material)))return true;
+      }
+      return false;
+    }finally{ray.near=near;ray.far=far}
+  };
+}
+
 export function createScene(...args){
   const build=buildScene(...args)
   for(;;){const part=build.next();if(part.done)return part.value}
@@ -1202,15 +1238,15 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
         w===canvas.clientWidth&&h===canvas.clientHeight&&canvas.width===ticket.width&&canvas.height===ticket.height&&
         state.lines===prevLines&&state.paint===prevPaint&&key===signature(state,chosen)
     });
-    relief.during(displayedOwner,lastCam,displayedVariant,()=>{
-      if(!probe?.draw(lastCam,state,chosen,eyeYaw,eyePitch,eyeZoom,ticket))reduceInterior(lastCam,()=>picture.render(scene,lastCam,dt));
-    });
+    const drawn=relief.during(displayedOwner,lastCam,displayedVariant,()=>
+      probe?.draw(lastCam,state,chosen,eyeYaw,eyePitch,eyeZoom,ticket)||reduceInterior(lastCam,()=>picture.render(scene,lastCam,dt)));
     if(!decor&&!waitingForPaint&&picture.info().preparing){
       waitingForPaint=true;
       picture.settled().then(()=>{waitingForPaint=false;invalidate()});
     }
     displayed=ticket;
     prevFrame=key;prevLines=state.lines;prevPaint=state.paint;
+    return drawn;
   }
   // Render directly into isolated framebuffers. The display never enters their image.
   const frame=keep(new T.WebGLRenderTarget(512,360,{samples:0,colorSpace:T.SRGBColorSpace}));
@@ -1368,9 +1404,27 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   listen('webglcontextlost',invalidate);
   listen('webglcontextrestored',invalidate);
   window.addEventListener('resize',invalidate,{signal:input.signal});
+  function aimNdc(x,y){ray.setFromCamera(at2.set(x,y),lastCam)}
   function aim(e){
     const bounds=canvas.getBoundingClientRect();
-    ray.setFromCamera(at2.set((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2),lastCam);return bounds;
+    aimNdc((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2);return bounds;
+  }
+  // Read the last Studio picture. The observer receives matrices, head
+  // coordinates and a depth query, with no handles to the scene or renderer.
+  function observerPicture(){
+    if(!displayed)return null;
+    const cam=lastCam,who=mode==='Walk'?'You':mode;
+    const eye=mode!=='Live'&&mode!=='Top'&&!(mode==='Scope'&&latest.scope)&&
+      latest.people[who]&&!latest.people[who].away?who:null;
+    return {eye,view:cam.matrixWorldInverse.elements,projection:cam.projectionMatrix.elements,
+      head(name){
+        const a=people[name];
+        if(!a?.root.visible||!a.head.visible)return null;
+        const m=a.head.matrixWorld.elements;
+        return bodies?.headPose?.(name)||{x:m[12],y:m[13]+.17*a.size,z:m[14],size:.25*a.size};
+      },
+      blocked:sceneOcclusion(scene,cam,ray,aimNdc)
+    };
   }
   // The block cell or the spot on the ground under the mouse. Cheap enough for every movement.
   function beneath(e){
@@ -1399,7 +1453,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     if(chip&&chip.distance<=(first?.distance??Infinity)+.001&&chip.distance<(under?.far??Infinity))return chip;
     if(first&&(!under||under.kind==='ground'||first.distance<under.far)){
       const o=first.object,data=o.userData;
-      if(data.name&&people[data.name])return {kind:'resident',name:data.name,point:first.point};
+      if(data.name&&people[data.name])return {kind:'resident',name:data.name,point:first.point,body:o.isMesh===true};
       if(data.thing||data.thingIds)return {kind:'thing',id:data.thing||data.thingIds[first.instanceId],point:first.point,next:under?.next};
       for(const [id,{g}] of Object.entries(objects)){let q=o;while(q&&q!==g)q=q.parent;if(q)return {kind:'item',id,point:first.point,next:under?.next}}
       if(data.board)return {kind:'board',id:data.board,uv:first.uv,point:first.point};
@@ -1417,7 +1471,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   listen('contextmenu',e=>e.preventDefault());
   listen('pointerdown',e=>{
     if(e.button>2)return;
-    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY,button:e.button,pan:e.shiftKey||e.button>0,moved:false};
+    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY,button:e.button,pan:e.shiftKey||e.button>0,moved:false,at:e.timeStamp,plain:!e.ctrlKey&&!e.altKey&&!e.metaKey};
     canvas.setPointerCapture(e.pointerId);
   });
   listen('pointermove',e=>{
@@ -1434,13 +1488,15 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     }else adjustCamera(x*-.34,y*.29);
   });
   listen('pointercancel',()=>{pointer=null});
+  listen('lostpointercapture',e=>{if(pointer?.id===e.pointerId)pointer=null});
   listen('pointerup',e=>{
     if(pointer?.id!==e.pointerId)return;
-    const {moved,button}=pointer;pointer=null;
+    const {moved,button,pan,at,x,y,plain}=pointer;pointer=null;
     if(!lastCam||moved)return;
     const bounds=canvas.getBoundingClientRect();
     if(probe?.pick((e.clientX-bounds.left)/bounds.width,(e.clientY-bounds.top)/bounds.height))return;
-    onPick?.(pick(e),{button,shift:e.shiftKey,ctrl:e.ctrlKey,x:e.clientX,y:e.clientY});
+    const short=plain&&!pan&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&e.timeStamp-at<=500&&Math.hypot(e.clientX-x,e.clientY-y)<=4;
+    onPick?.(pick(e),{button,short,shift:e.shiftKey,ctrl:e.ctrlKey,x:e.clientX,y:e.clientY});
   });
   listen('wheel',e=>{
     e.preventDefault();
@@ -1464,7 +1520,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     for(const r of resources)r.dispose();
     disposeMaterials();picture.dispose();
   }
-  return {render,capture,focusEyes,ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
+  return {render,capture,focusEyes,ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,observerPicture,
     prepareEyes:gather,sleep:screen.sleep,get asleep(){return screen.asleep},
     built:()=>arena.ready()&&stageView.ready()&&decor?.built()!==false,
     prepareStage:()=>stageView.prime(picture.prepare),

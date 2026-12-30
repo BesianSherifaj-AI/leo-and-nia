@@ -222,6 +222,12 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
   }
   return {wear,drop,report,canShow,
     ready:name=>!!all.get(name)?.real,
+    headPose(name){
+      const o=all.get(name),bone=o?.real&&o.body.bones.head
+      if(!bone)return null
+      const m=bone.matrixWorld.elements,scale=o.size||1
+      return {x:m[12],y:m[13]+.21*scale,z:m[14],size:.24*scale}
+    },
     eyes(name,at){
       const o=all.get(name);if(!o?.real)return false
       const {eye_l,eye_r}=o.body.bones
