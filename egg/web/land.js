@@ -6,6 +6,7 @@ import {clearRoads} from './vehicleroadview.js'
 import * as T from './vendor/three.module.min.js'
 import {land,pond,tarn,surveySpan,pitch,boardSpots,lots,makers,campfire,landmarks} from './places.js'
 import {material} from './materials.js'
+import {pondOpening} from './pondview.js'
 
 const tau=Math.PI*2,{sin,cos}=Math,rings=[25,36.5,47.5],edge=land.edge
 const walks=[
@@ -386,6 +387,13 @@ function horizon(parent,{mesh,keep},map,sward,sun){
   }
 }
 
+export function groundGeometry(){
+  const turf=new T.Shape()
+  turf.absarc(0,0,edge+2,0,tau)
+  turf.holes.push(pondOpening())
+  return new T.ShapeGeometry(turf,120).rotateX(-Math.PI/2)
+}
+
 export function createLand({parent,make,quality,sun}){
   const {keep,texture,mesh}=make
   const mask=texture(2560,2560,(c,w)=>survey(c,w))
@@ -401,7 +409,7 @@ export function createLand({parent,make,quality,sun}){
   uniforms.pitchLawn={value:groundMap('./textures/park-turf',keep)}
   const vista=groundMap('./models/hill-country',keep)
   const background=horizon(parent,make,vista,sward,sun),birds=swifts(parent,make)
-  const ground=mesh(parent,new T.CircleGeometry(edge+2,240).rotateX(-Math.PI/2),turf(uniforms,keep),0,-.018,0,false)
+  const ground=mesh(parent,groundGeometry(),turf(uniforms,keep),0,-.018,0,false)
   const crops=countryside(parent,keep)
   const grass=meadow(parent,uniforms,keep,quality),wall=drystone(parent,keep)
   function update(camera,time,state,fog,s){
