@@ -699,7 +699,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       if(dressing.get(name)===job)dressing.delete(name);
     });
   }};
-  const bodies=practiceOnly?null:options.people?.(bodyScene,picture.prepare)??createBodies(bodyScene,{prepare:picture.prepare,quality:options.eyes||options.quality==='low'?'low':'high'});
+  const bodies=practiceOnly?null:options.people?.(bodyScene,picture.prepare,options.studioBodies&&options.quality!=='low'?options.assetHeaders:null)??createBodies(bodyScene,{prepare:picture.prepare,quality:options.eyes||options.quality==='low'?'low':'high'});
   let arriving=!!options.people
   yield
   let heard=options.mouth;

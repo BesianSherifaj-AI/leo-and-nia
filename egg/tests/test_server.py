@@ -179,23 +179,25 @@ class ServerTest(unittest.TestCase):
         with connect(url, origin=r.origin) as worker, connect(url, origin=r.origin) as host, connect(url, origin=r.origin) as stream:
             worker.send(r.runtime.worker_key)
             time.sleep(.2)
-            host.send(r.host_key)
+            # The private Studio uses the Director feed. H permits only shared
+            # notices, and the public snapshot schema requires a structured snap.
+            host.send("D:" + r.host_key)
             stream.send(r.stream_key)
             got = [worker.recv(timeout=3), worker.recv(timeout=3)]
             self.assertEqual(got, ['["attach"]'] * 2)
             time.sleep(.1)
-            worker.send('H{"host":"private"}')
-            worker.send('A{"snap":"public"}')
+            worker.send('D{"host":"private"}')
+            worker.send('A{"snap":{"time":1}}')
             self.assertEqual(host.recv(timeout=3), '{"host":"private"}')
-            self.assertEqual(stream.recv(timeout=3), '{"snap":"public"}')
+            self.assertEqual(stream.recv(timeout=3), '{"snap":{"time":1}}')
             stream.send('["quit"]')
             stream.send('["reset","Everything"]')
             host.send('["pause",true]')
             self.assertEqual(worker.recv(timeout=3), '["pause",true]')
             host.close()
             self.assertEqual(worker.recv(timeout=3), '["releaseControls"]')
-            worker.send('A{"snap":"still watching"}')
-            self.assertEqual(stream.recv(timeout=3), '{"snap":"still watching"}')
+            worker.send('A{"snap":{"time":2}}')
+            self.assertEqual(stream.recv(timeout=3), '{"snap":{"time":2}}')
         with connect(url, origin=r.origin) as bad:
             bad.send("wrong key")
             with self.assertRaises(Exception):

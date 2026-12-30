@@ -57,7 +57,7 @@ let mindMode='pending',status=null,view='Orbit',loading=false,room,toastTimer
 const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),4200)}
 let repaint=true,editing=false,brakes=true
 function redraw(){repaint=true}
-const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:startQuality(prefs),people,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:{'X-Room-Key':key},hover:e=>{mouse=e}})
+const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:startQuality(prefs),people,studioBodies:true,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:{'X-Room-Key':key},hover:e=>{mouse=e}})
 const shown=curtain(building,()=>room?.s,$('stage'))
 const scene=await building
 const pixelController=createPixelController()

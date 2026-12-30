@@ -251,12 +251,12 @@ test('a private act may start the phone buzz and nothing else',()=>{
 })
 
 test('every loaded Stage file keeps its fixed network count',()=>{
-  const root=fileURLToPath(new URL('../web/',import.meta.url)),seen=new Set,queue=['screen-app.js','screen-switch.js'],edge=/(?:\bfrom\s*|\bimport\s*\(?\s*|\bnew\s+(?:URL|Worker)\(\s*)['"](\.{0,2}\/[^'"]+\.js)['"]/g,checks=[/\bfetch\s*\(/g,/\bWebSocket\b/g,/\bEventSource\b/g,/\bsendBeacon\b/g,/\bXMLHttpRequest\b/g,/\/api\//g,/X-Room-Key/g,/getItem\('studio'\)/g]
+  const root=fileURLToPath(new URL('../web/',import.meta.url)),seen=new Set,queue=['screen-app.js','screen-switch.js'],edge=/(?:\bfrom\s*|\bimport\s*\(?\s*|\bnew\s+(?:URL|Worker)\(\s*)['"](\.{0,2}\/[^'"]+\.m?js)['"]/g,checks=[/\bfetch\s*\(/g,/\bWebSocket\b/g,/\bEventSource\b/g,/\bsendBeacon\b/g,/\bXMLHttpRequest\b/g,/\/api\//g,/X-Room-Key/g,/getItem\('studio'\)/g]
   while(queue.length){const file=queue.pop();if(seen.has(file))continue;seen.add(file);const source=readFileSync(resolve(root,file),'utf8');for(const m of source.matchAll(edge)){const path=m[1],next=path[0]==='/'?resolve(root,path.slice(1)):resolve(dirname(resolve(root,file)),path);if(path.includes('vendor/'))continue;if(next.startsWith(root)&&existsSync(next))queue.push(next.slice(root.length).replaceAll('\\','/'))}}
   assert.ok(seen.size>300,'the walk found only '+seen.size)
   for(const name of ['app.js','live.js','panels.js','computerview.js','journal.js','mic.js','phonepanel.js'])assert.ok(!seen.has(name),name)
-  const table={eyeframe:[1,0,0,0,0,0,0,0],glb:[1,0,0,0,0,0,0,0],'hair-worker':[1,0,0,0,0,0,0,0],head:[2,0,0,0,0,0,0,0],human:[2,0,0,0,0,0,0,0],imports:[1,0,0,0,0,0,0,0],lang:[1,0,0,0,0,0,0,0],light:[1,0,0,0,0,0,0,0],remote:[3,1,0,0,0,3,3,0],sampler:[1,0,0,0,0,0,0,0],'screen-gate':[0,0,0,0,0,0,1,1],sound:[0,0,0,0,0,0,1,0],surface:[2,0,0,0,0,0,0,0],'textures/surfaces/decode':[1,0,0,0,0,0,0,0],voiceplay:[2,0,0,0,0,0,0,0],wardrobe:[1,0,0,0,0,0,0,0]}
-  const actual={};for(const file of seen){const source=readFileSync(resolve(root,file),'utf8'),counts=checks.map(re=>[...source.matchAll(re)].length);if(counts.some(Boolean))actual[file.replace(/\.js$/,'')]=counts}
+  const table={__ln_preview:[1,0,0,0,0,0,1,0],eyeframe:[1,0,0,0,0,0,0,0],glb:[1,0,0,0,0,0,0,0],'hair-worker':[1,0,0,0,0,0,0,0],head:[2,0,0,0,0,0,0,0],human:[2,0,0,0,0,0,0,0],imports:[1,0,0,0,0,0,0,0],lang:[1,0,0,0,0,0,0,0],light:[1,0,0,0,0,0,0,0],remote:[3,1,0,0,0,3,3,0],sampler:[1,0,0,0,0,0,0,0],'screen-gate':[0,0,0,0,0,0,1,1],sound:[0,0,0,0,0,0,1,0],surface:[2,0,0,0,0,0,0,0],'textures/surfaces/decode':[1,0,0,0,0,0,0,0],voiceplay:[2,0,0,0,0,0,0,0],wardrobe:[1,0,0,0,0,0,0,0]}
+  const actual={};for(const file of seen){const source=readFileSync(resolve(root,file),'utf8'),counts=checks.map(re=>[...source.matchAll(re)].length);if(counts.some(Boolean))actual[file.replace(/\.m?js$/,'')]=counts}
   assert.deepEqual(actual,table)
 })
 

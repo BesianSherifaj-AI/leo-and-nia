@@ -1,3 +1,53 @@
+const studioModels = {
+  "leo": {
+    "body": "Leo",
+    "sha256": "d12c658ad8a9df0e1c6814cc903bf00feb9043aef62a61a3fbc666fee6d2741c",
+    "parts": {
+      "Studio outfit": {
+        "vertices": 16112,
+        "triangles": 30736
+      },
+      "Face and hands": {
+        "vertices": 572860,
+        "triangles": 1144924
+      },
+      "Features": {
+        "vertices": 61322,
+        "triangles": 121498
+      },
+      "Hair": {
+        "vertices": 67020,
+        "triangles": 115200
+      }
+    },
+    "bytes": 50489468,
+    "version": "v4"
+  },
+  "nia": {
+    "body": "Nia",
+    "sha256": "99d834f62b39f504de8aa42904c3f8b83ca6f69e57c5094932efa9ca8df7af65",
+    "parts": {
+      "Studio outfit": {
+        "vertices": 16112,
+        "triangles": 30736
+      },
+      "Face and hands": {
+        "vertices": 800707,
+        "triangles": 1600623
+      },
+      "Features": {
+        "vertices": 70281,
+        "triangles": 138256
+      },
+      "Hair": {
+        "vertices": 76545,
+        "triangles": 131832
+      }
+    },
+    "bytes": 68911276,
+    "version": "v4"
+  }
+}
 // The realistic bodies inside a scene. The simple figures of scene.js stay underneath: they carry the
 // name, the eyes, the shadow spot and the mouse, and they show up again when real bodies are off or not loaded.
 import {loadHuman} from './human.js'
@@ -77,11 +127,12 @@ export function canShow(name,look={}){
   if(!approved(name,look))unsupported.unshift('body '+look.body)
   return {integrated:true,ok:!unsupported.length,unsupported}
 }
-export function createBodies(scene,{quality='high',prepare,parallelWear=false}={}){
+export function createBodies(scene,{quality='high',prepare,parallelWear=false,studioHeaders}={}){
   const all=new Map()
   function drop(name){
     const o=all.get(name);if(!o)return
     if(o.real)dress(o,o.on,false,approved(name,o.look))
+    o.detail?.abort()
     o.gone=true;o.body?.dispose();all.delete(name)
   }
   // What became of the last request for Leo or Nia. wear() resolves with it and never rejects.
@@ -106,6 +157,7 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false}={
       return o.pending
     }
     // Keep the current resident live while the replacement compiles.
+    o.detail?.abort()
     const ticket={}
     o.ticket=ticket;o.who=who;o.failure=null;all.set(name,o)
     if(o.body?.who===who){
@@ -130,6 +182,25 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false}={
         scene.add(body.root)
         Object.assign(o,{body,motion,soft,face})
         old?.dispose()
+        // The base rig is drawable during loading and remains playable on failure.
+        const headers=studioHeaders?.()
+        if(headers&&approved(name,o.look)&&studioModels[body.who]){
+          // Keep the validated base rig if a download, GPU preparation or pose check fails.
+          const ctl=new AbortController(),spec=studioModels[body.who]
+          o.detail=ctl
+          let timer
+          try{
+            const run=async()=>{
+              const [m,{studioPrepare}]=await Promise.all([import('./__ln_preview.mjs'),import('./__ln_polish5.mjs')])
+              if(ctl.signal.aborted||o.gone||o.ticket!==ticket)return
+              await m.attach(body,studioPrepare(prepare,spec),spec,ctl.signal,headers)
+            }
+            await Promise.race([run(),new Promise(resolve=>{timer=setTimeout(()=>{ctl.abort();resolve()},360000)})])
+          }catch{ctl.abort();console.warn('Using the standard rig for '+name)}finally{
+            clearTimeout(timer)
+            if(o.detail===ctl)o.detail=null
+          }
+        }
       }catch(error){body.dispose();throw error}
     }).catch(e=>{
       if(o.gone||o.ticket!==ticket)return

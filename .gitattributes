@@ -7,6 +7,7 @@
 *.json -text
 *.svg -text
 *.cmd -text
+*.glb binary
 *.npz binary
 *.safetensors binary
 room/vendor/LICENSE -text

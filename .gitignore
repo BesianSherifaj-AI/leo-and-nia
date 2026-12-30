@@ -22,6 +22,10 @@
 !/egg/loaded_session.cjs
 !/egg/tts/
 !/egg/web/
+!/egg/studio05/
+/egg/studio05/*
+!/egg/studio05/__ln_leo.glb
+!/egg/studio05/__ln_nia.glb
 !/egg/tests/
 # The two real computers: only the programs that build and drive them. Their disks are in egg/data.
 !/egg/linux/

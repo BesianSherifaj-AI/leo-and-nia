@@ -14,6 +14,14 @@ With a model running, the residents choose what to make and how to change it. Th
 
 The world runs on your Windows PC. You can choose an already running local model or use a separately supervised cloud session. There is a studio for you and a separate stream view for OBS, and viewers can ask for things in chat.
 
+## Detailed characters
+
+The Windows game includes the dressed V4 models for Leo and Nia. Open **Start Leo and Nia.cmd** as usual. In a third-person view, the standard characters appear first. The game switches each character to the detailed model once it has checked the file and prepared the rig. Both models ship in this repository, so you can play offline.
+
+The local Studio and host Stage use the detailed pair with **Grass and bodies** set to **Full detail**. For a lighter setup, choose **Simple** and restart the game. The separate stream client and simulation keep the standard rigs. The game also uses the standard model for a resident whose eyes you look through, or if a detailed file fails validation.
+
+The two outfits add about 119 MB to the checkout. The models follow the existing movement controls. Extreme arm bends can stretch the sleeves. The faces have no animated speech or eyelid shapes.
+
 ## Start
 
 1. Install the Python packages once:

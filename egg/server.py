@@ -43,9 +43,11 @@ from worlds import check, hold, main_window, remember_world, running
 
 HOST = "127.0.0.1"
 WEB = ROOT / "web"
-MIME = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".glb": "model/gltf-binary"}
+MIME = {".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".glb": "model/gltf-binary"}
 MIME.update({".wasm": "application/wasm", ".rgb9": "application/octet-stream", ".webp": "image/webp", ".png": "image/png", ".json": "application/json", ".bin": "application/octet-stream"})
 STATIC = {"/" + p.relative_to(WEB).as_posix(): p for p in WEB.rglob("*") if p.is_file() and p.suffix in MIME}
+# The dressed high-detail pair belongs to the local host, outside the static tree.
+STUDIO_BODIES = {f"/__ln_{who}.glb": ROOT / "studio05" / f"__ln_{who}.glb" for who in ("leo", "nia")}
 STATIC.update({"/": WEB / "index.html", "/live": WEB / "live.html"})
 
 
@@ -341,6 +343,15 @@ class Handler(BaseHTTPRequestHandler):
                 if clip:
                     return self.respond(clip, kind="audio/wav")
             return self.respond({"pending": True}, 503) if self.server.voice.waiting(key) else self.respond({}, 404)
+        if url.path in STUDIO_BODIES:
+            if (self._key(self.headers.get("X-Room-Key")) != "host" or
+                    self.headers.get("Origin", self.server.origin) != self.server.origin):
+                return self.respond({}, 403)
+            try:
+                body = STUDIO_BODIES[url.path].read_bytes()
+            except OSError:
+                return self.respond({}, 404)
+            return self.respond(body, kind="model/gltf-binary")
         path = STATIC.get(url.path)
         if not path or not path.is_file():
             return self.respond({}, 404)
