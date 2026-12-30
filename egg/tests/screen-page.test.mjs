@@ -275,3 +275,18 @@ test('only the gate knows the server, the key and the network',()=>{
   for(const f of imports.filter(f=>f!=='vehiclehost.js'&&!f.startsWith('vendor/')))assert.doesNotMatch(read(f),/getUserMedia|showModal|showOpenFilePicker/,f);assert.doesNotMatch(app,/new Audio\b|AudioContext|speechSynthesis|document\.title/)
   assert.doesNotMatch(read('screen.html'),/<(input|textarea|form|dialog|iframe)\b|contenteditable/i)
 })
+
+test('Step in camera choice stays local and keeps walking and looking',async t=>{
+  const page=await open(t);await onFoot(page)
+  assert.ok(page.buttons('body').includes('First person (N)'))
+  assert.equal(page.document.pointerLockElement,page.canvas)
+  const before=page.log.sent.length;page.key('KeyN')
+  assert.ok(page.buttons('body').includes('Third person (N)'))
+  assert.deepEqual(page.log.scene.filter(c=>c[0]==='stepCamera').at(-1),['stepCamera',true])
+  assert.equal(JSON.parse(localStorage.getItem('egg')).thirdPerson,true)
+  assert.equal(page.document.pointerLockElement,page.canvas)
+  page.key('KeyW');assert.ok(page.log.sent.slice(before).some(c=>c[0]==='keys'&&c[1].includes('KeyW')))
+  page.key('KeyW',{type:'keyup'});page.key('KeyN')
+  assert.ok(page.buttons('body').includes('First person (N)'))
+  assert.deepEqual(page.log.scene.filter(c=>c[0]==='stepCamera').at(-1),['stepCamera',false])
+})

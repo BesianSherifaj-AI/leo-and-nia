@@ -368,7 +368,7 @@ test('original controls, rail, catalog, camera and step-in buttons survive switc
     assert.equal(root.dataset.gui==='2',on)
     for(const id of fixed.split(' '))assert.ok($(id),id)
     for(const [id,list] of Object.entries(sets))assert.deepEqual(values($(id)),list.split(' ').sort(),id)
-    assert.deepEqual($('body').querySelectorAll('button').map(b=>b.dataset.enLabel),
+    assert.deepEqual($('body').querySelectorAll('button').slice(0,8).map(b=>b.dataset.enLabel),
       ['Put down','Use what I hold','Take what is offered','Sit','Stand up','Get off','Jump','Leave'])
     tab('graphics').click()
     assert.equal($('panel').dataset.id,'graphics')

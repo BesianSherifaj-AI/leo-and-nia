@@ -34,13 +34,14 @@ const show=(node,on)=>{if(node.hidden===!!on)node.hidden=!on}
 
 // ---------- What the host has chosen before (shared with today's page) ----------
 const volumes=['master','voice','piano','effects','music']
-const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0}
+const prefs={thirdPerson:false,quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0}
 const stored=()=>{try{const v=JSON.parse(localStorage.getItem('egg')||'{}');return publicView('preferences',v)||{}}catch{return {}}}
 {
   const old=stored()
   if(own(qualities,old.quality))prefs.quality=old.quality
   if(old.graphics)prefs.graphics=old.graphics
   if(typeof old.tags==='boolean')prefs.tags=old.tags
+  if(typeof old.thirdPerson==='boolean')prefs.thirdPerson=old.thirdPerson
   for(const k of volumes)if(old[k]>=0&&old[k]<=1)prefs[k]=Number(old[k])
 }
 function saveGraphics(){
@@ -400,6 +401,9 @@ $('brush').append(h('hr'),
 for(const [label,run] of [[msg('Put down'),()=>gate.send('body','drop',undefined,'right')],[msg('Use what I hold'),()=>gate.send('body','fire')],
   [msg('Take what is offered'),()=>{const n=Object.keys(gate.s.minds).find(n=>gate.s.people[n]?.offer==='You');return n?gate.send('body','accept',n):popup(msg('Nobody is offering you anything.'))}],
   [msg('Sit'),()=>gate.send('body','sit')],[msg('Stand up'),()=>gate.send('body','stand')],[msg('Get off'),()=>gate.send('body','off')],[msg('Jump'),()=>gate.send('jump')],[msg('Leave'),()=>gate.send('inside',false)]])$('body').append(button(label,run))
+const stepView=button('',toggleStepView,'',{title:msg('Switch player camera (N)')});$('body').append(stepView)
+function updateStepView(){localize(stepView,prefs.thirdPerson?msg('Third person (N)'):msg('First person (N)'));press(stepView,prefs.thirdPerson);scene?.stepCamera?.(prefs.thirdPerson)}
+function toggleStepView(){keep('thirdPerson',!prefs.thirdPerson);updateStepView();redraw()}
 function doorMenu(){
   const locked=!!gate.s.locked
   menu(...under($('door')),locked?msg('The door is locked'):msg('The door is open'),locked?[[msg('Open the door'),()=>gate.send('lock',false)]]:[[msg('Call everybody in, then lock'),()=>gate.send('lock',true,true)],[msg('Lock it now'),()=>gate.send('lock',true)]])
@@ -516,6 +520,7 @@ addEventListener('keydown',e=>{
   if(gate.s.people.You?.ride&&['Minus','Equal','PageUp','PageDown'].includes(e.code)){e.preventDefault();held.add(e.code);return}
   if(moveKeys.has(e.code)){if(e.code.startsWith('Arrow'))e.preventDefault();held.add(e.code);if(gate.h.inside)gate.send('keys',[...held]);return}
   if(e.repeat)return
+  if(e.code==='KeyN'&&gate.h.inside){e.preventDefault();return toggleStepView()}
   if(e.code==='KeyV'){e.preventDefault();return talk(true)}
   if(e.code==='Space'){if(onButton)return;e.preventDefault();return gate.h.inside?gate.send('jump'):gate.send('pause',!gate.s.paused)}
   if(e.key==='Enter'){if(onButton)return;e.preventDefault();return link.open?openDirector('talk'):popup(msg('Open Director first.'))}
@@ -617,7 +622,7 @@ async function start(){
   const initial=applyQuality()
   if(!initial.ok)tellDetail(initial.asked,initial.drawn)
   applyVolumes()
-  scene.ready.then(redraw,redraw);shown.then(redraw)
+  updateStepView();scene.ready.then(redraw,redraw);shown.then(redraw)
   new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height);redraw()}).observe($('world'))
   for(const event of ['click','input','change','keydown','keyup','visibilitychange'])document.addEventListener(event,redraw,true)
   window.egg={room:gate,scene,app:{select,look,arm,camera,get view(){return view},get tool(){return tool}}}

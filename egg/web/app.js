@@ -47,7 +47,7 @@ const box=(kind,k,v)=>{try{return v===undefined?kind.getItem(k):kind.setItem(k,v
 // The key arrives in the address fragment, which browsers never send anywhere.
 const key=location.hash.slice(1)||box(sessionStorage,'studio')||''
 box(sessionStorage,'studio',key);history.replaceState(null,'','/')
-const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true,liveMic:false,liveMicDelay:0,guiRepair:false}
+const prefs={thirdPerson:false,quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true,liveMic:false,liveMicDelay:0,guiRepair:false}
 try{Object.assign(prefs,publicView('preferences',JSON.parse(box(localStorage,'egg')||'{}')))}catch{}
 prefs.liveMic=false // The microphone opens only by a click in this window, even if an old setting says true.
 prefs.guiRepair=prefs.guiRepair===true
@@ -574,6 +574,10 @@ document.addEventListener('pointerlockchange',()=>{const on=document.pointerLock
 document.addEventListener('mousemove',e=>{if(!turn.on)return;turn.yaw+=e.movementX*.0023;turn.pitch=Math.max(-1.4,Math.min(1.4,turn.pitch-e.movementY*.0023));turn.dirty=true})
 const bodyButtons=[['Put down',()=>room.send('body','drop',undefined,'right')],['Use what I hold',()=>room.send('body','fire')],['Take what is offered',()=>{const n=Object.keys(room.s.minds).find(n=>room.s.people[n].offer==='You');return n?room.send('body','accept',n):toast(msg('Nobody is offering you anything.'))}],['Sit',()=>room.send('body','sit')],['Stand up',()=>room.send('body','stand')],['Get off',()=>room.send('body','off')],['Jump',()=>room.send('jump')],['Leave',()=>room.send('inside',false)]]
 for(const [label,run] of bodyButtons)$('body').append(button(msg(label),run))
+const stepView=button('',toggleStepView,'',{title:msg('Switch player camera (N)')});$('body').append(stepView)
+function updateStepView(){localize(stepView,prefs.thirdPerson?msg('Third person (N)'):msg('First person (N)'));pressed(stepView,!!prefs.thirdPerson);scene.stepCamera?.(prefs.thirdPerson)}
+function toggleStepView(){prefs.thirdPerson=!prefs.thirdPerson;app.keep();updateStepView();redraw()}
+updateStepView()
 let wasInside=false
 function inside(){
   const on=!!room.h.inside;if(on===wasInside)return
@@ -628,6 +632,7 @@ addEventListener('keydown',e=>{
   if(room?.s.people?.You?.ride&&['Minus','Equal','PageUp','PageDown'].includes(e.code)){e.preventDefault();held.add(e.code);return}
   if(moveKeys.has(e.code)){if(e.code.startsWith('Arrow'))e.preventDefault();held.add(e.code);if(room.h.inside)room.send('keys',[...held]);return}
   if(e.repeat)return
+  if(e.code==='KeyN'&&room.h.inside){e.preventDefault();return toggleStepView()}
   if(e.code==='Space'){if(e.target.tagName==='BUTTON')return;e.preventDefault();return room.h.inside?room.send('jump'):room.send('pause',!room.s.paused)}
   if(e.key==='Enter'){if(e.target.tagName==='BUTTON')return;e.preventDefault();document.exitPointerLock?.();return $('say').focus()}
   if(/^Digit[1-6]$/.test(e.code))return choose(tools[Number(e.code[5])-1][0])

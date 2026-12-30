@@ -83,7 +83,7 @@ export async function openPage(t,{state,host={},stored={},session={},hash='#KEY1
   const locks={query:async()=>({held:[...taken].map(name=>({name}))}),request(name,options,run){if(taken.has(name))return Promise.resolve(run(null));taken.add(name);return Promise.resolve(run({name})).finally(()=>taken.delete(name))}}
   const later=every=>(f,ms=0)=>{timers.set(++ids,{f,at:clock+ms,every:every?Math.max(1,ms):0});return ids}
   const scene={focus:{x:1,y:0,z:2},far:9,heading:0,following:null,picture:{loading:false,gl:{domElement:{clientWidth:1200,clientHeight:800,width:1200,height:800}},resize(){}},ready:Promise.resolve()}
-  for(const name of ['setQuality','hear','select','resetCamera','lookAt','adjustCamera','glide','setShot','render','sketch','mark','dispose'])scene[name]=(...a)=>{log.scene.push([name,...a])}
+  for(const name of ['setQuality','hear','select','resetCamera','lookAt','adjustCamera','glide','setShot','stepCamera','render','sketch','mark','dispose'])scene[name]=(...a)=>{log.scene.push([name,...a])}
   Object.assign(scene,{track(n){scene.following=n},project:()=>({x:.5,y:.5}),aim:null,pick:()=>scene.aim,ground:()=>({kind:'ground',point:{x:3,y:0,z:4},next:[6,0,8]}),viewer(){},setBuffer(){}})
   const page={document,log,scene,canvas,events}
   const rig={build:async(_canvas,picked,_a,_b,options)=>{log.built++;page.pick=(hit,which=0,shift=false)=>picked(hit,{button:which,x:300,y:300,shift});options.hover({clientX:300,clientY:300});return scene},

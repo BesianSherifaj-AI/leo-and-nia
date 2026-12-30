@@ -1,5 +1,6 @@
 import {fitSpeechBubble} from './speech-frame.js'
 import {eyePoint} from './motion/eyes.js'
+import {stepCamera,useStepCamera} from './step-camera.js'
 import {copyShot,easeFollow} from './camera.js'
 import {createPhones} from './phoneview.js'
 import {createClothView} from './cloth-view.js'
@@ -942,7 +943,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
 
   let azimuth=.047,elevation=practiceOnly?.258:.4,distance=practiceOnly?9.15:11.4,topScale=7.5;
   let latest=null;
-  let lastCam,mode='Orbit',width=0,height=0,closed=false;
+  let lastCam,mode='Orbit',width=0,height=0,closed=false,thirdPerson=false;
   const target=vec(0,1.15,-.26);
   // Camera path supplied by the live director. Residents never see through it.
   const shot={pos:vec(6,4,9),target:vec(0,1,0),fov:38,kind:'Live'};
@@ -1004,7 +1005,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     pan.x=clamp(pan.x,-panLimit,panLimit);pan.z=clamp(pan.z,-panLimit,panLimit);
     invalidate();
   }
-  const focus=vec(),before=vec();
+  const focus=vec(),before=vec(),walkEye=vec();
   const countCrowd=sceneCrowdCounter(options.exactCrowd===true)
   function view(s,chosen,aspect,capture=false,dt=0,aimEye){
     const practice=practiceOnly||!!s.practiceRoom,free=chosen==='Live',top=chosen==='Top',scoped=chosen==='Scope'&&!!s.scope;
@@ -1051,6 +1052,14 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       cam.position.copy(eyePoint(s,who,bodies?.eyes(who,cam.position)));
       const {yaw,pitch}=gazeAngles(p,cam.position);
       cam.rotation.set(clamp(pitch+(capture?0:eyePitch),-1.55,1.55),-yaw-(capture?0:eyeYaw),0,'YXZ');
+      if(chosen==='Walk'&&!capture)walkEye.copy(cam.position);
+      if(useStepCamera(chosen,capture,thirdPerson)){
+        const obstacles=[];scene.updateMatrixWorld(true);scene.traverseVisible(o=>{
+          if(!o.isMesh||o.isSkinnedMesh||o.userData.sky||o.material===shadeMat||o.material===ringMat||o.material===ghostMat)return
+          for(let q=o;q;q=q.parent)if(Object.values(people).some(p=>p.root===q))return
+          obstacles.push(o)
+        });stepCamera(cam,cam.position.clone(),obstacles)
+      }
     }
     if(scoped)focus.set(5.6+Math.sin(s.scope.az*RAD)*25,0,-.75-Math.cos(s.scope.az*RAD)*25);else if(free)focus.copy(shot.target);else if(orbit)focus.copy(target);else if(top)focus.set(cam.position.x,0,cam.position.z);else focus.set(s.people[who].x,0,s.people[who].z);
     // A flight high above the valley needs enough depth precision to separate
@@ -1088,7 +1097,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       const tangent=(p.x-target.x)*Math.cos(azimuth)-(p.z-target.z)*Math.sin(azimuth);
       const blocks=operatorOrbit&&follow!==name&&name==='You'&&forward>1.8&&Math.abs(tangent)<1.2&&elevation<.55&&distance<10.5;
       // Nobody fills the whole picture when they stand right in front of your nose.
-      root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62);head.visible=throat.visible=orbit||top||who!==name||capture==='device';
+      root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62);head.visible=throat.visible=orbit||top||who!==name||capture==='device'||useStepCamera(chosen,capture,thirdPerson);
       bodies?.view(name,people[name],cam,{head:head.visible,many:crowd});arena.head(name,head.visible&&root.visible);
       if(blocks)shadow.visible=false;
       tag.visible=!practice&&!capture&&(top||orbit)&&!blocks&&s.show?.names!==false&&!(free&&(options.tags===false||shot.kind==='Valley'||shot.kind==='Stage'));
@@ -1372,7 +1381,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   window.addEventListener('resize',invalidate,{signal:input.signal});
   function aim(e){
     const bounds=canvas.getBoundingClientRect();
-    ray.setFromCamera(at2.set((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2),lastCam);return bounds;
+    ray.setFromCamera(at2.set((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2),lastCam);if(mode==='Walk'&&thirdPerson)ray.ray.origin.copy(walkEye);return bounds;
   }
   // The block cell or the spot on the ground under the mouse. Cheap enough for every movement.
   function beneath(e){
@@ -1395,7 +1404,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     for(const [name,avatar] of Object.entries(people))if(avatar.root.visible&&bodies?.ready(name)){
       avatar.update(latest.people[name],heard?.(name));avatar.root.updateMatrixWorld(true);
     }
-    scene.traverseVisible(m=>{if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&(!m.isInstancedMesh||m.userData.thingIds))&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
+    scene.traverseVisible(m=>{if(mode==='Walk'&&thirdPerson){for(let q=m;q;q=q.parent)if(q===people.You?.root)return}if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&(!m.isInstancedMesh||m.userData.thingIds))&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
     const first=relief.during(displayedOwner,lastCam,displayedVariant,()=>ray.intersectObjects(candidates,false)[0]);
     const chip=samples?.pick(ray);
     if(chip&&chip.distance<=(first?.distance??Infinity)+.001&&chip.distance<(under?.far??Infinity))return chip;
@@ -1410,7 +1419,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     // Seen from far above, an entire person can be smaller than a fingertip.
     let nearest=18,name=null;
     for(const [key,o] of Object.entries(people)){
-      if(!o.root.visible)continue;
+      if(!o.root.visible||mode==='Walk'&&thirdPerson&&key==='You')continue;
       const v=o.root.position.clone().project(lastCam),gap=Math.hypot((v.x+1)*bounds.width/2+bounds.left-e.clientX,(1-v.y)*bounds.height/2+bounds.top-e.clientY);
       if(gap<nearest){nearest=gap;name=key}
     }
@@ -1466,7 +1475,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     for(const r of resources)r.dispose();
     disposeMaterials();picture.dispose();
   }
-  return {render,capture,focusEyes,ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
+  return {render,capture,focusEyes,stepCamera(on){thirdPerson=!!on;invalidate()},ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
     prepareEyes:gather,sleep:screen.sleep,get asleep(){return screen.asleep},
     built:()=>arena.ready()&&stageView.ready()&&decor?.built()!==false,
     prepareStage:()=>stageView.prime(picture.prepare),
