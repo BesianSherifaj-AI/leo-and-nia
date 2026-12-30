@@ -86,6 +86,7 @@ class Window:
     def __init__(self, conn, host, feed="S", attach=None):
         self.conn, self.host, self.feed = conn, host, feed
         self.receipts = set()
+        self.editor_client = secrets.token_hex(16) if host and feed == "D" else None
         self.box = queue.Queue(maxsize=800)
         self.attach, self.lock, self.behind = attach, threading.Lock(), False
         threading.Thread(target=self._pump, daemon=True).start()
@@ -268,8 +269,14 @@ class Runtime:
                     if body is None:
                         continue
                 receipt = json.loads(body).get("receipt") if audience == "H" else None
+                private = json.loads(body) if audience == "D" and '"editorClient":' in body else None
+                editor_client = private.pop("editorClient", None) if private else None
+                if editor_client:
+                    body = json.dumps(private, separators=(",", ":"))
                 with self.lock:
                     targets = [w for w in self.windows if audience == "A" or (w.host and audience in ("H", w.feed))]
+                    if editor_client:
+                        targets = [w for w in targets if w.editor_client == editor_client]
                     if receipt:
                         targets = [w for w in targets if receipt in w.receipts]
                         for w in targets:
@@ -331,9 +338,11 @@ class Runtime:
                 except (ValueError, RecursionError):
                     command = None
                 if (not isinstance(command, list) or not command or not isinstance(command[0], str)
-                        or command[0] in ("model", "sentence", "thought", "attach", "detach")):
+                        or command[0] in ("model", "sentence", "thought", "attach", "detach", "closeEditorClient")):
                     me.put('{"error":"Invalid Studio command."}')
                     continue
+                if command[0] == "editor":
+                    packet = json.dumps(["editor", command[1] if len(command) > 1 else None, me.editor_client])
                 receipt = command[1] if command[0] == "deliver" and len(command) > 1 else None
                 with self.lock:
                     worker = self.worker
@@ -364,6 +373,11 @@ class Runtime:
             why = line_text("the Studio window" if host else "the stream window", conn, time.monotonic() - opened)
             if last_host and getattr(self.room, "providers", None):
                 self.room.providers.detached(self.room, why)
+            if worker and me.editor_client:
+                try:
+                    worker.send(json.dumps(["closeEditorClient", me.editor_client]))
+                except (ConnectionClosed, OSError):
+                    pass
             if worker and (empty or last_host):
                 try:
                     worker.send('["detach"]' if empty else '["releaseControls"]')

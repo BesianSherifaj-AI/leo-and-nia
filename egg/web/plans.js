@@ -2,7 +2,7 @@ import {cutsArena} from './places.js'
 import {arenaSpace} from './arenaSite.js'
 import {compilePlan,planBounds} from './planSketch.js'
 import {lockArea,lockThing,setRights,bump,denied,reply} from './locks.js'
-import {addStroke,editThings,moveThing,copyThing,removeThing,restoreThing,undo,redo,bin,recordDraft} from './place.js'
+import {addStroke,editThings,moveThing,copyThing,removeThing,restoreThing,undo,redo,bin,recordDraft,closeDraft} from './place.js'
 import {names as surfaceNames} from './materials.js'
 import {bindForms,frameOf,hanging,LIMIT,inside} from './forms.js'
 import {startPrint} from './store.js'
@@ -48,7 +48,7 @@ function conflict(s,who,forms){
   }
   return ''
 }
-export function placeCommand(s,who,c){
+export function placeCommand(s,who,c,client){
   try{
     if(!c||typeof c!=='object')return no('Choose an editor command.')
     const {op,id,name,at}=c
@@ -72,9 +72,10 @@ export function placeCommand(s,who,c){
       case 'copy':return copyThing(s,who,id,at)
       case 'remove':return removeThing(s,who,id)
       case 'restore':return restoreThing(s,who,id)
-      case 'draft':return who==='You'?recordDraft(s,who,c.editor,c.before,c.after,['wall','part','text','plan','change','removal'].includes(c.label)?c.label:'change'):no('Only the host can record a private draft.')
-      case 'undo':return undo(s,who)
-      case 'redo':return redo(s,who)
+      case 'draft':return who==='You'?recordDraft(s,who,c.editor,c.before,c.after,['wall','part','text','plan','change','removal'].includes(c.label)?c.label:'change',client):no('Only the host can record a private draft.')
+      case 'closeDraft':return who==='You'&&typeof c.editor==='string'&&c.editor?closeDraft(s,who,c.editor,client):no('Choose a private draft.')
+      case 'undo':return undo(s,who,c.editor,client)
+      case 'redo':return redo(s,who,c.editor,client)
       case 'bin':return yes(bin(s).map(e=>e.id+' removed by '+e.by).join(', ')||'The bin is empty.')
       case 'list':return yes((s.plans||[]).filter(p=>p.by===who||p.shared||who==='You').map(p=>p.by+' / '+p.name).join(', ')||'No plans yet.')
       case 'hide':if(s.preview?.by!==who&&who!=='You')return no('Only the maker or host can hide this preview.')

@@ -44,7 +44,7 @@ import {isLocked} from './locks.js'
 import {doorways,wayIn} from './siteSurvey.js'
 import {mirrorAction,mirrorStep} from './hair-mirror.js'
 import {animalCommand,animalSpot,findAnimal} from './animals.js'
-import {isFountain} from './fountain.js'
+import {fountainProblem} from './fountain.js'
 import {record} from './activities.js'
 export const openOps=['hair','arena','phone','garage','road','editor','material','control','animal','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','drink','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands','shoulder touch']
@@ -924,14 +924,11 @@ export function open(s,n,p,a,dt,end,k){
       return end(true,'Made “'+row.name+'” ('+row.id+'), '+(isMachine(row)?'assembled'+bench.untouched(row):big?'big enough to ride':'small enough to hold'))
     }
     case 'drink':{
-      const t=byId(s,a.id);if(!isFountain(t))return fail('The fountain is gone')
-      if(!t.on)return fail('The fountain is off')
+      const t=byId(s,a.id),why=fountainProblem(p,t);if(why)return fail(why)
       const q=placeOf(s,t),there=dist(p,q)<=1.5+(t.big||0)*.5||walk(s,n,p,a,q,1+(t.big||0)*.5,dt,k,run)
       if(there===false)return fail('Could not get to the fountain');if(!there)return
-      if(!t.on)return fail('The fountain is off')
-      if(s.minds[n]?.mood)s.minds[n].mood.fun=clamp(s.minds[n].mood.fun+3,0,100)
-      record(s,n,'calm','drank from the fountain and felt refreshed')
-      return end(true,'Drank from the fountain and felt refreshed')
+      record(s,n,'fountain','drank from the fountain')
+      return end(true,'Drank from the fountain')
     }
     case 'fire':{
       if(!a.id){const library=useMadeLibrary(s,n,a.to);if(library)return end(library.ok,library.text)}
@@ -964,6 +961,7 @@ export function open(s,n,p,a,dt,end,k){
     }
     case 'drive':{
       const t=byId(s,p.ride);if(!t)return fail('Get on something first')
+      if(t.driveOff)return fail(t.name+' is off')
       if(t.vehicle)return navigate(s,n,t,a,end,k,whereIs)
       const goal=whereIs(s,n,a.to);if(!goal)return fail('I do not know where that is')
       const near=Math.max(a.near||0,goal.near||1,t.big*.5+.8);a.limit=120
@@ -1083,8 +1081,9 @@ export function removeThing(s,id){
 // What happens when somebody uses it. Only the powers its maker gave it.
 export function useThing(s,t,n,goal,k){
   if(isMachine(t))return (t.madeSound?soundMade(s,t):'')||t.name+' uses its connected controls and chip pins.'
-  const switching=t.does.some(d=>['light','motor','drive','fly'].includes(d))
-  if(switching&&t.on){t.on=false;s.thingRev=(s.thingRev||0)+1;t.used=(t.used||0)+1;return t.name+' is off'}
+  if(s.items[t.id])delete s.items[t.id].handPlaced
+  const switching=t.does.some(d=>['light','motor','drive','fly'].includes(d)),ride=t.big&&t.does.some(d=>d==='drive'||d==='fly')
+  if(switching&&t.on){if(ride)Object.assign(t,{driveOff:true,goalSpeed:0,steer:0,keys:false,driven:null,goal:null});t.on=false;s.thingRev=(s.thingRev||0)+1;t.used=(t.used||0)+1;return t.name+' is off'}
   const playback=t.madeSound?soundMade(s,t):''
   const p=s.people[n],q=placeOf(s,t),held=p&&[p.held,p.heldLeft].includes(t.id),yaw=held?p.yaw:t.yaw,from={x:q.x+Math.sin(yaw)*(.2+(t.big||0)*.5),y:q.y+(t.big?t.big*.35:.1),z:q.z-Math.cos(yaw)*(.2+(t.big||0)*.5)}
   const out=[]
@@ -1100,7 +1099,7 @@ export function useThing(s,t,n,goal,k){
     else if(power==='tone'){sound(s,'0,0,0','note',t.tone||12);Object.assign(s.grid.shots.at(-1),{x:q.x,y:q.y,z:q.z});out.push('It played a tone')}
     else if(power==='jump'){if(!t.big&&!held){const b=s.items[t.id];b.vy=4.5}out.push('It jumped')}
   }
-  if(switching){t.on=true;s.thingRev=(s.thingRev||0)+1;out.push(t.name+' is on')}
+  if(switching){if(ride){delete t.driveOff;Object.assign(t,{goalSpeed:0,steer:0,keys:false,driven:null})}t.on=true;s.thingRev=(s.thingRev||0)+1;out.push(t.name+' is on')}
   t.used=(t.used||0)+1
   return out.join('. ')||t.name+' does nothing yet'
 }
@@ -1132,7 +1131,8 @@ function drive(s,t,dt,k){
     if(fly){const up=1.6+.3*Math.sin(s.time*1.7),f=floorAt(s,b.x,b.z,b.y);b.vy=clamp((f+up-b.y)*3,-2,2.4)+9.81*dt;t.yaw=wrap(t.yaw+dt*.6);b.vx=Math.sin(t.yaw)*.6;b.vz=-Math.cos(t.yaw)*.6}
     return
   }
-  if(t.driven<s.time-.2||!t.rider)t.goalSpeed=t.rider&&t.keys?t.goalSpeed:0
+  if(!t.on)t.goalSpeed=0
+  else if(t.driven<s.time-.2||!t.rider)t.goalSpeed=t.rider&&t.keys?t.goalSpeed:0
   const want=legacySpeed(s,t);t.v+=clamp(want-t.v,-dt*6,dt*3.2)
   if(Math.abs(t.v)>.02){
     t.yaw=wrap(t.yaw+(t.steer||0)*dt*clamp(Math.abs(t.v)*.9,0,2.2)*Math.sign(t.v))

@@ -1,7 +1,7 @@
 ﻿import test from 'node:test'
 import assert from 'node:assert/strict'
 import {placeCommand} from '../web/plans.js'
-const command=(s,c)=>placeCommand(s,'You',c)
+const command=(s,c)=>placeCommand(s,'You',{editor:'one',...c})
 const state=()=>({people:{Leo:{away:true},Nia:{away:true}},forms:[{id:'f1',shape:'box',x:15,y:1,z:15,w:3,h:2,d:1,by:'Leo'},{id:'f2',shape:'box',x:25,y:1,z:25,w:2,h:2,d:2,by:'Nia'}],things:[]})
 const draft=(before,after,label='wall')=>({op:'draft',editor:'one',before:{source:before},after:{source:after},label})
 test('draft walls undo twice and redo once',()=>{

@@ -28,7 +28,9 @@ import {picture} from './own.js'
 import {publishInk} from './board.js'
 import {index} from './grid.js'
 import {blockCommand} from './blockcommands.js'
+import {blockHistoryNotice,undoSession} from './block-history.js'
 import {editorState,placeCommand} from './plans.js'
+import {closeDraft} from './place.js'
 import {god} from './god.js'
 import {senses,setFeelText,eyesOpen,bodyEyesOpen,eyesUnavailable,setEyesUnavailable} from './senses.js'
 import {fileIndex} from './deskedit.js'
@@ -534,7 +536,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     if(now>heldUntil){keys.clear();pad=null}
     const ride=p.ride&&s.things.find(t=>t.id===p.ride)
     if(ride){
-      if(ride.vehicle&&(ride.rider!=='You'||ride.boarding))return
+      if(ride.driveOff||ride.vehicle&&(ride.rider!=='You'||ride.boarding))return
       const f=axis('KeyW','KeyS')||axis('ArrowUp','ArrowDown'),r=axis('KeyD','KeyA')||axis('ArrowRight','ArrowLeft')
       ride.keys=true;ride.driven=s.time;ride.goalSpeed=(ride.boot?0:pad?.[0]??f)*(1.2+(ride.speed||5)*.75);ride.steer=pad?.[1]??r*1.7;if((f||pad?.[0])&&!ride.on){ride.on=true;s.thingRev++}
       return
@@ -702,12 +704,21 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       if(s.minds[n])life.task(n,what,id,value,extra)
     },
     book(...a){host.book(...a)},
-    editor(cmd){
-      const r=placeCommand(s,'You',cmd)
-      if(cmd?.op==='draft'){if(!r.ok)post('D',{host:{editorResult:{editor:cmd.editor,text:r.text,ok:false}}});return}
-      if(cmd?.request||r.draft)post('D',{host:{editorResult:{request:cmd?.request,editor:r.editor,draft:r.draft,text:r.text,ok:r.ok}}})
-      if(!cmd?.request)post('D',r.ok?{note:r.text}:{error:r.text})
+    editor(cmd,editorClient){
+      if((cmd?.editor||cmd?.request||cmd?.op==='draft')&&(!editorClient||typeof cmd.editor!=='string'||!cmd.editor))return
+      if(cmd?.editor&&cmd.session!==engineId){
+        if(editorClient&&cmd.request)post('D',{editorClient,host:{editorResult:{request:cmd.request,editor:cmd.editor,text:undoSession,ok:false}}})
+        return
+      }
+      const r=placeCommand(s,'You',cmd,editorClient)
+      if(cmd?.op==='closeDraft'||cmd?.op==='draft'&&r.ok)return
+      if(cmd?.request||cmd?.op==='draft')post('D',{editorClient,host:{editorResult:{request:cmd.request,editor:cmd.editor,draft:r.draft,text:r.text,hint:r.hint,ok:r.ok}}})
+      else {
+        const sentence=r.hint?r.text+'. '+r.hint:r.text
+        post('D',{editorClient,...(r.ok||r.text==='Nothing to undo'||r.text==='Nothing to redo'?{note:sentence}:{error:sentence})})
+      }
     },
+    closeEditorClient(client){closeDraft(s,'You',undefined,client)},
     async modelEdit(cmd,pc=deskPC(s,'You')){
       desktop.switchInput(pc,'egg')
       builds++
@@ -717,8 +728,21 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       }finally{builds--;editVersion++;touch()}
     },
     blockKit(cmd,pc=deskPC(s,'You')){post('H',{note:withDesk(s,pc,()=>blockCommand(s,'You',cmd))})},
-    block(...a){const r=host.block(...a);if(typeof r==='string')post('H',{note:r})},
-    thing(...a){const r=host.thing(...a);if(typeof r==='string')post('H',{note:r})},
+    block(...a){
+      try{const r=host.block(...a);if(typeof r==='string')post('H',{note:r})}
+      catch(e){
+        if(!['undo','redo'].includes(a[0]))throw e
+        const text=e.message,note=text.endsWith(undoSession)?undoSession:text.startsWith('The host locked the area ')?'This area is locked.':text.startsWith('There is already ')?'That cell is occupied.':text
+        if(!blockHistoryNotice(note))throw e
+        if(note!==text&&note!==undoSession)post('D',{note:text})
+        post('H',{note})
+      }
+    },
+    thing(...a){
+      const r=host.thing(...a)
+      if(a[0]==='use'&&s.people.You.ride===a[1]&&s.things.find(t=>t.id===a[1])?.driveOff){keys.clear();pad=null}
+      if(typeof r==='string')post('H',{note:r})
+    },
     item(...a){host.item(...a)},
     stamp(name,at){host.stamp(name,at)},
     flag(at){host.flag(at)},
@@ -799,7 +823,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     }
   }
   const invalidAddresses=new Set()
-  const silent=new Set(['keys','peek','face','thought','sentence','detach','releaseControls','attach','studio'])
+  const silent=new Set(['keys','peek','face','thought','sentence','detach','releaseControls','attach','studio','closeEditorClient'])
   async function input([kind,...rest]){
     if(!Object.hasOwn(doors,kind))return
     if(quitting){

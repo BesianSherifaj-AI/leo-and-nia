@@ -223,7 +223,7 @@ export function createPanels(app){
     ready.querySelector('h3').dataset.panelId='ready-machines'
     return [h('h2',null,msg('Build')),button(msg('Arena in world editor'),editArena),free,works,
       group(null,about,facing,row(c.segments([['one',msg('One block')],['box',msg('Box')]],()=>t.shape,v=>{t.shape=v;app.arm({kind:app.tool.kind==='dig'?'dig':'build'})},msg('Shape')),(()=>{const n=h('input',{type:'number',min:1,max:30,value:t.high,title:msg('Height of a box in blocks'),'aria-label':msg('Height of a box')});n.oninput=()=>{t.high=Math.max(1,Math.min(30,Number(n.value)||1))};n.style.maxWidth='70px';c.bind(()=>{n.hidden=t.shape!=='box'});return n})()),extra,
-        note(msg('Click to place, right-click to take away, R turns the block. Step into the world to build on foot.')),row(button(msg('Undo'),()=>send('block','undo')),sure(msg('Clear all blocks'),()=>send('block','clear')))),
+        note(msg('Click to place, right-click to take away, R turns the block. Step into the world to build on foot.')),row(button(msg('Undo'),()=>send('block','undo')),button(msg('Redo'),()=>send('block','redo')),sure(msg('Clear all blocks'),()=>send('block','clear')))),
       ...studioBlocks(c,app,dataFor),ready,group(['Buildings',count],builds)]
   }
 

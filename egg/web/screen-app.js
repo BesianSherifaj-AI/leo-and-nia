@@ -18,6 +18,8 @@ import {arenaShot} from './arenaStream.js'
 import {kinds,dirs,B} from './grid.js'
 import {gadgets,machines,machineSize} from './kits.js'
 import {blockLabel} from './blockkit.js'
+import {blockReplayShortcut} from './block-history.js'
+import {carrySpot} from './item-placement.js'
 import {checkForm,frameOf} from './forms.js'
 import {Vector3} from './vendor/three.module.min.js'
 import {$,h,text,button,icon,cube,cap} from './ui.js'
@@ -190,8 +192,8 @@ function picked(hit,{button:which,x,y,shift}){
   if(t.kind==='flag'){send('flag',at);return disarm()}
   if(t.kind==='send'){send('walk',t.who,at,!!shift);return disarm()}
   if(t.kind==='carry'){
-    const {kind,id}=t.what
-    if(kind==='resident')send('resident','teleport',id,at);else if(kind==='thing')send('thing','move',id,at);else send('item',id,at)
+    const {kind,id}=t.what,place=kind==='resident'?at:carrySpot(hit,at)
+    if(kind==='resident')send('resident','teleport',id,at);else if(kind==='thing')send('thing','move',id,place);else send('item',id,place)
     return arm({kind:t.back||'select'})
   }
   if(t.kind==='move')return hit.kind==='resident'?pickUp('resident',hit.name):['thing','item'].includes(hit.kind)&&pickUp(hit.kind,hit.id)
@@ -400,7 +402,7 @@ tools.forEach(([id,label],i)=>$('tools').append(button([icon(id),h('span',null,l
 for(const k of ['red','wood','glass','stone','grass','light','door','button'].filter(k=>kinds[k]))$('brush').append(button(cube(kinds[k].color),()=>{brush.value.block=k;brush.value.data=0;arm({kind:'build'})},'',{value:k,title:cap(blockLabel(k))}))
 $('brush').append(h('hr'),
   button(msg('One block'),()=>{corner=null;brush.value.shape='one'},'',{value:'one'}),button(msg('Box'),()=>{brush.value.shape='box'},'',{value:'box'}),
-  button(icon('up'),turnBlock,'',{id:'facing'}),button([icon('undo'),h('span',null,msg('Undo'))],()=>gate.send('block','undo')))
+  button(icon('up'),turnBlock,'',{id:'facing'}),button([icon('undo'),h('span',null,msg('Undo'))],()=>gate.send('block','undo')),button(msg('Redo'),()=>gate.send('block','redo')))
 for(const [label,run] of [[msg('Put down'),()=>gate.send('body','drop',undefined,'right')],[msg('Use what I hold'),()=>gate.send('body','fire')],
   [msg('Take what is offered'),()=>{const n=Object.keys(gate.s.minds).find(n=>gate.s.people[n]?.offer==='You');return n?gate.send('body','accept',n):popup(msg('Nobody is offering you anything.'))}],
   [msg('Sit'),()=>gate.send('body','sit')],[msg('Stand up'),()=>gate.send('body','stand')],[msg('Get off'),()=>gate.send('body','off')],[msg('Jump'),()=>gate.send('jump')],[msg('Leave'),()=>gate.send('inside',false)]])$('body').append(button(label,run))
@@ -506,7 +508,8 @@ addEventListener('keydown',e=>{
   if(e.defaultPrevented||!ready()||!gate.live||quitting)return
   if(e.key==='Escape')return escape()
   if(e.target.tagName==='SELECT')return
-  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.code==='KeyZ'){e.preventDefault();return gate.send('block','undo')}
+  const replay=blockReplayShortcut(e)
+  if(replay){e.preventDefault();return gate.send('block',replay)}
   if(e.ctrlKey||e.metaKey||e.altKey)return
   if(e.code==='F2'){e.preventDefault();return e.repeat||openDirector()}
   const onButton=e.target.tagName==='BUTTON',inMenu=$('menu').contains(e.target)
@@ -596,6 +599,7 @@ async function start(){
     notSaved:()=>popup(msg('The world is not saved. See Director.')),
     quitFailed(){quitting=false;cover(null);popup(msg('The world is not saved. See Director.'))},
     stopFirst:()=>popup(msg('Stop first.')),
+    blockResult:text=>popup(msg(text)),
     closed(){over=true;cover(msg('Everything is saved. You can close this window.'));link.close();setTimeout(()=>window.close(),1500)}
   }})
   void hold.lost.then(()=>{over=true;cover(taken);link.close();gate.dispose()})

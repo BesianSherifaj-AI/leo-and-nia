@@ -326,6 +326,8 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   yield
   const decor=practiceOnly?null:yield* buildDecor({gl,scene,quality:options.eyes?'low':options.quality,assetHeaders:options.assetHeaders,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}})
 
+  const furnitureRoots=new Map([[table,'table'],[bench,'bench'],[tray,'tray']].filter(([root])=>root));
+  for(const name of ['piano','computer','nia computer','kitchen','game'])if(decor?.parts[name])furnitureRoots.set(decor.parts[name],name);
   const samples=decor&&createMaterialWall(decor.room,keep);
   light.attach(scene,decor);
   weather.ground(decor?.outside);
@@ -1527,7 +1529,8 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       for(const [id,{g}] of Object.entries(objects)){let q=o;while(q&&q!==g)q=q.parent;if(q)return {kind:'item',id,point:first.point,next:under?.next}}
       if(data.board)return {kind:'board',id:data.board,uv:first.uv,point:first.point};
       if(under?.kind==='ground'&&first.point.y>.12){
-        const normal=first.face?.normal?.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(o.matrixWorld)),support=furnitureHit(latest,first.point,normal);
+        let fixture=o;while(fixture&&!furnitureRoots.has(fixture))fixture=fixture.parent;
+        const normal=first.face?.normal?.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(o.matrixWorld)),support=fixture&&furnitureHit(latest,first.point,normal,furnitureRoots.get(fixture));
         return {kind:'scenery',point:under.point,next:under.next,...(support?{support}:{})};
       }
     }

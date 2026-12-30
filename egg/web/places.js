@@ -78,7 +78,7 @@ export const stations={
 const niaDesk='nia computer',deskLayouts=new WeakMap(),baseLayout={solids,tops,stations}
 function deskLayout(s){
   const layout=s?.pcs?.nia?.layout
-  if(!layout||layout.x===solids[niaDesk].x&&layout.z===solids[niaDesk].z)return baseLayout
+  if(!layout||!layout.blocked&&layout.x===solids[niaDesk].x&&layout.z===solids[niaDesk].z)return baseLayout
   let planned=deskLayouts.get(layout)
   if(planned)return planned
   planned={solids:{...solids},tops:{...tops},stations:{...stations}}

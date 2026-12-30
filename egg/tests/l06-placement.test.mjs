@@ -57,4 +57,3 @@ test('a built shelf supports a carried apple at the block top',()=>{
   host.item('apple',at);settle(s)
   assert.ok(Math.abs(s.items.apple.y-(at.y+.042))<.005)
 })
-

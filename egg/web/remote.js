@@ -162,6 +162,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
   c.deliverWithId=deliverWithId
   function send(...args){
     if(args[0]==='save')args.push(saveId=crypto.randomUUID())
+    if(args[0]==='editor'&&args[1]?.editor)args[1]={...args[1],session:engineId}
     if(['stop','chat','direct','task'].includes(args[0])){
       if(!c.live||c.role!=='host')return transmit(args)
       deliver(...args).then(ok=>{if(!ok)error?.('Message not sent. Check the text and recipient.')})

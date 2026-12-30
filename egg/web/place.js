@@ -6,6 +6,7 @@ import {reserved} from './grid.js'
 import {land,cutsArena,arenaClear,bigExtent,onArena} from './places.js'
 import {thingPlacement} from './indoorPlacement.js'
 import {madeLimit} from './imports.js'
+import {undoSession} from './block-history.js'
 const WEEK=7*86400000, histories=new WeakMap(), clone=structuredClone
 const slots=['held','heldLeft','belt','pocket','ride']
 function history(s,who){
@@ -128,33 +129,40 @@ function apply(s,who,rows,reverse=false){
 }
 function commit(s,who,rows,label){
   const a=apply(s,who,rows)
-  if(a.ok){const h=history(s,who);rows.label=label;h.past.push(rows);h.future=[]}
+  if(a.ok){const h=history(s,who);rows.label=label;h.past.push(rows);h.future=h.future.filter(entry=>entry.draft)}
   return a
 }
-export function recordDraft(s,who,editor,before,after,label){
+export function recordDraft(s,who,editor,before,after,label,client){
   if(typeof editor!=='string'||!editor||!before||!after||typeof before!=='object'||typeof after!=='object')return reply(false,'Invalid draft change.')
   if(identical(before,after))return reply(true,'Draft unchanged.')
-  const h=history(s,who);h.past.push({draft:true,editor,before:clone(before),after:clone(after),label});h.future=[]
+  const h=history(s,who);h.past.push({draft:true,editor,client,before:clone(before),after:clone(after),label})
+  h.future=h.future.filter(entry=>!entry.draft||entry.editor!==editor||entry.client!==client)
   return reply(true,'Draft changed.')
 }
-function replay(s,who,reverse){
+export function closeDraft(s,who,editor,client){
+  const h=histories.get(s)?.get(who)
+  if(h)for(const side of ['past','future'])h[side]=h[side].filter(entry=>!entry.draft||entry.client!==client||editor&&entry.editor!==editor)
+  return reply(true,'Draft history closed.')
+}
+function replay(s,who,reverse,editor,client){
   const {past,future}=history(s,who),[from,to]=reverse?[past,future]:[future,past]
-  if(!from.length)return reply(true,'Nothing to '+(reverse?'undo':'redo'))
-  const entry=from.at(-1)
+  const i=from.findLastIndex(entry=>!entry.draft||entry.editor===editor&&entry.client===client)
+  if(i<0)return reply(false,'Nothing to '+(reverse?'undo':'redo'),who==='You'?{hint:undoSession}:{})
+  const entry=from[i]
   if(entry.draft){
-    from.pop();to.push(entry)
+    from.splice(i,1);to.push(entry)
     return reply(true,reverse?(entry.label==='wall'?'Removed the draft wall':'Undid: draft '+entry.label):'Redid: draft '+entry.label,{editor:entry.editor,draft:clone(reverse?entry.before:entry.after)})
   }
   const a=apply(s,who,entry,reverse)
-  if(!a.ok&&a.text.includes('no longer in the bin'))from.pop()
-  if(a.ok){const rows=from.pop();to.push(rows)
+  if(!a.ok&&a.text.includes('no longer in the bin'))from.splice(i,1)
+  if(a.ok){const [rows]=from.splice(i,1);to.push(rows)
     if(rows.make){const site=s.grid.makes.find(m=>m.id===rows.make);if(site){site.done=!reverse;site.undone=reverse;s.heavy++}}
     const name=rows.label||(rows.make?'building':rows[0]?.id==='arena'?'arena':rows.length===1?(rows[0]?.id||'object'):'objects')
     a.text=(reverse?'Undid: ':'Redid: ')+name}
   return a
 }
-export const undo=(s,who)=>replay(s,who,true)
-export const redo=(s,who)=>replay(s,who,false)
+export const undo=(s,who,editor,client)=>replay(s,who,true,editor,client)
+export const redo=(s,who,editor,client)=>replay(s,who,false,editor,client)
 export function restoreThing(s,who,id){
   const e=bin(s).find(t=>t.id===id)
   if(!e)return reply(false,'That object is no longer in the seven-day bin.')
@@ -241,5 +249,5 @@ export function addStroke(s,who,forms){
 export function rememberBuild(s,who,make){
   const rows=(s.forms||[]).filter(f=>f.make===make).map(f=>({id:f.id,from:null,to:clone(read(s,f.id))}))
   if(!rows.length)return
-  const h=history(s,who);rows.make=make;h.past.push(rows);h.future=[]
+  const h=history(s,who);rows.make=make;h.past.push(rows);h.future=h.future.filter(entry=>entry.draft)
 }

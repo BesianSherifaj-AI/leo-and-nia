@@ -17,6 +17,7 @@ import {createFloor} from './voicefloor.js'
 import {voiceOffer} from './voiceoffer.js'
 import {curtain} from './curtain.js'
 import {carrySpot} from './item-placement.js'
+import {blockReplayShortcut} from './block-history.js'
 import {mindState,orderHelp} from './mind-picker.js'
 import {createPanels,nameOf} from './panels.js'
 import {computerView} from './computerview.js'
@@ -621,7 +622,8 @@ addEventListener('keydown',e=>{
     const shortcut='Alt+'+e.code.slice(-1),target=navigation?.find(item=>item.shortcut===shortcut)
     if(target){e.preventDefault();return show(target.id)}
   }
-  if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){e.preventDefault();return prefs.side&&current==='editor'?room.send('editor',{op:'undo'}):room.send('block','undo')}
+  const replay=blockReplayShortcut(e)
+  if(replay){e.preventDefault();return prefs.side&&current==='editor'&&app.editorReplay?app.editorReplay(replay):room.send('block',replay)}
   if(e.ctrlKey||e.metaKey||e.altKey)return
   if(room?.s&&carKey(e,room,toast))return
   if(room?.s.people?.You?.ride&&['Minus','Equal','PageUp','PageDown'].includes(e.code)){e.preventDefault();held.add(e.code);return}

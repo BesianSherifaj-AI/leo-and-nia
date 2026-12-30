@@ -11,7 +11,9 @@ import {timeStep,homePlace,lightHour} from './clock.js'
 import {tasteText,foods,bodyStep,freshBody} from './senses.js'
 import {applyFood} from './powers.js'
 import {deskLabel,pcForStation} from './deskstations.js'
-import {gardenFountain} from './fountain.js'
+import {fountainProblem} from './fountain.js'
+import {furnitureTop} from './item-placement.js'
+import {itemHeight} from './item-spec.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),round=v=>Math.round(v*100)/100
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
@@ -28,6 +30,7 @@ export function activityStep(a){
   if(a.board)step.board=String(a.board).slice(0,16)
   if(a.text)step.text=String(a.text).replace(/\s+/g,' ').trim().slice(0,260)
   if(a.ask)step.ask=String(a.ask).slice(0,40)
+  if(a.op==='station'&&a.target==='garden'&&/^t\d+$/.test(a.source))step.source=a.source
   if(a.op==='hang'&&Number.isFinite(a.back))step.back=a.back
   if(a.op==='blueprint'){
     const ok=v=>Array.isArray(v)&&v.length===4&&v.slice(0,3).every(n=>Number.isInteger(n)&&n>=0&&n<plot.cells)&&/^#[0-9a-f]{6}$/i.test(v[3])
@@ -133,6 +136,7 @@ export function activity(s,n,p,a,dt,end,k){
   const envelope=(length,edge=.3)=>ease(clamp(Math.min(a.t/edge,(length-a.t)/edge),0,1))
   switch(op){
     case 'station':{
+      if(a.source){const why=fountainProblem(p,s.things.find(t=>t.id===a.source),true);if(why)return fail(why)}
       const list=roomStations(s)[id]
       if(!list){
         const pc=pcForStation(id)
@@ -382,7 +386,7 @@ export function activity(s,n,p,a,dt,end,k){
       if(op==='plant'&&bed)return fail('Bed '+(slot+1)+' is already planted')
       if(op!=='plant'&&!bed)return fail('Bed '+(slot+1)+' is empty')
       if(op==='harvest'&&bed.grown<1)return fail('The '+bed.seed+' needs more time')
-      if(op==='water'&&id){const source=gardenFountain(s,id);if(!source)return fail('The fountain is not near the garden');if(!source.on)return fail('The fountain is off')}
+      if(op==='water'&&id){const why=fountainProblem(p,s.things.find(t=>t.id===id),true);if(why)return fail(why)}
       const spot=stations.garden[slot]
       if(!a.arrived){
         const there=k.steer(s,n,p,a,spot,.05,dt)
@@ -401,7 +405,7 @@ export function activity(s,n,p,a,dt,end,k){
         const seed=seeds.includes(id)?id:seeds[Math.floor(s.time*7)%seeds.length]
         s.garden[slot]={seed,grown:.04,water:.55,by:n,ask:a.ask||null,at:round(s.time)}
         record(s,n,'garden','planted a '+seed)
-      }else if(op==='water'){const source=gardenFountain(s,id||null);if(id&&!source?.on)return fail(source?'The fountain is off':'The fountain is not near the garden');bed.water=1;a.waterSource=source?.id;record(s,n,'garden','watered the '+bed.seed+(source?' from the fountain':''))}
+      }else if(op==='water'){bed.water=1;a.waterSource=id;record(s,n,'garden','watered the '+bed.seed+(id?' from the fountain':''))}
       else{
         s.basket++;s.garden[slot]=null;const many={tomato:4,strawberry:6,pumpkin:2,sunflower:2,carrot:5,potato:5,onion:4,corn:4,basil:3}[bed.seed]||2;(s.pantry??={})[bed.seed]=(s.pantry[bed.seed]||0)+many;a.got=many
         record(s,n,'garden','harvested a '+bed.seed)
@@ -609,7 +613,7 @@ function ownDance(s,n,p,a,dt,end,k,pose){
 export function sendHome(s,id){
   if(!homes[id])return
   const [x,y,z]=homes[id]
-  Object.assign(s.items[id],{x,y,z,vx:0,vy:0,vz:0});delete s.items[id].lost
+  Object.assign(s.items[id],{x,y,z,vx:0,vy:0,vz:0});delete s.items[id].lost;delete s.items[id].handPlaced
 }
 export const isNight=s=>s.sky.sun?s.sky.sun.alt<-1:lightHour(s)<6.2||lightHour(s)>19.6
 
@@ -656,7 +660,7 @@ export function lifeStep(s,dt,k){
     for(const [id,b] of Object.entries(s.items)){
       if(b.hidden&&s.time>b.hidden)delete b.hidden
       if(k.owner(s,id)||Math.hypot(b.vx||0,b.vz||0)>.05){delete b.lost;continue}
-      // Whatever somebody put on the furniture stays there.
+      if(b.handPlaced||furnitureTop(s,{x:b.x,y:b.y-itemHeight(id,b),z:b.z},.015)){delete b.lost;continue}
       // Things outside stay where they were left. After three minutes the Egg's own come home.
       if(!homes[id]||id==='football'||id==='pen3'||id==='eraser2'){delete b.lost;if(!homes[id]||id==='football'||Math.hypot(b.x-homes[id][0],b.z-homes[id][2])<.4)continue}
       const surface=k.surface(id,b,s),away=!inside(b)&&s.open,stuck=away||!roomTops(s)[surface]&&(Math.hypot(b.x,b.z)>6.35||s.plot&&inPlot(b,.05)||!['floor','table','bench','tray'].includes(surface)
