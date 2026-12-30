@@ -407,19 +407,23 @@ export function open(s,n,p,a,dt,end,k){
     }
     case 'circle':{
       const t=whereIs(s,n,a.to);if(!t)return fail('I do not know where “'+a.to+'” is')
-      const times=a.times||1,way=a.reverse?-1:1,at=(q,r)=>({x:t.x+Math.sin(q)*r,z:t.z+Math.cos(q)*r}),shut=(q,r)=>{const c=at(q,r);return k.blocked(s,n,c.x,c.z,p.y,true)}
-      a.limit=1e9
+      const times=a.times||1,way=a.reverse?-1:1,at=(q,r)=>({x:t.x+Math.sin(q)*r,z:t.z+Math.cos(q)*r}),shut=(q,r,ghost=true)=>{const c=at(q,r);return k.blocked(s,n,c.x,c.z,p.y,ghost)}
       if(!a.on){
         // The widest open ring near the wished distance.
         if(!a.ring){
           const wish=clamp(a.radius||t.near+.35,.75,14)
           a.ring=[wish,wish-.25,wish+.3,wish+.7,wish-.4,wish+1.2].filter(r=>r>=.72).map((r,i)=>({r,cost:Array.from({length:24},(_,j)=>shut(j*PI/12,r)?1:0).reduce((x,y)=>x+y)+i*.6})).sort((x,y)=>x.cost-y.cost)[0].r
-          const base=Math.atan2(p.x-t.x,p.z-t.z);a.from0=[0,.5,-.5,1,-1,1.6,-1.6,2.4,-2.4,PI].map(o=>base+o).find(q=>!shut(q,a.ring))??base
+          const base=Math.atan2(p.x-t.x,p.z-t.z);a.from0=[0,.5,-.5,1,-1,1.6,-1.6,2.4,-2.4,PI].map(o=>base+o).find(q=>!shut(q,a.ring,false))??base
         }
         const there=walk(s,n,p,a,at(a.from0,a.ring),.2,dt,k,run)
         if(there===false)return fail('Could not get to '+t.name)
-        if(!there)return
-        a.on=true;a.started=a.t;a.last=Math.atan2(p.x-t.x,p.z-t.z);a.sum=0
+        if(!there){
+          a.entryLimit??=30+a.walkAllowance
+          if(a.t<=a.entryLimit)return
+          const blocker=shut(a.from0,a.ring,false)
+          return fail('Timed out reaching the circle around '+t.name+(blocker?'. Blocked by '+blocker:''))
+        }
+        a.on=true;a.limit=1e9;a.started=a.t;a.last=Math.atan2(p.x-t.x,p.z-t.z);a.sum=0
       }
       const r=a.ring,now=Math.atan2(p.x-t.x,p.z-t.z);a.sum+=wrap(now-a.last)*way;a.last=now
       if(a.sum>=times*2*PI){p.walk=0;return end(true,'Walked around '+t.name+' '+round(a.sum/2/PI)+' times')}

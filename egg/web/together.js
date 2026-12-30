@@ -51,7 +51,22 @@ function planFor(mine,count){
 }
 
 export function createTogether(s,{ask,perform,prepare,publish,say,capture,report,available=()=>true,now=()=>performance.now()/1000}={}){
-  let serial=0,pending=[],rounds=new Map(),results=new Map(),observed=new Map()
+  // Only explicit orders survive a restart. Keep live body identity and
+  // callbacks out of the save, along with invitations and free choices.
+  const bodies=new WeakMap()
+  let pending=(s.timedOrders||[]).filter(q=>q.priority&&s.people[q.n])
+  for(const q of pending)bodies.set(q,s.people[q.n])
+  function saveOrders(){
+    const orders=pending.filter(q=>q.priority&&!q.valid)
+    if(orders.length)s.timedOrders=orders
+    else delete s.timedOrders
+  }
+  function retain(test){
+    const count=pending.length
+    pending=pending.filter(test)
+    if(count!==pending.length)saveOrders()
+  }
+  let serial=0,rounds=new Map(),results=new Map(),observed=new Map()
   const estimates=new Map(),spoken=new Map(),hands=new Map()
   const present=n=>!!(s.minds[n]&&s.people[n]&&!s.people[n].away&&!s.people[n].asleep)
   const wants=n=>present(n)&&available(n)
@@ -69,15 +84,15 @@ export function createTogether(s,{ask,perform,prepare,publish,say,capture,report
     for(const side of sides)if(p.gesture?.[side]===h[side])p.gesture[side]=h.previous[side]??null
     hands.delete(n)
   }
-  function reset(n){
+  function reset(n,keepOrders=false){
     if(n===undefined){
-      pending=[];rounds.clear();results.clear();observed.clear();estimates.clear();spoken.clear()
-      running.delete(s)
+      retain(q=>keepOrders&&q.priority&&!q.valid);rounds.clear();results.clear();observed.clear();estimates.clear();spoken.clear()
+      if(!pending.length)running.delete(s)
       for(const person of hands.keys())clearHands(person)
       return
     }
     for(const r of rounds.values())if(r.people.has(n))close(r,n+' left the agreement.')
-    pending=pending.filter(q=>q.n!==n&&q.condition?.n!==n)
+    retain(q=>q.n!==n&&q.condition?.n!==n)
     results.delete(n);observed.delete(n);estimates.delete(n);spoken.delete(n);clearHands(n)
   }
   function schedule(n,row,timing,{valid,priority=false,channel='Room'}={}){
@@ -85,7 +100,7 @@ export function createTogether(s,{ask,perform,prepare,publish,say,capture,report
     if(pending.length>=48||pending.filter(q=>q.n===n).length>=8)return '8 timed actions per resident and 48 in the room are the limits.'
     const modes=['at','in','when'].filter(k=>Object.hasOwn(timing,k))
     if(modes.length!==1)return 'Choose exactly one timing field, at, in or when.'
-    const [mode]=modes,body=s.people[n],q={n,row,body,valid,priority,channel,expires:s.time+maxDelay}
+    const [mode]=modes,body=s.people[n],q={n,row,valid,priority,channel,expires:s.time+maxDelay}
     if(mode==='in'){
       if(!validDelay(timing.in))return 'Relative timing needs 0 to 1800 seconds.'
       q.due=s.time+timing.in
@@ -101,7 +116,9 @@ export function createTogether(s,{ask,perform,prepare,publish,say,capture,report
       if(!q.condition||!s.people[q.condition.n]||s.people[q.condition.n].away)return 'Choose a present person and a measured event.'
       if(!q.condition.word&&!observed.has(q.condition.n))observed.set(q.condition.n,measureEvent(s,q.condition.n).now)
     }
+    bodies.set(q,body)
     pending.push(q)
+    saveOrders()
     running.set(s,controller)
     return null
   }
@@ -262,8 +279,8 @@ export function createTogether(s,{ask,perform,prepare,publish,say,capture,report
   }
   function before(dt){
     if(!rounds.size&&!pending.length)return
-    pending=pending.filter(q=>{
-      if(!(q.priority?present(q.n):wants(q.n))||s.people[q.n]!==q.body||q.valid&&!q.valid()){fail(q,'You are unavailable.');return false}
+    retain(q=>{
+      if(!(q.priority?present(q.n):wants(q.n))||s.people[q.n]!==bodies.get(q)||q.valid&&!q.valid()){fail(q,'You are unavailable.');return false}
       if(s.time>=q.expires&&q.due===undefined){fail(q,'Waited '+maxDelay+' seconds for the time or event.');return false}
       if(q.condition){
         if(!s.people[q.condition.n]||s.people[q.condition.n].away){fail(q,q.condition.n+' left.');return false}
@@ -305,7 +322,7 @@ export function createTogether(s,{ask,perform,prepare,publish,say,capture,report
     const edges=new Map()
     for(const n of observed.keys())if(!actors.has(n))observed.delete(n)
     for(const n of actors){const saw=measureEvent(s,n,observed.get(n));observed.set(n,saw.now);edges.set(n,saw.events)}
-    if(pending.length)pending=pending.filter(q=>{
+    if(pending.length)retain(q=>{
       const c=q.condition,due=c&&(c.word?spoken.get(c.n)?.has(c.word):edges.get(c.n)?.includes(c.event))
       if(due)run(q,start)
       return !due
@@ -344,6 +361,7 @@ export function createTogether(s,{ask,perform,prepare,publish,say,capture,report
   }
   const controller={before,after,word,needsWords,propose,accept,schedule,review,status,reset}
   active.set(s,controller)
+  if(pending.length)running.set(s,controller)
   return controller
 }
 

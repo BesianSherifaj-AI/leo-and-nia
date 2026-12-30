@@ -447,5 +447,8 @@ export function mountEditor(root,{read,send}){
   resize();update(true);changeView('top')
   return {update,world:actions.all,select(ids){
     el('isolate').checked=false;chosen=new Set(ids);update(true);fit()
+  },setActive(on){
+    if(on)observer.observe(canvas)
+    else{observer.disconnect();drag=null;stamp=''}
   },dispose(){observer.disconnect();host.remove()}}
 }

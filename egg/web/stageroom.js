@@ -22,6 +22,12 @@ export function createStageRoom(s,life,api,running,changed){
   const controls=()=>createStage(s,life,(name,words)=>live(s,name,words))
   let body=controls(),chat={},next=0,busy=false,generation=0,failure='',finalPoll=false
   s.stage={...defaults,...s.stage}
+  const stop=life?.stop
+  if(stop)life.stop=(n,seconds)=>{
+    const person=body.public().people[n]
+    if(person?.move||person?.mirror)body.command('thaw',{who:n})
+    return stop(n,seconds)
+  }
   function command(op,data={}){
     if(op==='set'){
       const update=checked(data)

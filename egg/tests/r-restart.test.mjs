@@ -66,7 +66,7 @@ test('successful quit closes a resident batch before the server drops the socket
       calls.push(op)
       if(op==='run')await reply.promise
     }
-    return {ok:true,json:async()=>({revision:1,ok:true,done:true,code:0})}
+    return {ok:true,json:async()=>({revision:path==='/api/save'?JSON.parse(options.body).revision+1:1,ok:true,done:true,code:0})}
   }
   globalThis.captureDesktop=(...args)=>desktop=createLinuxDesktop(...args)
   const hooks=registerHooks({resolve(name,context,next){

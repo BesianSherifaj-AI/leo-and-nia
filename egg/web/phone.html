@@ -7,9 +7,10 @@
 <link rel="icon" href="data:,">
 <style>
   * {box-sizing:border-box}
-  body {margin:0;min-height:100dvh;display:grid;place-items:center;background:#dce6df;background:radial-gradient(ellipse at 24% 8%,#f7f5eb,#e2ebe4 53%,#c6d6d0)}
-  #phone {width:min(100vw,442px);height:min(94dvh,785px);background:#fff;border-radius:28px;overflow:hidden;box-shadow:0 28px 80px #142f292b,0 1px 4px #17373114}
+  body {margin:0;height:100dvh;display:grid;grid-template-rows:minmax(0,1fr) auto;place-items:center;background:#dce6df;background:radial-gradient(ellipse at 24% 8%,#f7f5eb,#e2ebe4 53%,#c6d6d0)}
+  #phoneSaveWarning {max-height:20dvh;overflow:auto;overflow-wrap:anywhere;padding:8px;color:white;background:#79251d;text-align:center;align-self:stretch;width:100%}
+  #phone {max-height:100%;width:min(100vw,442px);height:min(94dvh,785px);background:#fff;border-radius:28px;overflow:hidden;box-shadow:0 28px 80px #142f292b,0 1px 4px #17373114}
   @media(max-width:510px),(max-height:550px){#phone{height:100dvh;width:100vw;border-radius:0}}
 </style>
-<body><div id="phone"></div><script type="module" src="./phonepage.js"></script></body>
+<body><div id="phone"></div><div id="phoneSaveWarning" role="alert" hidden></div><script type="module" src="./phonepage.js"></script></body>
 </html>

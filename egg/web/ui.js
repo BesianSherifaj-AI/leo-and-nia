@@ -64,7 +64,7 @@ export function controls(refreshers){
     },
     toggle(label,get,set,note){
       const n=h('input',{type:'checkbox'});n.onchange=()=>{n.touched=performance.now();set(n.checked)}
-      bind(()=>{if(busy(n))return;const checked=!!get();if(n.checked!==checked)n.checked=checked});return h('label.switch',null,n,h('span',null,label,note&&h('small',null,note)))
+      bind(()=>{if(busy(n))return;const checked=!!get();if(n.checked!==checked)n.checked=checked});return h('label.switch',{'data-en-label':isMessage(label)?label.english:undefined},n,h('span',null,label,note&&h('small',null,note)))
     },
     pick(label,options,get,set,note){
       const n=h('select',null,options.map(([v,t])=>h('option',{value:v},t)));n.onchange=()=>{n.touched=performance.now();set(n.value)}

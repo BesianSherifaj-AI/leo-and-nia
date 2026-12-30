@@ -33,6 +33,11 @@ function nearest(items,target,n,p){
   return best
 }
 
+function checkPose(p,before){
+  if(!before)return 'The previous observation is no longer current.'
+  if(!before.moving&&(flat(before,p)>.35||Math.abs(angle(p.yaw-before.yaw))>.5))return 'Your starting position or heading changed.'
+  return ''
+}
 // A step naming a moving person still means that person. A step like "drop",
 // however, must never apply to a different object that arrived in the meantime.
 function changed(s,n,before,m,reply,{targetsOnly=false,repositioned=targetsOnly,usedHands=targetsOnly}={}){
@@ -57,7 +62,10 @@ function changed(s,n,before,m,reply,{targetsOnly=false,repositioned=targetsOnly,
       if(Object.entries(s.people).some(([k,q])=>k!==n&&[q.held,q.heldLeft].includes(t.id)))return 'Someone else holds that machine now.'
     }
     if(!usedHands&&grip.has(op)&&hands.some(k=>before[k]!==p[k]))return 'The contents of your hands changed.'
-    if(!repositioned&&relative.has(op)&&!before.moving&&(flat(before,p)>.35||Math.abs(angle(p.yaw-before.yaw))>.5))return 'Your starting position or heading changed.'
+    if(!repositioned&&relative.has(op)){
+      const reason=checkPose(p,before)
+      if(reason)return reason
+    }
     for(const key of ['who','to','at','around','what','target','together','with']){
       const id=step[key]
       if(typeof id!=='string'||!id)continue
@@ -294,5 +302,12 @@ export function createEvents(s){
     const m=states.get(n)
     if(m)record(m,s.time,'Your host addressed you.','host',5,true)
   }
-  return {sample,mark,since,noteHost,forget:n=>states.delete(n),reset:()=>states.clear()}
+  // Only the starting pose is durable. Scene references and images stay local.
+  function pose(stamp){
+    const old=stamps.get(stamp)
+    if(!old)return
+    const {x,z,yaw,moving}=old
+    return {x,z,yaw,moving}
+  }
+  return {sample,mark,since,noteHost,pose,checkPose:(n,before)=>checkPose(s.people[n],before),forget:n=>states.delete(n),reset:()=>states.clear()}
 }

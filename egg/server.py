@@ -558,6 +558,7 @@ def main():
     parser.add_argument("--vram", type=float, default=22, help="limit for total GPU memory in GB")
     parser.add_argument("--ram", type=float, default=40, help="limit for this app's own memory in GB")
     parser.add_argument("--no-window", action="store_true", help="do not open the studio window")
+    parser.add_argument("--existing-only", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     data = Path(args.data).resolve()
     settings = Path(args.settings).resolve() if args.settings else data
@@ -577,6 +578,9 @@ def main():
         except (OSError, ValueError, KeyError) as exc:
             print("The running studio could not be opened: " + str(exc), flush=True)
             return 1
+    if args.existing_only:
+        print("The studio is no longer available. Wait a moment and start again.", flush=True)
+        return 1
     try:
         routed = not args.legacy_mind and args.model != "none"
         room = Room(args.port, data, args.vram, args.ram, routed=routed, settings=settings)

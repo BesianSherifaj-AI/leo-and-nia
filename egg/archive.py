@@ -9,7 +9,7 @@ import unicodedata
 from pathlib import Path
 
 
-def _repair_tail(path):
+def _torn_tail(path):
     if not path.exists() or not path.stat().st_size:
         return
     with path.open("rb") as file:
@@ -27,10 +27,36 @@ def _repair_tail(path):
                 end = start + newline + 1
                 break
             end = start
+        file.seek(end)
+        try:
+            json.loads(file.read())
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return end
+
+
+def _repair_tail(path):
+    end = _torn_tail(path)
+    if end is None:
+        return
     with path.open("r+b") as file:
         file.truncate(end)
         file.flush()
         os.fsync(file.fileno())
+
+
+def _prepare_append(path, raw):
+    """Return the rollback size, first new record offset and bytes to append."""
+    if not path.exists():
+        if raw:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        return 0, 0, raw
+    with path.open("rb") as file:
+        size = file.seek(0, 2)
+        if size and raw:
+            file.seek(-1, 2)
+            if file.read(1) != b"\n":
+                return size, size + 1, b"\n" + raw
+        return size, size, raw
 
 
 class Archive:
@@ -40,11 +66,9 @@ class Archive:
 
     def __init__(self, folder):
         self.folder = Path(folder)
-        self.folder.mkdir(parents=True, exist_ok=True)
         self.path = self.folder / "memories.jsonl"
         self.lock = threading.RLock()
         self.seen = None
-        _repair_tail(self.path)
 
     @staticmethod
     def _owner(owner):
@@ -79,7 +103,6 @@ class Archive:
             return {"stored": 0, "bytes": self.path.stat().st_size if self.path.exists() else 0}
         raw = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8") for row in packed)
         with self.lock:
-            _repair_tail(self.path)
             if self.seen is None:
                 self.seen = {row.get("id") for row in self._rows() if row.get("op") != "forget" and row.get("id")}
             requested = len(packed)
@@ -89,7 +112,7 @@ class Archive:
                     additions.append(row)
                     new_ids.add(row["id"])
             raw = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8") for row in additions)
-            size = self.path.stat().st_size if self.path.exists() else 0
+            size, _, raw = _prepare_append(self.path, raw)
             if size + len(raw) > self.LIMIT:
                 raise ValueError("The 200 MB memory archive is full; these rows remain in the save.")
             if raw:
@@ -112,10 +135,10 @@ class Archive:
     def _rows(self):
         if not self.path.exists():
             return
-        with self.path.open("r", encoding="utf-8") as file:
+        with self.path.open("rb") as file:
             for line in file:
                 try:
-                    row = json.loads(line)
+                    row = json.loads(line.decode("utf-8"))
                     if isinstance(row, dict):
                         yield row
                 except (ValueError, TypeError):
@@ -158,9 +181,8 @@ class Archive:
         word = " ".join(str(word or "").split())[:120]
         if word:
             with self.lock:
-                _repair_tail(self.path)
                 raw = (json.dumps({"op": "forget", "owner": owner, "word": word}, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-                size = self.path.stat().st_size if self.path.exists() else 0
+                size, _, raw = _prepare_append(self.path, raw)
                 if size + len(raw) > self.LIMIT:
                     raise ValueError("The 200 MB memory archive is full; nothing was forgotten.")
                 with self.path.open("ab") as file:
@@ -184,9 +206,8 @@ class Archive:
         if not ids:
             return {"forgotten": 0}
         with self.lock:
-            _repair_tail(self.path)
             raw = b"".join((json.dumps({"op": "forget", "owner": owner, "id": value}, separators=(",", ":")) + "\n").encode() for value in ids)
-            size = self.path.stat().st_size if self.path.exists() else 0
+            size, _, raw = _prepare_append(self.path, raw)
             if size + len(raw) > self.LIMIT:
                 raise ValueError("The 200 MB memory archive is full; nothing was forgotten.")
             with self.path.open("ab") as file:
@@ -229,13 +250,11 @@ class Vault:
 
     def __init__(self, folder):
         self.folder = Path(folder)
-        self.folder.mkdir(parents=True, exist_ok=True)
         self.path = self.folder / "creations.jsonl"
         self.lock = threading.RLock()
         self.index = None
         self.latest = {}
         self.forget_words = {}
-        _repair_tail(self.path)
 
     @staticmethod
     def _data(row):
@@ -309,7 +328,6 @@ class Vault:
         if not any(arrays.values()) and "_vault" not in state:
             return state
         with self.lock:
-            _repair_tail(self.path)
             self._load_index()
             references, additions = {}, []
             for kind, rows in arrays.items():
@@ -324,7 +342,7 @@ class Vault:
                         record = {"op": "row", "kind": kind, "id": key, "hash": digest, "row": row}
                         additions.append((marker, (self._data(record) + "\n").encode("utf-8")))
             raw = b"".join(line for _, line in additions)
-            size = self.path.stat().st_size if self.path.exists() else 0
+            size, offset, raw = _prepare_append(self.path, raw)
             if size + len(raw) > self.LIMIT:
                 raise VaultError("The 200 MB creations archive is full; the current save was kept intact.")
             if raw:
@@ -341,7 +359,6 @@ class Vault:
                             os.fsync(repair.fileno())
                     finally:
                         raise
-                offset = size
                 for marker, line in additions:
                     self.index[marker] = offset
                     self.latest[(marker[0], marker[1])] = marker
@@ -395,13 +412,11 @@ class Vault:
         if not terms:
             return {"forgotten": 0}
         with self.lock:
-            _repair_tail(self.path)
             self._load_index()
             raw = (json.dumps({"op": "forget", "owner": owner, "word": word}, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-            size = self.path.stat().st_size if self.path.exists() else 0
+            size, offset, raw = _prepare_append(self.path, raw)
             if size + len(raw) > self.LIMIT:
                 raise VaultError("The 200 MB creations archive is full; nothing was forgotten.")
-            offset = size
             with self.path.open("ab") as file:
                 try:
                     file.write(raw)

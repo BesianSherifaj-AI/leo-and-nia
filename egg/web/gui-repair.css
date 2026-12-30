@@ -59,20 +59,20 @@
     body.clean #stage :is(#hud,#tube){bottom:0!important}
     body.clean #stage #dock{bottom:12px!important}
     body:is(.clean,.layout-empty) #stage #cross{top:50%!important}
-    body:not(.clean):not(.layout-empty){grid-template-columns:190px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"top top" "crew stage"}
+    body:not(.clean):not(.layout-empty){grid-template-columns:var(--layout-crew) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"top top" "crew stage"}
     body:not(.clean):not(.layout-empty).layout-crew-closed{grid-template-columns:0 minmax(0,1fr)}
     body #top{grid-area:top;flex-wrap:wrap;max-height:25vh;overflow:auto}
     body #language{min-width:84px}
-    &:root body #side{grid-area:stage;position:relative;inset:auto;z-index:12;justify-self:end;width:min(410px,calc(100% - 16px));height:auto;min-height:0;max-height:none;align-self:stretch;margin:8px 8px calc(var(--tray) + var(--step) + 8px);background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 38px #0009;padding:40px 0 0;grid-template-columns:minmax(0,1fr) 68px}
+    &:root body #side{grid-area:stage;position:relative;inset:auto;z-index:12;justify-self:end;width:min(var(--layout-side),calc(100% - 16px));height:auto;min-height:0;max-height:none;align-self:stretch;margin:8px 8px calc(var(--tray) + var(--step) + 8px);background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 38px #0009;padding:40px 0 0;grid-template-columns:minmax(0,1fr) 68px}
     body.layout-side-normal #side{grid-area:stage}
     body.layout-side-full #side,body.layout-crew-full #side{position:relative;inset:auto;grid-area:2/1/-1/-1;width:auto;margin:0;z-index:12}
     body.layout-crew-full #crew{position:relative;inset:auto;grid-area:2/1/-1/-1;width:auto;padding:44px 8px 8px;background:var(--bg);overflow:auto}
     body.layout-side-full #crew,body.layout-crew-full #stage{display:none}
     body #panel{padding:2px 8px 18px}
-    body.layout-crew-normal #crew{width:190px;padding:44px 8px 8px}
+    body.layout-crew-normal #crew{width:var(--layout-crew);padding:44px 8px 8px}
     body:not(.clean):not(.layout-empty) #stage{grid-area:stage;min-height:0;margin:0}
+    body .layout-edge .resize-grip{height:32px}
     body .layout-edge{position:fixed;inset-block:50% auto;inset-inline:0 auto;transform:translateY(-50%);display:flex;flex-direction:column;width:38px;z-index:13}
-    body .layout-edge .resize-grip{display:none}
     &:root body.layout-side-closed .layout-edge.side{inset-inline:auto 2px}
     &:root body.layout-crew-closed .layout-edge.crew{inset-inline:2px auto}
     body.layout-side-normal .layout-edge.side,body.layout-side-full .layout-edge.side{position:relative;inset:auto;transform:none;grid-area:stage;justify-self:end;align-self:start;margin:0;margin-block-start:11px;margin-inline-end:12px;flex-direction:row;width:auto;background:none;border:0;box-shadow:none;padding:0}
@@ -114,25 +114,25 @@
     body.layout-empty #world{height:100%}
     body.layout-empty #hud,body.layout-empty #tube{bottom:var(--tray)}
     body.layout-empty #command,body.layout-empty #dock{z-index:2}
-    body.layout-side-normal #stage #cams{inset-inline:8px auto;transform:none;max-width:calc(100% - min(410px,100% - 16px) - 24px);flex-wrap:wrap}
+    body.layout-side-normal #stage #cams{inset-inline:8px auto;transform:none;max-width:calc(100% - min(var(--layout-side),100% - 16px) - 24px);flex-wrap:wrap}
     body #side{grid-template-columns:minmax(0,1fr) 68px}
     body #tabs button{font-size:11px;padding-inline:0;overflow-wrap:normal;word-break:normal;hyphens:none}
     body #tabs .nav-group-label{font-size:8.5px;letter-spacing:0;text-overflow:clip}
     body.layout-crew-full .layout-edge.crew{grid-area:2/1/-1/-1;align-self:start}
     body.layout-side-normal .layout-edge.crew{display:flex}
-    body.layout-side-normal #stage #hud .eye-toggle{top:132px;inset-inline:8px auto;padding-inline:7px;gap:5px;font-size:12px;max-width:calc(100% - min(410px,100% - 16px) - 24px);white-space:normal;line-height:1.1;text-align:start}
+    body.layout-side-normal #stage #hud .eye-toggle{top:132px;inset-inline:8px auto;padding-inline:7px;gap:5px;font-size:12px;max-width:calc(100% - min(var(--layout-side),100% - 16px) - 24px);white-space:normal;line-height:1.1;text-align:start}
     body.layout-side-normal #stage #hud .eye-toggle span:first-of-type{display:none}
-    body.layout-side-normal #stage #hud .eye-details{top:176px;inset-inline:8px auto;max-width:calc(100% - min(410px,100% - 16px) - 24px)}
-    body.layout-side-normal #stage #hint{inset-inline:8px auto;transform:none;top:176px;max-width:calc(100% - min(410px,100% - 16px) - 24px)}
+    body.layout-side-normal #stage #hud .eye-details{top:176px;inset-inline:8px auto;max-width:calc(100% - min(var(--layout-side),100% - 16px) - 24px)}
+    body.layout-side-normal #stage #hint{inset-inline:8px auto;transform:none;top:176px;max-width:calc(100% - min(var(--layout-side),100% - 16px) - 24px)}
     body.layout-side-normal #stage:has(#hud:not([hidden]) .eye-toggle[aria-expanded=true]) #hint{visibility:hidden}
   }
   @media(max-width:720px){
+    body .layout-edge .resize-grip{display:none}
     body:not(.clean):not(.layout-empty){grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"top" "crew" "stage"}
-    body:not(.clean):not(.layout-empty).layout-crew-closed{grid-template-rows:auto 0 minmax(0,1fr)}
+    body:not(.clean):not(.layout-empty).layout-crew-closed{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 0 minmax(0,1fr)}
     body #crew{grid-area:crew;width:100%;max-height:214px;overflow:auto;display:flex;flex-direction:column;padding:4px 8px}
     body #crew header{padding-inline-end:80px}
-    body #health:has(.missing-model){display:none}
-    body #guide,body #meters,body #people .gaze{display:none!important}
+    body #meters,body #people .gaze{display:none!important}
     body #people{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));overflow:auto;flex:none}
     body #people .face{width:32px;height:32px}
     body #people button{grid-template-columns:32px minmax(0,1fr) auto;padding:3px 5px;gap:0 5px}
@@ -146,8 +146,8 @@
     body.layout-crew-normal #crew{width:100%;padding:4px 8px}
     body.layout-crew-normal .layout-edge.crew,body.layout-crew-full .layout-edge.crew{grid-area:crew}
     body.layout-side-normal .layout-edge.side,body.layout-side-full .layout-edge.side{grid-area:2/1/-1/-1;margin:0;margin-block-start:11px;margin-inline-end:8px}
-    body.layout-side-normal #crew,body.layout-side-normal #cams,body.layout-side-normal #hud,body.layout-side-normal #hint{visibility:hidden}
-    body.layout-side-normal .layout-edge.crew{display:none}
+    body.layout-side-normal:not(.layout-crew-full) #crew,body.layout-side-normal #cams,body.layout-side-normal #hud,body.layout-side-normal #hint{visibility:hidden}
+    body.layout-side-normal:not(.layout-crew-full) .layout-edge.crew{display:none}
     body{--cmd:136px}
     body:has(#body:not([hidden])){--step:116px}
     body:has(#stage>.stage-grips){--step:0px}
@@ -160,7 +160,7 @@
     body #stage #command #mic{grid-area:3/1/4/3;min-width:0}
     body #stage #command #live-mic{grid-area:3/3/4/8}
     body #stage #command #send{grid-area:3/8/4/13}
-    body.layout-side-normal #stage #cams{inset-inline:8px auto;transform:none;max-width:calc(100% - min(410px,100% - 16px) - 24px);flex-direction:column}
+    body.layout-side-normal #stage #cams{inset-inline:8px auto;transform:none;max-width:calc(100% - min(var(--layout-side),100% - 16px) - 24px);flex-direction:column}
     body.layout-crew-full #crew{max-height:none;height:100%;grid-area:2/1/-1/-1}
     body.layout-crew-full .layout-edge.crew{grid-area:2/1/-1/-1}
   }

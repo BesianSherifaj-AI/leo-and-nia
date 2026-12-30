@@ -140,7 +140,7 @@ def remember_world(settings, world):
     write_json(settings / "last-world.json", {"world": value or "."})
 
 
-def last_world(settings):
+def last_world(settings, *, for_copy=False):
     settings = Path(settings)
     base = settings.parent
     pointer = settings / "last-world.json"
@@ -151,7 +151,7 @@ def last_world(settings):
                 raise ValueError
             path = Path(value)
             path = (base / path).resolve() if not path.is_absolute() else path.resolve()
-            if not path.is_dir():
+            if not path.is_dir() and not (for_copy and _copy_folder(settings, path).is_dir()):
                 raise WorldError("The saved world folder is missing. For a new world, start with --world fresh.")
             return path
         except WorldError:
@@ -205,8 +205,10 @@ def verify(folder, earlier=None, hashed=()):
         raw = path.read_text(encoding="utf-8")
         if not raw.strip():
             raise WorldError("The save file is empty.")
-        memories = folder / "archive" / "memories.jsonl"
-        archive._repair_tail(memories)
+        if archive._torn_tail(folder / "archive" / "memories.jsonl") is not None:
+            raise WorldError("Memories are missing.")
+        if archive._torn_tail(folder / "vault" / "creations.jsonl") is not None:
+            raise WorldError("A saved creation is missing.")
         state = json.loads(raw)
         archive.Vault(folder / "vault").restore_state(state)
         check(state)
@@ -270,13 +272,17 @@ def _reparse(path):
     return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
 
 
+def _raise_walk_error(exc):
+    raise exc
+
+
 def _copy_plain(source, destination, earlier=None):
     if _reparse(source):
         raise OSError("the world folder is a link or reparse point")
     excluded = {"window", "engine", "blackbox", "session.json", "playtests", "settings", "copies", "listen", "voice", "linux", "wsl", "linux-image"}
     linked = set()
     earlier_made = Path(earlier) / "made" if earlier else None
-    for root, dirs, files in os.walk(source, followlinks=False):
+    for root, dirs, files in os.walk(source, onerror=_raise_walk_error, followlinks=False):
         current = Path(root)
         kept_dirs = []
         for name in dirs:
@@ -331,7 +337,9 @@ def safe_copy(settings, world):
     part, final = parent / (".part-" + stamp), parent / stamp
     try:
         linked = _copy_plain(world, part, earlier)
-    except (OSError, ValueError, TypeError) as exc:
+        archive._repair_tail(part / "archive" / "memories.jsonl")
+        archive._repair_tail(part / "vault" / "creations.jsonl")
+    except (OSError, ValueError, TypeError, RecursionError) as exc:
         shutil.rmtree(part, ignore_errors=True)
         raise WorldError("The safe copy could not be made, so the world was not opened. Reason: " + str(exc)) from None
     try:

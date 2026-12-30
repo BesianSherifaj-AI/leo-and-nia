@@ -44,7 +44,7 @@ export function modelPicture(canvas,piece){
   return canvas.toDataURL('image/jpeg',.92)
 }
 
-export function createDeepThoughts({s,model,canSee,capture,send,reserve,busy,spend,refund,done,failed,changed,now=()=>Date.now()}){
+export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,capture,send,reserve,busy,spend,refund,done,failed,changed,now=()=>Date.now()}){
   const active=new Map(),queues=new Map()
   let serial=0
   const cancelled=job=>job.stopped||active.get(job.name)!==job
@@ -84,6 +84,7 @@ export function createDeepThoughts({s,model,canSee,capture,send,reserve,busy,spe
   }
   async function run(name){
     if(active.has(name))return
+    if(!ready())return defer?.(name,()=>run(name))
     const queue=queues.get(name),job=queue?.shift()
     if(!job){queues.delete(name);return}
     active.set(name,job);changed()
@@ -98,12 +99,14 @@ export function createDeepThoughts({s,model,canSee,capture,send,reserve,busy,spe
         await bounded(lane.ready,job,deadline)
         if(cancelled(job))throw Error(job.reason||'Longer thought cancelled.')
         if(now()>=deadline)throw Error('Longer thought reached its 150 second limit while queued.')
-      }else while((busy()||[]).some(at=>now()-at>=10000)){
+      }else while(ready()&&(busy()||[]).some(at=>now()-at>=10000)){
         if(now()>=deadline)throw Error('Longer thought reached its 150 second limit while other answers were open.')
         await wait(Math.min(250,deadline-now()),job)
       }
+      if(!ready())return void queue.unshift(job)
       const image=job.request.picture==='none'?null:await bounded(capture(name,job.request.picture),job,deadline)
       if(cancelled(job))throw Error(job.reason||'Longer thought cancelled.')
+      if(!ready())return void queue.unshift(job)
       if(job.request.picture!=='none'&&!image)throw Error('The requested picture is unavailable. No focus was spent.')
       const paid=spend(s,name,'thought',{picture:job.request.picture!=='none'})
       if(!paid?.ok){

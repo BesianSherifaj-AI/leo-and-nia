@@ -67,10 +67,11 @@ settings = base / "settings"
 sys.path.insert(0, str(root / "egg"))
 import worlds
 
-def open_world():
-    data = worlds.last_world(settings)
+def open_world(*, for_copy=False):
+    data = worlds.last_world(settings, for_copy=for_copy)
     if data is not None:
-        for part in (*reversed(data.parents), data):
+        folder = worlds._copy_folder(settings, data) if for_copy and not data.exists() else data
+        for part in (*reversed(folder.parents), folder):
             directory(part)
     return data
 
@@ -133,8 +134,10 @@ else:
                     safe = worlds.safe_copy(settings, data)
                     print("Continuing your last world:", data, flush=True)
                     print("Safe copy:", safe, flush=True)
+                else:
+                    forwarded.append("--existing-only")
         else:
-            data = open_world()
+            data = open_world(for_copy=True)
             if data is None:
                 raise worlds.WorldError("There is no saved world to copy yet.")
             copy_lock = worlds.claim(settings, data, options.port)

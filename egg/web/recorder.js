@@ -109,7 +109,7 @@ export function createRecorder(api,state){
     if(rows.length)try{await api('blackbox',{rows})}catch{}
     queue.length=0
   }
-  return {questionStart,questionEnd,tick,host,error,close}
+  return {questionStart,questionEnd,tick,host,error,close,get closed(){return closed}}
 }
 
 export function watchViewer(room,page){

@@ -55,7 +55,7 @@ export function mindPicker(c,app){
   const attachment=app.mindEpoch
   const host=()=>app.mindMode==='providers'&&attachment===app.mindEpoch&&room.live&&room.role==='host'&&connection===room.connection
   const active=h('strong.mind-name',{dir:'auto'}),spec=h('small'),detail=note()
-  const disconnect=button('Disconnect',()=>commit(true),'quiet')
+  const disconnect=button(msg('Disconnect'),()=>commit(true),'quiet')
   const latency=h('small.mind-latency')
   const current=group(['Active provider',h('span',null,'Both residents')],h('div.mind-current',{role:'status'},active,spec),latency,detail,disconnect)
   current.classList.add('mind-live')
@@ -79,7 +79,7 @@ export function mindPicker(c,app){
   picker.classList.add('mind-picker')
   const help=note()
   const quick=group(msg('Quick orders'),help,
-    note('Try “walk two steps forward”, “turn right” or “jump” in Order.'),
+    note(msg('Try “walk two steps forward”, “turn right” or “jump” in Order.')),
     button(msg('Type a message'),app.focusChat,'quiet'))
   const stopCheck=()=>{request?.abort();request=null}
   // The server drops both lists on every route change and expires each

@@ -262,6 +262,10 @@ export function halt(s,name){
   moves.resolveGoals(p);rest(p);attach(s,p)
 }
 export function reset(s,kind){
+  if(kind==='Skills'){
+    s.skills=Object.fromEntries(Object.keys(s.minds).map(n=>[n,{}]))
+    return
+  }
   if(kind==='Everything'||kind==='Environment')delete s.arena
   const fresh=createWorld({practiceRoom:s.practiceRoom})
   // Whoever lives here stays, with the same looks and voice.
@@ -297,9 +301,6 @@ export function reset(s,kind){
     for(const t of s.things){delete s.items[t.id];for(const p of Object.values(s.people)){for(const k of slots)if(p[k]===t.id)p[k]=null;if(p.ride===t.id)p.ride=null}}
     s.things=[];s.thingRev=(s.thingRev||0)+1
     s.heavy++
-  }else if(kind==='Skills'){
-    s.skills=Object.fromEntries(Object.keys(s.minds).map(n=>[n,{}]))
-    for(const n of Object.keys(s.minds))s.minds[n].practice=[]
   }else throw Error('Unknown reset')
   workshop.reset(s,kind)
 }
@@ -1137,7 +1138,13 @@ function act(s,n,p,dt){
   if(op==='walk'||op==='sidestep'){
     if(!amount)return fail('Supply a nonzero distance in metres')
     const to=p.yaw+(op==='sidestep'?pi/2:0),left=Math.abs(amount)-(a.travel||0)
-    a.pace??=(op==='sidestep'?1.02:amount<0?1.15:1.55)*carryPace(s,n)
+    if(a.limit==null){
+      a.pace??=(op==='sidestep'?1.02:amount<0?1.15:1.55)*carryPace(s,n)
+      const seconds=Math.abs(amount)/a.pace
+      if(!Number.isFinite(seconds)||seconds<=0)return fail('Invalid walking pace')
+      // Include travel's ramp and allow for the tick that confirms arrival.
+      a.limit=Math.max(24,seconds+Math.min(.31,seconds)+.1)
+    }
     const d=Math.max(0,travel(a,a.t)-(a.travel||0))
     if(left<1e-7)return end(true,'Moved '+round(a.travel||0)+' m')
     if(!move(s,n,Math.sin(to)*d*Math.sign(amount),-Math.cos(to)*d*Math.sign(amount)))return fail(p.touch+(p.touch==='Blocked by blocks'?'.'+wayIn(s,p):''))

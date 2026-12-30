@@ -1,3 +1,4 @@
+import {saveMessage} from './save-status.js'
 import {mindPicker,orderHelp} from './mind-picker.js'
 import {hostPanel} from './workshop.js'
 import {stagePanel} from './stagepanel.js'
@@ -45,7 +46,12 @@ const dataFor={repeater:['Delay',1,4,1,v=>v/10+' s'],clock:['Switches every',1,1
 const facings=[['away','Away'],['right','Right'],['towards','Towards me'],['left','Left'],['up','Up'],['down','Down']]
 
 export function createPanels(app){
-  const {room}=app,s=()=>room.s,H=()=>room.h,send=(...a)=>room.send(...a),set=(k,v)=>send('setting',k,v),S=()=>H().settings||{}
+  const {room}=app,s=()=>room.s,H=()=>room.h,send=(...args)=>{
+    const [kind,n,what]=args
+    if(kind==='stop')return app.stop(n)
+    if(kind==='direct'||kind==='task'&&['now','add','drop'].includes(what))app.cancelDraft(n)
+    return room.send(...args)
+  },set=(k,v)=>send('setting',k,v),S=()=>H().settings||{}
   const motion=()=>motionSettings({settings:S()})
   const tune=patch=>set('motion',{...motion(),...patch})
   const motionPanel=c=>group(msg('Motion memory'),
@@ -88,7 +94,7 @@ export function createPanels(app){
     filter.onchange=()=>{chat.from=filter.value;app.refresh()}
     const quick=['Stop','Follow me','Come here','Play football together','Dance together','Shake hands with each other','Point at each other','Build something outside','Draw something together','Do whatever you like']
     const manual=['Stop','Walk two steps forward','Turn right','Jump','Wave','Nod','Turn left','Turn around','Bow']
-    const buttons=list=>h('div.chips',null,list.map(q=>button(q,()=>app.order(q))))
+    const buttons=list=>h('div.chips',null,list.map(q=>button(q,()=>app.order(q,true),'',{'data-command':q})))
     const builtIn=buttons(manual),classic=buttons(quick),help=note(),normal=note(msg('They go to whoever is chosen next to the message box. With Order they do it. With Ask they hear your wish and decide for themselves, and they may say no.'))
     bind(()=>{
       const providers=app.mindMode==='providers',offline=providers&&!app.status()?.ready
@@ -122,7 +128,7 @@ export function createPanels(app){
       const rows=m().tasks;if(!rows.length)return h('li.empty',null,msg('Nothing on the list. They choose for themselves.'))
       return [...rows.filter(open),...rows.filter(t=>!open(t)).slice(-4)].map(t=>h('li'+(t.status==='active'?'.now':open(t)?'':'.done'),null,
         h('div',null,t.text,h('small',null,[t.from==='You'?'your order':t.from?'asked by '+t.from:'own plan',t.status==='active'?'doing it now':t.status,t.result].filter(Boolean).join(', '))),
-        open(t)&&t.status!=='active'&&[small('play',()=>send('task',n,'now',t.id),'Do this now'),small('up',()=>send('task',n,'up',t.id),'Earlier'),small('down',()=>send('task',n,'down',t.id),'Later')],small('close',()=>send('task',n,'drop',t.id),t.status==='active'?'Stop and remove':'Remove')))
+        open(t)&&t.status!=='active'&&[small('play',()=>send('task',n,'now',t.id,t.given),'Do this now'),small('up',()=>send('task',n,'up',t.id),'Earlier'),small('down',()=>send('task',n,'down',t.id),'Later')],small('close',()=>send('task',n,'drop',t.id,t.given),t.status==='active'?'Stop and remove':'Remove')))
     },()=>JSON.stringify(m().tasks))
     // A direct start of one activity.
     const what=h('select',{'aria-label':msg('Activity')},Object.entries(catalog).filter(([k])=>k!=='task').map(([k,v])=>h('option',{value:k},v.label))),idea=h('input',{placeholder:msg('Idea (optional)'),maxLength:160,'aria-label':msg('Idea')}),mate=h('select',{'aria-label':msg('With')})
@@ -133,7 +139,7 @@ export function createPanels(app){
     const moves=c.list(()=>{
       const {mine=[],lessons=[],last}=m().movement||{}
       const rows=mine.map(name=>h('li',null,h('div',null,name),
-        button(S().manner==='ask'?'Ask to play':'Order to play',()=>app.canSendChat()&&send('chat',n,'Perform your saved move '+JSON.stringify(name)+'.'))))
+        button(S().manner==='ask'?'Ask to play':'Order to play',()=>app.canSendChat()&&send('chat',n,'Perform your saved move '+JSON.stringify(name)+'.',n,S().manner||'order'))))
       for(const lesson of lessons)rows.push(h('li',null,lesson.name+' · offered by '+lesson.by))
       if(last)rows.push(h('li',null,h('small',null,last)))
       return rows.length?rows:h('li.empty',null,msg('No saved moves or lessons yet.'))
@@ -331,7 +337,7 @@ export function createPanels(app){
         c.toggle(msg('Run on the graphics card'),()=>mind.choice.gpu,v=>{mind.choice.gpu=v}),hint,load)]
   }
   make.mind=c=>{
-    if(app.mindMode==='pending')return [h('h2',null,msg('Mind')),note('Waiting for room status…')]
+    if(app.mindMode==='pending')return [h('h2',null,msg('Mind')),note(msg('Waiting for room status…'))]
     const st=()=>app.status()||{}
     const stat=(label,get)=>{const b=h('b');c.bind(()=>text(b,get()));return h('div',null,b,h('small',null,label))}
     const stats=h('div.stats',null,stat('thoughts a minute',()=>st().minute||0),stat('tokens a second',()=>Math.round(st().speed||0)),stat('at work',()=>(st().busy||0)+' of '+(st().slots||0)),stat('per answer',()=>(H().load?.wait||0).toFixed(1)+' s'))
@@ -379,7 +385,7 @@ export function createPanels(app){
   make.settings=c=>{
     const p=app.prefs,keep=(k,v)=>{p[k]=v;app.keep()}
     const volume=(k,label)=>c.slider(msg(label),{min:0,max:1,step:.05,get:()=>p[k],set:v=>{keep(k,v);app.volumes()},show:v=>Math.round(v*100)+'%'})
-    const saved=h('p.note');c.bind(()=>text(saved,H().saved?msg('{status}. {note}',{status:H().saved,note:msg('The world saves itself every 15 seconds.')}):''))
+    const saved=h('p.note');c.bind(()=>text(saved,saveMessage(H().saveError)||(H().saved?msg('{status}. {note}',{status:msg(H().saved),note:msg('The world saves itself every 15 seconds.')}):'')))
     const reset=(id,label,what)=>h('li',null,h('div',null,msg(label),h('small',null,msg(what))),sure(msg('Clear'),()=>{send('reset',id);app.toast(msg('{section} cleared.',{section:msg(label)}))},msg('Really?')))
     const key=(k,v)=>[h('dt',null,k),h('dd',null,msg(v))]
     return [h('h2',null,msg('Settings')),
@@ -394,7 +400,7 @@ export function createPanels(app){
         c.pick(msg('Live microphone auto-send'),[...Array.from({length:10},(_,i)=>[(i+1)*1000,(i+1)+' s']),['never',msg('Never')]],
           ()=>p.liveMicDelay,v=>app.liveMicDelay(v==='never'?v:Number(v)),msg('After silence, sends when the message box is unfocused. Escape cancels.'))),
       group(msg('Keys'),h('dl.keys',null,key('1 to 6','Tools'),key('W A S D','Move over the land, or walk when you are inside'),key('Q E','Turn the view'),key('R','Turn the block you are placing'),key('Ctrl Z','Take back your last building step'),key('F','Follow the chosen resident'),key('Enter','Type a message'),key('V','Hold it to speak'),key('Space','Pause, or jump when you are inside'),key('H','Hide all panels'),key('Esc','Put the tool away, or leave mouse look'))),
-      group(msg('Save'),saved,row(button(msg('Save now'),()=>{send('save');app.toast(msg('Saved.'))}))),
+      group(msg('Save'),saved,row(button(msg('Save now'),()=>app.toast(send('save')?msg('Saving…'):msg('Not connected right now.'))))),
       group(msg('Start over'),note(msg('Each one clears only what it names. A copy of the save from the last half hour stays in the backups folder.')),h('ul.rows',null,reset('Environment','Places','Everybody and everything goes home, both boards are empty, clear sky'),reset('Creations','Creations','Buildings, blocks, gadgets, drawings, songs and the garden'),reset('Minds','Minds','Chats, memories, notebooks and orders'),reset('Skills','Skill counts','What the numbers say about practice'),reset('Everything','Everything','A new world. Whoever lives here stays, without memories')))]
   }
 

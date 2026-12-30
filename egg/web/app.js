@@ -28,6 +28,7 @@ import {bindLiveMic,createMic} from './mic.js'
 import {checkForm,frameOf} from './forms.js'
 import {Vector3} from './vendor/three.module.min.js'
 import {createLayout,createRefreshGate} from './layout.js'
+import {saveMessage,showSaveWarning,closeFailure} from './save-status.js'
 import {clearMessage,dateMessage,languagePicker,localize,msg,startLanguage} from './lang.js'
 import {navigationMap,rememberPanel} from './panel-nav.js'
 import {createPixelController,viewerBuffer} from './render29/pixel-controller.js'
@@ -41,7 +42,8 @@ box(sessionStorage,'studio',key);history.replaceState(null,'','/')
 const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true,liveMic:false,liveMicDelay:3000,guiRepair:false}
 try{Object.assign(prefs,JSON.parse(box(localStorage,'egg')||'{}'))}catch{}
 prefs.liveMic=false // The microphone opens only by a click in this window, even if an old setting says true.
-if(prefs.guiRepair===true)document.documentElement.dataset.gui='2'
+prefs.guiRepair=prefs.guiRepair===true
+if(prefs.guiRepair)document.documentElement.dataset.gui='2'
 
 let mindMode='pending',status=null,view='Orbit',loading=false,room,toastTimer
 const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),4200)}
@@ -96,11 +98,17 @@ const app={
     secret();message.focus()
   },
   canSendChat,setManner,
-  order(words){
+  cancelDraft(n){
+    if(!$('private').checked||$('to').value===n)$('command').cancelPending()
+  },
+  stop(n){app.cancelDraft(n);room.send('stop',n)},
+  order(words,quick=false,delayed=false){
     if(!canSendChat())return false
     const to=$('to').value
     if($('private').checked&&!Object.hasOwn(room.s.minds,to)){toast(msg('Choose a resident for this private message.'));return false}
-    return room.send('chat',$('private').checked?to:'Room',words,to||undefined)
+    const sent=room.send('chat',$('private').checked?to:'Room',words,to||undefined,manner(),...(delayed?[stopClock()]:[]))
+    if(sent&&quick)$('command').cancelPending()
+    return sent
   },
   arm(tool){app.tool=tool;app.brush.corner=null;hint();refresh()},
   carry(what){app.arm({kind:'carry',what,back:app.tool.kind==='move'?'move':'select'})},
@@ -155,11 +163,17 @@ const output=button([icon('stream'),h('span',null,msg('Stream'))],()=>show('stre
 $('brand').after(output)
 function speaker(on){$('sound').replaceChildren(icon(on?'sound':'mute'));$('sound').setAttribute('aria-pressed',on);localize($('sound'),on?msg('Sound on'):msg('Sound off'),'aria-label')}
 speaker(false);$('sound').style.cssText='background:none;color:inherit';$('sound').onclick=()=>{const on=$('sound').getAttribute('aria-pressed')!=='true';speaker(on);if(on)sound.start();app.volumes()}
-$('quit').onclick=()=>{room.send('quit');text($('coverText'),msg('Saving…'));$('cover').className=''}
+let closing=false
+const saveWarning=h('div',{id:'saveWarning',role:'alert',hidden:true})
+document.body.append(saveWarning)
+$('quit').onclick=()=>{
+  if(!room.send('quit'))return toast(msg('Not connected right now.'))
+  closing=true;text($('coverText'),msg('Saving…'));$('cover').className=''
+}
 
 // ---------- Residents ----------
 $('join').onclick=()=>app.join()
-$('stopAll').onclick=()=>room.send('stop','everyone');$('freeAll').onclick=()=>room.send('free','everyone')
+$('stopAll').onclick=()=>{room.send('stop','everyone');$('command')?.cancelPending()};$('freeAll').onclick=()=>room.send('free','everyone')
 const handPaceItems=n=>['auto',1,5,10,20].map(v=>[v==='auto'?'Hand pace: Auto':'Hand pace: '+v+'×',()=>room.send('resident','edit',n,{pace:v})])
 const rows=new Map()
 function crew(){
@@ -237,28 +251,35 @@ for(const [v,t,title] of [['order','Order','They do what you say'],['ask','Ask',
 // ---------- Speaking ----------
 $('mic').append(icon('mic'))
 // Keep unsent text and late transcripts for explicit review after any route change.
-let recordingRoute,holdForReview=false
+let recordingRoute,recordingDraft,holdForReview=false,draftRevision=0
 const manner=()=>room?.h.settings?.manner||'order'
-const speechRoute=()=>JSON.stringify([room?.connection,status?.generation,manner(),$('to').value,$('private').checked])
+let seenStops={},automaticSend=false
+const stopClock=()=>$('private').checked?room?.h.stops?.[$('to').value]||0:Math.max(0,...Object.values(room?.h.stops||{}))
+const speechRoute=()=>JSON.stringify([stopClock(),room?.connection,status?.generation,manner(),$('to').value,$('private').checked])
 function holdDraft(){
   recordingRoute=null
   if($('say').value.trim())holdForReview=true
   liveMic.destination()
 }
-$('say').addEventListener('input',()=>{if(!$('say').value.trim())holdForReview=false})
+$('command').cancelPending=()=>{draftRevision++;holdDraft();if(prefs.liveMic)liveMic.escape()}
+$('say').addEventListener('input',()=>{draftRevision++;recordingRoute=null;if(!$('say').value.trim())holdForReview=false})
+function sendRecording(){
+  automaticSend=true
+  try{$('command').requestSubmit()}finally{automaticSend=false}
+}
 const liveMic=bindLiveMic({key,room:()=>room,prefs,save:app.keep,refresh,notify:toast,caption:()=>sound.captions(room?.s||{}),
-  box:$('say'),form:{requestSubmit(){if(!holdForReview&&!selection&&status)$('command').requestSubmit()}},button:$('live-mic'),preview:$('mic-partial'),countdown:$('mic-countdown'),
+  box:$('say'),form:{requestSubmit(){if(!holdForReview&&!selection&&status)sendRecording()}},button:$('live-mic'),preview:$('mic-partial'),countdown:$('mic-countdown'),
   route:speechRoute})
 const mic=createMic({api:(...a)=>room.api(...a),button:$('mic'),fail:toast,
-  state(v){if(v==='opening')recordingRoute=selection?null:speechRoute()
+  state(v){if(v==='opening'){recordingRoute=selection?null:speechRoute();recordingDraft=$('say').value}
     liveMic.pushToTalk(v!=='off');$('mic').dataset.state=v;const on={opening:'Opening the microphone…',on:'Listening. Click again when you are done.',writing:'Writing down what you said…'}[v];localize($('say'),msg(on||'Tell them what to do, or just talk'),'placeholder')},
   done(words){
     const box=$('say'),all=(box.value.trim()?box.value.trim()+' ':'')+words
-    const sendNow=prefs.sayNow&&status&&!holdForReview&&recordingRoute===speechRoute()
+    const sendNow=prefs.sayNow&&status&&!holdForReview&&recordingRoute===speechRoute()&&recordingDraft===box.value
     if(sendNow&&mindMode==='providers'&&manner()==='ask'){
       box.value=all
-      $('command').requestSubmit()
-    }else if(sendNow&&app.order(all)){
+      sendRecording()
+    }else if(sendNow&&app.order(all,false,true)){
       box.value=''
       toast($('private').checked?msg('Private message sent.'):msg('You said: {words}',{words:all}))
     }else{box.value=all;holdForReview=true;box.focus()}
@@ -310,12 +331,12 @@ function chatGuide(){
 function canSendChat(){
   if(!room?.live){toast(msg('Not connected right now.'));return false}
   if(selection||mindMode==='pending'||!room.h.settings){
-    toast('Waiting for room status. Nothing sent.');return false
+    toast(msg('Waiting for room status. Nothing sent.'));return false
   }
   if(mindMode!=='providers')return true
   if(pendingManner===manner())pendingManner=null
   if(pendingManner){
-    toast('Wait for Ask or Order to update. Nothing sent.');return false
+    toast(msg('Wait for Ask or Order to update. Nothing sent.'));return false
   }
   if(manner()==='ask'&&!status?.ready){
     holdDraft()
@@ -328,25 +349,25 @@ function canSendChat(){
 let checkingAsk=false
 $('command').onsubmit=async e=>{
   e.preventDefault()
-  const input=$('say'),draft=input.value,words=draft.trim()
+  const input=$('say'),draft=input.value,words=draft.trim(),recorded=automaticSend
   if(!words||checkingAsk)return
   if(!canSendChat()){holdDraft();return}
   if(mindMode==='providers'&&manner()==='ask'){
     // A provider can drop between toolbar updates. Check passive room status
     // only. Never queue or retry a draft when the destination changes.
-    const route=speechRoute(),epoch=mindEpoch
+    const route=speechRoute(),epoch=mindEpoch,revision=draftRevision
     checkingAsk=true
     $('send').setAttribute('aria-busy','true')
     let fresh
     try{cancelPoll();fresh=await poll()}
     finally{checkingAsk=false;$('send').removeAttribute('aria-busy')}
-    if(!fresh||!status?.ready||epoch!==mindEpoch||route!==speechRoute()||draft!==input.value){
+    if(!fresh||!status?.ready||epoch!==mindEpoch||route!==speechRoute()||revision!==draftRevision||draft!==input.value){
       holdDraft()
-      toast('Ask not sent. Check Mind and your draft before sending again.')
+      toast(msg('Ask not sent. Check Mind and your draft before sending again.'))
       return
     }
   }
-  if(!app.order(words)){holdDraft();toast('Message not sent. Your draft is still here.');return}
+  if(!app.order(words,false,recorded)){holdDraft();toast(msg('Message not sent. Your draft is still here.'));return}
   input.value='';holdForReview=false;liveMic.sent()
 }
 
@@ -452,7 +473,7 @@ function touch(hit){
   if(hit.kind==='item')return room.send('body',hit.id==='football'?'kick':'take',hit.id==='football'?'blue goal':hit.id,you.held?'left':'right')
   if(you.held&&room.s.things?.some(q=>q.id===you.held))return room.send('body','fire',you.held)
 }
-const residentMenu=n=>[n,[[msg('Open'),()=>app.select(n)],[msg('Talk to {name}',{name:n}),()=>{app.select(n,false);$('say').focus()}],[msg('Stop'),()=>room.send('stop',n)],[msg('Set free'),()=>room.send('free',n)],...handPaceItems(n),...(room.h.inside?[[msg('Shake hands'),()=>room.send('body','greet',n,'handshake')],[msg('High five'),()=>room.send('body','greet',n,'high five')],[msg('Point at {name}',{name:n}),()=>room.send('body','point',n)]]:[]),[msg('Follow with the camera'),()=>app.follow(n)],[msg('See through their eyes'),()=>look(n)],[msg('Pick up'),()=>app.carry({kind:'resident',id:n})],[msg('Send somewhere'),()=>app.arm({kind:'send',who:n})]]]
+const residentMenu=n=>[n,[[msg('Open'),()=>app.select(n)],[msg('Talk to {name}',{name:n}),()=>{app.select(n,false);$('say').focus()}],[msg('Stop'),()=>app.stop(n)],[msg('Set free'),()=>room.send('free',n)],...handPaceItems(n),...(room.h.inside?[[msg('Shake hands'),()=>room.send('body','greet',n,'handshake')],[msg('High five'),()=>room.send('body','greet',n,'high five')],[msg('Point at {name}',{name:n}),()=>room.send('body','point',n)]]:[]),[msg('Follow with the camera'),()=>app.follow(n)],[msg('See through their eyes'),()=>look(n)],[msg('Pick up'),()=>app.carry({kind:'resident',id:n})],[msg('Send somewhere'),()=>app.arm({kind:'send',who:n})]]]
 const groundMenu=hit=>{const at=spot(hit);return [msg('Here'),[...(app.who?[[msg('Send {name} here',{name:app.who}),()=>room.send('walk',app.who,at)]]:[]),[msg('Everyone, come here'),()=>room.send('walk','everyone',at,true)],[msg('Put the flag here'),()=>room.send('flag',at)],[msg('Step in here'),()=>room.send('inside',true,at)],[msg('Build here'),()=>{show('build');app.arm({kind:'build'})}],[msg('Gadgets'),()=>show('things')],[msg('Look here'),()=>app.goTo(at.x,at.z,10)]]]}
 // The free shape at the place under the mouse, resting on whatever is there.
 function planned(hit,exact){
@@ -719,6 +740,11 @@ room=connect(key,{
     show(current||prefs.panel,prefs.side);refresh()},
   change(kind,data){
     if(kind==='host'){
+      if(data.stops){
+        for(const [n,id] of Object.entries(data.stops))if(id>(seenStops[n]||0))app.cancelDraft(n)
+        seenStops={...data.stops}
+      }
+      showSaveWarning(saveWarning,data)
       if(room.s.paused&&'hud' in data)redraw()
       phonePanel?.update(data)
     }
@@ -728,8 +754,16 @@ room=connect(key,{
     }
     if(kind==='ran')return panels.ran(data)
     if(current&&kind!=='slow')refresh()
-  },error:toast,note:toast,
+  },
+  error(message){
+    if(closing&&message===closeFailure){
+      closing=false;$('cover').className='off';text($('coverText'),'')
+    }
+    toast(saveMessage(message))
+  },
+  note:message=>toast(message==='Saved.'?msg('Saved.'):message),
   state(v,why){
+    closing=false
     // Full snapshots can repeat on one socket. A replacement engine swaps room.h.
     if(v!=='live'||attachment!==room.connection||hostSnapshot!==room.h){
       attachment=v==='live'?room.connection:null

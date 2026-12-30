@@ -94,7 +94,7 @@ export function god(s,life){
     return crew().sort((a,b)=>cost(a)-cost(b))[0]
   }
   const hostLine=(channel,text,to)=>({id:s.session+'-'+(++s.serial),channel,from:'You',text,to,at:Math.round(s.time*100)/100,date:new Date().toISOString()})
-  function chat(channel,raw,to,awake,manual=false){
+  function chat(channel,raw,to,awake,manual=false,manner=s.settings.manner){
     const text=line(raw,1800)
     if(!text||channel!=='Room'&&!is(channel)||manual&&channel==='Room'&&to&&!['everyone','anyone'].includes(to)&&!is(to))
       return manual?'Message not sent. Check the text and recipient.':undefined
@@ -104,7 +104,7 @@ export function god(s,life){
     const targets=selected?[selected]:all?crew():names.length?names:is(to)?[to]:null
     s.drafts[channel]=''
     if(!crew().length){s.chat.push(hostLine(channel,text));return manual?'Chat only. No residents are here.':undefined}
-    const asking=s.settings.manner==='ask'&&(awake||manual)
+    const asking=manner==='ask'
     const rest=asking?undefined:halting.exec(withoutAddress(text,manual&&channel!=='Room'?[channel]:names))?.[1]
     const list=targets||(rest!==undefined?crew():[listener()])
     s.chat.push(hostLine(channel,text,channel!=='Room'||all&&!selected?undefined:list.length===crew().length&&list.length>1?undefined:list.join(', ')))
@@ -136,7 +136,8 @@ export function god(s,life){
       if(short)return
     }
     list.forEach((n,i)=>{
-      if(awake)return life.hear(n,channel,text,all?'everyone':list.length>1?list.join(' and '):undefined)
+      if(awake)return life.hear(n,channel,text,all?'everyone':list.length>1?list.join(' and '):undefined,undefined,undefined,manner)
+      if(asking)return life.converse(n,channel,text)
       // Without a model only plain orders are understood, and the answers are ready-made lines.
       const fast=quick(s,n,text),wish=fast?null:activityRequest(text)
       if(fast){life.act(n,fast.steps);if(i<2)life.express(n,'okay',{},null,channel)}

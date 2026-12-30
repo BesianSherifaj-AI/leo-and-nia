@@ -104,7 +104,9 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw}
   const opening=new AbortController()
   const clock=createPresentationClock()
   studio?.then(()=>{shown=true;if(c.live)send('studio',true)})
+  let saveId
   function send(...args){
+    if(args[0]==='save')args.push(saveId=crypto.randomUUID())
     if(socket?.readyState===1&&c.live){socket.send(JSON.stringify(args));return true}
     error?.('Not connected right now.')
     return false
@@ -124,7 +126,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw}
     if(packet.closed){dispose();closed?.();return}
     if(packet.error){error?.(packet.error);return}
     if(packet.ran){change?.('ran',packet.ran);return}
-    if(packet.note){(note||error)?.(packet.note);return}
+    if(packet.note){if(!packet.saveId||packet.saveId===saveId)(note||error)?.(packet.note);return}
     if(packet.host){Object.assign(c.h,packet.host);if(seen)change?.('host',packet.host);return}
     const {snap}=packet
     if(!snap||!c.live&&!packet.full)return

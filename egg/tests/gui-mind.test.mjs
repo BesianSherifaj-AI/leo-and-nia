@@ -191,8 +191,9 @@ test('optional GUI repair stylesheet is gated and contains the compact layout fa
   app.prefs.guiRepair=false;app.layoutRepair()
   assert.equal(root.hasAttribute('data-gui'),false)
   tab('settings').click()
-  const repair=[...$('panel').querySelectorAll('.switch')].find(label=>label.textContent.includes('Repaired layout'))
+  const repair=panel('[data-en-label="Repaired layout"]')
   assert.ok(repair)
+  assert.equal(repair.querySelector('span').firstChild.textContent,'Repaired layout')
   repair.firstElementChild.checked=true;repair.firstElementChild.onchange()
   assert.equal(root.dataset.gui,'2')
   repair.firstElementChild.checked=false;repair.firstElementChild.onchange()
@@ -444,12 +445,13 @@ test('loss of status, stale generations and non-host connections never grant sel
 test('offline Quick orders and chat controls keep their original handlers',async()=>{
   tab('chat').click();await tick()
   assert.match($('panel').textContent,/Offline/)
-  const wave=panel('.chips').children.find(b=>b.textContent==='Wave')
+  const wave=panel('.chips').querySelector('[data-command="Wave"]')
+  assert.equal(wave.textContent,'Wave')
   const original=wave.onclick
   await app.poll();await tick()
   assert.equal(wave.onclick,original)
   wave.click()
-  assert.deepEqual(sent.at(-1),['chat','Nia','Wave','Nia'])
+  assert.deepEqual(sent.at(-1),['chat','Nia','Wave','Nia','order'])
   assert.equal($('say').value,'Unsent fixture')
   assert.equal($('private').checked,true)
 })
@@ -625,7 +627,7 @@ test('offline Ask keeps private draft and history through explicit Connect Mind 
   assert.equal(room.h.chat[0].text,'existing')
   assert.ok(!JSON.stringify(calls).includes(draft))
   await submit()
-  assert.deepEqual(sent.slice(before),[['chat','Nia',draft,'Nia']])
+  assert.deepEqual(sent.slice(before),[['chat','Nia',draft,'Nia','ask']])
   assert.equal($('say').value,'')
 })
 
@@ -664,7 +666,7 @@ test('legacy demo retains ordinary private Ask without isolated controls',async(
   assert.equal($('ask-guide').hidden,true)
   $('say').value='legacy fixture'
   await submit()
-  assert.deepEqual(sent.at(-1),['chat','Nia','legacy fixture','Nia'])
+  assert.deepEqual(sent.at(-1),['chat','Nia','legacy fixture','Nia','ask'])
 })
 
 test('every offline example in the command receipt maps to its branch action',async()=>{

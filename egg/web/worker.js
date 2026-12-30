@@ -40,6 +40,7 @@ import {send as sendMail} from './messages.js'
 import * as bench from './workshop.js'
 import {isMachine} from './things.js'
 import {homePlace,clockText,dateText,airTemperature,skyText} from './clock.js'
+import {saveFailure,closeFailure,building} from './save-status.js'
 import {zone} from './nav.js'
 import {contents} from './store.js'
 import {inView} from './agent.js'
@@ -59,23 +60,27 @@ setFeelText(feelText)
 // The desk messenger is the resident's own phone line on a bigger screen.
 connectComputer({control:bench.control,send(s,by,to,text){sendMail(s,by,to,text);return {ok:true}}})
 
-window.boot=async function(key,url){
+window.boot=async function(key,url,{requireMigrationSave=false}={}){
   const api=async(path,data={})=>{
     const response=await fetch('/api/'+path,{method:'POST',headers:{'X-Room-Key':key,'Content-Type':'application/json'},body:JSON.stringify(data),
       ...(path==='stagefeed'?{signal:AbortSignal.timeout(5000)}:{})})
     const result=await response.json()
     if(!response.ok)throw Object.assign(Error(result.error||'Local server unavailable'),{conflict:result.conflict})
+    if(path==='save'&&result?.revision!==data.revision+1)throw Error('The server did not confirm the save.')
     return result
   }
   const [record,first]=await Promise.all([api('load'),api('status')])
-  const migrate=record.state&&(!record.state.pcs||record.state.arenaSite===undefined||record.state.landVersion!==2)
+  let migrationPending=record.state&&(!record.state.pcs||record.state.arenaSite===undefined||record.state.landVersion!==2)
   const s=record.state?upgrade(record.state):createWorld()
   const physics=await initPhysics(s);startRoads(s)
   useMaterials(s)
   if(!record.state){for(const m of Object.values(s.minds))m.initiative=true;s.people.You.away=true}
   if(!s.v2){s.v2=true;for(const m of Object.values(s.minds))m.initiative=true}
-  // Save the migration before the socket can serve a first frame, also when paused.
-  if(migrate)record.revision=(await api('save',{revision:record.revision,state:s})).revision
+  if(migrationPending&&requireMigrationSave){
+    try{record.revision=(await api('save',{revision:record.revision,state:s})).revision}
+    catch(e){physics?.dispose();throw Error(saveFailure(e))}
+    migrationPending=false
+  }
   const crew=()=>Object.keys(s.minds)
   const speech=createSpeech(s,api)
   const assetHeaders={'X-Room-Key':key}
@@ -83,8 +88,8 @@ window.boot=async function(key,url){
   for(const p of Object.values(s.people))p.speaking=false
   const isolated=first.isolated===true
   let model=first,paused=!!s.paused,recorder=createRecorder(api,()=>s)
-  let revision=record.revision,dirty=true,writing=null,watch=false,quitting=false,conflict=false,wasPaused=false
-  let saveStatus='Saving…',lastTick=performance.now(),connectedAt=lastTick,savedAt=lastTick
+  let revision=record.revision,dirty=!record.state,writing=null,watch=false,quitting=false,conflict=false,wasPaused=false
+  let saveError='',saveStatus=dirty?'Saving…':'Loaded',lastTick=performance.now(),connectedAt=lastTick,savedAt=lastTick
   let full=true,changed=true,nextSlow=0,prev={},keys=new Set(),heldUntil=0
   const engineId=crypto.randomUUID()
   const sheets={wall:{of:()=>s,sent:0,ink:null},garden:{of:()=>s.boards.garden,sent:0,ink:null}}
@@ -92,7 +97,9 @@ window.boot=async function(key,url){
   // ---- Minds --------------------------------------------------------------
   // Every thought is one numbered question over the socket, so many can be open at once.
   const socket=new WebSocket(url),asked=new Map(),times=[]
-  let number=0
+  let number=0,nextAnswer
+  // After a queue expiry, wait for an open question to retire before taking another picture.
+  const waitForSlot=()=>asked.size>=model.slots?(nextAnswer??=Promise.withResolvers()).promise:undefined
   // The name of the town never reaches a window that can be on a stream.
   const post=(audience,data)=>{if(watch&&socket.readyState===1){const text=serializeSnapshot(data);socket.send(audience+(audience==='A'?veil(s,text):text))}}
   function cancelQuestion(id,reason){
@@ -109,7 +116,7 @@ window.boot=async function(key,url){
   const brain=(kind,context,first,timeout,generation=model.generation,eyeCapturedAt)=>new Promise((resolve,reject)=>{
     if(socket.readyState!==1)return reject(Error('Not connected'))
     if(isolated&&(!model.ready||generation!==model.generation))return reject(Error('Superseded decision'))
-    const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();recorder.questionEnd(id,v);f(v)}
+    const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);if(nextAnswer){nextAnswer.resolve();nextAnswer=null}times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();recorder.questionEnd(id,v);f(v)}
     const timer=setTimeout(()=>cancelQuestion(id,'The model took too long.'),Math.max(1,timeout??(kind==='deepthink'?150000:180000)))
     asked.set(id,{kind,name:context.name,first,ok:done(resolve),no:done(reject)})
 
@@ -253,14 +260,21 @@ window.boot=async function(key,url){
     if(!awake||!scene)return null
     return capture(scene,n,undefined,{view:'moment'})
   }
-  const life=createLife(s,{desktop,archive:(op,data)=>api('archive',{op,...data}),model:()=>model,ready,demo:()=>!model.ready&&!!model.demo,changed:touch,
+  // A stop can overtake an automatic send on another studio socket.
+  let stopRevision=0
+  const stops=Object.create(null)
+  function stopped(n){
+    stops[n]=++stopRevision
+    post('H',{host:{stops}})
+  }
+  const life=createLife(s,{desktop,stopped,archive:(op,data)=>api('archive',{op,...data}),model:()=>model,ready,demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
     picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,...rest)=>model.sees?eyes(n,...rest):null,
     phonePicture:(n,context)=>phone.crop(n,context),modelImage:piece=>modelPicture(paper,piece),
     sampleEyes:isolated?sampleEyes:undefined,
     cancelBrain:isolated?cancelBrain:undefined,
     momentEyes:n=>model.sees&&eyesOpen(s,n)?scene.capture(outlook(),n,undefined,{view:'moment'}):null,
-    engaged:()=>false,brain,speak:speech.speak})
+    engaged:()=>false,brain,waitForSlot,speak:speech.speak})
   const host=god(s,life)
   restHands(s)
   const stage=createStageRoom(s,life,api,ready,touch)
@@ -270,23 +284,45 @@ window.boot=async function(key,url){
   // The valley has grown since older saves. A goal the host wrote stays as it is.
   if(s.settings.goal.mode==='builds'&&s.settings.goal.label==='Fill the valley together')s.settings.goal.target=lots.length
 
+  let builds=0,editVersion=0,savedOrders=life.hasOrders()
   function touch(){changed=dirty=true}
+  function publishSave(){
+    changed=true
+    post('H',{host:{saved:saveStatus,saveError}})
+  }
   async function save(){
     if(conflict)return
-    if(writing){await writing;if(dirty)return save();return}
+    // Another waiter may already have started the write covering this request.
+    if(writing){await writing;return dirty?save():writing}
     if(!dirty)return
     dirty=false;savedAt=performance.now()
     s.paused=quitting?wasPaused:paused
-    writing=api('save',{revision,state:s}).then(r=>{revision=r.revision;saveStatus='Saved'}).catch(e=>{
-      dirty=true;saveStatus='Save failed'
+    const orders=life.hasOrders(),version=editVersion
+    savedOrders||=orders
+    writing=api('save',{revision,state:s}).then(r=>{
+      revision=r.revision;migrationPending=false;savedOrders=orders
+      if(builds){
+        dirty=true;saveStatus='Save failed'
+        saveError=saveFailure(Error(building))
+        return false
+      }
+      saveStatus=(quitting&&dirty)||version!==editVersion?'Saving…':'Saved';saveError=''
+      return true
+    }).catch(e=>{
+      // Stop on the first failed migration write. The owner can resume
+      // explicitly while the warning stays up, or retry while paused.
+      if(migrationPending&&!saveError&&!e.conflict)doors.pause(true)
+      dirty=true;saveStatus='Save failed';saveError=saveFailure(e)
       if(e.conflict){conflict=true;paused=true;life.clearEyes()}
       post('H',{error:e.message})
-    }).finally(()=>{writing=null;changed=true})
+    }).finally(()=>{
+      writing=null;publishSave()
+    })
     return writing
   }
 
   // ---- What each window may see -------------------------------------------
-  const task=t=>({id:t.id,text:t.text,from:t.from,must:t.must,status:t.status,at:t.at,result:t.result,secret:t.secret})
+  const task=t=>({id:t.id,given:t.given,text:t.text,from:t.from,must:t.must,status:t.status,at:t.at,result:t.result,secret:t.secret})
   function publicLife(){
     const minds=Object.fromEntries(crew().map(n=>{
       const m=s.minds[n],a=m.doing,k=a&&catalog[a.kind]
@@ -323,11 +359,11 @@ window.boot=async function(key,url){
   }
   function hostView(){
     const recent=times.filter(t=>performance.now()-t[0]<60000)
-    return {session:s.session,settings:s.settings,skills:s.skills,requests:s.requests,model,saved:saveStatus,inside:!s.people.You.away,hud:hud(),place:s.place,sky:skyText(s),wishes:s.settings.wishes,wildlife:s.wildlife,
+    return {session:s.session,stops,settings:s.settings,skills:s.skills,requests:s.requests,model,saved:saveStatus,saveError,inside:!s.people.You.away,hud:hud(),place:s.place,sky:skyText(s),wishes:s.settings.wishes,wildlife:s.wildlife,
       worldSpeed:worldSpeed(s),speechSlow:speechActive(s)||!!s.paceClock,
       load:{open:asked.size,minute:recent.length,wait:recent.length?Math.round(recent.reduce((a,t)=>a+t[1],0)/recent.length)/1000:0},
       count:{blocks:index(s).map.size,things:s.things.length,album:s.album.length},
-      minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n];return [n,{mood:m.mood,pace:m.pace??'auto',guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:m.tasks.slice(-24).map(task),book:m.book,error:m.error||'',archiveError:m.archiveError||'',memoryBackpressure:!!m.memoryBackpressure,feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
+      minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n];return [n,{mood:m.mood,pace:m.pace??'auto',guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:m.tasks.filter((r,i,list)=>i>=list.length-24||r.must&&['active','waiting','paused'].includes(r.status)).map(task),book:m.book,error:m.error||'',archiveError:m.archiveError||'',memoryBackpressure:!!m.memoryBackpressure,feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
         movement:moveInfo(s,n),held:p.held||null,heldLeft:p.heldLeft||null,hands:feelText(s,n),ride:p.ride||null,label:life.label(n),thinking:life.thinking(n),last:m.result?{ok:m.result.ok,text:m.result.result}:null,see:m.doing?.see||''}]}))}
   }
   // A big save is sent once. After that only what changed.
@@ -453,6 +489,7 @@ window.boot=async function(key,url){
   }
   function wipe(kind){
     if(!['Minds','Environment','Everything','Skills','Creations'].includes(kind))return
+    if(kind==='Skills')return reset(s,kind)
     stage.reset(kind)
     for(const n of crew())life.cancel(n)
     const kept=s.settings,away=s.people.You.away
@@ -498,10 +535,11 @@ window.boot=async function(key,url){
     hold(n,part,point){limbs.hold(n,part,point)},
     release(n,part){limbs.release(n,part)},
     attach(){watch=true;full=true},
-    detach(){watch=false;doors.releaseControls()},
-    releaseControls(){
+    detach(){watch=false;return doors.releaseControls()},
+    releaseControls(persist=true){
       keys.clear();pad=null;bench.release(s,'You');stage.disconnect()
       for(const n in s.people)limbs.release(n)
+      if(persist&&!quitting&&(savedOrders||life.hasOrders()))return save()
     },
     stage(op,data){stage.command(op,data)},
     arena(cmd){const r=arenaControl(s,cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
@@ -523,15 +561,21 @@ window.boot=async function(key,url){
       if(isolated){
         if(!v?.isolated||!Number.isSafeInteger(v.generation)||v.generation<=(model.generation??-1))return
         if(!['manual','local','vast'].includes(v.provider)||v.ready!==(v.provider!=='manual'))return
+      }
+      if(isolated||model.ready&&(!v.ready||model.generation!==v.generation)){
         if(model.ready)speech.reset()
         life.modelLost()
       }
       model=v
+      if(!quitting&&!model.ready&&life.hasOrders()){touch();return save()}
     },
     sentence(id,text){asked.get(id)?.first?.(text)},
     thought(id,result,error){const q=asked.get(id);if(q)error?q.no(Error(error)):q.ok(result)},
-    chat(channel,text,to){
-      const note=host.chat(channel,text,to,model.ready,isolated&&!model.ready)
+    chat(channel,text,to,manner,recordedAt){
+      const lastStop=channel==='Room'?Math.max(0,...Object.values(stops)):stops[channel]||0
+      if(recordedAt!=null&&recordedAt<lastStop)throw Error('Stop cancelled an earlier recording.')
+      if(manner!=null&&!['ask','order'].includes(manner))throw Error('Choose Ask or Order.')
+      const note=host.chat(channel,text,to,model.ready,isolated&&!model.ready,manner)
       if(note)post('H',{note})
     },
     // From the audience bridge or from the host's queue.
@@ -558,7 +602,9 @@ window.boot=async function(key,url){
       else if(what==='say'&&s.minds[a])life.tell(a,String(b||''))
     },
     task(n,what,id,value){
-      if(isolated&&!model.ready&&['add','now'].includes(what))
+      // The second studio can still be showing online controls during
+      // close. Keep its addition on the list until the next manual connection.
+      if(isolated&&!model.ready&&(what==='now'||what==='add'&&!quitting))
         return post('H',{note:'Planning is offline. Use a built-in order or Stage.'})
       if(s.minds[n])life.task(n,what,id,value)
     },
@@ -566,8 +612,11 @@ window.boot=async function(key,url){
     editor(cmd){const r=placeCommand(s,'You',cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
     async modelEdit(cmd,pc=deskPC(s,'You')){
       desktop.switchInput(pc,'egg')
-      const r=await withDesk(s,pc,()=>modelCommand(s,'You',cmd))
-      post('H',{note:r.text})
+      builds++
+      try{
+        const r=await withDesk(s,pc,()=>modelCommand(s,'You',cmd))
+        post('H',{note:r.text})
+      }finally{builds--;editVersion++;touch()}
     },
     blockKit(cmd,pc=deskPC(s,'You')){post('H',{note:withDesk(s,pc,()=>blockCommand(s,'You',cmd))})},
     block(...a){const r=host.block(...a);if(typeof r==='string')post('H',{note:r})},
@@ -601,11 +650,22 @@ window.boot=async function(key,url){
     scenery(on){s.scenery=!!on;scene?.setScenery(s.scenery)},
     pause(on){
       if(paused&&!on){lastTick=performance.now();publish=0}
-      if(on)life.clearEyes()
-      s.paused=paused=!!on;doors.releaseControls()
+      if(on)life.pause()
+      s.paused=paused=!!on;doors.releaseControls(false)
     },
     reset:wipe,
-    save(){dirty=true;return save()},
+    async save(saveId){
+      if(conflict)throw Error('A newer snapshot exists.')
+      dirty=true
+      // World ticks also set dirty. Only repeat for a completed edit
+      // that missed the snapshot, or a running world could never confirm.
+      let version
+      do{
+        version=editVersion
+        if(!await save())return
+      }while(version!==editVersion)
+      post('H',{note:'Saved.',saveId})
+    },
     garage(o){const r=vehicleTool(s,'You',o);post('H',{note:r.text})},
     road(o){const r=roadTool(s,'You',o);post('H',{note:r.text})},
     car(c){const t=s.things.find(t=>t.vehicle&&t.rider==='You');if(t)post('H',{note:controls(s,t,c)||'Stop first.'})},
@@ -621,25 +681,34 @@ window.boot=async function(key,url){
       enqueue(s,'You',list||[{op,target:op==='sit'?'bench':op==='wipe'?'board':a,...(op==='drop'?{hand:b}:{})}])
     },
     async quit(){
-      life.clearEyes()
+      life.pause()
       wasPaused=paused;quitting=true;paused=true;dirty=true
-      await save()
-      if(dirty){
-        lastTick=performance.now();quitting=false;paused=conflict||wasPaused
-        throw Error('The save failed, so the room stays open.')
+      // Another window can still Stop, or a build can finish during the write.
+      let saved=await save()
+      if(saved)await recorder.close()
+      // No await between the last clean snapshot and the closed broadcast.
+      while(saved&&dirty)saved=await save()
+      if(!saved){
+        if(recorder.closed)recorder=createRecorder(api,()=>s)
+        lastTick=performance.now();quitting=false;paused=conflict||wasPaused||s.paused
+        throw Error(closeFailure)
       }
-      await recorder.close()
       clearInterval(loop);closeEyes();desktop.close()
       post('A',{closed:true})
       await api('quit')
     }
   }
-  const silent=new Set(['keys','peek','face','thought','sentence','detach','attach','studio'])
+  const silent=new Set(['keys','peek','face','thought','sentence','detach','releaseControls','attach','studio'])
   async function input([kind,...rest]){
-    if(quitting||!Object.hasOwn(doors,kind))return
+    if(!Object.hasOwn(doors,kind))return
+    if(quitting){
+      if(kind==='pause'&&rest[0])wasPaused=s.paused=dirty=true
+      if(!['stop','model','chat','task'].includes(kind))return
+      touch()
+    }
     await doors[kind](...rest)
     if(!silent.has(kind))recorder.host(kind,kind==='setting'?rest[0]:undefined)
-    if(!silent.has(kind))touch()
+    if(!silent.has(kind)&&!['save','quit','modelEdit'].includes(kind))touch()
   }
   socket.onopen=()=>socket.send(key)
   socket.onmessage=event=>input(JSON.parse(event.data)).catch(e=>post('H',{error:e.message}))
@@ -663,7 +732,7 @@ window.boot=async function(key,url){
     stage.poll(now)
     lastTick=now;steps++
     if(!paused)dirty=true
-    if(now-savedAt>15000)save()
+    if(dirty&&now-savedAt>15000)save()
     // Keep feeding the viewer watchdog while idle. Edits and new viewers
     // need a fresh packet even when the simulation clock hasn't moved.
     if(watch&&(now>=publish||paused&&(full||changed))){

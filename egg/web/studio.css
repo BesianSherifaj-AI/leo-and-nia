@@ -187,6 +187,9 @@ dialog.eyes button{margin-top:10px}
 #health section button{color:var(--sun)}
 #mind .dot.off{background:#cf9d6e}
 #toast{top:125px;left:50%;background:#141a20ed;color:var(--ink);border:1px solid var(--line);box-shadow:0 4px 24px #0004}
+/* An implicit final row stays below both the wrapped toolbar and the camera. */
+#saveWarning{grid-column:1/-1;min-width:0;max-height:16dvh;overflow:auto;padding:6px 14px;background:#79251d;color:white;font-weight:600;text-align:center;overflow-wrap:anywhere}
+body.layout-empty:has(#saveWarning:not([hidden])) #stage{position:relative;inset:auto}
 @media(max-height:780px){#health section{display:flex;align-items:center;justify-content:center;padding:6px}#health .missing-model{display:grid;justify-content:start;gap:3px}#crew{gap:7px}#guide:not(:empty){padding-block:5px}#output{font-size:12px;padding-block:2px}}
 @media(max-width:1450px){:root{--panel:330px}#panel[data-id=chat] .row{gap:4px}#panel[data-id=chat] .segments button{padding:5px 8px}}
 

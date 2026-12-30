@@ -1,3 +1,4 @@
+import {showSaveWarning,saveMessage} from './save-status.js'
 import {mountPhone} from './phonepanel.js'
 import {connect} from './remote.js'
 import {createVoice} from './voiceplay.js'
@@ -21,12 +22,16 @@ const panel=mountPhone(document.getElementById('phone'),{
   api:(...a)=>room.api(...a),key,enable})
 if(!key)panel.notice(msg('Open Phone from the studio or use its address with /phone.html before the #.'))
 else room=connect(key,{
-  change(kind,h){if(kind==='host')panel.update(h)},
+  change(kind,h){
+    if(kind!=='host')return
+    showSaveWarning(document.getElementById('phoneSaveWarning'),h)
+    panel.update(h)
+  },
   state:v=>{
     if(v==='live'&&room.role==='host'){sessionStorage.setItem('studio',key);panel.notice('')}
     else panel.notice(v==='denied'||room.role==='stream'?msg('Use the studio key to open Phone.'):msg('Reconnecting…'))
   },
-  closed:()=>panel.notice(msg('The studio is closed.')),error:panel.notice,note:panel.notice
+  closed:()=>panel.notice(msg('The studio is closed.')),error:message=>panel.notice(saveMessage(message)),note:panel.notice
 })
 // Play only the accepted call's current speaker. No separate speech generation.
 setInterval(()=>{
