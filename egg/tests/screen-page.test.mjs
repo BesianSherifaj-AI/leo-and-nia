@@ -332,7 +332,7 @@ test('Step in reloads only the New screen choice while paused',async t=>{
 test('Step in explains sitting and flashes once for a walk press',async t=>{
   const page=await open(t);await onFoot(page)
   const person=(extra)=>({...world().people,You:{x:2,y:0,z:2,yaw:0,pitch:0,away:false,...extra}})
-  const status=()=>page.$('seat-status'),stand=()=>page.$('body').children.find(b=>b.textContent==='Stand up')
+  const status=()=>page.$('seat-status'),stand=()=>page.$('body').children.find(b=>b.dataset.enLabel==='Stand up')
   await page.world({people:person({action:{op:'sit'}})});await page.wait(200)
   assert.equal(status().hidden,true,'approaching the bench is not sitting yet')
   await page.world({people:person({action:{op:'sit'},sitProgress:.2})});await page.wait(200)
