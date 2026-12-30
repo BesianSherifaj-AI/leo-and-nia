@@ -139,7 +139,14 @@ for(const page of hosts)for(const repair of [false,true]){
       const {panel,value}=fixture(page,repair,id,{width:700})
       const list=element('ul',{classes:'rows '+cls,parent:panel}),row=element('li',{parent:list})
       const name=element('div',{parent:row}),action=element('button',{parent:row})
-      if(id==='animals')assert.equal(value(element('input',{parent:row}),'flex'),'1 1 100%')
+      if(id==='animals'){
+        const field=element('input',{parent:row})
+        assert.equal(value(field,'flex'),'1 1 100%')
+        // An input keeps its built-in width unless told otherwise: at the narrowest panel that pushed the row past the list's right edge.
+        assert.equal(value(field,'min-width'),'0')
+      }
+      // The list's one column may never be wider than the list itself.
+      assert.equal(value(list,'grid-template-columns'),'minmax(0,1fr)')
       assert.equal(value(row,'flex-wrap'),'wrap')
       assert.equal(value(name,'flex'),'1 1 100%')
       assert.equal(value(name,'overflow-wrap'),'normal')
