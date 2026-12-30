@@ -4,6 +4,7 @@ import {labelDetail, placeLabels, projectHead} from './spatial.js'
 import {createInspector} from './inspector.js'
 import {createDiagnostics} from './diagnostics.js'
 import {ageSince, staleMs} from './signals.js'
+import {createDock} from './dock.js' // dock
 
 const layers = {labels: 'Labels', inspector: 'Inspector', dock: 'Operator dock', diagnostics: 'Diagnostics'}
 const defaults = {enabled: false, labels: true, inspector: true, dock: true, diagnostics: false}
@@ -60,7 +61,7 @@ export function observerError(before, error) {
 const intersects = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
 
 export function createObserver({root, canvas, before, controls, storage, redraw, state, picture,
-  connection, renderer, setFrame}) {
+  connection, renderer, setFrame, dockWindow}) { // dock
   const settings = readSettings(storage)
   const residents = new Map()
   let ui, master, errorLine, telemetry, pending, lastSight
@@ -72,6 +73,7 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
     if (failed || !mounted) return
     failed = true
     active = false
+    ui?.dock.enable(false) // dock
     pending = null
     setFrame(null, null)
     root.hidden = true
@@ -119,8 +121,9 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
       if (diagnostics.expanded) inspector.close(false)
       reflow()
     }, renderer, owned)
+    const dock = createDock(regions.dock, {canvas, connection, storage, windowState: dockWindow, reflow, owned, failed: stop}) // dock
     root.append(regions.labels, identity, edge, regions.inspector, regions.dock, regions.diagnostics, options)
-    ui = {identity, edge, roster, options, optionsButton, switches, regions, inspector, diagnostics, rosterKey: null}
+    ui = {identity, edge, roster, options, optionsButton, switches, regions, inspector, diagnostics, dock, rosterKey: null} // dock
   }
 
   function showOptions(on) {
@@ -141,6 +144,7 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
     master.setAttribute('aria-pressed', String(settings.enabled && !failed))
     root.hidden = !active
     if (active && !ui) mount()
+    ui?.dock.enable(active && settings.dock) // dock
     if (active) {
       for (const key of Object.keys(layers)) {
         ui.switches[key].setAttribute('aria-pressed', String(settings[key]))
@@ -303,7 +307,16 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
         slot(sides,panelWidth,56,rtl,false,true))
       place(ui.options,optionBox)
     }
-    place(ui.regions.dock, settings.dock ? slot([bands[1]],Math.max(0,stage.right-stage.left),44,rtl,true) : null)
+    if (settings.dock) { // dock
+      let dockBox // dock
+      if (ui.dock.open) { // dock
+        const height = Math.min(116,Math.floor(middle.top-stage.top)) // dock
+        dockBox = panelWidth >= 125 && slot(sides,panelWidth,190,rtl,false,true) || // dock
+          height >= 64 && slot(bands,Math.min(660,stage.right-stage.left),height,rtl,true) // dock
+        if (!dockBox) ui.dock.close(false,true) // dock
+      } // dock
+      place(ui.regions.dock, dockBox || slot([bands[1],...sides,bands[0]],106,26,rtl,true)) // dock
+    } // dock
 
     if (settings.inspector) {
       const narrow = panelWidth < 148
@@ -475,6 +488,7 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
   }
 
   function dispose() {
+    ui?.dock.enable(false) // dock
     mounted = active = false
     generation++
     setFrame(null, null)
@@ -491,6 +505,8 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
 
   guard(resume)
   return {sync, follow, escape, toggle, stop, host,
+    dockSync() { if (active && ui.dock.open) ui.dock.sync() }, // dock
+    ownsDock: node => active && settings.dock && ui.regions.dock.contains(node), // dock
     owns: node => mounted && (node === master || active && root.contains(node)),
     clean(on) { if (mounted) { clean = on; refreshVisibility() } },
     interrupt() { if (active && settings.diagnostics) ui.diagnostics.reset() },

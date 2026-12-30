@@ -200,7 +200,8 @@ export function createSettingsClient(transmit,authorized){
     for(const s of scopes.values()){
       if(s.queue.some(intent=>intent.epoch!==epoch))
         failDrafts(s,unresolved.has(s.scope)?'outcome_unknown':'world_changed','not sent: the world changed')
-      requestRead(s)
+      // A scope observed only by a closed UI stays idle. Explicit reads and unsettled edits keep their reconnect behavior.
+      if(!s.observation||s.explicitRead||s.listeners.size||s.queue.length||s.after||unresolved.has(s.scope))requestRead(s)
     }
   }
   function dispose(){
@@ -214,6 +215,7 @@ export function createSettingsClient(transmit,authorized){
   function onChange(scope,listen){
     if(!worldScopes.includes(scope))return ()=>{}
     const s=scopeState(scope)
+    s.observation=true
     s.listeners.add(listen)
     if(s.snapshot?.ownerEpoch===epoch&&online)listen(s.snapshot)
     requestRead(s)
@@ -226,7 +228,12 @@ export function createSettingsClient(transmit,authorized){
       if(![...scopes.values()].some(state=>state.listeners.size)){clearInterval(poll);poll=undefined}
     }
   }
-  const read=scope=>authorized()&&worldScopes.includes(scope)?requestRead(scopeState(scope)):Promise.resolve(null)
+  function read(scope){
+    if(!authorized()||!worldScopes.includes(scope))return Promise.resolve(null)
+    const s=scopeState(scope)
+    s.explicitRead=true
+    return requestRead(s)
+  }
   const session=token=>{if(typeof token==='string')resumeToken=token}
   return {api:{read,apply,onChange},receive,session,attach,detach,dispose}
 }

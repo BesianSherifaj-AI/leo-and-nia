@@ -177,6 +177,7 @@ try{
         $('crew'),$('side'),$('guide'),$('menu'),...(eyes.hidden?[]:eyes.querySelectorAll('.eye-toggle,.eye-details,.left,.right,.mind'))]
     },
     storage:localStorage,redraw,state:()=>room?.s,
+    dockWindow:()=>({prefs,view,following:view==='Orbit'?scene.following:null,who:app.who,brush:app.brush,form:app.form,clean:document.body.classList.contains('clean'),speaker:$('sound').getAttribute('aria-pressed')==='true',recipient:$('to').value,crew:layout.state('crew'),side:layout.state('side'),picture:scene.picture?.info?.()}), // dock
     picture:()=>scene.observerPicture(),connection:()=>room,renderer:()=>scene.picture?.info?.(),
     setFrame:(frame,draw)=>{observerFrame=frame;observerDraw=draw}})
 }catch(error){
@@ -572,7 +573,7 @@ function menu(x,y,title,items){
   const m=$('menu');m.replaceChildren(h('b',null,title),...items.map(([label,run])=>button(label,()=>{m.hidden=true;run()},'',{role:'menuitem'})));m.hidden=false
   m.style.left=Math.max(6,Math.min(innerWidth-m.offsetWidth-6,x))+'px';m.style.top=Math.max(6,Math.min(innerHeight-m.offsetHeight-6,y))+'px';m.children[1]?.focus({preventScroll:true})
 }
-addEventListener('pointerdown',e=>{if(!$('menu').contains(e.target))$('menu').hidden=true},true)
+addEventListener('pointerdown',e=>{if(!observe('ownsDock',e.target)&&!$('menu').contains(e.target))$('menu').hidden=true},true) // dock
 // The box or block under the mouse, drawn before anything is placed.
 function preview(){
   const t=app.tool,b=app.brush,walk=view==='Walk'
@@ -881,6 +882,7 @@ room=connect(key,{
   },
   note:message=>toast(message==='Saved.'?msg('Saved.'):message),
   state(v,why){
+    observe('dockSync') // dock
     closing=false
     // Full snapshots can repeat on one socket. A replacement engine swaps room.h.
     if(v!=='live'||attachment!==room.connection||hostSnapshot!==room.h){
@@ -969,7 +971,7 @@ const pictures=createPictureGate()
 const paintEvents=new AbortController()
 for(const event of ['click','input','change','keydown','keyup','visibilitychange'])
   document.addEventListener(event,e=>{
-    if(e.target!==$('say'))redraw()
+    if(e.target!==$('say')&&!observe('ownsDock',e.target))redraw() // dock
     if(event==='visibilitychange'&&document.hidden)observe('interrupt')
   },{capture:true,signal:paintEvents.signal})
 scene.ready.then(redraw,redraw)

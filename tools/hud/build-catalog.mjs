@@ -90,7 +90,7 @@ const settingKeys = sorted(table(gov, 'export const settings={').map(row => row.
 const workerKeys = sorted(table(worker, 'const doors={').map(row => row.key))
 
 const records = work(/^[VG]\d\d[a-z]?\.jsonl$/)
-const additions = work(/^A01\.jsonl$/)
+const additions = work(/^A\d\d\.jsonl$/)
 const firstJudge = work(/^C\d\d\.jsonl$/)
 const commandAudit = new Map(work(/^audit-c\d?\.jsonl$/).map(row => [row.id, row]))
 const decisions = new Map(additions.filter(row => row.reconcile).map(row => [row.id, row]))

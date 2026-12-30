@@ -14806,15 +14806,23 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "unknown",
       "route": "settings.apply:world.settings",
       "risk": "reversible",
       "aliases": [],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Hold viewer requests for approval.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "approve"
     },
@@ -14846,15 +14854,23 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "partly",
       "note": "Consumer and permission require further verification.",
       "route": "settings.apply:world.settings",
       "risk": "reversible",
       "aliases": [],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Allow residents with initiative to start independent activity.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "auto"
     },
@@ -14889,7 +14905,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "partly",
       "note": "The UI is a toggle. The world save stores real or simple. Practice rooms force simple bodies.",
       "route": "settings.apply:world.settings",
@@ -14898,9 +14914,17 @@
         "resident rigs",
         "simple figures"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Control realistic bodies for the show.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "bodies"
     },
@@ -14932,15 +14956,23 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "partly",
       "note": "Consumer and permission require further verification.",
       "route": "settings.apply:world.settings",
       "risk": "reversible",
       "aliases": [],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Limit notebook text available to residents.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "book"
     },
@@ -14972,7 +15004,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "partly",
       "note": "The stream uses bubbles when Captions is off and its UI is enabled.",
       "route": "settings.apply:world.settings",
@@ -14980,9 +15012,17 @@
       "aliases": [
         "bubbles"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Control speech bubbles for the show.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "bubbles"
     },
@@ -15014,7 +15054,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "partly",
       "note": "The legacy Studio draws its own captions independently at egg/web/app.js:973.",
       "route": "settings.apply:world.settings",
@@ -15022,9 +15062,17 @@
       "aliases": [
         "captions"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Control captions for the show.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "captions"
     },
@@ -15056,15 +15104,23 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "partly",
       "note": "Consumer and permission require further verification.",
       "route": "settings.apply:world.settings",
       "risk": "reversible",
       "aliases": [],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Adjust how often residents make comments.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "chatty"
     },
@@ -15144,7 +15200,7 @@
       "conflicts_with": [
         "view.camera=Scope"
       ],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "unknown",
       "route": "settings.apply:world.settings",
@@ -15153,9 +15209,17 @@
         "constellations",
         "star lines"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Shows constellation lines in the main sky.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "figures"
     },
@@ -15185,7 +15249,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "partly",
       "note": "Runtime consumer still requires verification.",
       "route": "settings.apply:world.settings",
@@ -15195,9 +15259,17 @@
         "freeEnergy",
         "stamina"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Skip body energy costs.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "freeEnergy"
     },
@@ -15230,7 +15302,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Versioned blocks require stock independently. Host block placement uses the grid path.",
       "route": "settings.apply:world.settings",
@@ -15239,9 +15311,17 @@
         "Gather",
         "Survival mode"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Require stock for ordinary resident construction and copying.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "gather"
     },
@@ -15301,15 +15381,23 @@
       "undo": "Restore the previous effective value.",
       "depends_on": "unknown",
       "conflicts_with": "unknown",
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "The default target comes from the number of lots.",
       "route": "settings.apply:world.settings",
       "risk": "reversible",
       "aliases": [],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Configures the stream goal and where its progress count comes from.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "goal"
     },
@@ -15341,7 +15429,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "unknown",
       "route": "settings.apply:world.settings",
@@ -15349,9 +15437,17 @@
       "aliases": [
         "stream goal"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Set the public goal label.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "goal"
     },
@@ -15386,7 +15482,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "unknown",
       "route": "settings.apply:world.settings",
@@ -15394,9 +15490,17 @@
       "aliases": [
         "stream goal"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Choose automatic building count or manual progress.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "goal"
     },
@@ -15430,7 +15534,7 @@
         "settings.goal.mode = manual"
       ],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "The input is disabled in Finished buildings mode. The saved manual count remains available when switching back.",
       "route": "settings.apply:world.settings",
@@ -15438,9 +15542,17 @@
       "aliases": [
         "stream goal"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Set manual goal progress.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "goal"
     },
@@ -15472,7 +15584,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "The fresh-world default is the number of lots. Boot refreshes that target for the standard builds goal.",
       "route": "settings.apply:world.settings",
@@ -15480,9 +15592,17 @@
       "aliases": [
         "stream goal"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Set the public goal target.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "goal"
     },
@@ -15514,15 +15634,23 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "partly",
       "note": "Consumer and permission require further verification.",
       "route": "settings.apply:world.settings",
       "risk": "reversible",
       "aliases": [],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Adjust resident thinking temperature.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "heat"
     },
@@ -15561,7 +15689,7 @@
         "configured town name"
       ],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Changing the flag cannot retract text already shown.",
       "route": "settings.apply:world.settings",
@@ -15571,9 +15699,17 @@
         "place redaction",
         "town privacy"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Redacts matching town names from audience packets and resident speech.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "hidePlace"
     },
@@ -15603,7 +15739,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "partly",
       "note": "Runtime consumer still requires verification.",
       "route": "settings.apply:world.settings",
@@ -15611,9 +15747,17 @@
       "aliases": [
         "language"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Guide the language residents speak.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "language"
     },
@@ -15648,15 +15792,23 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "partly",
       "note": "Consumer and permission require further verification.",
       "route": "settings.apply:world.settings",
       "risk": "reversible",
       "aliases": [],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Choose whether spoken requests are orders or wishes.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "manner"
     },
@@ -15688,15 +15840,23 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "partly",
       "note": "Consumer and permission require further verification.",
       "route": "settings.apply:world.settings",
       "risk": "reversible",
       "aliases": [],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Adjust memory context allocated to resident thinking.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "memory"
     },
@@ -15770,15 +15930,23 @@
       "undo": "Restore the previous effective value.",
       "depends_on": "unknown",
       "conflicts_with": "unknown",
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Individual controls patch a member of the complete motion object.",
       "route": "settings.apply:world.settings",
       "risk": "reversible",
       "aliases": [],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Configures motion evidence sent with resident vision.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "motion"
     },
@@ -15817,7 +15985,7 @@
         "visual-capable model"
       ],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Private eye memory uses a separate sampling path; cadence effect there is unverified.",
       "route": "settings.apply:world.settings",
@@ -15826,9 +15994,17 @@
         "cadence",
         "motion memory"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Controls sampling frequency in the non-private eye memory.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "motion"
     },
@@ -15868,7 +16044,7 @@
         "visual-capable model"
       ],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "unknown",
       "route": "settings.apply:world.settings",
@@ -15877,9 +16053,17 @@
         "marks",
         "motion memory"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Selects motion annotations on visual sheets.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "motion"
     },
@@ -15920,7 +16104,7 @@
         "visual-capable model"
       ],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "unknown",
       "route": "settings.apply:world.settings",
@@ -15929,9 +16113,17 @@
         "mode",
         "motion memory"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Controls whether recent visual sheets and changes accompany thoughts.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "motion"
     },
@@ -15974,7 +16166,7 @@
         "visual-capable model"
       ],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Private eye memory uses four views when tiles is absent, despite the normalized default of six.",
       "route": "settings.apply:world.settings",
@@ -15983,9 +16175,17 @@
         "motion memory",
         "tiles"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Limits the number of views in a motion sheet.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "motion"
     },
@@ -16025,7 +16225,7 @@
         "visual-capable model"
       ],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "UI offers 128, 208 and 320; validator accepts integer widths 128?512.",
       "route": "settings.apply:world.settings",
@@ -16034,9 +16234,17 @@
         "motion memory",
         "width"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Sets the width of each image in a motion sheet.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "motion"
     },
@@ -16068,7 +16276,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "partly",
       "note": "Local Name tags here and stream layout can further suppress tags.",
       "route": "settings.apply:world.settings",
@@ -16077,9 +16285,17 @@
         "resident labels",
         "shared name tags"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Control name tags for the show.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "names"
     },
@@ -16117,15 +16333,23 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "UI offers listed choices; validator accepts whole minutes from 0 to 60.",
       "route": "settings.apply:world.settings",
       "risk": "reversible",
       "aliases": [],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Set automatic voting interval.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "poll"
     },
@@ -16184,15 +16408,23 @@
       "undo": "Restore the previous effective value.",
       "depends_on": "unknown",
       "conflicts_with": "unknown",
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Individual power controls patch a member of this boolean map.",
       "route": "settings.apply:world.settings",
       "risk": "reversible",
       "aliases": [],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Sets which extra abilities residents can use.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "powers"
     },
@@ -16225,7 +16457,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Setting sends the entire powers object; concurrent changes can be overwritten.",
       "route": "settings.apply:world.settings",
@@ -16235,9 +16467,17 @@
         "carry",
         "power"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Enables or disables this extra capability.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "powers"
     },
@@ -16270,7 +16510,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Setting sends the entire powers object; concurrent changes can be overwritten.",
       "route": "settings.apply:world.settings",
@@ -16280,9 +16520,17 @@
         "fly",
         "power"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Enables or disables this extra capability.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "powers"
     },
@@ -16315,7 +16563,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Setting sends the entire powers object; concurrent changes can be overwritten.",
       "route": "settings.apply:world.settings",
@@ -16325,9 +16573,17 @@
         "highJump",
         "power"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Enables or disables this extra capability.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "powers"
     },
@@ -16360,7 +16616,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Setting sends the entire powers object; concurrent changes can be overwritten.",
       "route": "settings.apply:world.settings",
@@ -16370,9 +16626,17 @@
         "jump",
         "power"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Enables or disables this extra capability.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "powers"
     },
@@ -16405,7 +16669,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Setting sends the entire powers object; concurrent changes can be overwritten.",
       "route": "settings.apply:world.settings",
@@ -16415,9 +16679,17 @@
         "power",
         "read"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Enables or disables this extra capability.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "powers"
     },
@@ -16450,7 +16722,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Setting sends the entire powers object; concurrent changes can be overwritten.",
       "route": "settings.apply:world.settings",
@@ -16460,9 +16732,17 @@
         "power",
         "run"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Enables or disables this extra capability.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "powers"
     },
@@ -16495,7 +16775,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Setting sends the entire powers object; concurrent changes can be overwritten.",
       "route": "settings.apply:world.settings",
@@ -16505,9 +16785,17 @@
         "power",
         "search"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Enables or disables this extra capability.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "powers"
     },
@@ -16540,7 +16828,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Setting sends the entire powers object; concurrent changes can be overwritten.",
       "route": "settings.apply:world.settings",
@@ -16550,9 +16838,17 @@
         "power",
         "teleport"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Enables or disables this extra capability.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "powers"
     },
@@ -16585,7 +16881,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Setting sends the entire powers object; concurrent changes can be overwritten.",
       "route": "settings.apply:world.settings",
@@ -16595,9 +16891,17 @@
         "power",
         "thought"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Enables or disables this extra capability.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "powers"
     },
@@ -16630,7 +16934,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "unknown",
       "route": "settings.apply:world.settings",
@@ -16638,9 +16942,17 @@
       "aliases": [
         "Flying printer speed"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Scale progress of flying-printer build jobs.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "printer"
     },
@@ -16672,7 +16984,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "partly",
       "note": "The panel warns thoughts can touch on private talks. Turning off cannot retract prior exposure.",
       "route": "settings.apply:world.settings",
@@ -16680,9 +16992,17 @@
       "aliases": [
         "thoughts"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Control show their thoughts for the show.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "thoughts"
     },
@@ -16714,15 +17034,23 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "unknown",
       "route": "settings.apply:world.settings",
       "risk": "reversible",
       "aliases": [],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Changes the heading shown on the stream.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "title"
     },
@@ -16754,15 +17082,23 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "partly",
       "note": "Consumer and permission require further verification.",
       "route": "settings.apply:world.settings",
       "risk": "reversible",
       "aliases": [],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Enable resident speech.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "voice"
     },
@@ -16840,7 +17176,7 @@
       "conflicts_with": [
         "sky.sync"
       ],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "The design range is 0 inclusive to 24 exclusive. The slider advances by 0.1 hours. A manual change disables clock sync.",
       "route": "settings.apply:world.sky",
@@ -16849,8 +17185,16 @@
         "daylight",
         "sun time"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Sets the current Egg hour and switches off PC time.",
       "message_types": [
+        "settings.apply",
+        "settings.read",
         "sky"
       ],
       "transaction_key": "hour"
@@ -16890,7 +17234,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "unknown",
       "route": "settings.apply:world.sky",
@@ -16899,8 +17243,16 @@
         "interior lighting",
         "moods"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Changes the lighting mood inside the Egg.",
       "message_types": [
+        "settings.apply",
+        "settings.read",
         "sky"
       ],
       "transaction_key": "lights"
@@ -16944,7 +17296,7 @@
       "conflicts_with": [
         "sky.sync"
       ],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Picker labels assume Speed of everything is 1×.",
       "route": "settings.apply:world.sky",
@@ -16953,33 +17305,40 @@
         "clock rate",
         "day length"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Sets how fast the Egg clock advances and switches off PC time.",
       "message_types": [
+        "settings.apply",
+        "settings.read",
         "sky"
       ],
       "transaction_key": "rate"
     },
     {
       "id": "sky.stay",
-      "label": "Keep it until I change it",
+      "label": "Keep current weather",
       "category": "Rules",
       "menu_path": "Studio / Private Director > World > Weather",
-      "scope": "window",
+      "scope": "world",
       "type": "toggle",
       "unit": "unknown",
       "min": "unknown",
       "max": "unknown",
       "step": "unknown",
       "choices": "unknown",
-      "default": true,
-      "default_source": "egg/web/panels.js:248",
+      "default": false,
+      "default_source": "egg/web/god.js:skySettings",
       "owner": "egg/web/god.js:sky",
       "validator": "egg/web/god.js:387",
       "readers": [
-        "egg/web/panels.js:258",
-        "egg/web/activities.js:618"
+        "egg/web/god.js:skySettings"
       ],
-      "writer": "egg/web/panels.js:258",
+      "writer": "egg/web/god.js:prepareSky",
       "message": "No message on toggle; next selection sends [\"sky\", {weather: string, stay: boolean}]",
       "persist": "not stored",
       "apply": "live",
@@ -16988,17 +17347,25 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
-      "note": "On sends a duration of one billion simulation seconds. Other game actions may change the weather.",
+      "note": "This row is the world state. The legacy Weather panel has a local Stay checkbox for its next weather selection.",
       "route": "settings.apply:world.sky",
       "risk": "reversible",
       "aliases": [
         "hold weather",
         "weather duration"
       ],
-      "effect": "Sets the duration sent with the next weather choice.",
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
+      "effect": "Keeps the current non-clear weather active instead of letting it expire. Clear weather has no duration.",
       "message_types": [
+        "settings.apply",
+        "settings.read",
         "sky"
       ],
       "transaction_key": "stay"
@@ -17035,7 +17402,7 @@
         "sky.hour",
         "sky.rate"
       ],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "unknown",
       "route": "settings.apply:world.sky",
@@ -17044,8 +17411,16 @@
         "PC clock",
         "real time"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Matches the Egg clock to the computer clock.",
       "message_types": [
+        "settings.apply",
+        "settings.read",
         "sky"
       ],
       "transaction_key": "sync"
@@ -17088,7 +17463,7 @@
         "sky.stay"
       ],
       "conflicts_with": [],
-      "permission": "PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Resident actions and viewer requests can also replace weather. Resetting weather cannot reverse exposure already experienced.",
       "route": "settings.apply:world.sky",
@@ -17099,8 +17474,16 @@
         "rain",
         "snow"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Selects precipitation and other weather effects.",
       "message_types": [
+        "settings.apply",
+        "settings.read",
         "sky"
       ],
       "transaction_key": "weather"
@@ -22024,7 +22407,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "Authenticated Stage and PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "An existing save can start paused. The fixture Freeze overlay has no link to world pause.",
       "route": "settings.apply:world.sim",
@@ -22035,9 +22418,17 @@
         "paused",
         "world.pause"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Stops or resumes the simulation clock and world stepping.",
       "message_types": [
-        "pause"
+        "pause",
+        "settings.apply",
+        "settings.read"
       ],
       "transaction_key": "paused"
     },
@@ -22116,7 +22507,7 @@
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
-      "permission": "Authenticated Stage and PRIVATE Director",
+      "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
       "note": "Buttons offer 1?, 3? and 10?; fixed physics step remains 1/60 second.",
       "route": "settings.apply:world.sim",
@@ -22126,9 +22517,17 @@
         "simulation rate",
         "time scale"
       ],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/god.js:prepareSettings",
+        "egg/web/settings-validation.js:validateSettingsPatch",
+        "egg/web/worker.js:625"
+      ],
       "effect": "Scales world time and simulation pace, with stage and speech adjustments.",
       "message_types": [
-        "setting"
+        "setting",
+        "settings.apply",
+        "settings.read"
       ],
       "setting_key": "speed"
     }
@@ -41926,19 +42325,22 @@
       "scope": "unknown",
       "dynamic": [
         {
-          "site": "egg/runtime.py:129 relay dispatch packet",
+          "site": "egg/runtime.py:162 relay dispatch packet",
           "values": [
             "A",
             "H",
             "S",
             "D",
             "P",
-            "error"
+            "error",
+            "settings.session",
+            "settings.read",
+            "settings.ack"
           ],
           "reason": "Window queue forwards JSON bodies already filtered by Runtime.engine; Runtime.window can also enqueue an error object."
         },
         {
-          "site": "egg/runtime.py:181 relay dispatch packet",
+          "site": "egg/runtime.py:215 relay dispatch packet",
           "values": [
             "model",
             "quit",
@@ -41949,7 +42351,7 @@
           "reason": "Runtime.push serializes server model and quit calls and the three Audience.deliver events."
         },
         {
-          "site": "egg/runtime.py:236 relay dispatch packet",
+          "site": "egg/runtime.py:270 relay dispatch packet",
           "values": [
             "model",
             "quit",
@@ -41960,7 +42362,7 @@
           "reason": "The pending queue replays packets built by Runtime.push."
         },
         {
-          "site": "egg/runtime.py:239 relay dispatch packet[:1]",
+          "site": "egg/runtime.py:273 relay dispatch packet[:1]",
           "values": [
             "A",
             "H",
@@ -41968,12 +42370,13 @@
             "D",
             "P",
             "T",
-            "C"
+            "C",
+            "X"
           ],
           "reason": "The runtime routes public and host feeds, mind questions and mind cancellations by the first character."
         },
         {
-          "site": "egg/runtime.py:344 relay dispatch packet",
+          "site": "egg/runtime.py:446 relay dispatch packet",
           "values": "owner",
           "reason": "The host packet is forwarded after rejecting malformed and server-only commands. Worker doors validate the effective dispatch."
         },
@@ -42015,7 +42418,7 @@
           "reason": "The animal simulation toggle selects the enabled or disabled operation."
         },
         {
-          "site": "egg/web/app.js:308 HTTP route ...a",
+          "site": "egg/web/app.js:343 HTTP route ...a",
           "values": [
             "/api/listening",
             "/api/listen"
@@ -42023,7 +42426,7 @@
           "reason": "The microphone adapter forwards recording start and captured audio requests."
         },
         {
-          "site": "egg/web/app.js:471 send ...a",
+          "site": "egg/web/app.js:506 send ...a",
           "values": [
             "form",
             "thing",
@@ -42037,7 +42440,7 @@
           "reason": "The tool click helper forwards the kinds sent by the branches of the editor click handler."
         },
         {
-          "site": "egg/web/app.js:868 transport dispatch ...args",
+          "site": "egg/web/app.js:924 transport dispatch ...args",
           "values": "owner",
           "reason": "The Studio wrapper adds speech cancellation and forwards the owner command to the remote transport."
         },
@@ -42394,12 +42797,12 @@
           "reason": "The paint app ink path uses the remaining direct desk transport."
         },
         {
-          "site": "egg/web/god.js:445 setting key k",
+          "site": "egg/web/god.js:502 setting key k",
           "values": "settings",
           "reason": "god.set reads through the named setting validator table and writes only a validated allowlisted key."
         },
         {
-          "site": "egg/web/god.js:445 setting key k (column 97)",
+          "site": "egg/web/god.js:502 setting key k (column 97)",
           "values": "settings",
           "reason": "god.set reads through the named setting validator table and writes only a validated allowlisted key."
         },
@@ -42561,17 +42964,17 @@
           "reason": "This panel-local helper wraps the fixed payload operation in its worker message."
         },
         {
-          "site": "egg/web/remote.js:142 transport dispatch JSON.stringify(args)",
+          "site": "egg/web/remote.js:145 transport dispatch JSON.stringify(args)",
           "values": "owner",
           "reason": "The authorized socket transport serializes routed owner packets including the deliver envelope."
         },
         {
-          "site": "egg/web/remote.js:160 receipt dispatch ...args",
+          "site": "egg/web/remote.js:163 receipt dispatch ...args",
           "values": "delivery",
           "reason": "Deliver passes the nested kind through deliverWithId and the worker receipt validator."
         },
         {
-          "site": "egg/web/remote.js:166 transport dispatch args",
+          "site": "egg/web/remote.js:169 transport dispatch args",
           "values": [
             "stop",
             "chat",
@@ -42581,7 +42984,7 @@
           "reason": "This transport branch is reached only for the four receipt-aware commands."
         },
         {
-          "site": "egg/web/remote.js:167 receipt dispatch ...args",
+          "site": "egg/web/remote.js:170 receipt dispatch ...args",
           "values": [
             "stop",
             "chat",
@@ -42591,19 +42994,19 @@
           "reason": "This receipt call belongs to the four-command guard in send."
         },
         {
-          "site": "egg/web/remote.js:170 transport dispatch args",
+          "site": "egg/web/remote.js:173 transport dispatch args",
           "values": "owner",
           "reason": "The regular transport forwards other owner commands after the receipt-aware branch."
         },
         {
-          "site": "egg/web/remote.js:304 HTTP route path",
+          "site": "egg/web/remote.js:321 HTTP route path",
           "values": [
             "/api/listen"
           ],
           "reason": "The only Blob caller sends the audio recording to the listen endpoint."
         },
         {
-          "site": "egg/web/remote.js:305 HTTP route path",
+          "site": "egg/web/remote.js:322 HTTP route path",
           "values": "panelHttp",
           "reason": "The JSON transport prefixes the named routes used by the window call sites and microphone and recorder adapters."
         },
@@ -42760,7 +43163,7 @@
           "reason": "The direct canvas uses five driver and grip operations."
         },
         {
-          "site": "egg/web/worker.js:113 audience dispatch audience+(audience==='A'?veil(s,text):text)",
+          "site": "egg/web/worker.js:114 audience dispatch audience+(audience==='A'?veil(s,text):text)",
           "values": [
             "A",
             "H",
@@ -42771,12 +43174,12 @@
           "reason": "Worker snapshots are emitted to the public and permitted host feeds."
         },
         {
-          "site": "egg/web/worker.js:603 worker dispatch kind",
+          "site": "egg/web/worker.js:657 worker dispatch kind",
           "values": "delivery",
           "reason": "The delivery envelope validates the nested type before looking it up in doors."
         },
         {
-          "site": "egg/web/worker.js:813 worker dispatch kind",
+          "site": "egg/web/worker.js:874 worker dispatch kind",
           "values": "worker",
           "reason": "The worker dispatches admitted message kinds through the actual doors table."
         },
@@ -42787,6 +43190,53 @@
             "workshop"
           ],
           "reason": "The panel passes machine control changes and shared library open operations through its room wrapper."
+        }
+      ]
+    },
+    {
+      "id": "internal.hud.settingsDispatch",
+      "label": "Settings transaction dispatch adapters",
+      "category": "Internal",
+      "kind": "internal",
+      "reason": "These bounded dispatch adapters belong to the settings transaction and existing desktop input plumbing.",
+      "aliases": [],
+      "sources": [
+        "egg/web/deskpanel.js:35",
+        "egg/web/god.js:worldSettings",
+        "egg/web/worker.js:doors"
+      ],
+      "effect": "unknown",
+      "scope": "unknown",
+      "dynamic": [
+        {
+          "values": [
+            "program"
+          ],
+          "site": "egg/web/deskpanel.js:35 send kind",
+          "reason": "The desk input helper forwards program key and pointer events to deskSender."
+        },
+        {
+          "values": "settings",
+          "site": "egg/web/god.js:54 setting key k",
+          "reason": "The transaction samples normalized settings using keys from the validator table."
+        },
+        {
+          "values": "settings",
+          "site": "egg/web/god.js:54 setting key k (column 22)",
+          "reason": "The transaction reads the corresponding stored value using the same bounded key."
+        },
+        {
+          "values": "settings",
+          "site": "egg/web/god.js:511 setting key key",
+          "reason": "The owning settings validators normalize patches after validateSettingsPatch checks their keys."
+        },
+        {
+          "values": [
+            "settings.apply",
+            "settings.read"
+          ],
+          "site": "egg/web/worker.js:860 worker dispatch kind",
+          "reason": "The worker routes only these two settings messages before the normal owner command path."
         }
       ]
     },
@@ -42914,6 +43364,42 @@
       "message": {
         "op": "put"
       }
+    },
+    {
+      "id": "internal.settings.apply",
+      "label": "Apply a settings transaction",
+      "category": "Internal",
+      "kind": "internal",
+      "reason": "Protocol handler for validated edits to world.sim, world.sky and world.settings.",
+      "aliases": [],
+      "sources": [
+        "egg/runtime.py:settings_envelope",
+        "egg/web/settings-transaction.js:apply",
+        "egg/web/worker.js:625"
+      ],
+      "effect": "unknown",
+      "scope": "unknown",
+      "message_types": [
+        "settings.apply"
+      ]
+    },
+    {
+      "id": "internal.settings.read",
+      "label": "Read authoritative settings",
+      "category": "Internal",
+      "kind": "internal",
+      "reason": "Protocol handler for a scoped authoritative snapshot and recovery of pending receipts.",
+      "aliases": [],
+      "sources": [
+        "egg/runtime.py:settings_reply",
+        "egg/web/settings-transaction.js:read",
+        "egg/web/worker.js:626"
+      ],
+      "effect": "unknown",
+      "scope": "unknown",
+      "message_types": [
+        "settings.read"
+      ]
     },
     {
       "id": "internal.sketch.render",

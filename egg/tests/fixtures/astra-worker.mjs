@@ -4,9 +4,9 @@ import {createWorld} from '../../web/engine.js'
 // Send real host commands to worker.js. Only the browser, transport, storage
 // and rendering boundaries are fixtures. No model answers are required.
 let serial=0
-export async function worker(t,{legacy=false,saveReply,probe=false}={}){
+export async function worker(t,{legacy=false,saveReply,probe=false,stepProbe=false}={}){
   const url=new URL('../../web/worker.js?astra='+(++serial),import.meta.url).href
-  const stageURL=new URL('../../web/stageroom.js',import.meta.url).href
+  const stageURL=new URL('../../web/stageroom.js'+(stepProbe?'?step-probe='+serial:''),import.meta.url).href
   const stubs={
     './scene.js':'export const createSceneAsync=()=>new Promise(()=>{})',
     './physics.js':'export const initPhysics=async()=>{}'
@@ -24,6 +24,14 @@ export async function worker(t,{legacy=false,saveReply,probe=false}={}){
       return stage
     }`
   const hooks=registerHooks({resolve(name,context,next){
+    if(stepProbe&&!probe&&name==='./stageroom.js'&&context.parentURL===url)
+      return {url:stageURL,shortCircuit:true}
+    if(stepProbe&&name==='./engine.js'&&context.parentURL===stageURL){
+      const engine=next(name,context).url
+      const source=`import {tick as real} from ${JSON.stringify(engine)}
+export function tick(...args){window.fixtureEngineTicks++;return real(...args)}`
+      return {url:'data:text/javascript,'+encodeURIComponent(source),shortCircuit:true}
+    }
     const stub=context.parentURL===url&&stubs[name]
     return stub?{url:'data:text/javascript,'+encodeURIComponent(stub),shortCircuit:true}:next(name,context)
   }})
@@ -35,7 +43,7 @@ export async function worker(t,{legacy=false,saveReply,probe=false}={}){
   }
   let socket,frame,now=0
   const globals={
-    window:{fixtureActiveTicks:0},document:{getElementById:()=>new EventTarget(),createElement:()=>({})},
+    window:{fixtureActiveTicks:0,fixtureEngineTicks:0},document:{getElementById:()=>new EventTarget(),createElement:()=>({})},
     performance:{now:()=>now},
     setInterval(fn,ms){if(ms===15)frame=fn;return 1},clearInterval(){},
     setTimeout(){return 1},clearTimeout(){},
@@ -96,6 +104,7 @@ export async function worker(t,{legacy=false,saveReply,probe=false}={}){
   }
   const questions=()=>packets.filter(p=>p.startsWith('T')).map(p=>JSON.parse(p.slice(1)))
   return {boot,restart,send,tick,questions,packets,requests,saves,connected:()=>!!socket,
-    now:()=>now,activeTicks:()=>window.fixtureActiveTicks,beat:()=>window.beat(-1),owner:()=>window.egg}
+    now:()=>now,activeTicks:()=>window.fixtureActiveTicks,engineTicks:()=>window.fixtureEngineTicks,
+    beat:()=>window.beat(-1),owner:()=>window.egg}
 }
 
