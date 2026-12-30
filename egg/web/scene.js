@@ -903,17 +903,23 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
 
   // ---------- What somebody is saying, above their head ----------
   let said={key:'',sprite:null};
+  function speechEdge(c){
+    if(said.sprite)said.sprite.visible=false;
+    options.edgeSpeech?.(c?c.who+': '+c.text:'');
+  }
   function speech(s,shown){
-    const c=s.caption,on=shown&&c&&s.show?.bubbles!==false&&s.time>=c.at-.1&&s.time<c.until&&people[c.who]?.root.visible;
-    if(!on){if(said.sprite)said.sprite.visible=false;return}
-    const key=c.id+c.text;
+    const c=s.caption,person=people[c?.who],automatic=options.fitSpeech?.(),anchored=shown&&person?.root.visible;
+    if(!c?.who||typeof c.text!=='string'||!c.text||s.show?.bubbles===false||!(s.time>=c.at-.1&&s.time<c.until))return speechEdge(null);
+    if(!anchored||automatic&&mode==='Scope')return speechEdge(automatic?c:null);
+    const key=JSON.stringify([c.id,c.who,c.text,!!automatic]);
     if(said.key!==key){
       if(said.sprite)scrap(said.sprite);
       const probe=document.createElement('canvas').getContext('2d');probe.font='600 34px "Segoe UI",sans-serif';
-      const rows=[''];
-      for(const w of c.text.slice(0,170).split(/\s+/)){const next=rows.at(-1)?rows.at(-1)+' '+w:w;if(probe.measureText(next).width>470&&rows.at(-1))rows.push(w);else rows[rows.length-1]=next}
-      if(rows.length>5){rows.length=5;rows[4]+=' …'}
+      const rows=[''],wrap=470;
+      for(const w of (automatic?c.text:c.text.slice(0,170)).split(/\s+/)){const next=rows.at(-1)?rows.at(-1)+' '+w:w;if(probe.measureText(next).width>wrap&&rows.at(-1))rows.push(w);else rows[rows.length-1]=next}
+      if(!automatic&&rows.length>5){rows.length=5;rows[4]+=' …'}
       const w=Math.ceil(Math.max(...rows.map(r=>probe.measureText(r).width)))+56,h=rows.length*43+34;
+      if(automatic&&w>wrap+56){said={key,sprite:null};return speechEdge(c)}
       const map=texture(w,h+24,x=>{
         x.fillStyle='rgba(255,252,244,.96)';x.beginPath();x.roundRect(3,3,w-6,h-6,24);x.fill();x.beginPath();x.moveTo(w/2-17,h-5);x.lineTo(w/2,h+20);x.lineTo(w/2+17,h-5);x.fill();
         x.font='600 34px "Segoe UI",sans-serif';x.fillStyle='#1b2d33';x.textAlign='center';x.textBaseline='middle';rows.forEach((r,i)=>x.fillText(r,w/2,39+i*43));
@@ -921,9 +927,12 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       const sprite=new T.Sprite(keep(new T.SpriteMaterial({map,transparent:true,depthWrite:false,depthTest:false,fog:false})));
       sprite.center.set(.5,0);sprite.renderOrder=20;sprite.userData={ratio:w/(h+24),rows:(h+24)/43};scene.add(sprite);said={key,sprite};
     }
-    const {sprite}=said,tag=people[c.who].tag,far=lastCam?Math.max(.42,lastCam.position.distanceTo(tag.position)*Math.tan((lastCam.fov||45)*PI/360)/2.9):1,k=.125*Math.min(3.2,far)*sprite.userData.rows;
+    if(!said.sprite)return speechEdge(c);
+    const {sprite}=said,tag=person.tag,far=lastCam?Math.max(.42,lastCam.position.distanceTo(tag.position)*Math.tan((lastCam.fov||45)*PI/360)/2.9):1,k=.125*Math.min(3.2,far)*sprite.userData.rows;
     sprite.visible=true;sprite.scale.set(k*sprite.userData.ratio,k,1);sprite.position.copy(tag.position);sprite.position.y+=tag.visible?.14*Math.min(3.2,far):-.05;
-    if(options.fitSpeech?.()&&mode==='Live')sprite.visible=fitSpeechBubble(sprite,lastCam);
+    // Enlarge small text only if the readable panel still fits above the same tail.
+    if(automatic&&!fitSpeechBubble(sprite,lastCam,tag.position,(28/height)*sprite.userData.rows*43/34))return speechEdge(c);
+    options.edgeSpeech?.('');
   }
   // ---------- Marks for the host: a chosen resident and the cell under the mouse ----------
   const ringMat=keep(new T.MeshBasicMaterial({color:0xffc94d,transparent:true,opacity:.85,depthWrite:false}));
@@ -1167,6 +1176,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     }
   }
   const screen=viewport(canvas,options.redraw||((state,chosen)=>{invalidate();render(state,chosen)}))
+  function syncViewport(){const size=screen.sync();invalidate();return size}
   function render(state,chosen='Orbit',dt=0){
     if(!screen.frame(state,chosen)||!picture.due())return
     const {width:w,height:h}=screen.size
@@ -1191,7 +1201,9 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     weather.update(state,dt);
     decor?.animate(state,Math.min(.1,dt),clock.t,focus,mode==='Top'?topScale*1.6:mode==='Live'?shot.pos.distanceTo(shot.target):mode==='Orbit'?distance:9,lastCam,mode==='Scope'?state.scope?.fov||0:0);
     light.set({s:state,focus,closed,practice:practiceOnly||state.practiceRoom,lens:mode==='Scope',shot:mode==='Live'?shot:null});
-    speech(state,(mode==='Top'||lastCam===camera)&&!(mode==='Live'&&(shot.kind==='Valley'||shot.kind==='Stage'))&&(options.bubbles?options.bubbles(state):true));
+    if(!options.bubbles||options.bubbles(state)){
+      speech(state,(mode==='Top'||lastCam===camera)&&!(mode==='Live'&&(shot.kind==='Valley'||shot.kind==='Stage')));
+    }else speechEdge(null);
     const who=chosen==='Walk'?'You':chosen;
     displayedVariant=variant;
     displayedOwner=variant!=='A'&&state.people[who]&&!bodies?.ready(who)?people[who]:null;
@@ -1467,7 +1479,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     disposeMaterials();picture.dispose();
   }
   return {render,capture,focusEyes,ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
-    prepareEyes:gather,sleep:screen.sleep,get asleep(){return screen.asleep},
+    prepareEyes:gather,sleep:screen.sleep,syncViewport,get asleep(){return screen.asleep},
     built:()=>arena.ready()&&stageView.ready()&&decor?.built()!==false,
     prepareStage:()=>stageView.prime(picture.prepare),
     // Everybody who should have a real body has put it on.

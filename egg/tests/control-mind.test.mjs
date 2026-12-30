@@ -1706,3 +1706,37 @@ test('World directing group exposes camera controls for each resident',async()=>
     ['view',{name:'Orbit'}],['view',{name:'Live'}],['view',{name:'Top'}],['view',{name:'Scope'}],['view.reset',{}]
   ])
 })
+
+test('World directing buttons follow additions, removals and renames while World is open',async()=>{
+  const p=await openDirector()
+  press(button(p.$('tabs'),'World'))
+  const group=p.$('panel').querySelector('[data-directing]')
+  const roster=async names=>{
+    p.callbacks.change('world',p.room.s)
+    await p.tick()
+    const labels=root=>root.querySelectorAll('button').map(b=>b.textContent)
+    const expected=names.flatMap(name=>[name+'’s eyes','Follow '+name])
+    assert.ok(expected.every(label=>labels(p.$('cards')).includes(label)))
+    assert.deepEqual(labels(group).filter(label=>label.startsWith('Follow ')||label.endsWith('’s eyes')),expected)
+    assert.equal(p.$('panel').querySelector('[data-directing]'),group)
+  }
+  for(const field of [p.room.s.minds,p.room.h.minds,p.room.s.people])field.Sam={...field.Leo,residentId:'id3'}
+  await roster(['Leo','Nia','Sam'])
+  for(const field of [p.room.s.minds,p.room.h.minds,p.room.s.people]){
+    field.Ada=field.Nia
+    delete field.Nia
+    delete field.Leo
+  }
+  await roster(['Sam','Ada'])
+  const start=p.wire.length
+  press(button(group,'Follow Ada'));press(button(group,'Sam’s eyes'))
+  assert.deepEqual(p.wire.slice(start).map(x=>[x.message.type,x.message.data]),[['follow',{who:'Ada'}],['view',{name:'Sam'}]])
+})
+
+test('the PRIVATE Director clock uses the sun even at 16:44',async()=>{
+  const p=await openDirector()
+  p.room.s.sky={hour:16+44.25/60,sun:{alt:-4}}
+  p.callbacks.change('world',p.room.s)
+  await p.tick()
+  assert.match(p.$('clock').textContent,/Night.*16:44/)
+})

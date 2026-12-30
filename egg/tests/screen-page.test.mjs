@@ -57,6 +57,22 @@ test('what residents say aloud is shown, and only while they say it',async t=>{
   await page.world({time:13});page.draw();page.draw();assert.ok(!page.visible().includes('Hello there'))
 })
 
+test('the automatic edge speech bubble is separate from public captions',async t=>{
+  const page=await open(t),{edgeSpeech,fitSpeech}=page.sceneOptions
+  assert.equal(fitSpeech(),false)
+  page.press('cams','Films by itself');assert.equal(fitSpeech(),true)
+  const caption={who:'Nia',text:'A long public line. '.repeat(13).trim(),at:10,until:12}
+  await page.world({paused:true,caption,show:{bubbles:true,captions:false}});page.draw()
+  const node=page.$('edgeSpeech'),label='Nia: '+caption.text
+  edgeSpeech(label)
+  assert.equal(node.textContent,label);assert.equal(node.hidden,false);assert.equal(page.$('caption').hidden,true)
+  await page.world({paused:true,caption,show:{bubbles:false,captions:true}});page.draw()
+  edgeSpeech('')
+  assert.equal(node.hidden,true);assert.equal(page.$('caption').textContent,label)
+  globalThis.egg.app.look('Stage');assert.equal(fitSpeech(),true)
+  page.press('cams','Free');assert.equal(fitSpeech(),false)
+})
+
 test('the title is always exactly The Egg',async t=>{
   t.after(()=>setLanguage('en',{save:false}))
   const page=await open(t),same=()=>{assert.equal(page.document.title,'The Egg');assert.equal(page.document.titleWrites,0)}

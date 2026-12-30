@@ -535,7 +535,11 @@ function drive(dt){
 
 // ---------- The picture ----------
 const pictures=createPictureGate()
-let last=0,lastPicture=0,animation,captionOf=''
+let last=0,lastPicture=0,animation,captionOf='',edgeSpeechOf=''
+function edgeSpeech(line){
+  if(line===edgeSpeechOf)return
+  edgeSpeechOf=line;text($('edgeSpeech'),line);show($('edgeSpeech'),!!line)
+}
 function frame(now){
   animation=requestAnimationFrame(frame)
   const dt=Math.min(.1,Math.max(0,(now-last)/1000));last=now
@@ -608,7 +612,7 @@ async function start(){
     refresh();if(held.size&&gate.h.inside)gate.send('keys',[...held])
   },180)
   sound=createSound(gate.soundKey,{music:0},createFloor('studio'))
-  const building=createSceneAsync($('world'),picked,false,null,{quality:startQuality(prefs),people,studioBodies:true,fitSpeech:()=>view==='Live',ratio:1.5,pixels:2_600_000,redraw,assetHeaders:gate.assetHeaders,hover:e=>{mouse=e}})
+  const building=createSceneAsync($('world'),picked,false,null,{quality:startQuality(prefs),people,studioBodies:true,fitSpeech:()=>view==='Live'||view==='Stage',edgeSpeech,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:gate.assetHeaders,hover:e=>{mouse=e}})
   void curtain(building,()=>gate.s,$('stage')).then(opened)
   scene=await building
   // The lips of the bodies follow the voice that is really playing.

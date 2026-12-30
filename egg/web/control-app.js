@@ -491,7 +491,9 @@ panels.make.more=c=>[
 ]
 panels.make.world=c=>{
   const parts=worldPanel(c)
-  const directing=group(msg('Directing'),h('div.chips',null,Object.keys(room.s.minds||{}).flatMap(name=>[button(msg('{name}’s eyes',{name}),()=>app.look(name)),button(msg('Follow {name}',{name}),()=>app.follow(name))])),c.segments([['Orbit',msg('Orbit')],['Live',msg('Live')],['Top',msg('Overhead')],['Scope',msg('Telescope')]],()=>app.view,value=>app.look(value)),button(msg('Reset'),()=>ask('view.reset',{})))
+  const names=()=>Object.keys(room.s.minds||{})
+  const residents=c.list(()=>names().flatMap(name=>[button(msg('{name}’s eyes',{name}),()=>app.look(name)),button(msg('Follow {name}',{name}),()=>app.follow(name))]),()=>JSON.stringify(names()),'div.chips')
+  const directing=group(msg('Directing'),residents,c.segments([['Orbit',msg('Orbit')],['Live',msg('Live')],['Top',msg('Overhead')],['Scope',msg('Telescope')]],()=>app.view,value=>app.look(value)),button(msg('Reset'),()=>ask('view.reset',{})))
   directing.setAttribute('data-directing','')
   const camera=group(msg('Camera on the game screen'),
     c.segments([

@@ -86,7 +86,7 @@ export async function openPage(t,{state,host={},stored={},session={},hash='#KEY1
   for(const name of ['setQuality','hear','select','resetCamera','lookAt','adjustCamera','glide','setShot','render','sketch','mark','dispose'])scene[name]=(...a)=>{log.scene.push([name,...a])}
   Object.assign(scene,{track(n){scene.following=n},project:()=>({x:.5,y:.5}),aim:null,pick:()=>scene.aim,ground:()=>({kind:'ground',point:{x:3,y:0,z:4},next:[6,0,8]}),viewer(){},setBuffer(){}})
   const page={document,log,scene,canvas,events}
-  const rig={build:async(_canvas,picked,_a,_b,options)=>{log.built++;page.pick=(hit,which=0,shift=false)=>picked(hit,{button:which,x:300,y:300,shift});options.hover({clientX:300,clientY:300});return scene},
+  const rig={build:async(_canvas,picked,_a,_b,options)=>{log.built++;page.sceneOptions=options;page.pick=(hit,which=0,shift=false)=>picked(hit,{button:which,x:300,y:300,shift});options.hover({clientX:300,clientY:300});return scene},
     makeSound:()=>({start:()=>log.sound.push(['start']),set:(k,v)=>log.sound.push(['set',k,v]),update(){},mouth(){}})}
   const say=kind=>(...a)=>log.console.push(kind+' '+a.map(String).join(' '))
   const globals={rig,document,window:globalThis,innerWidth:1200,innerHeight:800,localStorage:store(stored),sessionStorage:store(session),
