@@ -161,7 +161,7 @@ export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resi
   const drawings=()=>room.h?.album||room.s?.gallery||[]
   const rack=select('Garment type',[['',msg('All pieces')],...Object.entries(labels).filter(([k])=>all.some(g=>slot(g)===k))])
   const search=h('input',{type:'search',placeholder:msg('Find a piece'),'aria-label':msg('Find a piece')})
-  const grid=h('div',{style:{display:'grid',gap:'6px','grid-template-columns':'repeat(2,minmax(0,1fr))',
+  const grid=h('div.wear-grid',{style:{display:'grid',gap:'6px',
     'max-height':'clamp(250px,38vh,360px)','overflow-y':'auto','align-content':'start','padding':'3px'}})
   const chips=h('div.chips',{'aria-label':msg('Outfit draft')})
   const edit=h('div',{style:{display:'grid','grid-template-columns':'minmax(0,1fr)',gap:'8px'}}),status=h('p.note',{role:'status'})
@@ -201,7 +201,7 @@ export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resi
   }
   for(const g of all){
     const b=button('',()=>choose(g),'',{title:msg('{name} · {fabric}',{name:g.name,fabric:g.fabric}),'data-garment-id':g.id,style:{display:'grid',gap:'4px',padding:'4px','grid-template-columns':'minmax(0,1fr)',
-      'align-content':'start','white-space':'normal','font-size':'12px','line-height':'1.25','overflow-wrap':'anywhere'}})
+      'align-content':'start','white-space':'normal','font-size':'12px','line-height':'1.25','overflow-wrap':'normal'}})
     b.append(tile(),g.name)
     b.dataset.id=g.id
     cards.set(g.id,b);grid.append(b)
@@ -320,7 +320,7 @@ export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resi
     else if(!changed){changed=true;touch()}
   })
   read();filter()
-  const root=group([msg('{name} · Dressing room',{name:who}),count],hairEditor(c,room,who,live),row(rack,search),grid,chips,edit,row(save,reset),status)
+  const root=group([msg('{name} · Dressing room',{name:who}),count],hairEditor(c,room,who,live),h('div.row.wear-filters',null,rack,search),grid,chips,edit,row(save,reset),status)
   root.setActive=on=>{
     if(closed||on===active)return
     active=on

@@ -69,6 +69,8 @@ export function computerPanel(c,room,editor,open,pc='leo'){
   const submit=()=>{if(body.value){send('program','app',body.value,desktop.app);body.value='';canvas.focus()}}
   body.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submit()}}
   const upload=h('input',{type:'file',accept:'.txt,.md,.csv,.py,.json,.tsv','aria-label':msg('Choose a text file')})
+  const uploadStatus=h('p.note.upload-status',{role:'status'},msg('No file chosen'))
+  upload.onchange=()=>{const name=upload.files[0]?.name||'';uploadStatus.title=name;text(uploadStatus,name||msg('No file chosen'))}
   async function handoff(file){
     if(!file||file.size>128000||!/\.(txt|md|csv|py|json|tsv)$/i.test(file.name))return text(note,msg('Choose a text, Python, Markdown, CSV, TSV or JSON file up to 32,000 characters.'))
     try{
@@ -124,7 +126,7 @@ export function computerPanel(c,room,editor,open,pc='leo'){
     row(button(msg('Open'),()=>source()?open(source(),read().screen.title):text(note,msg('No source on screen.'))),button(msg('Copy code'),copy),button(msg('Save Egg picture'),save)),
     row(pick,button(msg('Show'),()=>send('program','app','',pick.value)),button(msg('Power on'),()=>send('program','app','power on','home'))),hints,body,
     row(button(msg('Send action'),submit,'main'),button(msg('Edit current'),()=>{body.value='write '+(desktop.app==='code'?source():read().desk?.doc?.text||'');body.focus()})),
-    row(recipient,upload,button(msg('Give file'),()=>handoff(upload.files[0]))),
+    h('div.upload-row',null,recipient,upload,uploadStatus,button(msg('Give file'),()=>handoff(upload.files[0]))),
     row(displays,button(msg('Link display'),()=>send('program','display','',displays.value)),button(msg('Previous version'),()=>{
       const old=room.h.files?.[editor.name]?.history?.at(-1)
       if(old)open(old.text,editor.name)

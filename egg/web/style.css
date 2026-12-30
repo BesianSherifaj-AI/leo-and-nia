@@ -107,6 +107,11 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
 .rows li.now{box-shadow:inset 2px 0 0 var(--sun)}
 .rows li.done{opacity:.6}
 .rows li input{padding:4px 7px}
+.rows.animal-roster li,.rows.vehicle-roster li{flex-wrap:wrap}
+.rows.animal-roster li>div,.rows.vehicle-roster li>div,.rows.animal-roster li>input{flex:1 1 100%;overflow-wrap:normal;word-break:normal}
+.rows.animal-roster li>button,.rows.vehicle-roster li>button{flex:0 0 auto;white-space:nowrap;overflow-wrap:normal}
+.rows.animal-roster li>div,.rows.vehicle-roster li>div{overflow:hidden;text-overflow:ellipsis}
+.upload-row{display:grid;gap:6px;min-width:0}.upload-row input,.upload-row select{width:100%;min-width:0}.upload-status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .empty{color:var(--soft);padding:4px 0}
 
 #panel[data-id=chat]{display:flex;flex-direction:column;gap:8px;padding-bottom:0}#panel[data-id=chat] h2,#panel[data-id=chat] .group{margin-bottom:0;flex:none}
@@ -122,6 +127,7 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
 .palette button:hover{background:var(--lift);color:var(--ink)}
 .palette button[aria-pressed=true]{background:var(--lift);color:var(--ink);box-shadow:inset 0 0 0 2px var(--sun)}
 .cards{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.wear-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}.wear-filters{flex-wrap:wrap}.wear-filters>*{flex:1 1 140px!important;min-width:0}
 .cards button{text-align:left;white-space:normal;padding:8px 10px;background:var(--bg);line-height:1.3}
 .cards button:hover{background:var(--lift)}
 .cards button[aria-pressed=true]{background:var(--lift);color:var(--ink);box-shadow:inset 0 0 0 2px var(--sun)}

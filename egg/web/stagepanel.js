@@ -348,7 +348,7 @@ function audience(c,app){
     else app.toast(localeMessage('Choose a whole number from {min} to {max}.',{min,max}))
   },{type:'number',min,max,step:1})
   const modes=['wave','spin','dance','bow','clap','free'].map(kind=>
-    row(h('span.grow',null,kind==='free'?localeMessage('Free text'):cap(kind)),c.segments([['ask',localeMessage('Ask')],['order',localeMessage('Order')]],
+    h('div.row.stage-mode-row',null,h('span.grow',null,kind==='free'?localeMessage('Free text'):cap(kind)),c.segments([['ask',localeMessage('Ask')],['order',localeMessage('Order')]],
       ()=>read().modes?.[kind],mode=>command('mode',{kind,mode}),localeMessage('{kind} requests',{kind:cap(kind)}))))
   return [
     group(['Viewer requests',counter],c.toggle(localeMessage('Accept stage commands'),enabled,enabled=>command('set',{enabled}),
