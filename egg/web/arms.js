@@ -72,13 +72,13 @@ function fingers(body,key,sign,f,n,palm){
   }
   // Pad centre on the distal phalanx. A rig can give a measured point,
   // otherwise use the final link as a scale for the remaining fingertip.
-  function press(d,goal,handQ,centre,scale,radial=false,tripod=false){
+  function press(d,goal,handQ,centre,scale,radial=false,tripod=false,keyboard=false){
     const [base]=d.joints
     const {lengths,axes}=d
     local.copy(goal).sub(centre).applyQuaternion(q.copy(handQ).invert()).divideScalar(scale)
     local.add(palm).sub(base.bone.position)
     const [a,c,e]=lengths,l=Math.max(local.length(),(goal.reachFloor||0)*(a+c+e))
-    if(l<.012||l>a+c+e+.027)return
+    if(l<.012||!keyboard&&l>a+c+e+.027)return
     // Solve to the pad with the distal link curled. Its bend follows the
     // middle joint and relaxes to zero as the target approaches full reach.
     const flex=clamp((a+c+e-l)/.022)*(goal.flex??(d.index===0?.26:.58))
@@ -197,7 +197,7 @@ function fingers(body,key,sign,f,n,palm){
         base.bone.quaternion.copy(base.q).slerp(base.open,spread).slerp(base.closed,c)
         mid.bone.quaternion.setFromAxisAngle(mid.hinge,mid.flex*c).multiply(mid.q)
         tip.bone.quaternion.setFromAxisAngle(tip.hinge,tip.flex*c).multiply(tip.q)
-        if(pad)press(d,pad,handQ,centre,scale,motor.keyNormal?.y===-1||!!motor.phone||motor.nib?.board)
+        if(pad)press(d,pad,handQ,centre,scale,motor.keyNormal?.y===-1||!!motor.phone||motor.nib?.board,false,motor.seatedKeys)
       }else{
         const [base,mid,tip]=d.joints
         // Straight phalanges are tangents of the padded grip cylinder.
@@ -213,11 +213,11 @@ function fingers(body,key,sign,f,n,palm){
         tip.bone.quaternion.setFromAxisAngle(tip.hinge,dip).multiply(tip.q)
         if(pad){
           if(motor.nib?.upright)pressTripod(d,pad,handQ,centre,scale)
-          else press(d,pad,handQ,centre,scale,false,!!motor.nib&&pad.weight>.18)
+          else press(d,pad,handQ,centre,scale,false,!!motor.nib&&pad.weight>.18,motor.seatedKeys)
         }
       }
       if(!pad)for(const joint of d.joints)joint.desired.copy(joint.bone.quaternion)
-      const surfacePad=motor?.keyNormal&&motor.pads?.[d.field]||
+      const surfacePad=motor?.keyNormal&&(motor.pads?.[d.field]||motor.seatedKeys&&motor.hover?.[d.field]?.pressWeight!=null)||
         motor?.nib&&!motor.nib.board&&motor.nib.pads?.[d.field]
       if(!surfacePad||pad.weight<.98)continue
       // The palm can settle along a keyboard or desk as the finger pads
@@ -764,7 +764,7 @@ function makeArm(body,side,sign,leg){
     contactHeld=held
     if(contactShape){
       actualPalm.copy(palm).applyQuaternion(handQ).multiplyScalar(scale).add(end)
-      const last=motor?.nib||motor?.musicAim?4:2
+      const last=motor?.seatedKeys?6:motor?.nib||motor?.musicAim?4:2
       let turned=0
       for(let i=0;i<=last;i++){
         const {offset:move,turn}=poseDigits(shape,j,held,handQ,actualPalm,scale)
@@ -781,7 +781,7 @@ function makeArm(body,side,sign,leg){
           goal.copy(palm).applyQuaternion(handQ).multiplyScalar(-scale).add(target)
         }else{
           if(move.lengthSq()<.0005**2)break
-          const step=picking?.009:.015
+          const step=motor?.seatedKeys?.027:picking?.009:.015
           if(move.lengthSq()>step*step)move.setLength(step)
           goal.copy(end).add(move)
         }

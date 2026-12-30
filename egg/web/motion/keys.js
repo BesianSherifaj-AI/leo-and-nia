@@ -28,16 +28,17 @@ function fingerFor(key){
   const i=letters.findIndex(row=>row.includes(key.toLowerCase()))
   return i<0?5:i+1
 }
-function keyboardPlan(s,n,a,t,pc,egg){
+function keyboardPlan(s,n,a,t,pc,egg,seated){
   if(a?.op!=='type')return null
   const queued=egg.desk?.by===n?egg.desk.doc?.typing:null
   const text=queued?.text??a.script??a.text
   if(!text)return null
   const rate=queued?.rate??Math.min(9,text.length/Math.max(.2,(a.seconds||2)-.38))
-  const progress=queued?(s.time-queued.at)*rate:(t-.32)*rate
+  const progress=queued?(s.time-(queued.at??(seated?egg.desk.at:undefined)))*rate:(t-.32)*rate
   const next=Math.max(0,Math.floor(progress)+1),lead=(next-progress)/rate
   if(!(lead>0&&lead<.125)||next>=text.length)return null
   const point=keyPosition(text[next],pc,s)
+  if(seated&&point&&'6yhn'.includes(point.key.toLowerCase()))point.hand='right'
   return point?{point,hand:point.hand,finger:fingerFor(point.key),weight:ease5(unit((.125-lead)/.09))}:null
 }
 const forward=p=>({x:Math.sin(p.yaw),y:0,z:-Math.cos(p.yaw)})
@@ -78,6 +79,7 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
   const keys=kind==='piano'||kind==='synth'
   const home=desk&&homeFor(s,pc)[side]
   const standing=desk&&!p.seated&&(p.action?.standing||p.motor.instrument==='keyboard')
+  const seated=desk&&p.seated==='computer'&&seatPC(p)===pc
   const f=keys?{x:-Math.sin(at[3]),y:0,z:-Math.cos(at[3])}:forward(p)
   const q=rows.find(r=>r.down>0)||rows[0]
   const stick=kind==='marimba'||kind==='drums',strings=kind==='bass'||kind==='guitar'
@@ -87,7 +89,7 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
   if(desk||keys){
     if(q){
       goal=keysGoal(rows,sign,f,scale,desk)
-      if(preview&&!mouse)goal=mix(goal,keysGoal([{...preview,down:0}],sign,f,scale,true),.86*preview.weight*(1-q.down))
+      if(preview&&!mouse&&!seated)goal=mix(goal,keysGoal([{...preview,down:0}],sign,f,scale,true),.86*preview.weight)
     }else if(desk){
       const rest=across(home[1],f,0,.038*scale,-.101*scale)
       goal=preview?mix(rest,keysGoal([{...preview,down:0}],sign,f,scale,true),preview.weight):rest
@@ -104,12 +106,23 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
       const turn=angle*.42
       axis={x:f.x*Math.cos(turn)-f.z*Math.sin(turn),y:0,z:f.z*Math.cos(turn)+f.x*Math.sin(turn)}
     }
+    if(kind==='piano'&&rows.length>1&&small)goal=across(goal,f,sign*.009,0,0)
     if(desk&&!(mouse&&right)){
       // Keep the palm behind its fingers along the *turned* wrist axis.
       // Without this lateral offset the index fingers meet in the middle.
       goal=across(goal,f,-sn*.083*scale,0,(1-c)*.083*scale)
       const rest=across(home[1],f,0,.038*scale,-.101*scale)
-      goal=mix(rest,goal,.58)
+      if(!seated)goal=mix(rest,goal,.58)
+      else if(q){
+        goal.y+=q.point.seated?.0115*q.down-(small?.010:.003):-.004
+        const cap=keyPosition('1',pc,s)
+        const row=q.point.seated?Math.abs(q.point.x-cap.x):Infinity
+        // Keep the other fingertips over the board when reaching its far rows.
+        const reachBack=row<.002?(small?.027:.018):small&&row<.021?.006:0
+        const reachIn=small&&q.point.seated?.007:row>.055&&row<.06?(q.finger===3?.033:q.finger===2?.018:0):row>.035&&row<.04&&q.finger===3?.010:0
+        if(reachBack||reachIn)goal=across(goal,f,0,0,reachIn-reachBack)
+        if(small&&row>=.002&&q.point.preparing)goal.y+=.007
+      }
       const slope=standing?.16:-.07
       normal={x:-f.x*slope,y:-1,z:-f.z*slope}
     }
@@ -175,7 +188,7 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
     goal=q.point;normal={x:sign*f.z,y:0,z:-sign*f.x};axis={x:0,y:1,z:0}
   }
   if(q&&keys){start.until=s.time+.055;start.hover={...goal,y:goal.y+.009}}
-  const speed=stick?5.8:strings?3.4:keys?1.57:2.6
+  const speed=stick?5.8:strings?3.4:keys?1.57:seated?1.6:2.6
   const distance=gap(goal,start.last)
   // The first scored drum can replace the ready position halfway through
   // lift-off. Carry the wrist through the transfer with the stick.
@@ -188,6 +201,7 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
     for(const k of ['x','y','z'])m.stick[k]+=p[slot][k]-goal[k]
   }
   m.keyed=entry;m.axis=axis;m.keyNormal=normal;m.pads={}
+  if(seated&&!mouse)m.seatedKeys=true
   if(keys&&q)m.musicAim=axis
   m.fingers=stick?{thumb:.76,index:.58,middle:.72,ring:.78,pinky:.80}:
     {thumb:.21,index:.27,middle:.29,ring:.33,pinky:.37}
@@ -221,33 +235,45 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
     // The finger is already just above the cap. Carry the hover offset
     // through the press so a partial attack cannot reset it to a fist.
     const attack=keys&&r.t>s.time-s.tune.at
-    m.pads[digit]={x:point.x,y:point.y-(attack?(r.finger===1?.045:.043)*(1-r.down):0),z:point.z,weight:desk?entry:r.down*entry,...(attack?{pressWeight:entry}:{})}
+    // On the shorter rig the loaded skin pad sits above its distal marker.
+    const skin=small?(point.seated?.003:kind==='piano'&&rows.length>1&&digit==='thumb'?.002:0):0
+    m.pads[digit]={x:point.x,y:point.y-skin-(attack?(r.finger===1?.045:.043)*(1-r.down):0),z:point.z,weight:desk?entry:r.down*entry,...(attack?{pressWeight:entry}:{})}
   }
   if(desk&&!m.pads.thumb){
     const space=keyPosition(' ',pc,s)
-    space.z-=sign*.024;space.y+=.006
-    m.hover={thumb:{x:space.x,y:space.y,z:space.z,weight:.86*entry*unit((.119-gap(space,p[slot]))/.038)}}
+    space.z-=sign*.024;space.y+=seated?.014:.006
+    if(seated&&!small)space.x-=.020
+    m.hover={thumb:{x:space.x,y:space.y,z:space.z,weight:seated?entry:.86*entry*unit((.119-gap(space,p[slot]))/.038)}}
   }
   if(desk){
     // Rest without depressing a key. Only the actual input goes in pads.
     m.hover??={}
-    const travel=q?.finger>1?q.point.z-home[q.finger-2].z:0
-    const shift=Math.max(-.038,Math.min(.038,travel))
+    const active=q?.finger>1?q:seated&&preview?.finger>1?preview:null
+    const origin=active&&home[active.finger-2]
+    const shift=origin?Math.max(-.038,Math.min(.038,active.point.z-origin.z)):0
+    const row=seated&&origin?Math.max(-.013,Math.min(.013,active.point.x-origin.x))*.55:0
     for(let i=0;i<4;i++){
       const digit=digits[i+1],cap=home[i]
       if(m.pads[digit])continue
-      m.hover[digit]={x:cap.x+(i===3?.009:0),y:cap.y+.0055,z:cap.z+shift,weight:entry}
+      const z=cap.z+shift
+      const inner=home[0].z+sign*.023,outer=home[3].z-sign*.008
+      m.hover[digit]={x:cap.x+(i===3?.009:0)+row,y:cap.y+(seated?.013:.0015),
+        z:seated?Math.max(Math.min(inner,outer),Math.min(Math.max(inner,outer),z)):z,weight:entry}
     }
     if(preview){
       const digit=digits[preview.finger-1],point=preview.point
-      if(!m.pads[digit])m.hover[digit]={x:point.x,y:point.y+.002,z:point.z,weight:entry*preview.weight}
+      if(!m.pads[digit]&&(!seated||!q))m.hover[digit]={x:point.x,y:point.y+(seated?.009:.002),z:point.z,weight:entry*preview.weight}
+    }
+    if(seated&&q?.point.preparing){
+      const {x,y,z}=q.point
+      m.hover[digits[q.finger-1]]={x,y:y+.009,z,weight:entry,pressWeight:entry}
     }
   }
 }
 function clear(h){
   if(h?.keyed==null)return
   delete h.pads;delete h.hover;delete h.keyed;delete h.axis;delete h.keyNormal
-  delete h.fingers;delete h.stick;delete h.musicAim
+  delete h.fingers;delete h.stick;delete h.musicAim;delete h.seatedKeys
 }
 export function releaseKeys(p){
   const m=p.motor
@@ -370,7 +396,7 @@ export function playHands(s,n,dt){
       mouse=!k&&t<state.mouseUntil
     }
     if(k)notes.push({point:k,down:unit(k.depth/.0035),finger:fingerFor(k.key),hand:k.hand})
-    preview=!linux&&keyboardPlan(s,n,a,t,pc,egg)
+    preview=!linux&&!egg.desk?.doc?.typing?.seated&&keyboardPlan(s,n,a,t,pc,egg,p.seated==='computer'&&seatPC(p)===pc)
     if(k&&(!a.lastKey||Math.abs(a.lastKey.z-k.z)>.145))a.checkKeys=t
     if(k)a.lastKey=k
     const down=a.checkKeys!=null?unit(1-(t-a.checkKeys)/.47):0

@@ -2,6 +2,8 @@
 // existing reciprocal choice can own a hand. Never move the feet or a peer
 // who withdrew, is carrying something in that hand or lost their balance.
 import {restPalm} from '../hands.js'
+import {solidAt} from '../grid.js'
+import {land,landmarks,roomSolids} from '../places.js'
 
 const clamp=x=>Math.max(0,Math.min(1,x))
 const smooth=x=>{x=clamp(x);return x*x*(3-2*x)}
@@ -10,10 +12,30 @@ const mix=(a,b,u)=>({x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,z:a.z+(b.z-a.z)*u})
 const free=p=>p.motor&&!p.away&&!p.held&&!p.brace&&!p.fall&&!p.air&&!p.ride&&!p.asleep&&!p.seated
 const pad=.016 // palm centre to its contact plane, in metres
 export const hugDuration=3.3,shoulderDuration=1.8
+export const handshakeRange={min:.645,max:1.02}
+export const handshakeAvailable=(p,q)=>!!q&&free(p)&&free(q)&&Math.abs(p.y-q.y)<=.18
+export function handshakeObstruction(s,p,q){
+  if(!q)return ''
+  const dx=q.x-p.x,dz=q.z-p.z,y=(p.y+q.y)*.5+1.13
+  const door=(landmarks.door.z-p.z)/dz
+  if(!s.practiceRoom&&door>0&&door<1&&Math.abs(p.x+door*dx)<land.rail&&(s.locked||s.open===false))
+    return s.locked?'The door of the Egg is locked':'The door of the Egg is closed'
+  const solids=s.practiceRoom?[]:Object.values(roomSolids(s))
+  const steps=Math.ceil(Math.hypot(dx,dz)/.04)
+  for(let i=1;i<steps;i++){
+    const t=i/steps,x=p.x+t*dx,z=p.z+t*dz,r=Math.hypot(x,z)
+    if(solidAt(s,x,y,z))return 'A wall or closed door is between you'
+    if(!s.practiceRoom&&r>land.inner&&r<land.shell&&!(Math.abs(x)<.84&&z>0))
+      return 'The wall of the Egg is between you'
+    if(solids.some(v=>y<v.top&&(v.round?Math.hypot(x-v.x,z-v.z)<v.rx:Math.abs(x-v.x)<v.rx&&Math.abs(z-v.z)<v.rz)))
+      return 'Furniture is between you'
+  }
+  return ''
+}
 export function handshakeAligned(p,q){
-  if(!q||!free(p)||!free(q))return false
+  if(!handshakeAvailable(p,q))return false
   const x=q.x-p.x,z=q.z-p.z,d=Math.hypot(x,z)
-  return d>=.55&&d<=1.02&&Math.abs(p.y-q.y)<=.18&&
+  return d>=handshakeRange.min&&d<=handshakeRange.max&&
     x*Math.sin(p.yaw)-z*Math.cos(p.yaw)>=.94*d&&z*Math.cos(q.yaw)-x*Math.sin(q.yaw)>=.94*d
 }
 
@@ -165,7 +187,7 @@ export function resolvePartners(s,dt){
     if(!free(p)||!free(q))continue
     if(legacy?b.target!==n:b.to!==n||b.kind!==a.kind||a.joined==null||b.joined==null)continue
     const kind=legacy?'high five':a.kind,d=Math.hypot(q.x-p.x,q.z-p.z)
-    if(kind==='handshake'&&!handshakeAligned(p,q))continue
+    if(kind==='handshake'&&(!handshakeAligned(p,q)||handshakeObstruction(s,p,q)))continue
     if(d<.35||d>1.12||Math.abs(p.y-q.y)>.18)continue
     const x=(q.x-p.x)/d,z=(q.z-p.z)/d
     if(x*Math.sin(p.yaw)-z*Math.cos(p.yaw)<.94||z*Math.cos(q.yaw)-x*Math.sin(q.yaw)<.94)continue
@@ -215,10 +237,11 @@ export function resolvePartners(s,dt){
       if(shake){
         // Stagger the palms along the reach so the fingers close around
         // their far edges. An identical half-closed pose meshes the fingers.
-        goal.x+=x*sign*.0165;goal.y-=sign*.0059;goal.z+=z*sign*.0165
+        const stagger=.0165-.0012*clamp((.70-d)/.12)
+        goal.x+=x*sign*stagger;goal.y-=sign*.0059;goal.z+=z*sign*stagger
         normal.x+=x*sign*.1625;normal.y=-sign*.20;normal.z+=z*sign*.1625
         const grip=smooth((t-.26)/.35)*(1-release)
-        curl=.10+grip*(build(s,name).small?.208:.32)
+        curl=.10+grip*((build(s,name).small?.208:.32)-.14*clamp((.70-d)/.12))
         u.motor.right.gripAxis={x:x*sign,y:-.91,z:z*sign,weight:smooth(t/.43)*(1-release)}
       }
       const error=reach(u,'right',mix(goal,rest,release),normal,dt,-z*sign,x*sign,high?.49:.55,1,curl)

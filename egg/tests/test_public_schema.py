@@ -61,3 +61,21 @@ class PublicSchema(unittest.TestCase):
         ]:
             with self.subTest(kind=kind):
                 self.assertEqual(json.loads(public_view(kind, json.dumps(body))), expected)
+
+
+    def test_contact_pose_survives_without_private_data(self):
+        pad = {'x': -5.7, 'y': .79, 'z': 1.1, 'weight': 1}
+        left = {'keyed': 1, 'seatedKeys': True, 'keyNormal': {'x': 0, 'y': -1, 'z': 0},
+                'pads': {'index': pad}}
+        right = {'gripAxis': {'x': .1, 'y': -.9, 'z': 0, 'weight': .8}}
+        payload = {'snap': {'people': {'Leo': {'motor': {
+            'left': {**left, 'text': 'SECRET', 'pads': {
+                'index': {**pad, 'text': 'SECRET', 'pressWeight': 2}, 'extra': pad}},
+            'right': {**right, 'seatedKeys': 'SECRET', 'keyed': True},
+        }, 'handActivity': {'left': 'SECRET'}}}}}
+        expected = {'snap': {'people': {'Leo': {'motor': {'left': left, 'right': right}}}}}
+        self.assertEqual(json.loads(public_view('A', json.dumps(payload))), expected)
+
+
+if __name__ == '__main__':
+    unittest.main()

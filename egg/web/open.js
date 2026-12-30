@@ -1,5 +1,6 @@
-import {handshakeAligned,hugDuration,shoulderDuration} from './motion/partner.js'
+import {handshakeAligned,handshakeAvailable,handshakeObstruction,handshakeRange,hugDuration,shoulderDuration} from './motion/partner.js'
 import {recordHearing} from './mind-details.js'
+import {pianoReady} from './fingering.js'
 import {buildingPose,faceBlock} from './motion/construction.js'
 import {stirStation,stirPot,stir} from './motion/stir.js'
 import {arenaSpace} from './arenaSite.js'
@@ -161,6 +162,29 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   const budgetFor=length=>{a.walkAllowance=Math.max(a.walkAllowance||0,Math.max(0,1.3*length/speed-8))}
   // Budget travel once, so a moving target cannot keep extending a task forever.
   // Go already has its own distance-based timeout.
+  let taken=''
+  if(a.op==='go'&&!goal.who&&dist(p,goal)<2){
+    const who=k.blocked(s,n,goal.x,goal.z,p.y)
+    const occupant=s.people[who]
+    if(occupant&&!occupant.walk&&dist(p,goal)>near+.01){
+      taken='The place is taken by '+who
+      const clear=(x,z,y)=>!k.blocked(s,n,x,z,y)
+      if(!a.walkBeside||!clear(a.walkBeside.x,a.walkBeside.z,p.y)){
+        if((a.placeAttempts=(a.placeAttempts||0)+1)>3)return failWalk(taken)
+        const from=dist(occupant,goal)>.02?goal:p
+        const base=angle(occupant,from)
+        const spots=[0,.48,-.48,1,-1,1.7,-1.7,Math.PI].map(d=>({
+          x:occupant.x+.64*Math.sin(base+d),z:occupant.z-.64*Math.cos(base+d)
+        })).sort((u,v)=>dist(u,goal)-dist(v,goal)||dist(u,p)-dist(v,p))
+        a.walkBeside=spots.find(q=>clear(q.x,q.z,p.y)&&straight(s,n,p,q,clear,p.y))
+        if(!a.walkBeside)return failWalk(taken)
+        a.legs=a.way=a.bypass=null
+      }
+      goal=a.walkBeside;near=.035
+    }else if(a.walkBeside){
+      a.walkBeside=null;a.legs=a.way=a.bypass=null
+    }
+  }
   if(a.op!=='go')a.walkAllowance??=Math.max(0,1.3*tripDistance(p,goal)/speed-8)
   if(a.goal&&dist(a.goal,goal)>.7||!a.legs){a.goal={x:goal.x,z:goal.z};a.legs=legs(p,goal);a.way=null;a.bypass=null}
   else if(a.legs.length)a.legs[a.legs.length-1]=goal
@@ -205,6 +229,7 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   if(d<1e-4){a.way.shift();if(!a.way.length)a.way=null;return}
   const sx=(next.x-p.x)/d*step,sz=(next.z-p.z)/d*step
   if(k.move(s,n,sx,sz)){a.stuck=Math.max(0,(a.stuck||0)-dt*2);return}
+  if(taken){a.walkBeside=null;return}
   const who=String(p.touch||'').replace('Blocked by ','')
   a.stuck=(a.stuck||0)+dt
   if(s.people[who]){
@@ -424,7 +449,7 @@ export function open(s,n,p,a,dt,end,k){
       if(!a.edge&&!t.who)for(const b of boardSpots)if(Math.hypot(t.x-b.x,t.z-b.z)<2.6){const c=Math.cos(b.yaw),q=Math.sin(b.yaw),u=(t.x-b.x)*c+(t.z-b.z)*q,v=(t.z-b.z)*c-(t.x-b.x)*q;if(Math.abs(u)<2&&Math.abs(v-.13)<.3){a.edge={...k.standAt(b,clamp((u+.2)/4+.5,.08,.92))};break}}
       // Furniture has free edges. Walk to the nearest one that is open.
       if(['station','furniture','board'].includes(t.kind)&&!a.edge){
-        const list=t.kind==='station'?spotOf(t.id,p,s):t.kind==='board'?[k.standAt(boardSpots.find(b=>b.id===t.id),clamp(a.power||50,8,92)/100)]:[0,1,2,3,4,5,6,7].map(i=>({x:t.x+Math.sin(i*PI/4)*(t.near+.25),z:t.z+Math.cos(i*PI/4)*(t.near+.1)})).sort((x,y)=>dist(p,x)-dist(p,y))
+        const list=t.id==='piano'?[pianoReady(s,-1.03),pianoReady(s,1.03)].sort((x,y)=>dist(p,x)-dist(p,y)):t.kind==='station'?spotOf(t.id,p,s):t.kind==='board'?[k.standAt(boardSpots.find(b=>b.id===t.id),clamp(a.power||50,8,92)/100)]:[0,1,2,3,4,5,6,7].map(i=>({x:t.x+Math.sin(i*PI/4)*(t.near+.25),z:t.z+Math.cos(i*PI/4)*(t.near+.1)})).sort((x,y)=>dist(p,x)-dist(p,y))
         a.edge=list.find(q=>!k.blocked(s,n,q.x,q.z,p.y))||list[0]
       }
       // Something on a table is reached from the edge, on whichever side nobody stands.
@@ -442,12 +467,12 @@ export function open(s,n,p,a,dt,end,k){
       const goal=a.edge||t,near=a.edge?a.free?.06:.1:a.near||t.near
       a.lasts??=tripDistance(p,goal)/run*2.2+25;a.limit=a.lasts+2
       const there=walk(s,n,p,a,goal,near,dt,k,run)
-      if(there===false)return fail('Could not get to '+t.name+'. '+p.touch)
+      if(there===false)return fail('Could not get to '+t.name+'. '+(a.walkFailure||p.touch))
       if(!there)return
       if(!a.gate)lookAt(p,t,dt)
       if(Number.isFinite(goal.yaw)){const d=wrap(goal.yaw-p.yaw);p.yaw=wrap(p.yaw+clamp(d,-dt*5,dt*5));k.rest(p);if(Math.abs(d)>.05)return}
       else if(dist(p,t)>.3&&!face(p,t,dt,k))return
-      return end(true,'Arrived at '+t.name+(a.gate?', in front of its way in on the '+a.gate.side+' side. '+(a.gate.closed?'Its door is closed. ':'')+'Inside is straight ahead':'')+(a.runEnded?(a.runDisabled?'. Running is off in host settings; continued on foot.':'. Energy ran out; continued on foot.'):''))
+      return end(true,'Arrived at '+t.name+(a.gate?', in front of its way in on the '+a.gate.side+' side. '+(a.gate.closed?'Its door is closed. ':'')+'Inside is straight ahead':a.walkBeside?' at a free spot beside the occupied destination':'')+(a.runEnded?(a.runDisabled?'. Running is off in host settings; continued on foot.':'. Energy ran out; continued on foot.'):''))
     }
     case 'follow':{
       const t=whereIs(s,n,a.to);a.limit=1e9
@@ -574,11 +599,16 @@ export function open(s,n,p,a,dt,end,k){
       if(!q||q.away||a.to===n)return fail('That person is not here')
       if(p.held||a.kind==='hug'&&p.heldLeft)return fail('Free the working hand first')
       const shake=a.kind==='handshake',gap=a.kind==='hug'||a.kind==='shoulder touch'?.5:a.kind==='hold hands'?.62:.86,mate=q.action?.op==='greet'&&q.action.to===n&&q.action.kind===a.kind?q.action:null
-      if(shake&&a.joined!=null&&!a.gripComplete&&(!mate||!handshakeAligned(p,q)))return fail('Lost alignment with '+a.to+' during the handshake')
-      if(shake&&a.joined==null&&a.met!=null&&dist(p,q)>gap+.12)delete a.met
+      const separation=dist(p,q),adjusting=shake&&mate&&separation<=handshakeRange.max+.18
+      if(shake&&!a.gripComplete&&(a.joined!=null||separation<=handshakeRange.max+.18)){
+        const obstruction=handshakeObstruction(s,p,q)
+        if(obstruction){a.handshakeFailure=obstruction;return fail(obstruction)}
+        if(a.joined!=null&&(!mate||!handshakeAligned(p,q)))return fail('Lost alignment with '+a.to+' during the handshake')
+      }
+      if(shake&&a.joined==null&&a.met!=null&&separation>gap+.12&&!adjusting)delete a.met
       if(!a.met){
         // One walks, or both walk towards each other.
-        if(dist(p,q)>gap+.12){
+        if(separation>gap+.12&&!adjusting){
           if(a.t>40+(a.walkAllowance||0))return fail('Could not reach '+a.to)
           if(mate&&dist(p,q)<gap+.7&&n>a.to){face(p,q,dt,k);p.walk=0;return}
           if(walk(s,n,p,a,q,gap+.05,dt,k,1.55)===false)return fail(a.walkFailure||'Could not reach '+a.to)
@@ -587,6 +617,8 @@ export function open(s,n,p,a,dt,end,k){
         a.met=a.t;p.walk=0
       }
       const waited=a.t-a.met
+      if(shake&&a.joined==null&&waited>(a.seconds||9))
+        return fail(a.to+(mate?' could not find clear space at handshake distance':' did not return the handshake'))
       if(!face(p,q,dt,k)&&!a.joined)return
       lookAt(p,{x:q.x,y:q.y+1.55,z:q.z},dt)
       if(!a.asked){a.asked=true;if(m&&!mate){m.asks??=[];m.asks.push({from:n,kind:a.kind,at:s.time});say(s,a.to,n+' is offering you a '+a.kind)}}
@@ -595,7 +627,20 @@ export function open(s,n,p,a,dt,end,k){
         if(shake){
           if(ready&&handshakeAligned(p,q)){
             a.joined=a.t;mate.joined=mate.t;a.joinAt=mate.joinAt=s.time
-          }else if(waited>(a.seconds||9))return fail(a.to+(mate?' did not align for the handshake':' did not return the handshake'))
+          }else if(ready&&adjusting&&handshakeAvailable(p,q)){
+            const d=Math.hypot(q.x-p.x,q.z-p.z)
+            if(d>.001&&(d<handshakeRange.min||d>handshakeRange.max)){
+              if(!a.shakeStep){
+                const step=clamp(d<handshakeRange.min?d-.677:d-.98,-.18,.18)
+                a.shakeStep={x:p.x+(q.x-p.x)/d*step,z:p.z+(q.z-p.z)/d*step}
+              }
+              const left=dist(p,a.shakeStep)
+              if(left>.001){
+                const step=Math.min(1,.6*dt/left)
+                k.move(s,n,(a.shakeStep.x-p.x)*step,(a.shakeStep.z-p.z)*step)
+              }
+            }
+          }
           return
         }
         // The hand is out. The other one decides whether to take it.

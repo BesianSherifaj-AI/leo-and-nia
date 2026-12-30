@@ -202,14 +202,19 @@ export function createPanels(app){
     const n=app.who
     if(!n||!H().minds?.[n])return overview(c)
     const m=()=>H().minds?.[n]||{mood:{},tasks:[],book:[]},cast=()=>H().cast?.[n]||{look:{},voice:{}},edit=o=>send('resident','edit',n,o),pub=()=>s().minds?.[n]||{}
-    const title=h('input',{value:n,maxLength:16,'aria-label':msg('Name')}),now=h('div'),last=h('small'),hands=h('p.note')
+    const right=h('span'),left=h('span'),handNote=h('span')
+    const title=h('input',{value:n,maxLength:16,'aria-label':msg('Name')}),now=h('div'),last=h('small'),hands=h('p.note',null,right,' · ',left,handNote)
     title.onchange=()=>{const v=title.value.trim();if(v&&v!==n){app.renamed(n,v);send('resident','rename',n,v)}}
     title.onkeydown=e=>{if(e.key==='Enter')title.blur()}
     c.bind(()=>{
       const d=pub().doing,q=m();text(now,(q.thinking?'Thinking… ':'')+(q.label||pub().label||'')+(d?.title?': '+d.title:'')+(d?.thought?'. “'+d.thought+'”':''))
       text(last,q.error?'Last problem: '+q.error:q.last?.text?(q.last.ok?'Last result: ':'Did not work: ')+q.last.text:'');last.hidden=!last.textContent
-      const p=s().people[n],hand=(side,id)=>id?'holding '+nameOf(id):q.handActivity?.[side]||'free'
-      text(hands,'Right hand '+hand('right',q.held)+' · Left hand '+hand('left',q.heldLeft||(p?.brace==='left'&&q.held))+(q.hands?'. '+q.hands:''))
+      const p=s().people[n],l=q.heldLeft||(p?.brace==='left'&&q.held),r=q.held,a=q.handActivity
+      text(right,r?msg('Right hand is holding {item}',{item:nameOf(r)}):a?.right==='working'?msg('Right hand is working'):
+        a?.right==='posed'?msg('Right hand is posed'):msg('Right hand is free'))
+      text(left,l?msg('Left hand is holding {item}',{item:nameOf(l)}):a?.left==='working'?msg('Left hand is working'):
+        a?.left==='posed'?msg('Left hand is posed'):msg('Left hand is free'))
+      text(handNote,q.hands?' · '+q.hands:'')
     })
     // Orders and plans.
     const job=h('input',{placeholder:msg('Add to the list, for example: water the garden'),maxLength:300,'aria-label':msg('New task')}),add=h('form.row',null,job,h('button',null,msg('Add')))

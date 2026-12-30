@@ -2,7 +2,7 @@ import {openDesk,profile,notify} from './deskstate.js'
 import {saveFile,checkSource,runComputer,programInfo,deskInput,endProgram,connectDisplay,tapMouse} from './deskprogram.js'
 import {store,pathFor} from './deskdrive.js'
 import {openApp} from './deskapps.js'
-import {activeDesk} from './deskstations.js'
+import {activeDesk,seatPC} from './deskstations.js'
 export {openApp}
 
 export function editSource(src,r){
@@ -49,9 +49,12 @@ export function startTyping(s,n,a,r){
   while(j<Math.min(old.length,next.length)-i&&old.at(-1-j)===next.at(-1-j))j++
   const text=next.slice(i,next.length-j)
   if(!text)return .32
-  const seconds=Math.min(45,Math.max(.35,text.length/16))
-  openDesk(s,'code',{typing:{head:next.slice(0,i),text,tail:next.slice(next.length-j),rate:text.length/seconds}},n,a.name||'Program')
-  return seconds
+  const person=s.people?.[n],seated=person?.seated==='computer'&&seatPC(person)===activeDesk(s)
+  const seconds=Math.min(seated?90:45,Math.max(.35,text.length/(seated?6:16)))
+  const ready=seated?.34:0
+  const desk=openDesk(s,'code',{typing:{head:next.slice(0,i),text,tail:next.slice(next.length-j),rate:text.length/seconds,...(seated?{seated:true}:{})}},n,a.name||'Program')
+  desk.at+=ready
+  return seconds+ready
 }
 export function hostDesk(s,what,src,name){
   try{

@@ -9,7 +9,7 @@ import {Matrix4,Vector3} from '../web/vendor/three.module.min.js'
 import {segmentDistance2} from '../web/limits.js'
 import {hugContact,resolvePartners} from '../web/motion/partner.js'
 import {god} from '../web/god.js'
-import {handActivity} from '../web/hands.js'
+import {handActivity,restPalm} from '../web/hands.js'
 
 const names=['Leo','Nia'],dt=1/60
 function pair(kind,d,pats,owner=0){
@@ -248,29 +248,44 @@ test('a joined handshake releases both sides on stop or displacement',()=>{
   }
 })
 
-test('two queued handshakes finish, then music and a locked-door failure leave no partner pose',()=>{
+test('interrupted handshake releases its elbow hints before music and a failed walk',()=>{
   const s=pair('handshake',.86),{Leo:p,Nia:q}=s.people
+  s.people.You.away=true;s.open=true;s.locked=false
   for(const [name,to] of [['Leo','Nia'],['Nia','Leo']])enqueue(s,name,[{op:'greet',kind:'handshake',to}])
   for(let i=0;i<290;i++)tick(s,dt)
-  for(const name of names){
-    assert.equal(s.minds[name].practice.filter(r=>r.op==='greet'&&r.ok).length,2)
-    assert.equal(handActivity(s.people[name],'right'),'free')
-  }
-  Object.assign(p,{x:-4.78,z:.9,yaw:-Math.PI/2})
-  snapPose(s,'Leo')
-  enqueue(s,'Leo',[{op:'perform',notes:[[0,60,.6,.6],[0,69,.6,.6]]}])
-  for(let i=0;i<45;i++)tick(s,dt)
-  assert.equal(handActivity(p,'right'),'working')
-  assert.equal(handActivity(q,'right'),'free')
-  for(let i=0;i<115;i++)tick(s,dt)
-  assert.equal(handActivity(p,'right'),'free')
-  s.open=true;s.locked=true
-  Object.assign(p,{x:0,z:8,yaw:0});snapPose(s,'Leo')
-  enqueue(s,'Leo',[{op:'go',to:{x:0,z:5},near:.15}])
+  for(const name of names)assert.equal(s.minds[name].practice.filter(r=>r.op==='greet'&&r.ok).length,2)
+  for(const [name,to] of [['Leo','Nia'],['Nia','Leo']])enqueue(s,name,[{op:'greet',kind:'handshake',to}])
   for(let i=0;i<55;i++)tick(s,dt)
+  assert.ok(p.elbows?.right&&q.elbows?.right)
+  halt(s,'Nia')
+  for(const body of [p,q]){
+    assert.equal(body.motor.right.gripAxis,undefined)
+    assert.equal(body.elbows?.right,undefined,'interruption must release the paired elbow immediately')
+  }
+  enqueue(s,'Leo',[{op:'station',target:'piano'},{op:'perform',notes:[[0,60,.6,.6],[0,69,.6,.6]]}])
+  let music=false
+  for(let i=0;i<900&&(p.action||p.queue.length);i++){
+    tick(s,dt);music||=handActivity(p,'right')==='working'&&p.motor.instrument==='piano'
+    assert.equal(p.motor.right.gripAxis,undefined)
+  }
+  assert.ok(music)
+  enqueue(s,'Leo',[{op:'go',to:{x:0,z:8},near:.15}])
+  for(let i=0;i<1000&&(p.action||p.queue.length);i++)tick(s,dt)
+  assert.ok(p.z>7.5,s.minds.Leo.result?.result)
+  s.locked=true
+  enqueue(s,'Leo',[{op:'go',to:{x:0,z:5},near:.15}])
+  for(let i=0;i<480;i++)tick(s,dt)
   assert.match(s.minds.Leo.result.result,/locked/i)
-  assert.ok(['right','left'].every(side=>handActivity(p,side)==='free'))
-  assert.ok(p.hand.y<.92&&p.left.y<.92)
+  for(let i=0;i<60;i++){
+    for(let j=0;j<Math.round(1/dt);j++)tick(s,dt)
+    for(const body of [p,q]){
+      assert.ok(['right','left'].every(side=>handActivity(body,side)==='free'))
+      for(const [side,sign,hand] of [['right',1,body.hand],['left',-1,body.left]]){
+        const rest=restPalm(body,sign)
+        assert.ok(Math.hypot(hand.x-rest.x,hand.y-rest.y,hand.z-rest.z)<.06,JSON.stringify({i,side,hand,rest}))
+      }
+    }
+  }
 })
 
 test('a locked door keeps a pending handshake from posing either resident before or after Bring',()=>{
@@ -281,12 +296,16 @@ test('a locked door keeps a pending handshake from posing either resident before
   for(let i=0;i<45;i++)tick(s,dt)
   assert.match(s.minds.Leo.result.result,/locked/i)
   god(s,{}).teleport('Leo',q)
+  enqueue(s,'Leo',[{op:'greet',kind:'handshake',to:'Nia'}])
   for(let i=0;i<65;i++)tick(s,dt)
   assert.ok(Math.hypot(p.x-q.x,p.z-q.z)>=.62)
   for(const body of [p,q]){
     assert.ok(!body.action?.gripContact&&body.hand.y<.92&&body.left.y<.92)
     assert.ok(['right','left'].every(side=>handActivity(body,side)==='free'))
   }
+  enqueue(s,'Nia',[{op:'greet',kind:'handshake',to:'Leo'}])
+  for(let i=0;i<260;i++)tick(s,dt)
+  for(const name of names)assert.equal(s.minds[name].result?.ok,true)
 })
 
 test('either partner can end a hug while all four palms are resting',()=>{

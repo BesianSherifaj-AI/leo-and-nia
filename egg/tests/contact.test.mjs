@@ -2,6 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,tick,enqueue,halt,move,owner,snapPose} from '../web/engine.js'
 import {h} from '../web/item-spec.js'
+import {put} from '../web/grid.js'
 
 const advance=(s,t)=>{for(let i=0;i<Math.round(t*60);i++)tick(s,1/60)}
 const run=(s,n,a,t=14)=>{enqueue(s,n,a);advance(s,t)}
@@ -215,4 +216,71 @@ test('throw winds up with the item attached and releases from the hand',()=>{
   for(let i=0;i<22&&p.held;i++)tick(s,1/60)
   assert.equal(owner(s,'apple'),null)
   assert.ok(gap(p.hand,b)<.12&&b.vy>2&&Math.hypot(b.vx,b.vz)>4.9)
+})
+
+function greetingPair(x,z,d){
+  const s=createWorld()
+  s.people.You.away=true;s.open=true;s.locked=false
+  Object.assign(s.people.Leo,{x,z,yaw:Math.PI})
+  Object.assign(s.people.Nia,{x,z:z+d,yaw:0})
+  for(const n of ['Leo','Nia'])snapPose(s,n)
+  return s
+}
+function shake(s){
+  enqueue(s,'Leo',[{op:'greet',kind:'handshake',to:'Nia'}])
+  enqueue(s,'Nia',[{op:'greet',kind:'handshake',to:'Leo'}])
+}
+for(const door of ['locked','closed'])test('reciprocal handshake stops at the '+door+' Egg door',()=>{
+  const s=greetingPair(0,6.29,.97)
+  if(door==='locked')s.locked=true
+  else s.open=false
+  shake(s);advance(s,3)
+  for(const n of ['Leo','Nia']){
+    assert.equal(s.minds[n].result?.ok,false)
+    assert.match(s.minds[n].result.result,/door|ended the handshake/i)
+  }
+})
+test('a solid wall blocks a reciprocal handshake',()=>{
+  const s=greetingPair(.2,15.8,1)
+  put(s,0,2,32,['brick'])
+  shake(s);advance(s,3)
+  for(const n of ['Leo','Nia']){
+    assert.equal(s.minds[n].result?.ok,false)
+    assert.match(s.minds[n].result.result,/wall|ended the handshake/i)
+  }
+})
+test('closing a door through joined hands releases both residents',()=>{
+  const s=greetingPair(0,6.29,.97)
+  shake(s);advance(s,.8)
+  assert.ok(s.people.Leo.action?.joined)
+  s.locked=true;advance(s,.1)
+  for(const n of ['Leo','Nia']){
+    assert.equal(s.minds[n].result?.ok,false)
+    assert.equal(s.people[n].motor.right.gripAxis,undefined)
+  }
+})
+for(const distance of [.52,1.12])test('reciprocal handshake corrects a small spacing error at '+distance+' m',()=>{
+  const s=greetingPair(0,16,distance),{Leo:p,Nia:q}=s.people
+  shake(s);advance(s,5)
+  for(const n of ['Leo','Nia'])assert.equal(s.minds[n].result?.ok,true)
+  assert.ok(Math.abs(p.z-16)<=.18&&Math.abs(q.z-16-distance)<=.18)
+  assert.ok(gap(p,q)>=.645&&gap(p,q)<=1.02)
+})
+test('an occupied destination yields or gives a bounded response without pacing',()=>{
+  const s=greetingPair(0,16,2),{Leo:p,Nia:q}=s.people
+  enqueue(s,'Nia',[{op:'hold',amount:10}])
+  enqueue(s,'Leo',[{op:'go',to:{x:0,z:18},near:.12}])
+  let travelled=0
+  for(let i=0;i<600&&(!i||p.action);i++){
+    const at={...p}
+    advance(s,1/60)
+    travelled+=gap(p,at)
+    assert.ok(gap(p,q)>=.58)
+  }
+  assert.ok(travelled<3,'excess distance '+travelled)
+  assert.equal(p.action,null)
+  assert.deepEqual([q.x,q.z],[0,18])
+  const r=s.minds.Leo.result
+  if(r?.ok)assert.ok(gap(p,q)<=.72)
+  else assert.match(r?.result||'',/the place is taken/i)
 })

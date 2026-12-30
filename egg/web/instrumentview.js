@@ -2,7 +2,7 @@
 // The note map is shared with the worker and the hand rig.
 import * as T from './vendor/three.module.min.js'
 import {nextTask} from './picture-tasks.js'
-import {layouts,placement} from './fingering.js'
+import {layouts,placement,pianoStool} from './fingering.js'
 import {musicianSeat} from './motion/props.js'
 
 const pi=Math.PI,up=new T.Vector3(0,1,0)
@@ -165,7 +165,7 @@ function upholsteredSeat(box,rod,add,z,w){
   },z,w)
 }
 function* upright({box,rod,add}){
-  upholsteredSeat(box,rod,add,.69,.70)
+  upholsteredSeat(box,rod,add,pianoStool.depth,pianoStool.width)
   const timber=(...args)=>box(...args,'wood')
   // Case, floating lower panel, soundboard, key bed and fallboard.
   timber(dark,0,.63,-.303,1.416,1.19,.048)
