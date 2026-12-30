@@ -77,6 +77,8 @@ class MoreChecks(unittest.TestCase):
                          "desk":{"app":"messages","doc":{"messages":["SECRET"]}}}},
                 {"host":{"chat":["SECRET"],"phone":{"names":["Leo"],"messages":["SECRET"]}}},
                 {"note":"SECRET"},{"error":"SECRET"},{"ran":{"text":"SECRET"}},
+                {"settings.read":{"active":{"language":"SECRET"},"revision":999}},
+                {"settings.ack":{"opId":"SECRET","revisionAfter":999}},
                 {"future":"SECRET"}]:
                 out=runtime.public_view(audience,json.dumps(packet))
                 self.assertNotIn("SECRET",str(out))
@@ -101,3 +103,7 @@ class MoreChecks(unittest.TestCase):
         owner.put.assert_called_once()
         stage.put.assert_not_called()
         phone.put.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

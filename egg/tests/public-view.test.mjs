@@ -94,6 +94,18 @@ test('private data beside restored fields stays out of the public feed',()=>{
   }
 })
 
+test('public projections discard settings replies and adjacent transaction metadata',()=>{
+  const metadata={
+    'settings.ack':{opId:'private-operation',revisionAfter:9},
+    'settings.read':{readId:'private-query',revision:9,active:{language:'private-value'}}
+  }
+  for(const kind of ['A','H','S','P','X']){
+    assert.equal(publicView(kind,metadata),null)
+    const shown=publicView(kind,{snap:{time:4},...metadata})
+    assert.equal(JSON.stringify(shown).includes('private-'),false)
+  }
+})
+
 test('paused Director gets a single complete update per heartbeat, Stage only gets the damage warning',t=>realWorker(t,async r=>{
   r.s.damaged={'private title':{}}
   r.s.minds.Leo.feeling='private feeling'

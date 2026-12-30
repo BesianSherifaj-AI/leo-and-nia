@@ -58,3 +58,7 @@ class PublicSchema(unittest.TestCase):
         ]:
             with self.subTest(kind=kind):
                 self.assertEqual(json.loads(public_view(kind, json.dumps(body))), expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

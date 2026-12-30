@@ -5,83 +5,8 @@
 // MUTATION: egg/web/worker.js, line 282, old: if(e.conflict){conflict=true;paused=true;life.clearEyes()}, new: if(e.conflict){life.clearEyes()}
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {registerHooks} from 'node:module'
-import {createWorld} from '../web/engine.js'
 
-// Send real host commands to worker.js. Only the browser, transport, storage
-// and rendering boundaries are fixtures. No model answers are required.
-let serial=0
-async function worker(t,{legacy=false,saveReply}={}){
-  const url=new URL('../web/worker.js?astra='+(++serial),import.meta.url).href
-  const stubs={
-    './scene.js':'export const createSceneAsync=()=>new Promise(()=>{})',
-    './physics.js':'export const initPhysics=async()=>{}'
-  }
-  const hooks=registerHooks({resolve(name,context,next){
-    const stub=context.parentURL===url&&stubs[name]
-    return stub?{url:'data:text/javascript,'+encodeURIComponent(stub),shortCircuit:true}:next(name,context)
-  }})
-  const packets=[],requests=[],saves=[]
-  const record={revision:17}
-  if(legacy){
-    record.state=JSON.parse(JSON.stringify(createWorld()))
-    delete record.state.arenaSite
-  }
-  let socket,frame,now=0
-  const globals={
-    window:{},document:{getElementById:()=>new EventTarget(),createElement:()=>({})},
-    performance:{now:()=>now},
-    setInterval(fn,ms){if(ms===15)frame=fn;return 1},clearInterval(){},
-    setTimeout(){return 1},clearTimeout(){},
-    WebSocket:class{
-      readyState=1
-      constructor(){socket=this}
-      send(packet){packets.push(packet)}
-    },
-    async fetch(path,options){
-      requests.push(path)
-      if(path==='/api/save'){
-        saves.push(JSON.parse(options.body))
-        if(saveReply)return saveReply(saves.at(-1),saves.length)
-        return {ok:false,json:async()=>({error:'Revision conflict',conflict:true})}
-      }
-      const status={isolated:true,provider:'local',ready:true,sees:false,generation:7,room:16384}
-      return {ok:true,json:async()=>path==='/api/load'?record:path==='/api/status'?status:{}}
-    }
-  }
-  const old=new Map()
-  t.after(()=>{
-    if(socket){socket.readyState=3;socket.onclose?.()}
-    hooks.deregister()
-    for(const [key,descriptor] of old){
-      if(descriptor)Object.defineProperty(globalThis,key,descriptor)
-      else delete globalThis[key]
-    }
-  })
-  for(const [key,value] of Object.entries(globals)){
-    old.set(key,Object.getOwnPropertyDescriptor(globalThis,key))
-    Object.defineProperty(globalThis,key,{value,configurable:true,writable:true})
-  }
-  await import(url)
-  async function boot(options){
-    await window.boot('','',options)
-    const {s}=window.egg
-    Object.assign(s.settings,{auto:false,manner:'order',voice:false})
-    for(const m of Object.values(s.minds))m.initiative=false
-    return s
-  }
-  async function send(...args){
-    await socket.onmessage({data:JSON.stringify(args)})
-    await new Promise(setImmediate)
-  }
-  async function tick(){
-    now+=20
-    frame()
-    await new Promise(setImmediate)
-  }
-  const questions=()=>packets.filter(p=>p.startsWith('T')).map(p=>JSON.parse(p.slice(1)))
-  return {boot,send,tick,questions,packets,requests,saves,connected:()=>!!socket}
-}
+import {worker} from './fixtures/astra-worker.mjs'
 
 test('a private Order waits through pause and reaches the selected mind once on resume',async t=>{
   const r=await worker(t),s=await r.boot()
