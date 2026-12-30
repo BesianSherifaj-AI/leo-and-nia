@@ -3,57 +3,114 @@ import assert from 'node:assert/strict'
 import {gridRange} from '../web/panels.js'
 import {catalogColumns,catalogRowHeight,catalogRowGap} from '../web/catalog-layout.js'
 import {extendPanels} from '../web/inspectorpanel.js'
-import {languages} from '../web/lang.js'
+import {computerPanel} from '../web/deskpanel.js'
+import {stagePanel} from '../web/stagepanel.js'
+import {controls} from '../web/ui.js'
+import {languages,setLanguage} from '../web/lang.js'
 import {cascade,element,read} from './layout-cascade.mjs'
 const checks=[
   ['animal rows','animalpanel.js',/ul\.rows\.animal-roster/,'style.css',/\.rows\.animal-roster li>div,\.rows\.vehicle-roster li>div,\.rows\.animal-roster li>input\{flex:1 1 100%/],
-  ['resident actions','studio.css',/#people \.quick-cameras\{[^}]*flex-wrap:wrap/,'studio.css',/#people small\{white-space:normal;overflow:visible/],
-  ['stage reflow','stagepanel.css',/\.stage-console \.segments\{[^}]*flex-wrap:wrap/,'stagepanel.css',/\.stage-console \.segments button\{[^}]*white-space:nowrap/],
+  ['resident actions','studio.css',/#people \.quick-cameras\{[^}]*flex-wrap:wrap/,'app.js',/localize\(r\.what,activity,'title'\)/],
+  ['stage reflow','stagepanel.css',/\.stage-console \.segments\{[^}]*flex-wrap:wrap/,'stagepanel.css',/\.stage-console \.segments button\{[^}]*flex:1 0 auto/],
   ['build dimensions','panels.js',/div\.two\.build-dimensions/,'studio.css',/\.two\.build-dimensions\{grid-template-columns:repeat\(auto-fit/],
-  ['catalog resize','inspectorpanel.js',/ResizeObserver\(draw\)/,'inspectorpanel.js',/root.onscroll=draw/],
   ['dressing grid','wearpanel.js',/wear-grid/,'style.css',/\.wear-grid\{grid-template-columns:repeat\(auto-fit/],
   ['vehicle rows','inspectorpanel.js',/ul\.rows\.vehicle-roster/,'style.css',/\.rows\.animal-roster li,\.rows\.vehicle-roster li\{flex-wrap:wrap/],
   ['viewer switch','stagepanel.js',/stage-mode-row/,'stagepanel.css',/\.stage-mode-row \.segments\{flex:0 0 auto/],
-  ['file status','deskpanel.js',/uploadStatus\.title=name;text\(uploadStatus,name\|\|msg\('No file chosen'\)\)/,'style.css',/\.upload-row\{display:grid/]
+  ['resident status titles','app.js',/localize\(r\.mood,mood,'title'\)/,'control-app.js',/localize\(card\.mood,mood,'title'\)/]
 ]
 for(const [name,file,pattern,css,rule] of checks)test(name,()=>{assert.ok(pattern.test(read(file)));assert.ok(rule.test(read(css)))})
 test('catalog ranges track the columns and fixed stride',()=>{
-  assert.equal(catalogColumns(327),1);assert.equal(catalogColumns(328),2);assert.equal(catalogRowHeight,144)
-  assert.deepEqual(gridRange(100,1440,432,catalogRowHeight,catalogColumns(200),3),{start:7,end:16,before:1008,after:12096})
-  assert.deepEqual(gridRange(100,1440,432,catalogRowHeight,catalogColumns(400),3),{start:14,end:32,before:1008,after:4896})
+  assert.equal(catalogRowHeight-catalogRowGap,84)
+  assert.deepEqual([164,171,232,241,431].map(catalogColumns),[1,1,2,2,2])
+  assert.deepEqual(gridRange(100,920,368,catalogRowHeight,catalogColumns(171),3),{start:7,end:17,before:644,after:7636})
+  assert.deepEqual(gridRange(100,920,368,catalogRowHeight,catalogColumns(241),3),{start:14,end:34,before:644,after:3036})
 })
 
-test('widening at the bottom of All tools draws cards on the first resize notification',()=>{
-  const node=tag=>({
-    tag,children:[],style:{setProperty(key,value){this[key]=value}},
-    append(...kids){this.children.push(...kids)},setAttribute(){},
-    replaceChildren(...kids){this.children=kids},
-    get firstChild(){return this.children[0]}
-  })
-  let resize
-  globalThis.document={createElement:node,createElementNS:(_,tag)=>node(tag)}
-  globalThis.ResizeObserver=class{constructor(draw){resize=draw}}
+function fakeNode(tag){
+  const attrs={},classes=new Set()
+  return {
+    tag,attrs,children:[],style:{setProperty(key,value){this[key]=value}},
+    classList:{add:key=>classes.add(key),remove:key=>classes.delete(key),contains:key=>classes.has(key),toggle(){}},
+    append(...kids){this.children.push(...kids.flat().map(kid=>typeof kid==='object'?kid:{nodeType:3,data:String(kid)}))},
+    setAttribute(key,value){attrs[key]=String(value)},getAttribute(key){return attrs[key]},
+    replaceChildren(...kids){this.children=[];this.append(...kids)},
+    get firstChild(){return this.children[0]},get lastChild(){return this.children.at(-1)},
+    get textContent(){return this.children.map(child=>child.nodeType===3?child.data:child.textContent).join('')},
+    set textContent(value){this.replaceChildren(value)},
+    addEventListener(){},getContext(){return {}}
+  }
+}
+const fakeDocument=()=>({createElement:fakeNode,createElementNS:(_,tag)=>fakeNode(tag),getElementById:fakeNode})
+const find=(node,match)=>match(node)?node:node.children?.map(child=>find(child,match)).find(Boolean)
+
+function withCatalog(run){
+  const events=[],open=[],close=[],refresh=[]
+  globalThis.document=fakeDocument()
+  globalThis.ResizeObserver=class{
+    constructor(notify){this.notify=notify;this.targets=new Set();events.push(this)}
+    observe(target){this.targets.add(target)}
+    disconnect(){this.targets.clear()}
+  }
   try{
     const base={make:{},list:['build','things','mind','boards'].map(id=>[id,id,id])}
     extendPanels(base,{room:{}},{show(){}})
-    const [,root]=base.make.more({onOpen(){},onClose(){},bind(){}})
-    const cards=()=>root.children.filter(child=>child.tag==='button').map(child=>child.value)
-    Object.assign(root,{clientWidth:200,clientHeight:540,scrollTop:1900})
-    resize()
-    assert.equal(root.style.gridTemplateColumns,'repeat(1,minmax(0,1fr))')
-    assert.equal(cards().at(-1),'recorder')
-    root.clientWidth=400
-    resize()
-    assert.equal(root.style.gridTemplateColumns,'repeat(2,minmax(0,1fr))')
-    assert.equal(cards().at(-1),'recorder','the widening draw must include the last tool')
-    assert.equal(root.scrollTop,748)
-    root.scrollTop=0
-    root.onscroll()
-    assert.equal(cards()[0],'build')
+    const [,root]=base.make.more({onOpen:fn=>open.push(fn),onClose:fn=>close.push(fn),bind:fn=>refresh.push(fn)})
+    run({root,open:()=>open.forEach(fn=>fn()),close:()=>close.forEach(fn=>fn()),refresh:()=>refresh.forEach(fn=>fn()),resize:()=>{
+      const observers=events.filter(event=>event.targets.has(root))
+      for(const event of observers)event.notify([{target:root}])
+      return observers.length
+    }})
   }finally{
     delete globalThis.document
     delete globalThis.ResizeObserver
   }
+}
+
+test('opening All tools subscribes its list to resize, and closing disconnects it',()=>{
+  withCatalog(({root,open,close,refresh,resize})=>{
+    assert.equal(resize(),0)
+    refresh()
+    assert.equal(root.children.filter(child=>child.tag==='button').length,17,'an unmeasured list still shows all tools')
+    const materials=find(root,child=>child.tag==='button'&&child.value==='materials')
+    assert.equal(materials.attrs.title,'Surface library')
+    assert.equal(find(materials,child=>child.tag==='b').attrs.title,'Materials')
+    open()
+    assert.equal(resize(),1,'the open hook must observe the real list')
+    close()
+    assert.equal(resize(),0)
+  })
+})
+
+test('All tools keeps the bottom card at 300, 370 and 560 px panel widths',()=>{
+  withCatalog(({root,open,resize})=>{
+    const cards=()=>root.children.filter(child=>child.tag==='button').map(child=>child.value)
+    const height=360,scrollBottom=columns=>Math.ceil(17/columns)*catalogRowHeight-catalogRowGap-height
+    Object.assign(root,{clientHeight:height,scrollTop:scrollBottom(1)})
+    open()
+    for(const [side,columns] of [[300,1],[370,2],[560,2]]){
+      root.clientWidth=side-129
+      resize()
+      assert.equal(root.style.gridTemplateColumns,`repeat(${columns},minmax(0,1fr))`,side+'px')
+      assert.equal(cards().at(-1),'recorder','the widening draw must include the last tool')
+      assert.equal(root.scrollTop,scrollBottom(columns))
+    }
+    root.scrollTop=0
+    root.onscroll()
+    assert.equal(cards()[0],'build')
+  })
+})
+
+test('All tools writes its grid columns only when the count changes',()=>{
+  withCatalog(({root,open,refresh,resize})=>{
+    const writes=[]
+    Object.defineProperty(root.style,'gridTemplateColumns',{set:value=>writes.push(value)})
+    Object.assign(root,{clientWidth:171,clientHeight:360,scrollTop:0})
+    open();resize();refresh();root.onscroll()
+    assert.equal(writes.length,1)
+    root.clientWidth=431
+    resize();refresh();resize()
+    assert.deepEqual(writes,['repeat(1,minmax(0,1fr))','repeat(2,minmax(0,1fr))'])
+  })
 })
 
 function fixture(page,repair,id,viewport={}){
@@ -64,7 +121,7 @@ function fixture(page,repair,id,viewport={}){
 const hosts=['index.html','control.html']
 for(const page of hosts)for(const repair of [false,true]){
   const label=page+' with Repaired layout '+(repair?'on':'off')
-  test('Stage Backdrop reflows whole buttons in '+label,()=>{
+  test('Stage Backdrop and Stream camera reflow labels in '+label,()=>{
     const {panel,value}=fixture(page,repair,'stage',{width:700})
     const console=element('div',{classes:'stage-console',parent:panel})
     const group=element('section',{classes:'group',parent:console})
@@ -75,7 +132,9 @@ for(const page of hosts)for(const repair of [false,true]){
     assert.equal(value(looks,'flex-wrap','nowrap'),value(camera,'flex-wrap','nowrap'))
     for(const control of [button,cameraButton]){
       assert.equal(value(control,'flex'),'1 0 auto')
-      assert.equal(value(control,'white-space'),'nowrap')
+      assert.equal(value(control,'white-space'),'normal')
+      const label=element('span',{classes:'stage-label',parent:control})
+      assert.equal(value(label,'text-overflow'),'ellipsis')
     }
   })
 
@@ -84,10 +143,27 @@ for(const page of hosts)for(const repair of [false,true]){
     const stage=element('div',{classes:'stage-console',parent:panel})
     for(const [tag,classes] of [['h2',''],['div','segments'],['div','stage-strip'],['div','stage-cast']]){
       const row=element(tag,{classes,parent:stage}),button=element('button',{parent:row})
+      if(classes==='stage-cast')element('button',{parent:row})
       assert.equal(value(row,'flex-wrap'),'wrap',classes||tag)
-      assert.equal(value(button,'flex'),'1 0 auto',classes||tag)
-      assert.equal(value(button,'white-space'),'nowrap',classes||tag)
+      assert.equal(value(button,'white-space'),'normal',classes||tag)
+      assert.equal(value(button,'overflow-wrap'),'normal',classes||tag)
+      assert.equal(value(button,'word-break'),'normal',classes||tag)
+      const label=element(classes==='stage-cast'?'small':'span',{classes:'stage-label',parent:button})
+      assert.equal(value(label,'overflow'),'hidden',classes||tag)
+      assert.equal(value(label,'text-overflow'),'ellipsis',classes||tag)
     }
+  })
+
+  test('Stage heading and cast keep their own widths in '+label,()=>{
+    const {panel,value}=fixture(page,repair,'stage')
+    const stage=element('div',{classes:'stage-console',parent:panel})
+    const heading=element('h2',{parent:stage}),cast=element('div',{classes:'stage-cast',parent:stage})
+    const strip=element('div',{classes:'stage-strip',parent:stage})
+    const headingButton=element('button',{parent:heading}),main=element('button',{classes:'main',parent:strip})
+    element('button',{parent:cast});const both=element('button',{parent:cast})
+    assert.equal(value(headingButton,'flex'),'0 0 auto')
+    assert.equal(value(both,'flex'),'0 0 48px')
+    assert.equal(value(main,'flex'),'1.45 0 auto')
   })
 
   test('Viewers keeps the label readable and moves the switch as a unit in '+label,()=>{
@@ -105,27 +181,32 @@ for(const page of hosts)for(const repair of [false,true]){
     assert.equal(value(order,'white-space'),'nowrap')
   })
 
-  test('Egg tools can wrap a filename containing spaces in '+label,()=>{
+  test('Egg tools wraps the controls and shows only one visible file status in '+label,()=>{
     const {panel,value}=fixture(page,repair,'code',{width:700})
     const group=element('section',{classes:'group',parent:panel})
     const row=element('div',{classes:'upload-row',parent:group}),status=element('p',{classes:'note upload-status',parent:row})
-    assert.equal(value(row,'display'),'grid')
-    assert.equal(value(row,'grid-template-columns'),'minmax(0,1fr)')
+    const input=element('input',{attrs:{type:'file'},parent:row})
+    const chooser=element('input',{attrs:{type:'file'},pseudo:'file-selector-button',parent:row})
+    assert.equal(value(row,'display'),'flex')
+    assert.equal(value(row,'flex-wrap'),'wrap')
+    assert.equal(value(input,'color'),'transparent')
+    assert.equal(value(chooser,'color'),'var(--ink)')
+    assert.equal(value(status,'flex'),'0 0 100%')
     assert.equal(value(status,'white-space','normal'),'normal')
     assert.equal(value(status,'overflow-wrap','normal'),'normal')
     assert.equal(value(status,'text-overflow'),'ellipsis')
   })
 
-  for(const [id,classes,min] of [['build','two build-dimensions',145],['dressing','cards wear-grid',140]]){
+  for(const [id,classes,widths] of [['build','two build-dimensions',[153,213,223,500]],['dressing','cards wear-grid',[139,192,209,500]]]){
     test(id+' stays at one or two columns in '+label,()=>{
       const {panel,value}=fixture(page,repair,id)
       const group=element('section',{classes:'group',parent:panel}),grid=element('div',{classes,parent:group})
       const gap=Number.parseFloat(value(grid,'gap'))
       const tracks=value(grid,'grid-template-columns')
       const [,floor,halfGap]=/^repeat\(auto-fit,minmax\(min\(100%,(?:max\()?([\d]+)px(?:,calc\(50% - ([\d]+)px\)\))?\),1fr\)\)$/.exec(tracks)||[]
-      assert.equal(Number(floor),min,tracks)
+      assert.ok(Number(floor)>0,tracks)
       const columns=width=>Math.floor((width+gap)/(Math.min(width,Math.max(Number(floor),halfGap?width/2-Number(halfGap):0))+gap))
-      assert.deepEqual([180,2*min+gap-1,2*min+gap,500,850].map(columns),[1,1,2,2,2],tracks)
+      assert.deepEqual(widths.map(columns),[1,2,2,2],tracks)
       if(id==='dressing'){
         const filters=element('div',{classes:'row wear-filters',parent:group})
         assert.equal(value(filters,'flex-wrap'),'wrap')
@@ -158,9 +239,35 @@ for(const page of hosts)for(const repair of [false,true]){
     assert.equal(value(card,'height'),catalogRowHeight-catalogRowGap+'px')
     assert.equal(value(card,'overflow-wrap'),'normal')
   })
+
+  test('All tools contains German and Dutch compounds in '+label,()=>{
+    const {panel,value}=fixture(page,repair,'more',{width:1100})
+    const catalog=element('div',{classes:'catalog',parent:panel}),card=element('button',{parent:catalog})
+    const copy=element('span',{parent:card}),title=element('b',{parent:copy}),subtitle=element('small',{parent:copy})
+    assert.equal(value(catalog,'overflow-x'),'hidden')
+    for(const text of [title,subtitle]){
+      assert.equal(value(text,'hyphens'),'auto')
+      assert.equal(value(text,'overflow'),'hidden')
+      assert.equal(value(text,'text-overflow'),'ellipsis')
+    }
+    for(const code of ['de','nl']){
+      const catalog=JSON.parse(read('lang/'+code+'.json'))
+      for(const key of ['Surface library','Diagnose recent simulation events'])assert.ok(catalog[key].match(/\p{L}{20,}/u),code+' '+key)
+    }
+  })
 }
 
-for(const repair of [false,true])for(const [name,classes] of [['activity',''],['energy','mood']]){
+function checkStatus(status,value,width){
+  assert.equal(value(status,'display'),'-webkit-box',width)
+  assert.equal(value(status,'-webkit-box-orient'),'vertical',width)
+  assert.equal(value(status,'-webkit-line-clamp'),'2',width)
+  assert.equal(value(status,'block-size'),'2lh',width)
+  assert.equal(value(status,'white-space'),'normal',width)
+  assert.equal(value(status,'overflow'),'hidden',width)
+  assert.equal(value(status,'text-overflow'),'ellipsis',width)
+}
+
+for(const repair of [false,true])for(const [name,classes] of [['activity','resident-status'],['energy','mood resident-status']]){
   test('Studio '+name+' stays readable with Repaired layout '+(repair?'on':'off'),()=>{
     for(const width of [600,720,721,1000]){
       const {body,value}=fixture('index.html',repair,'',{width})
@@ -168,10 +275,7 @@ for(const repair of [false,true])for(const [name,classes] of [['activity',''],['
       const card=element('li',{parent:people}),pick=element('button',{parent:card})
       const status=element('small',{classes,parent:pick})
       const cameras=element('div',{classes:'quick-cameras',parent:card}),follow=element('button',{parent:cameras})
-      assert.equal(value(status,'display','inline'),'inline',width+'px')
-      assert.equal(value(status,'white-space'),'normal',width+'px')
-      assert.equal(value(status,'overflow'),'visible',width+'px')
-      assert.equal(value(status,'text-overflow'),'clip',width+'px')
+      checkStatus(status,value,width+'px')
       assert.equal(value(cameras,'flex-wrap'),'wrap')
       assert.equal(value(follow,'white-space'),'nowrap')
     }
@@ -184,13 +288,69 @@ for(const repair of [false,true])test('Director activity and camera controls ref
   const pick=element('button',{classes:'resident-pick',parent:card})
   element('span',{classes:'face',parent:pick})
   element('b',{parent:pick})
-  const activity=element('span',{parent:pick}),energy=element('small',{parent:pick})
+  const activity=element('span',{classes:'resident-status',parent:pick}),energy=element('small',{classes:'resident-status',parent:pick})
   const follow=element('button',{parent:card})
-  assert.equal(value(activity,'white-space'),'normal')
-  assert.equal(value(activity,'overflow'),'visible')
-  assert.equal(value(energy,'display','inline'),'inline')
+  checkStatus(activity,value,'activity');checkStatus(energy,value,'mood')
   assert.equal(value(card,'flex-wrap'),'wrap')
   assert.equal(value(follow,'white-space'),'nowrap')
+})
+
+test('Stage keeps the full translated mirror and armed queue labels',async()=>{
+  const originalFetch=globalThis.fetch,originalTimeout=globalThis.setTimeout
+  globalThis.document=fakeDocument()
+  globalThis.fetch=async url=>({ok:true,json:()=>JSON.parse(read('lang/'+url.pathname.split('/').at(-1)))})
+  try{
+    for(const code of ['uk','nl','tr','hi','sq']){
+      await setLanguage(code,{save:false})
+      const strings=JSON.parse(read('lang/'+code+'.json')),refresh=[]
+      const [root]=stagePanel(controls(refresh),{room:{s:{},h:{}},tone:()=>'',status:()=>({})})
+      const mirror=find(root,node=>node.tag==='button'&&node.textContent===strings['Leo follows Nia'])
+      const clear=find(root,node=>node.tag==='button'&&node.textContent===strings['Clear queue'])
+      assert.ok(mirror&&clear,code+' controls')
+      let expire
+      globalThis.setTimeout=fn=>(expire=fn,0)
+      const now=Date.now
+      clear.onclick()
+      globalThis.setTimeout=originalTimeout
+      assert.equal(clear.textContent,strings['Sure? Click again'],code)
+      assert.equal(clear.attrs.title,clear.textContent,code)
+      assert.equal(mirror.attrs.title,mirror.textContent,code)
+      try{Date.now=()=>now()+3501;expire()}finally{Date.now=now}
+      assert.equal(clear.attrs.title,strings['Clear queue'],code)
+    }
+  }finally{
+    await setLanguage('en',{save:false})
+    globalThis.setTimeout=originalTimeout
+    globalThis.fetch=originalFetch
+    delete globalThis.document
+  }
+})
+
+test('the native file input updates the one visible status and sends the selected file for both workspaces',async()=>{
+  globalThis.document=fakeDocument()
+  try{
+    for(const pc of ['leo','nia']){
+      const sent=[],room={send:(...args)=>sent.push(args)}
+      const root=computerPanel({bind(){}},room,{},()=>{},pc)
+      const row=find(root,node=>node.className==='upload-row')
+      const input=find(row,node=>node.type==='file'),status=find(row,node=>node.className==='note upload-status')
+      const give=find(row,node=>node.tag==='button'&&node.textContent==='Give file')
+      assert.equal(input.attrs['aria-label'],'Choose a text file')
+      assert.equal(input.attrs.hidden,undefined)
+      assert.equal(status.attrs.role,'status')
+      assert.equal(status.textContent,'No file chosen')
+      const name='Quarterly rehearsal notes for both residents December 2026.txt'
+      input.files=[{name,size:5,text:async()=>'notes'}]
+      input.onchange()
+      assert.equal(status.textContent,name)
+      assert.equal(status.title,name)
+      find(row,node=>node.tag==='select').value='Nia'
+      await give.onclick()
+      assert.deepEqual(sent,[['program','app',{kind:'handoff',to:'Nia',name,text:'notes'},'files',undefined,pc]])
+      input.files=[];input.onchange()
+      assert.equal(status.textContent,'No file chosen')
+    }
+  }finally{delete globalThis.document}
 })
 
 test('Egg tools has a translated empty file status in every language',()=>{

@@ -132,15 +132,16 @@ export function extendPanels(base,app,actions){
       },()=>room.s.musicIndex?.rev??0))]
   }
   make.more=c=>{
-    const root=h('div.catalog');root.style.maxHeight='70vh';root.style.overflow='auto';let drawn=''
+    const root=h('div.catalog');root.style.maxHeight='70vh';let drawn='',lastColumns
     const draw=()=>{
-      const columns=catalogColumns(root.clientWidth);root.style.gridTemplateColumns=`repeat(${columns},minmax(0,1fr))`
+      const width=root.clientWidth,columns=catalogColumns(width)
+      if(columns!==lastColumns){lastColumns=columns;root.style.gridTemplateColumns=`repeat(${columns},minmax(0,1fr))`}
       const height=root.clientHeight,offset=root.scrollTop,rows=Math.ceil(catalog.length/columns)
       const scrollTop=Math.min(offset,Math.max(0,rows*catalogRowHeight-catalogRowGap-height))
       // A list that has no measured size yet shows every tool: an unknown size is never a reason to hide one.
-      const range=root.clientWidth>0&&height>0?gridRange(catalog.length,scrollTop,height,catalogRowHeight,columns,3):{start:0,end:catalog.length,before:0,after:0},id=columns+'/'+range.start+'/'+range.end+'/'+catalog.length
+      const range=width>0&&height>0?gridRange(catalog.length,scrollTop,height,catalogRowHeight,columns,3):{start:0,end:catalog.length,before:0,after:0},id=columns+'/'+range.start+'/'+range.end+'/'+catalog.length
       if(id===drawn)return;drawn=id
-      root.replaceChildren(...[range.before?h('div.virtual-space',{style:{height:Math.max(0,range.before-catalogRowGap)+'px','grid-column':'1/-1'}}):null,...catalog.slice(range.start,range.end).map(([id,label,pic,sub])=>button([glyph(pic),h('span',null,localeMessage(label),h('small',null,localeMessage(sub)))],()=>id==='materials'||id==='phone'?actions[id]():show(id),'',{value:id,title:localeMessage(sub)})),range.after?h('div.virtual-space',{style:{height:Math.max(0,range.after-catalogRowGap)+'px','grid-column':'1/-1'}}):null].filter(Boolean))
+      root.replaceChildren(...[range.before?h('div.virtual-space',{style:{height:Math.max(0,range.before-catalogRowGap)+'px','grid-column':'1/-1'}}):null,...catalog.slice(range.start,range.end).map(([id,label,pic,sub])=>button([glyph(pic),h('span',null,h('b',{title:localeMessage(label)},localeMessage(label)),h('small',null,localeMessage(sub)))],()=>id==='materials'||id==='phone'?actions[id]():show(id),'',{value:id,title:localeMessage(sub)})),range.after?h('div.virtual-space',{style:{height:Math.max(0,range.after-catalogRowGap)+'px','grid-column':'1/-1'}}):null].filter(Boolean))
       if(scrollTop!==offset)root.scrollTop=scrollTop
     }
     const resize=new ResizeObserver(draw);c.onOpen(()=>resize.observe(root));c.onClose(()=>resize.disconnect())
