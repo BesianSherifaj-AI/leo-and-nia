@@ -6,7 +6,7 @@ import {clearRoads} from './vehicleroadview.js'
 import * as T from './vendor/three.module.min.js'
 import {land,pond,tarn,surveySpan,pitch,boardSpots,lots,makers,campfire,landmarks} from './places.js'
 import {material} from './materials.js'
-import {pondOpening} from './pondview.js'
+import {pondOpening,pondShelfLimit} from './pondview.js'
 
 const tau=Math.PI*2,{sin,cos}=Math,rings=[25,36.5,47.5],edge=land.edge
 const walks=[
@@ -190,14 +190,15 @@ export function meadowTile(){
   for(const [name,array] of [['position',pos],['normal',normals],['color',colors]])geo.setAttribute(name,new T.BufferAttribute(array,3))
   return geo
 }
-function meadow(parent,uniforms,keep,quality){
+export function meadow(parent,uniforms,keep,quality){
   const tile=keep(meadowTile()),thin=keep(new T.BufferGeometry())
   for(const [name,attribute] of Object.entries(tile.attributes))thin.setAttribute(name,attribute)
   thin.setDrawRange(0,3*2180)
   const mat=keep(new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true}))
+  const pondCutout={value:new T.Vector3(pond.x,pond.z,pondShelfLimit+.02)}
   mat.onBeforeCompile=s=>{
-    Object.assign(s.uniforms,uniforms)
-    s.vertexShader=noise+'varying float lightness;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+    Object.assign(s.uniforms,uniforms,{pondCutout})
+    s.vertexShader=noise+'varying float lightness; varying vec2 meadowSite;\n'+s.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       vec2 site=(instanceMatrix*vec4(transformed,1.)).xz;
       float clip=texture2D(survey,mapPath(site)).g;
@@ -207,10 +208,12 @@ function meadow(parent,uniforms,keep,quality){
       float density=fleck(site*.031);
       transformed.x+=wind*position.y*.2;
       transformed.y=position.y*height*(.72+.28*density)*(1.-.76*snowCover)-.019;
+      meadowSite=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xz;
       lightness=(.8+density*.52)*(.91-.24*wet)+snowCover*.62;
     `)
-    s.fragmentShader='varying float lightness;\n'+s.fragmentShader.replace('#include <color_fragment>',`
+    s.fragmentShader='varying float lightness; varying vec2 meadowSite; uniform vec3 pondCutout;\n'+s.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
+      if(distance(meadowSite,pondCutout.xy)<pondCutout.z)discard;
       diffuseColor.rgb*=lightness;
       totalEmissiveRadiance+=diffuseColor.rgb*.019;
     `).replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal=normalize(vNormal);')
