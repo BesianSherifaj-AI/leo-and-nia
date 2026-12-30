@@ -29,7 +29,7 @@ export function wipePath(lines){
   return out
 }
 
-import {paperPalm} from './motion/nib.js'
+import {markerHeight,markerReach,paperPalm} from './motion/nib.js'
 import {openDesk} from './deskstate.js'
 import {box,pathsFor} from './strokes.js'
 
@@ -57,10 +57,20 @@ export function surface(m){
     default:return {...f,z:-4.25}
   }
 }
-export function contact(m,[x,y]){
-  const f=surface(m),u=(x-75)*f.w/150,v=(y-50)*f.w/150
+// A high mark pivots the pen about the palm. Use the same grip length as
+// writingPose so the visible tip lands on the requested surface point.
+function boardGrip(f,[x,y]){
+  const height=f.y-(y-50)*f.w/150
+  const lift=.96*clamp((height-1.77)/.23,0,1)
+  const palm={x:f.x+(x-75)*f.w/150,y:height-markerHeight(lift),z:f.z+markerReach(lift)}
+  return {height,lift,palm}
+}
+export function contact(m,point){
+  const f=surface(m),[x,y]=point,u=(x-75)*f.w/150,v=(y-50)*f.w/150
   if(f.desk)return paperPalm({x:f.x+v,y:f.y,z:f.z-u},-Math.PI/2)
-  return f.flat?paperPalm({x:f.x+u,y:f.y,z:f.z+v},0):{x:f.x+u,y:f.y-v,z:f.z+.15}
+  if(f.flat)return paperPalm({x:f.x+u,y:f.y,z:f.z+v},0)
+  if(m.place==='easel')return {x:f.x+u,y:f.y-v,z:f.z+.15}
+  return boardGrip(f,point).palm
 }
 const plans=new WeakMap(),plansByAction=new WeakMap()
 function activeDrawing(a){
@@ -102,7 +112,7 @@ export function boardOffset(s,n,y){
 }
 // Travel, pen lifts and contact all use the same surface as the mesh.
 // Only the reached prefix is visible, including after interruption or reload.
-export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix},handDt=dt){
+export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix,highGripStance},handDt=dt){
   const m=a.strokes,f=surface(m),fail=why=>end(false,why)
   const walkDt=Math.min(dt*1.3,handDt)
   if(m.by!==n||!Array.isArray(m.shape)||!m.shape.length)return fail('Invalid drawing or author.')
@@ -129,11 +139,22 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix},handDt=dt){
     a.started=true;a.reserved=true;a.contactStep=true;a.row=0;a.vertex=0;a.nib=f.flat?'down':'front';a.paperGrip=!!f.flat;a.medium=m.tool;a.pigment=m.fill||m.color
   }
   const motor=activeDrawing(a)
-  const {paths,rows}=travel(motor),path=paths[a.row],point=path[a.vertex],dest=contact(m,point)
+  const {paths,rows}=travel(motor),path=paths[a.row],point=path[a.vertex]
+  const grip=!f.flat&&m.place!=='easel'?boardGrip(f,point):null
+  const dest=grip?grip.palm:contact(m,point)
+  if(grip){a.tipLift=grip.lift;a.inkGoalY=grip.height}
   a.pigment=a.row<rows?m.fill:m.color
   const speed=clamp(s.drawSpeed||1,.25,3),from=p.hand
   if(!f.flat||m.place==='floor'){
-    const z=m.place==='floor'?-2.56:m.place==='easel'?-3.18:-3.455
+    // A high mark needs a step towards the tray, just as for plain pen strokes.
+    // Use the same collision limit on both boards. Step back as the mark descends.
+    let z=m.place==='floor'?-2.56:m.place==='easel'?-3.18:-3.455
+    if(grip){
+      const scale=s.cast?.[n]?.look?.size||1
+      const high=clamp((grip.height/scale-1.67)/.22,0,1)
+      z+=(highGripStance-z)*high
+      a.atTray=z
+    }
     const dx=dest.x-(f.flat?.2:boardOffset(s,n,dest.y))-p.x,dz=z-p.z,step=walkDt*Math.min(2.1,1.45*speed)
     const shift=clamp(dx,-step,step)
     if(!move(s,n,shift,clamp(dz,-step,step))){
@@ -149,6 +170,7 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix},handDt=dt){
   const rate=(free?1.65:a.row<rows?1.24:.78)*speed*Math.min(1,f.w/.86)
   const reach=Math.hypot(dest.x-p.x,dest.z-p.z)
   if(a.lostContact&&a.tip){
+    if(grip)a.tipLift=boardGrip(f,a.tip).lift
     const last=contact(m,a.tip)
     p.hand=mix(from,last,Math.min(dt*1.3/distance(from,last),1))
     a.inkTarget={...p.hand}
@@ -165,12 +187,18 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix},handDt=dt){
     else p.hand.z+=lift*t
     return
   }
-  a.inkTarget={...p.hand}
   a.pathReached=t===1
   a.pathTip=t===1?point:point.map((v,i)=>v+(a.tip[i]-v)*(1-t))
+  // Interpolate on the board, since a rotating grip follows a curved path.
+  if(grip&&t<1){
+    const next=boardGrip(f,a.pathTip)
+    p.hand=next.palm
+    a.tipLift=next.lift
+  }
+  a.inkTarget={...p.hand}
 }
 export function sampleDrawing(s,n,p,a,page,actual,dt,end){
-  const mark=a.inkTarget
+  const mark=a.inkTarget,fail=why=>end(false,why)
   delete a.inkTarget
   const miss=distance(mark,actual)
   if(a.lostContact){
@@ -205,7 +233,7 @@ export function sampleDrawing(s,n,p,a,page,actual,dt,end){
   if(done){
     const origin=p.hand,bend=p.crouch
     end(true,'Drew '+(m.part||'stroke')+' with '+paths.length+' pen paths.')
-    p.lower={origin,bend,at:s.time,nib:a.nib,paperGrip:a.paperGrip,medium:a.medium,pigment:a.pigment,turned:!!a.board&&a.board!=='wall'};p.hand=origin
+    p.lower={origin,bend,at:s.time,nib:a.nib,tipLift:a.tipLift,paperGrip:a.paperGrip,medium:a.medium,pigment:a.pigment,turned:!!a.board&&a.board!=='wall'};p.hand=origin
   }
 }
 

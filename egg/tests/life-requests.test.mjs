@@ -55,6 +55,58 @@ test('the menu holds only things that can really happen',async()=>{
   assert.ok(!menu.some(p=>drawings.some(d=>d.title===p)||builds.some(b=>b.name===p)))
   assert.ok(!menu.includes('gallery'),'an empty gallery is not offered');assert.ok(!menu.some(p=>/weather/.test(p)),'nobody can order the weather');assert.ok(s.minds.Leo.doing)
 })
+test('free time offers company and exploration without choosing for anyone',async()=>{
+  const m=mind({choose:{do:'nothing',minutes:0}})
+  const {s,run}=rig({brain:m.brain})
+  s.minds.Nia.initiative=false
+  s.minds.Leo.recent.push({kind:'music',at:s.time-600},{kind:'computer',at:s.time,title:'file name'},
+    {kind:'draw',at:s.time,secret:true},{kind:'stretch',at:s.time})
+  await run(3)
+  const choices=m.asked.filter(([kind])=>kind==='choose')
+  assert.equal(choices.length,1)
+  const c=choices[0][1]
+  assert.equal(c.name,'Leo')
+  assert.deepEqual(c.recentActivities,['computer (programs, games and machine workshop)','stretch'])
+  for(const label of ['look around','stretch','talk','offer a high five','nothing','walk outside',c.activityNames.computer])
+    assert.ok(c.options.includes(label),label)
+  assert.ok(c.sharedActivities.includes('music'))
+  assert.ok(!c.sharedActivities.includes('basketball'))
+  assert.ok(c.sharedActivities.every(label=>c.options.includes(label)))
+  assert.equal(s.minds.Leo.doing.kind,'rest')
+  assert.equal(s.minds.Nia.asks.length,0)
+})
+test('a voluntary visit moves to the chosen spot and requests a new observation',async()=>{
+  let first=true
+  const m=mind({choose:()=>{if(!first)return {do:'nothing',minutes:1}
+    first=false;return {do:'look around',target:'stage'}},look:{say:'',stay:false}})
+  const {s,run}=rig({brain:m.brain})
+  s.minds.Nia.initiative=false
+  const p=s.people.Leo,z=p.z
+  await run(16)
+  assert.ok(m.asked[0][1].targetsByActivity.wander.includes('stage'))
+  assert.ok(p.z-z>6)
+  assert.ok(m.asked.some(([kind,c])=>kind==='look'&&c.name==='Leo'))
+  assert.ok(s.minds.Leo.recent.some(a=>a.kind==='wander'&&a.ok))
+})
+for(const accept of [false,true])test('high five requires a willing partner: '+accept,async()=>{
+  const m=mind({choose:{do:'offer a high five',with:'Nia'},asked:{answer:accept?'yes, now':'no',say:''}})
+  const {s,run}=rig({brain:m.brain})
+  s.minds.Nia.initiative=false
+  const seen=new Set()
+  await run(8,()=>{for(const n of ['Leo','Nia'])if(s.people[n].action?.op==='highfive')seen.add(n)})
+  assert.ok(m.asked.some(([kind,c])=>kind==='asked'&&c.name==='Nia'&&c.pair))
+  assert.equal(seen.size,accept?2:0)
+})
+test('no social invitations are suggested while the only other resident is away',async()=>{
+  const m=mind({choose:{do:'stretch'}}),{s,run}=rig({brain:m.brain})
+  s.people.Nia.away=true
+  s.minds.Nia.initiative=false
+  await run(5)
+  const c=m.asked.find(([kind])=>kind==='choose')[1]
+  assert.ok(!c.options.includes('talk')&&!c.options.includes('offer a high five'))
+  assert.ok(s.minds.Leo.recent.some(a=>a.kind==='stretch'&&a.ok))
+})
+
 test('a line has to fit the plan',()=>{
   const free=kind=>({kind,free:true}),join={kind:'build',about:'help finish “Stone Keep”'}
   for(const [plan,text,ok,idea] of [

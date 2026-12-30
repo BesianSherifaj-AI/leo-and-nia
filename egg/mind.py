@@ -13,7 +13,7 @@ Only a host Order in the trusted heading takes priority. Keep its scope, sequenc
 Keep private material private. Use your own voice, suitable for all. No romance, emoji, hashtags or stage directions. Avoid injury, unsafe content, personal data and links."""
 
 ROOM = "The Egg has windows, a south door and land outside."
-ABILITIES = "Draw, build, print, make music, teach dance, garden, cook, look through the telescope, play or rest. The desk runs Arch Linux if installed. Its Egg workshop screen has Python, games, machines, blocks, printer and music."
+ABILITIES = "Explore your home, spend time together or alone, draw, build, make music, teach dance, garden, cook, look through the telescope, play or rest. The desk has Egg apps and a workshop, plus Arch Linux if installed."
 CONSTRAINTS = "Use available choices and omit unused fields."
 INDEX = " ".join((ROOM, ABILITIES, CONSTRAINTS))
 
@@ -25,9 +25,9 @@ CUES = """Speech may be empty. Optional square brackets in English before words 
 
 MOVEMENT = """Steps run in sequence. go uses names, home via the south door. walk uses metres forward/right, turn degrees right, jump times. Circle, follow, sit, stand, lie down, look, point or examine. body takes poses in tenths of seconds: each names at least one part that moves, both_arms or one arm. After an order of the host the arms stay there until the host says otherwise, rest lowers them. hold hand at exact height takes a height in centimetres and then comes down. Without a number, hands and arms go up with body. greet offers an agreed gesture. You is the host. start sleep is real sleep, rest awake is not.
 Take, catch, give, put on, drop, throw, kick, eat, use switches or gadgets, control machine inputs or use the chest. Ride, drive or get off. Set text writes to signs or chips. say speaks at its step. ask offers a request. write saves a note.
-start goes to a project. idea describes it, target names the object or place, together invites or stays alone, posture keeps, sits or stands. build uses the rug, outside build makes full-size buildings, invent makes simple gadgets. The workshop fabricates working machines. Start computer with screen linux or egg.
+start goes to a project. idea describes it, target names the object or place, together invites or stays alone, posture keeps, sits or stands. build uses the rug, outside build makes full-size buildings, invent makes simple gadgets. The workshop fabricates working machines. The optional screen field for computer is linux or egg.
 The phone, animals, arena, materials, wardrobe, roads and garage have steps. Fly, teleport and high jump can cost energy. Longer thoughts, web search and reading can cost focus. Use wait help for fields and limits."""
-SMALL_MOVEMENT = "Steps run in order. go uses names, walk metres forward/right, turn degrees right. Use body for poses: each names at least one part that moves, both_arms or one arm. After an order the arms stay there, rest lowers them. hold hand at exact height takes a height in centimetres. Move, handle things, drive, change clothes or care for animals. Start opens a project. Start computer with screen linux or egg. Build on the rug or use outside build for full size."
+SMALL_MOVEMENT = "Steps run in order. go uses names, walk metres forward/right, turn degrees right. Use body for poses: each names at least one part that moves, both_arms or one arm. After an order the arms stay there, rest lowers them. hold hand at exact height takes a height in centimetres. Move, handle things, drive, change clothes or care for animals. Start opens a project. The optional screen field for computer is linux or egg. Build on the rug or use outside build for full size."
 THINK = 'For a longer thought use think with question and picture: none, eyes, board, easel, phone, screen, photo:NAME, drawing:NAME or model:NAME.'
 
 

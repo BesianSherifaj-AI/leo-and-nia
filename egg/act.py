@@ -192,6 +192,31 @@ def _partner(c, value, row, field):
 OUTFITS = ["casual", "sporty", "evening"]
 
 
+def free_time(c):
+    """Ground a voluntary decision without picking an activity or changing the action schema."""
+    options = c.get("options") or []
+    kinds = {activity_key(c, value) for value in options}
+    history = c.get("recentActivities")
+    recent = [tidy(v, 90) for v in history[-3:] if isinstance(v, str)] if isinstance(history, list) else []
+    lines = ["What caught your attention here? What do you feel like doing?"]
+    if recent:
+        lines.append("Recent activities, latest last: " + " → ".join(recent) + ".")
+        lines.append("Continue something you care about or follow a new interest. You need no project to fill a quiet moment.")
+    elif kinds.intersection({"wander", "outside", "talk", "highfive", "stretch"}) and not c.get("plan"):
+        lines.append("If you have no plans, favor a little exploration, movement or time with someone before settling down.")
+        if "computer" in kinds:
+            lines.append("Go straight to a computer only when you have a specific reason of your own.")
+    if "wander" in kinds and _targets(c, "wander") and "look around" not in recent:
+        lines.append("Choosing 'look around' takes you to a listed spot to see what is there.")
+    if not c.get("private") and _partners(c):
+        if "talk" in kinds and "talk" not in recent:
+            lines.append("You can invite someone to talk about what you notice. They can decline.")
+        shared = [v for v in options if v in (c.get("sharedActivities") or [])]
+        if shared:
+            lines.append("Besides activities that need a partner, you can invite someone with the 'with' field only for " + ", ".join(shared) + ".")
+    return " ".join(lines)
+
+
 def _activities(c, options=START, field="together"):
     starting = options is START
     if starting:
@@ -730,15 +755,15 @@ def request(kind, c):
         activities = list(dict.fromkeys(options + (c.get("wishKinds") or [])))
         choices = "\n".join(options) if "available" in c else "; ".join(options)
         text = ("Your time. Optional private thought, feeling and goal. do: " + choices +
-                ". say is speech only. To act choose the activity, or do 'own steps' with your idea to start real work. "
+                ". say is speech only. To act choose the activity, or do 'own steps' to move or handle something yourself. "
                 "For nothing always give minutes: 1–30, or explicitly 0 for an open-ended pause until interrupted. "
-                "with: alone or someone to invite. Choose a target from that activity's list if needed, and posture keep, sit or stand. No action follows from idea alone." +
+                "Choose a target from that activity's list if needed, and posture keep, sit or stand. No action follows from idea alone." +
                 ("\nUnavailable: " + _text(c, "taken", 300) if c.get("taken") else "") +
                 ("\nTo answer a viewer wish, specify wish number and accept true or false." if wishes else "") + "\n" + _activities(c, activities, "with"))
         fields = {"thought": words(260), "feeling": words(40), "goal": words(160), "idea": words(260), "with": words(96), "minutes": number(0, 30)}
         if any(activity_key(c, option) == "computer" for option in options):
             fields["screen"] = one(ability_computer.SCREEN_ACTIONS)
-            text += '\nChoose computer with screen "linux" for Arch Linux, terminal, web, files and Blender, or screen "egg" for the Egg workshop, printer, blocks, music and Egg Python games.'
+            text += '\nOptional computer screen values are "linux" (Arch Linux) and "egg" (Egg apps).'
         if c.get("agency") == 2:
             fields["posture"] = one(POSTURE)
             targets = list(dict.fromkeys(t for v in activities for t in _targets(c, v)))

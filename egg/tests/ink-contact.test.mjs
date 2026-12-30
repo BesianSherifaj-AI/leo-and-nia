@@ -91,6 +91,44 @@ test('Nia draws and wipes a 2.05 m path at both boards with at most 8 cm of heel
   }
 })
 
+test('an artist steps in to reach a high frame, keeping the pen on the board',()=>{
+  for(const [name,pace,board] of [['Nia',1,'wall'],['Nia',10,'garden'],['Leo',10,'wall']]){
+    const {s,p,n}=room(name,board),page=board==='wall'?s:s.boards[board]
+    s.minds[n].pace=pace
+    const [a]=compile([{d:'rect 5 5 140 90',color:'#2a2a2a',width:2}],{by:n,place:'board',board})
+    const b=boardSpots.find(b=>b.id===board),cs=Math.cos(b.yaw),sn=Math.sin(b.yaw)
+    let previous,marks=0
+    const result=execute(s,p,n,a,()=>{
+      const line=page.lines.at(-1)
+      if(!line||line===previous)return
+      previous=line
+      marks++
+      const m=line[7],tip=m.trace?.slice(2)||m.shape.at(-1).at(-1)
+      const u=(tip[0]-75)*1.86/150,y=1.43-(tip[1]-50)*1.86/150
+      const mark={x:b.x+u*cs+.15*sn,y,z:b.z+u*sn-.15*cs}
+      const nib=p.motor.right.nib.tip
+      assert.ok(gap(nib,mark)<.00002,JSON.stringify({board,nib,mark}))
+    })
+    assert.equal(result.ok,true,name+' '+board+' '+result.result)
+    assert.ok(marks>100)
+    assert.equal(page.lines.length,1)
+    assert.ok(!page.lines[0][7].trace)
+  }
+})
+
+test('a lifted page ends the stroke without writing on the replacement sheet',()=>{
+  const {s,p,n}=room()
+  const [a]=compile([{d:'M 50 45 L 90 60',color:'#123456'}],{by:n})
+  let lifted=false
+  const result=execute(s,p,n,a,()=>{
+    if(!lifted&&s.lines.length){lifted=true;s.lines=[]}
+  })
+  assert.ok(lifted)
+  assert.equal(result.ok,false)
+  assert.match(result.result,/lifted/)
+  assert.equal(s.lines.length,0)
+})
+
 test('resuming a legacy stroke continues from the last saved mark without redrawing it',()=>{
   const {s,p,n}=room()
   enqueue(s,n,[{op:'draw',target:'board',points:[[.42,.43],[.58,.43]]}])

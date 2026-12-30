@@ -154,6 +154,7 @@ export const named={
   dance:'dance or practise body movements',hoops:'basketball',game:'tic-tac-toe',football:'football',
   garden:'tend the garden',cook:'cook',stargaze:'telescope',talk:'talk',watch:'watch somebody',
   gallery:'visit the gallery',write:'write in the notebook',snack:'eat fruit',nap:'sleep',
+  highfive:'offer a high five',stretch:'stretch',wander:'look around',
   lights:'change the lights',outside:'walk outside',task:'own steps',rest:'nothing'
 }
 // Somebody says of itself that it goes to sleep now. Judged sentence by sentence.
@@ -516,7 +517,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
 
   // Who thinks: their nature, their life so far and what they carry in themselves.
-  function facts(n){
+  function facts(n,kind){
     const m=s.minds[n],peer=peerOf(s,n)
     const self=selfFacts(s,model())
     if(eyesUnavailable(s))self.eyesUnavailable=true
@@ -543,6 +544,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       lastMinutes:rows.filter(row=>Number.isFinite(row.at)&&s.time-row.at<=900&&!/^— .+ —$/.test(row.text)).map(row=>row.text),
       today,long:uncertain?[]:m.long||[],pages:uncertain?{}:m.pages||{},archive:(m.archiveRecall||[]).filter(row=>!row.private&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row.text||'')),
       repeat,memoryStatus:m.memoryBackpressure?'Memory archive is unavailable; new diary rows are paused until saved rows are written.':'',feeling:m.feeling||'',goal:m.goal||'',clock:clockStamp(s),
+      // Only public activity names go into a free-time decision, never the titles or requests.
+      ...(kind==='choose'&&!uncertain?{recentActivities:recent.filter(q=>Object.hasOwn(named,q.kind)).slice(-3).map(q=>named[q.kind])}:{}),
       synchronization:together.status(n)}
   }
   // Internal summaries cannot write speech, move the body or edit attention.
@@ -746,7 +749,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       const before=events.since(n,prior),{mode}=motionSettings(s)
       started=events.mark(n)
       previous.set(n,started)
-      c={...facts(n),...(wide.has(kind)||help?scene(s,n,att,help):{}),...data,...bench,
+      c={...facts(n,kind),...(wide.has(kind)||help?scene(s,n,att,help):{}),...data,...bench,
         agency:2,attention:att,source,channel,private:channel!=='Room',must:!!t.must,
         help,plan:thread?.plan||work?.plan||'',feedback:thread?.feedback||work?.log?.at(-1)||m.error||m.notice||''}
       if(kind==='hear'&&t.item)c.item=t.item.id
@@ -1356,6 +1359,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       putDown=full.length?'put down '+full.map(id=>itemName(s,id)).join(' and '):''
       options=[...can.map(k=>named[k]),...(putDown?[putDown]:[]),...old.map(q=>'go on with: '+q.text),...open_.filter(q=>can.includes('site')&&!old.some(o=>o.state?.make===q.id)).map(q=>'go on building “'+(q.name||q.idea)+'”')]
       const taken=['music','draw','hoops','computer','cook','stargaze'].filter(k=>!can.includes(k)&&users(n,k).length).map(k=>named[k]+' ('+users(n,k).join(', ')+')')
+      data.sharedActivities=can.filter(k=>shared.has(k)).map(k=>named[k])
       list=wishes(n)
       Object.assign(data,{options,taken:taken.join(', ')+(s.locked?(taken.length?'; ':'')+'the door of the Egg is locked, nobody can go '+(zone(s.people[n])==='in'?'out':'in'):''),wishes:list.map((r,i)=>(i+1)+'. '+(r.user||'A viewer')+' wishes: '+named[r.kind]+(r.idea?', '+r.idea:'')),wishIds:list.map((r,i)=>i+1),wishKinds:list.map(r=>r.kind)})
     }

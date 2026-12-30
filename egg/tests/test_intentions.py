@@ -80,6 +80,36 @@ class IntentTest(unittest.TestCase):
             self.brain = brain
             return life.think(kind, context)
 
+    def test_voluntary_options_reach_the_model_and_respect_targets(self):
+        labels = dict(computer="computer (programs, games and machine workshop)", talk="talk",
+                      wander="look around", highfive="offer a high five", stretch="stretch", rest="nothing")
+        context = dict(name="Leo", agency=2, source="self", explicitPause=True, people=["Nia"],
+                       activityNames=labels, options=list(labels.values()), available=list(labels),
+                       targetsByActivity={"wander":["garden", "stage"], "computer":["leo computer"]})
+        for answer in [dict(do="look around", target="stage"), dict(do="offer a high five", **{"with":"Nia"}),
+                       dict(do=labels["computer"], target="leo computer", screen="egg"), dict(do="nothing", minutes=0)]:
+            with patch.object(inference, "room", return_value=16000), patch.object(inference, "decide", return_value=answer.copy()) as brain:
+                result = life.think("choose", context.copy())
+            self.assertEqual({k:result[k] for k in answer}, answer)
+            messages, schema = brain.call_args.args
+            self.assertIn("look around", str(messages))
+            self.assertIn("If you have no plans", str(messages))
+            self.assertNotIn("Start computer with screen", str(messages))
+            self.assertNotIn("Choose computer with screen", str(messages))
+            self.assertFalse(resident._fits(dict(do="look around", target="leo computer"), schema))
+        recent = act.free_time({**context, "recentActivities":["stretch", "talk", "look around"]})
+        self.assertIn("Recent activities", recent)
+        self.assertNotIn("If you have no plans", recent)
+        self.assertNotIn("If you have no plans", act.free_time({**context, "plan":"return to the desk"}))
+        self.assertNotIn("If you have no plans", act.free_time({**context, "options":[labels["computer"]]}))
+        self.assertNotIn("invite someone", recent)
+        self.assertNotIn("listed spot", recent)
+        self.assertNotIn("invite someone", act.free_time({**context, "people":[]}))
+        together = {**context, "options":["music", "basketball"], "sharedActivities":["music", "football"]}
+        self.assertIn("only for music.", act.free_time(together))
+        self.assertNotIn("football", act.free_time(together))
+        self.assertNotIn("invite someone", act.free_time({**together, "private":True}))
+
     def test_pause_requires_a_real_decision_in_both_forms(self):
         r = self.ask("choose", [{"say": "Watch this.", "do": "nothing"}, {"do": "nothing", "minutes": 0}])
         self.assertEqual(r["minutes"], 0)

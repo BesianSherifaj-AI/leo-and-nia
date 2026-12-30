@@ -580,8 +580,6 @@ def turn(kind, c, voice, ask, said, identity=""):
         if kind in ("choose", "act", "line") and not c.get("private"):
             fields["nextStep"] = words(160)
             task += '\nOptional private nextStep keeps an intention across days. Omit to retain, "" to clear. It starts no work.'
-            if kind == "choose":
-                task += " You can pick up a project, learn from a failure, teach someone or ask your host if a decision matters."
     thought = {**obj(question={**words(240), "minLength": 1}, picture={**words(90), "minLength": 1}),
                "required": ["question", "picture"]}
     fields["think"] = {"anyOf": [fields["think"], thought]} if "think" in fields else thought
@@ -689,10 +687,11 @@ def turn(kind, c, voice, ask, said, identity=""):
                                      "program":{**option["program"],"minLength":1}}))
                         option["name"] = one([v for v in option["name"]["enum"] if v != current or installed and v in ability_computer.LINUX_APPS])
                 ways.append((("do", *extra), option))
-        if "say" in plain:
+        if spoken in plain:
+            # Put optional speech after the operation without changing its schema.
             for _, props in ways:
-                props["say"] = props.pop("say")
-            ways.append((("say",), plain))
+                props[spoken] = props.pop(spoken)
+            ways.append(((spoken,), plain))
         schema["anyOf"] = [{**obj(**f), "required": list(need)} for need, f in ways]
     if kind in _MAIN or kind == "choose":
         ways = _ways(kind, fields)
@@ -806,7 +805,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         text += '\nUse wait "recall thought" when you want to revisit your last six longer thoughts.'
     if order and kind != "hear":
         text += mind.order_line(kind, c)
-    if spoken in fields and kind != "code":
+    if spoken in fields:
         text += "\nOptional words or bracket cues go in " + spoken + "."
     if order and kind in ("hear", "act") and c.get("controls"):
         text += ("\nMatch the requested effect to the machine's actual controls. Inspect or look if uncertain. "
@@ -858,6 +857,8 @@ def turn(kind, c, voice, ask, said, identity=""):
         text += "\nSubmitted score timing: " + tidy(c["barCount"], 200)
     if kind == "choose" and c.get("needs"):
         text += "\nYour gauges (100 full): " + tidy(c["needs"], 95) + ". Interests, company, solitude and doing nothing are yours to choose."
+    if kind == "choose" and v2 and not c.get("private"):
+        text += "\n" + act.free_time(c)
     if kind == "line" and c.get("conversation"):
         # What was just said comes last. It is what a line answers.
         clock = c.get("conversationClock") or []

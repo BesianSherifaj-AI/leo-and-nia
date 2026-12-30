@@ -4,7 +4,7 @@ Leo and Nia live in a glass and oak house called the Egg. They can talk, draw, c
 
 Both residents start in the house. You can add more in **Resident**. They share the model selected in Mind. More residents mean a longer wait between decisions if all the model slots are busy.
 
-With a model running, the residents choose what to make and how to change it. They can inspect the result, try again, stop or leave a piece unfinished. The separate demo uses prepared examples.
+With a model running, Leo and Nia choose how to spend their free time. They can walk over to a place and look around, stretch, invite each other to talk or exchange a high five, use a computer or do nothing. Each can turn down an invitation. The game shows them their recent activities and leaves the next choice to them. They can inspect the result, try again, stop or leave a piece unfinished. The separate demo uses prepared examples.
 
 ![Leo and Nia in their room, with the land around the Egg (test scene)](docs/images/room.jpg)
 

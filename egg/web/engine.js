@@ -124,7 +124,7 @@ const coords=a=>pos(round(a.x),round(a.y),round(a.z))
 const flat=(s,id)=>roomTops(s)[id]||surfaces[id]
 const board={x:0,z:-4.435,rx:2.16,rz:.185,top:2.82}
 const boardStance=surfaces.tray.z+surfaces.tray.rz+.145
-const highBoardStance=boardStance-.20
+const highBoardStance=boardStance-.20,highGripStance=highBoardStance-.04
 const slots=['held','heldLeft','belt','pocket']
 const itemMass=massFor
 // A navigation landmark, never an object label in the eye image.
@@ -588,7 +588,7 @@ function outdoors(s,n,x,z,y,ghost){
     if(q.z< -3.5&&q.z> -4.75&&Math.abs(q.x)<2.4){
       const p=s.people[n],z0=p&&(frame===b?p.z:toBoard(b,p.x,p.z).z)
       if(!(p?.action?.board===b.id&&p.action.atTray&&q.z>=p.action.atTray-1e-7||
-        z0>=highBoardStance-.04-1e-7&&q.z>=z0-1e-7))return b.name
+        z0>=highGripStance-1e-7&&q.z>=z0-1e-7))return b.name
     }
   }
   for(const t of s.things||[])if(t.big&&t.id!==s.people[n]?.ride&&blocksWalker(t,x,z,s.people[n]))return t.name
@@ -1663,7 +1663,7 @@ function act(s,n,p,dt){
 function ink(s,n,p,a,dt,end){
   const {op,target:id}=a,fail=why=>end(false,why),page=sheet(s,a)
   const handDt=workDelta(s,n,dt),walkDt=Math.min(dt*1.3,handDt)
-  if(op==='draw'&&a.strokes)return drawPath(s,n,p,a,page,dt,end,{move,steer,mix},handDt)
+  if(op==='draw'&&a.strokes)return drawPath(s,n,p,a,page,dt,end,{move,steer,mix,highGripStance},handDt)
   // Another artist at the same board gets a moment to step aside.
   const shift2=dx=>{
     // A lateral transfer cannot outrun the trailing shoe. Slow down
@@ -1734,7 +1734,7 @@ function ink(s,n,p,a,dt,end){
   const palm=lift||rise?pos(mark.x,mark.y-markerHeight(lift)-rise,mark.z+markerReach(lift)-.15):mark
   const scale=s.cast?.[n]?.look?.size||1
   const high=clamp((Math.max(leadY,a.prev?from.y:mark.y)-1.67*scale)/(.31*scale),0,1)
-  const nearStance=frame?highBoardStance-.04:highBoardStance-(upright?.06:0)
+  const nearStance=frame?highGripStance:highBoardStance-(upright?.06:0)
   const baseStance=boardStance-(upright?.055*short:0)
   a.atTray=upright||high||p.z<-3.46&&a.prev?baseStance+(nearStance-baseStance)*high:null
   const target=frame?{...palm,...toWorld(frame,palm.x,palm.z)}:palm
