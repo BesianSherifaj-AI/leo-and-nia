@@ -1,4 +1,7 @@
+import {undoSession} from './block-history.js'
 import {retireAddresses} from './messages.js'
+import {furnitureHit,handPlacement} from './item-placement.js'
+import {itemHeight} from './item-spec.js'
 import {arenaSpace} from './arenaSite.js'
 import {isMachine} from './circuits.js'
 import {printLines} from './garmentState.js'
@@ -11,7 +14,7 @@ import {goalFor,activityRequest} from './life.js'
 import {quick} from './orders.js'
 import {hostStop} from './orderbook.js'
 import {bounds,denied,bump} from './locks.js'
-import {recordCells,cellLock,kinds,place,dig,press,put,cell,floorAt,canPlace,freshGrid} from './grid.js'
+import {recordCells,cellLock,kinds,place,dig,digCells,press,put,cell,floorAt,canPlace,freshGrid,B,middle} from './grid.js'
 import {gadgets,machines,stamp,spawnThing,characters} from './kits.js'
 import {removeThing,useThing,whereIs} from './open.js'
 import {landmarks,land,weathers,moods,homes,onArena} from './places.js'
@@ -270,16 +273,17 @@ export function god(s,life){
   const cube=v=>{const c=[0,1,2].map(i=>Math.round(Number(v?.[i])));if(!c.every(Number.isInteger))throw Error('Choose a cell first.');return c}
   // Every change by hand can be taken back, as long as nobody else changed the same cell since.
   const journal=[],future=[],copy=c=>c?[...c]:null,same=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null)
-  function track(work){
-    const {result,before}=recordCells(s,work),rows=[]
-    for(const [k,c] of before)if(!same(c,s.grid.cells[k]))rows.push([k,copy(c),copy(s.grid.cells[k])])
-    if(rows.length){journal.push(rows);future.length=0}
+  function track(work,make=false){
+    const {result,before}=recordCells(s,work,make),rows=[]
+    for(const [k,c] of before)if(make||!same(c,s.grid.cells[k]))rows.push([k,make?c:copy(c),copy(s.grid.cells[k])])
+    if(rows.length){if(make&&result&&typeof result==='object'){rows.make=result;rows.stamped=rows.map(([k])=>s.grid.cells[k])}journal.push(rows);future.length=0}
     return result
   }
   function undo(redo=false){
     const from=redo?future:journal,to=redo?journal:future,rows=from.at(-1)
-    if(!rows)throw Error('There is nothing to '+(redo?'redo.':'take back.'))
+    if(!rows)throw Error(redo?'There is nothing to redo.':'There is nothing to undo. '+undoSession)
     if(rows.form){if(!dropForm(s,rows.form))throw Error('That form is missing or locked.');from.pop();return 1}
+    if(rows.make){replayStamp(rows,redo);to.push(from.pop());return rows.length}
     for(const [k] of rows){const why=cellLock(s,'You',...k.split(',').map(Number));if(why)throw Error(why)}
     for(const [k,was,then] of rows)if(redo?then:was){
       const [x,,z]=k.split(',').map(Number)
@@ -287,6 +291,37 @@ export function god(s,life){
     }
     for(const [k,was,then] of rows)if(same(s.grid.cells[k]?.[0],(redo?was:then)?.[0]))put(s,...k.split(',').map(Number),copy(redo?then:was))
     to.push(from.pop());return rows.length
+  }
+  function replayStamp(rows,redo){
+    const at=rows.map(([k])=>k.split(',').map(Number))
+    if(redo){
+      if(s.grid.makes.some(m=>m.id===rows.make.id))throw Error('That building already exists.')
+      const planned=new Map(rows.map(([k,,then])=>[k,then]))
+      const lookup=(x,y,z)=>cell(s,x,y,z)||planned.get([x,y,z].join(','))
+      for(const [i,[,,then]] of rows.entries()){
+        const why=canPlace(s,...at[i],then[0],false,false,lookup)
+        if(why)throw Error(why)
+      }
+      for(const [i,[,,then]] of rows.entries())put(s,...at[i],copy(then))
+      rows.stamped=rows.map(([k])=>s.grid.cells[k]);s.grid.makes.push(rows.make)
+    }else{
+      if(!s.grid.makes.includes(rows.make)||rows.some(([k],i)=>s.grid.cells[k]!==rows.stamped[i]))throw Error('The building has changed since it was stamped.')
+      const removing=new Set(),previous=new Map(rows.filter(([,was])=>was).map(([k,was])=>[k,was]))
+      for(const pos of at)for(const [x,y,z] of digCells(s,...pos)){
+        removing.add([x,y,z].join(','))
+        const why=cellLock(s,'You',x,y,z);if(why)throw Error(why)
+        const q=middle(x,y,z)
+        for(const [n,p] of Object.entries(s.people))if(!p.away&&Math.abs(p.x-q.x)<B/2+.2&&Math.abs(p.z-q.z)<B/2+.2&&p.y<=q.y+B/2+.02&&p.y+1.7>q.y-B/2)throw Error(n==='You'?'You are standing there.':n+' is standing there.')
+      }
+      if(previous.size){
+        const lookup=(x,y,z)=>{const k=[x,y,z].join(',');return previous.get(k)||(!removing.has(k)&&cell(s,x,y,z))}
+        for(const [i,[,was]] of rows.entries())if(was){const why=canPlace(s,...at[i],was[0],false,true,lookup);if(why)throw Error(why)}
+      }
+      for(const pos of at.slice().reverse())dig(s,...pos)
+      for(const [i,[,was]] of rows.entries())if(was)put(s,...at[i],was)
+      s.grid.makes=s.grid.makes.filter(m=>m!==rows.make)
+    }
+    s.heavy++
   }
   const block=(what,...a)=>what==='press'?change(what,...a):['undo','redo'].includes(what)?void undo(what==='redo'):track(()=>change(what,...a))
   function checkLock(t){
@@ -298,8 +333,8 @@ export function god(s,life){
       if(s.locks.areas.length)throw Error('Unlock protected areas before clearing sites.')
       for(const f of s.forms||[])checkLock(f)
     }
-    if(what==='clear'){s.grid={...freshGrid(),types:s.grid.types,fabricator:s.grid.fabricator};s.prints=[];if(s.forms?.length){s.forms=[];s.formRev=(s.formRev||0)+1}s.noteRev=(s.noteRev||0)+1;s.heavy++;s.blockRev=(s.blockRev||0)+1;return}
-    if(what==='make'){const m=s.grid.makes.find(m=>m.id===at);if(!m)return;clearSite(s,m);s.prints=(s.prints||[]).filter(q=>q.make!==m.id);s.grid.makes=s.grid.makes.filter(q=>q!==m);s.heavy++;return}
+    if(what==='clear'){future.length=0;s.grid={...freshGrid(),types:s.grid.types,fabricator:s.grid.fabricator};s.prints=[];if(s.forms?.length){s.forms=[];s.formRev=(s.formRev||0)+1}s.noteRev=(s.noteRev||0)+1;s.heavy++;s.blockRev=(s.blockRev||0)+1;return}
+    if(what==='make'){const m=s.grid.makes.find(m=>m.id===at);if(!m)return;future.length=0;clearSite(s,m);s.prints=(s.prints||[]).filter(q=>q.make!==m.id);s.grid.makes=s.grid.makes.filter(q=>q!==m);s.heavy++;return}
     const [x,y,z]=cube(at)
     if(what==='tune'&&cellLock(s,'You',x,y,z))throw Error('This area is locked.')
     if(what==='place'){const why=place(s,x,y,z,kind,num(dir,0,5,0),num(data,0,99,0));if(why)throw Error(why)}
@@ -331,8 +366,9 @@ export function god(s,life){
       const p=spotIn(at),machine=isMachine(t)
       const why=denied(s,'You',bounds({},{...t,...p}));if(why)throw Error(why)
       releaseItem(a)
-      Object.assign(t,{x:p.x,z:p.z,y:floorAt(s,p.x,p.z,p.y||0),...(machine?{v:2,speedMps:0}:{v:0})})
-      if(s.items[a])Object.assign(s.items[a],{x:p.x,y:t.y+.25,z:p.z,vx:0,vy:0,vz:0})
+      const support=at?.support&&!t.big&&!machine&&furnitureHit(s,p,{y:1})
+      Object.assign(t,{x:p.x,z:p.z,y:support?support.y:floorAt(s,p.x,p.z,p.y||0),...(machine?{v:2,speedMps:0}:{v:0})})
+      if(s.items[a])handPlacement(s,a,s.items[a],{...p,y:t.y},!!support,.25)
       resetPose(a)
       s.thingRev=(s.thingRev||0)+1
     }
@@ -345,9 +381,12 @@ export function god(s,life){
   }
   function item(id,at){
     const b=s.items[id];if(!b)throw Error('There is no such thing.')
-    if(at==='home'){const h=homes[id];if(!h)return;at={x:h[0],y:h[1],z:h[2]}}
+    const home=at==='home'
+    if(home){const h=homes[id];if(!h)return;at={x:h[0],y:h[1],z:h[2]}}
     releaseItem(id)
-    const p=spotIn(at);Object.assign(b,{x:p.x,y:(p.y||0)+.3,z:p.z,vx:0,vy:0,vz:0,hidden:false});resetPose(id)
+    handPlacement(s,id,b,spotIn(at),at?.support,home?0:.3)
+    if(home)delete b.handPlaced
+    resetPose(id)
   }
   const page=id=>id==='garden'?s.boards.garden:s
   function board(what,id,a,b){
@@ -411,9 +450,9 @@ export function god(s,life){
   }
   function form(what,a,b){
     if(what==='clear')for(const f of s.forms||[])checkLock(f)
-    if(what==='add'){const r=addForm(s,{...checkForm(a),by:'You'},formTools(s),true);if(typeof r==='string')throw Error(r);journal.push({form:r.id});return}
-    if(what==='drop'){if(!dropForm(s,a))throw Error('That form is missing or locked.');return}
-    if(what==='clear'){s.forms=[];s.formRev=(s.formRev||0)+1}
+    if(what==='add'){const r=addForm(s,{...checkForm(a),by:'You'},formTools(s),true);if(typeof r==='string')throw Error(r);journal.push({form:r.id});future.length=0;return}
+    if(what==='drop'){if(!dropForm(s,a))throw Error('That form is missing or locked.');future.length=0;return}
+    if(what==='clear'){if(s.forms?.length)future.length=0;s.forms=[];s.formRev=(s.formRev||0)+1}
   }
   // The host uses the same computer as the residents: run a program, let the printer build it, put it on a chip.
   function program(what,src,name,at){
@@ -444,7 +483,7 @@ export function god(s,life){
     else if(what==='clear')b.length=0
   }
   const set=(k,v)=>{if(!Object.hasOwn(settings,k))throw Error('Unknown setting.');s.settings[k]=settings[k](v)}
-  return {lock,step,place:place_,form,program,store,chat,add,drop,rename,edit,teleport,give,block,thing,item,board,album,sky,book,set,named,listener,flag,walk,stamp:(name,at)=>{const r=track(()=>stamp(s,name,spotIn(at)));if(typeof r==='string')throw Error(r);return r}}
+  return {lock,step,place:place_,form,program,store,chat,add,drop,rename,edit,teleport,give,block,thing,item,board,album,sky,book,set,named,listener,flag,walk,stamp:(name,at)=>{const r=track(()=>stamp(s,name,spotIn(at)),true);if(typeof r==='string')throw Error(r);return r}}
 }
 export const places=Object.keys(landmarks)
 export {gadgets,machines}

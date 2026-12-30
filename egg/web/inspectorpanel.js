@@ -103,8 +103,9 @@ export function extendPanels(base,app,actions){
       return [voices.body,group(localeMessage('Studio sound'),button(localeMessage('Volume controls'),()=>{show('settings');document.querySelector('#panel .range')?.scrollIntoView({block:'center'})}))]
     },
     editor:c=>{
+      app.editorReplay=op=>editor?.replay(op)
       const root=h('div.editor-host')
-      c.onOpen(()=>{if(editor)editor.setActive(true);else editor=mountEditor(root,{read:()=>({...room.s,plans:room.h.plans,locks:room.h.locks,bin:room.h.bin,editorRev:room.h.editorRev}),send:cmd=>room.send('editor',cmd)})})
+      c.onOpen(()=>{if(editor)editor.setActive(true);else editor=mountEditor(root,{read:()=>({...room.s,plans:room.h.plans,locks:room.h.locks,bin:room.h.bin,editorRev:room.h.editorRev,editorResult:room.h.editorResult}),send:cmd=>room.send('editor',cmd)})})
       c.onClose(()=>editor?.setActive(false))
       c.bind(()=>editor?.update())
       return root

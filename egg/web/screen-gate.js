@@ -1,3 +1,4 @@
+import {blockHistoryNotice} from './block-history.js'
 import {publicView} from './public-view.js'
 import {connect} from './remote.js'
 import {watchViewer} from './recorder.js'
@@ -75,7 +76,7 @@ function valid(kind,a,tool){
   if(kind==='peek')return a.length===1&&(a[0]===null||word(a[0]))
   if(kind==='body')return word(a[0])&&(a[1]===undefined||word(a[1]))&&(a[2]===undefined||word(a[2]))
   if(kind==='car')return word(a[0])
-  if(kind==='block')return ['place','fill','dig','press','tune','undo'].includes(a[0])&&a.slice(1).every(x=>x===null||typeof x==='number'||word(x)||Array.isArray(x)&&x.every(y=>typeof y==='number'||y===null||word(y)))
+  if(kind==='block')return ['place','fill','dig','press','tune','undo','redo'].includes(a[0])&&a.slice(1).every(x=>x===null||typeof x==='number'||word(x)||Array.isArray(x)&&x.every(y=>typeof y==='number'||y===null||word(y)))
   if(kind==='thing')return ['drop','move','use','keep','spawn'].includes(a[0])&&a.slice(1).every(x=>x===undefined||typeof x==='boolean'||word(x)||pos(x))
   if(kind==='form')return a[0]==='drop'&&word(a[1])||a[0]==='add'&&a[1]&&typeof a[1]==='object'&&['shape','w','h','d','turn','tilt','roll','color','mat','x','y','z'].every(k=>!own(a[1],k)||typeof a[1][k]==='string'||Number.isFinite(a[1][k]))
   if(kind==='item')return word(a[0])&&(a[1]==='home'||pos(a[1]))
@@ -128,7 +129,7 @@ export function createGate({link,tool=()=>null,shown,redraw,on={},connectTo=conn
       if(quitSent){if(text===quitFailure){quitSent=false;call('quitFailed')}}
       else if(mine())call('failed')
     },
-    note(text){keep('note',text);if(text==='Stop first.'&&lastKind==='car'&&mine())call('stopFirst')},
+    note(text){keep('note',text);if(lastKind==='block'&&mine()&&blockHistoryNotice(text))call('blockResult',text);else if(text==='Stop first.'&&lastKind==='car'&&mine())call('stopFirst')},
     closed(){setWord('closed');call('closed')},
     state:setWord
   })

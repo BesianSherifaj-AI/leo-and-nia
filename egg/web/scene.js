@@ -1,4 +1,5 @@
 import {fitSpeechBubble,placeSpeechBubble} from './speech-frame.js'
+import {furnitureHit} from './item-placement.js'
 import {eyePoint} from './motion/eyes.js'
 import {stepAim,stepCamera,stepReach,stepSolids,useStepCamera} from './step-camera.js'
 import {solidAt} from './grid.js'
@@ -31,7 +32,7 @@ import {createStageView} from './stageview.js';
 import {createArena} from './arenaView.js';
 import {boardAt} from './outside.js';
 import {fitNib} from './boardview.js';
-import {boardSpots,land} from './places.js';
+import {boardSpots,land,landmarks,treeMask} from './places.js';
 import {looks} from './cast.js';
 import {createAnimalBodies} from './animalbody.js'
 import {h as half,width as reach} from './item-spec.js';
@@ -46,6 +47,55 @@ const vec=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const clamp=T.MathUtils.clamp;
 const xyz=p=>vec(p.x,p.y,p.z);
 const RAD=PI/180;
+
+// Prefer the requested view on ties. Test only the operator's shot, once per click.
+export function clearShot({target,points,distance,fov,aspect,azimuth,elevation},blocked){
+  const cam=new T.PerspectiveCamera(fov,aspect,.04,480),projected=vec();
+  let best=null,most=0;
+  for(const pitch of [elevation,elevation+(elevation<.8?.28:-.28)]){
+    const r=distance*Math.cos(pitch);
+    for(const step of [0,1,-1,2,-2,3,-3,4]){
+      const yaw=azimuth+step*PI/4;
+      cam.position.set(r*Math.sin(yaw),distance*Math.sin(pitch),r*Math.cos(yaw)).add(target);
+      cam.position.y=Math.max(.12,cam.position.y);cam.lookAt(target);cam.updateMatrixWorld();
+      const count=points.filter(p=>{
+        projected.copy(p).project(cam);
+        return Math.abs(projected.x)<=1&&Math.abs(projected.y)<=1&&Math.abs(projected.z)<=1&&!blocked(cam,p);
+      }).length;
+      if(count>most){most=count;best={azimuth:yaw,elevation:pitch,pos:cam.position.clone()}}
+      if(count===points.length)return best;
+    }
+  }
+  return best;
+}
+
+export function landmarkShotPoints(target,quarry){
+  if(quarry)return [[0,.57,-.5],[-1.25,.48,-.55],[1.25,.5,-.55],[0,.67,-.95],[0,.38,.25]]
+    .map(([x,y,z])=>vec(target.x+x,y,target.z+z));
+  return [target.clone(),...[[1.3,0],[-1.3,0],[0,1.3],[0,-1.3]].map(([x,z])=>target.clone().add(vec(x,-.48,z)))];
+}
+
+// Ignore glass, shadows and cutouts without a CPU-readable alpha image.
+function solidInShot(m){return m?.visible&&!m.transparent&&(!m.alphaTest||m.map?.isDataTexture)}
+function opaqueHit({object,face,uv}){
+  const m=Array.isArray(object.material)?object.material[face.materialIndex]:object.material;
+  if(!solidInShot(m))return false;
+  if(!m.alphaTest)return true;
+  if(!uv)return false;
+  const map=m.map,{data,width,height}=map.image,p=map.transformUv(uv.clone());
+  const i=Math.min(width-1,Math.floor(p.x*width)),j=Math.min(height-1,Math.floor(p.y*height));
+  return data[(j*width+i)*4+3]>=m.alphaTest*255;
+}
+export function shotOcclusion(obstacles,goals=new Set(),visible=()=>true){
+  const ray=new T.Raycaster(),direction=vec(),hits=[];
+  return (cam,p)=>{
+    direction.subVectors(p,cam.position);
+    ray.far=direction.length()-.015;ray.set(cam.position,direction.normalize());
+    hits.length=0;ray.intersectObjects(obstacles,false,hits);
+    const first=hits.find(h=>visible(cam,h.object)&&opaqueHit(h));
+    return !!first&&!goals.has(first.object);
+  };
+}
 
 // Match the outer tile of sight.eyeSheet. The centre detail shares its
 // origin, axis and clip planes and is contained by this wider projection.
@@ -279,6 +329,8 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   yield
   const decor=practiceOnly?null:yield* buildDecor({gl,scene,quality:options.eyes?'low':options.quality,assetHeaders:options.assetHeaders,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}})
 
+  const furnitureRoots=new Map([[table,'table'],[bench,'bench'],[tray,'tray']].filter(([root])=>root));
+  for(const name of ['piano','computer','nia computer','kitchen','game'])if(decor?.parts[name])furnitureRoots.set(decor.parts[name],name);
   const samples=decor&&createMaterialWall(decor.room,keep);
   light.attach(scene,decor);
   weather.ground(decor?.outside);
@@ -994,6 +1046,70 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     if(nextRoots.length&&!disposed)picture.prepare(nextRoots.shift()).catch(e=>console.warn('Shot preparation',e.message));
     copyShot(shot,next);
   }
+  function shotSight(at,reach,subject,landmark){
+    const obstacles=[],goals=new Set(),area=new T.Sphere(at,reach),sphere=new T.Sphere(),matrix=new T.Matrix4();
+    const layers=new T.Layers(),masks=new Map(),walls=new Map();
+    const skip=new Set([decor?.grove.group,decor?.fx,chosenRing]);
+    if(!studio.visible){
+      for(const {g,angle} of spans)walls.set(g,s=>s.whole||Math.cos(angle-s.bearing)<s.edge);
+      if(decor?.parts.porch)walls.set(decor.parts.porch,s=>s.whole||Math.cos(s.bearing)<s.edge);
+      if(fixtures)walls.set(fixtures,s=>s.whole||s.z> -3.9||Math.cos(s.bearing)>-.45);
+      if(skylight)walls.set(skylight,s=>s.whole);
+    }
+    function add(o,goal,mask){obstacles.push(o);if(goal)goals.add(o);if(mask)masks.set(o,mask)}
+    function visit(o,goal=false,mask){
+      const wall=walls.get(o);
+      if(!o.visible&&!wall||skip.has(o)||subject&&o.userData.name===subject)return;
+      mask=wall||mask;
+      goal||=o===landmark;
+      if(o.isMesh&&o.layers.test(layers)&&!o.userData.sky&&!o.userData.shotDetail&&
+        (Array.isArray(o.material)?o.material.some(solidInShot):solidInShot(o.material))){
+        const g=o.geometry;
+        if(!g.boundingSphere)g.computeBoundingSphere();
+        if(!g.boundingBox)g.computeBoundingBox();
+        if(o.isInstancedMesh){
+          // Broad-phase once per instance. A whole forest or wall batch has a huge bounding sphere.
+          for(let i=0;i<o.count;i++){
+            o.getMatrixAt(i,matrix);matrix.premultiply(o.matrixWorld);
+            if(!sphere.copy(g.boundingSphere).applyMatrix4(matrix).intersectsSphere(area))continue;
+            const part=new T.Mesh(g,o.material);part.matrixWorld.copy(matrix);add(part,goal,mask);
+          }
+        }else if(sphere.copy(g.boundingSphere).applyMatrix4(o.matrixWorld).intersectsSphere(area)){
+          add(o,goal,mask);
+        }
+      }
+      for(const child of o.children)visit(child,goal,mask);
+    }
+    scene.updateMatrixWorld();
+    for(const root of walls.keys())if(!root.visible)root.updateWorldMatrix(true,true);
+    visit(scene);
+    if(decor?.outside.visible)obstacles.push(...decor.grove.shotTrees(treeMask(latest),at,reach));
+    return shotOcclusion(obstacles,goals,(cam,o)=>{
+      const mask=masks.get(o);if(!mask)return true;
+      const {x,y,z}=cam.position,indoors=Math.hypot(x,z)<6.7&&y<7;
+      const abroad=!subject&&(Math.hypot(at.x,at.z)>8.6||distance>26);
+      const bearing=subject||Math.hypot(pan.x,pan.z)>1?Math.atan2(x,z):Math.atan2(x-at.x,z-at.z);
+      return mask({whole:indoors||abroad,bearing,edge:!indoors&&y>5.2?-.1:.15,z});
+    });
+  }
+  function frameBody(name){
+    if(!latest)return 'busy';
+    const p=latest.people[name],avatar=people[name];
+    if(!p||p.away||!avatar)return 'nothing';
+    const size=latest.cast?.[name]?.look?.size||1,y=1.02*size+p.y-(p.crouch||0),at=vec(p.x,y,p.z),fov=36;
+    const pos=vec(p.x+Math.sin(p.yaw)*4,y,p.z-Math.cos(p.yaw)*4);
+    const aspect=width/height||1;
+    setShot({pos,target:at,fov});
+    view(latest,'Live',aspect);
+    let points=bodies?.shotPoints(name);
+    if(!points){
+      if(avatar.root.userData.skipPose)avatar.update(p,heard?.(name));
+      points=[avatar.head,avatar.torso,avatar.pelvis,...avatar.links.map(a=>a.palm)].map(o=>o.getWorldPosition(vec()));
+    }
+    const found=clearShot({target:at,points,distance:4,fov:aspect<1?fov*1.45:fov,aspect,azimuth:PI-p.yaw,elevation:0},shotSight(at,6,name));
+    if(found)shot.pos.copy(found.pos);
+    invalidate();return found?true:'blocked';
+  }
   // Stage one root per frame. prepare() shares the loader's queued promise.
   const nextRoots=[];
   setShot.prepare=v=>{
@@ -1019,6 +1135,15 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   // The camera keeps one resident in the middle, or looks at a place.
   function track(name){follow=name||null}
   function lookAt(x,z,far,y=0){follow=null;pan.set(clamp(x-.42,-panLimit,panLimit),clamp(y,-1.05,14),clamp(z-.15,-panLimit,panLimit));if(far)distance=clamp(far,.85,land.edge*2.5);invalidate()}
+  function goToLandmark(x,z,far){
+    if(!latest)return 'busy';
+    lookAt(x,z,far);
+    const aspect=width/height||1,cam=view(latest,'Orbit',aspect),at=target.clone();
+    const quarry=x===landmarks.quarry.x&&z===landmarks.quarry.z,points=landmarkShotPoints(at,quarry);
+    const found=clearShot({target:at,points,distance,fov:cam.fov,aspect,azimuth,elevation},shotSight(at,distance+3,null,quarry?decor?.parts.quarry:null));
+    if(!found)return 'blocked';
+    azimuth=found.azimuth;elevation=found.elevation;return true;
+  }
   // Moves over the ground as seen from the camera.
   function glide(right,forward,up=0){
     if(right||forward)follow=null;
@@ -1480,7 +1605,11 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       if(data.board)return reachable({kind:'board',id:data.board,uv:first.uv,point:first.point});
       if(stepActive&&first.point.y>.12)return reachable({kind:'scenery',point:first.point});
       if(stepActive&&under&&first.distance<under.far-.02)return null;
-      if(under?.kind==='ground'&&first.point.y>.12)return {kind:'scenery',point:under.point,next:under.next};
+      if(under?.kind==='ground'&&first.point.y>.12){
+        let fixture=o;while(fixture&&!furnitureRoots.has(fixture))fixture=fixture.parent;
+        const normal=first.face?.normal?.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(o.matrixWorld)),support=fixture&&furnitureHit(latest,first.point,normal,furnitureRoots.get(fixture));
+        return {kind:'scenery',point:under.point,next:under.next,...(support?{support}:{})};
+      }
     }
     if(stepActive)return reachable(under);
     // Seen from far above, an entire person can be smaller than a fingertip.
@@ -1542,7 +1671,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     for(const r of resources)r.dispose();
     disposeMaterials();picture.dispose();
   }
-  return {render,capture,focusEyes,stepCamera(on){thirdPerson=!!on;invalidate()},ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
+  return {render,capture,focusEyes,stepCamera(on){thirdPerson=!!on;invalidate()},ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,frameBody,decor,track,lookAt,goToLandmark,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
     prepareEyes:gather,sleep:screen.sleep,syncViewport,get asleep(){return screen.asleep},
     built:()=>arena.ready()&&stageView.ready()&&decor?.built()!==false,
     prepareStage:()=>stageView.prime(picture.prepare),

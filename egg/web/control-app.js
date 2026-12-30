@@ -172,14 +172,15 @@ function placeNow(){
 // the line to the Stage
 async function ask(type,data={}){
   const answer=await link.ask(type,data)
-  if(answer?.ok)return answer
+  if(answer?.ok&&!answer.why)return answer
   const sentences={
     closed:'The game screen is not open',
     nobody:'That resident has left.',
     nothing:'It is not there any more.',
     nostage:'Open the stage first.',
     busy:'The world is still loading.',
-    bad:'That did not work.'
+    bad:'That did not work.',
+    blocked:'No clear angle found. Using the usual view.'
   }
   const sentence=sentences[answer?.why]
   if(sentence){
@@ -276,6 +277,9 @@ app={
   look(id){if(id!=='Test')return ask('view',{name:id})},
   follow(name){return ask('follow',{who:state.following===name?null:name})},
   goTo(x,z,far=11,y=0){return ask('goto',{x,z,far,y})},
+  goToLandmark(x,z,far){return ask('landmark',{x,z,far})},
+  frameBody(who){return ask('frame.body',{who})},
+  clearBodyFrame(){return link.ask('frame.body',{who:null})},
   bring(name){
     const person=room.s.people?.You
     const at=room.h.inside&&person?
@@ -637,7 +641,7 @@ function marks(){
   const root=$('panel')
   const labelOf=node=>[...node.childNodes].filter(child=>!child.matches?.('.old-only'))
     .map(child=>child.textContent||'').join('').trim()
-  const oldLabels=['Enable controls','Take a fresh look','Frame face','Frame body',
+  const oldLabels=['Enable controls','Take a fresh look','Frame face',
     'Materials','Open materials'].map(label=>String(msg(label)))
   for(const node of root.querySelectorAll('button')){
     const oldOnly=oldLabels.includes(labelOf(node))||node.value==='materials'

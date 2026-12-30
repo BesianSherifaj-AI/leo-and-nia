@@ -312,7 +312,7 @@ export function createPanels(app){
     ready.querySelector('h3').dataset.panelId='ready-machines'
     return [h('h2',null,msg('Build')),button(msg('Arena in world editor'),editArena),free,works,
       group(null,about,facing,row(c.segments([['one',msg('One block')],['box',msg('Box')]],()=>t.shape,v=>{t.shape=v;app.arm({kind:app.tool.kind==='dig'?'dig':'build'})},msg('Shape')),(()=>{const n=h('input',{type:'number',min:1,max:30,value:t.high,title:msg('Height of a box in blocks'),'aria-label':msg('Height of a box')});n.oninput=()=>{t.high=Math.max(1,Math.min(30,Number(n.value)||1))};n.style.maxWidth='70px';c.bind(()=>{n.hidden=t.shape!=='box'});return n})()),extra,
-        note(msg('Click to place, right-click to take away, R turns the block. Step into the world to build on foot.')),row(button(msg('Undo'),()=>send('block','undo')),sure(msg('Clear all blocks'),()=>send('block','clear')))),
+        note(msg('Click to place, right-click to take away, R turns the block. Step into the world to build on foot.')),row(button(msg('Undo'),()=>send('block','undo')),button(msg('Redo'),()=>send('block','redo')),sure(msg('Clear all blocks'),()=>send('block','clear')))),
       ...studioBlocks(c,app,dataFor),ready,group(['Buildings',count],builds)]
   }
 
@@ -335,7 +335,7 @@ export function createPanels(app){
   // ---------- Sky, land and places ----------
   make.world=c=>{
     const sky=()=>s().sky||{},stay={on:true}
-    const jump=(name,l)=>button(cap(name),()=>app.goTo(l.x,l.z,name==='pitch'?24:12))
+    const jump=(name,l)=>button(cap(name),()=>app.goToLandmark(l.x,l.z,name==='pitch'?24:12))
     const valley=c.list(()=>(s().world||[]).length?[...s().world].reverse().map(w=>h('li',null,h('div',null,w.name,h('small',null,'by '+w.by+(w.ask?', for '+w.ask:''))),small('eye',()=>app.goTo(lots[w.lot].x,lots[w.lot].z,14),'Show'))):h('li.empty',null,msg('Models from the building table move here when they are finished.')),()=>(s().world||[]).map(w=>w.id).join())
     return [h('h2',null,msg('World')),
       group(msg('Door of the Egg'),h('p.note',null,(()=>{const t=h('span');c.bind(()=>text(t,s().locked?'Locked. Nobody can go in or out.':'Open. They come and go as they like.'));return t})()),row(button(msg('Call everybody in and lock'),()=>send('lock',true,true)),button(msg('Lock now'),()=>send('lock',true)),button(msg('Open'),()=>send('lock',false)))),
@@ -346,7 +346,7 @@ export function createPanels(app){
         c.toggle(msg('Never show the town on the stream'),()=>S().hidePlace!==false,v=>set('hidePlace',v),msg('They know it, but say “here” instead')),(()=>{const t=h('p.note');c.bind(()=>text(t,H().sky||''));return t})(),c.toggle(msg('Lines of the constellations'),()=>S().figures,v=>set('figures',v),msg('Drawn between the real stars at night'))),
       group(msg('Weather'),c.chips(weathers.map(w=>[w,cap(w)]),()=>sky().weather,w=>send('sky',{weather:w,stay:stay.on})),c.toggle(msg('Keep it until I change it'),()=>stay.on,v=>{stay.on=v})),
       group(msg('Lights in the Egg'),c.chips(moods.map(w=>[w,cap(w)]),()=>sky().lights,w=>send('sky',{lights:w}))),
-      group(msg('Go to'),h('div.chips',null,button(msg('The Egg'),()=>app.goTo(0,0,11.4)),Object.entries(landmarks).filter(([k])=>!['door','terrace'].includes(k)).map(([k,l])=>jump(k,l)),(()=>{const b=button(msg('Arena'),()=>{const a=s().arenaSite;if(a)app.goTo(a.x,a.z,12)});c.bind(()=>{b.hidden=!s().arenaSite});return b})(),jump('garden board',{x:-6.2,z:11.4}))),
+      group(msg('Go to'),h('div.chips',null,button(msg('The Egg'),()=>app.goToLandmark(0,0,11.4)),Object.entries(landmarks).filter(([k])=>!['door','terrace'].includes(k)).map(([k,l])=>jump(k,l)),(()=>{const b=button(msg('Arena'),()=>{const a=s().arenaSite;if(a)app.goToLandmark(a.x,a.z,12)});c.bind(()=>{b.hidden=!s().arenaSite});return b})(),jump('garden board',{x:-6.2,z:11.4}))),
       group(msg('Flag'),note(msg('Put a flag anywhere and say things like “everyone, meet at the flag” or “build a house at the flag”.')),row(button(msg('Put up the flag'),()=>app.arm({kind:'flag'})),button(msg('Take it away'),()=>send('flag',null),'quiet'))),
       group(msg('Land'),c.toggle(msg('Show the landscape'),()=>s().scenery!==false,v=>send('scenery',v)),row(button(msg('Let all trees grow back'),()=>send('sky',{trees:'back'})))),
       group(msg('The valley'),valley)]

@@ -220,6 +220,7 @@ export function meadow(parent,uniforms,keep,quality){
   }
   const tiles=[tile,thin].map(g=>{
     const m=new T.InstancedMesh(g,mat,144)
+    m.userData.shotDetail=true
     parent.add(m);m.frustumCulled=false;m.receiveShadow=true;m.count=0;return m
   })
   const vp=new T.Matrix4(),frustum=new T.Frustum(),sphere=new T.Sphere(new T.Vector3(),4.37),matrix=new T.Matrix4()

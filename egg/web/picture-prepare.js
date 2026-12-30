@@ -150,6 +150,40 @@ export function createPreparation(gl,light,post,eyes=false){
     const prev=gl.getRenderTarget()
     try{gl.setRenderTarget(rt);return fn()}finally{gl.setRenderTarget(prev)}
   }
+  async function preparePreview(scene,cam,rt){
+    await nextTask()
+    if(disposed||ctx.isContextLost())throw Error('Graphics context is unavailable')
+    const programs=new Set()
+    const compilePreview=dest=>target(dest,()=>{
+      for(const m of gl.compile(scene,cam))for(const p of gl.properties.get(m).programs?.values()||[])programs.add(p)
+    })
+    compilePreview(rt)
+    const transmissive=new Set()
+    scene.traverseVisible(o=>{if(o.material?.transmission>0)transmissive.add(o.material)})
+    if(transmissive.size){
+      const transfer=new T.WebGLRenderTarget(1,1)
+      transfer.texture.colorSpace=T.ColorManagement.workingColorSpace
+      const tone=gl.toneMapping
+      const doubleSided=[...transmissive].filter(m=>m.side===T.DoubleSide)
+      try{
+        gl.toneMapping=T.NoToneMapping;compilePreview(transfer)
+        if(doubleSided.length){for(const m of doubleSided)m.side=T.BackSide;compilePreview(transfer)}
+      }finally{for(const m of doubleSided)m.side=T.DoubleSide;gl.toneMapping=tone;transfer.dispose()}
+    }
+    for(const p of programs)while(p.program&&!p.isReady()){
+      if(disposed||ctx.isContextLost())throw Error('Graphics context is unavailable')
+      await yieldTask()
+    }
+    await drain()
+    if(disposed||ctx.isContextLost())throw Error('Graphics context is unavailable')
+    for(const p of programs)if(p.program){p.getUniforms();p.getAttributes()}
+  }
+  function renderPreview(scene,cam){
+    let missed
+    drawing=true;guard.begin(true)
+    try{render.call(gl,scene,cam)}finally{missed=guard.end();drawing=false}
+    if(missed)throw Error('A material program was not ready')
+  }
   function compile(list,world,cam,rt=tmp){
     const group=new T.Group()
     group.children=list
@@ -467,7 +501,7 @@ export function createPreparation(gl,light,post,eyes=false){
     for(const p of programs)if(p.isReady())done++
     return {done,total:programs.length}
   }
-  return {initial,prepare,focus,linking,cover,progress,upload:uploadFrames.run,idle:()=>idle?.start(),
+  return {initial,prepare,preparePreview,renderPreview,focus,linking,cover,progress,upload:uploadFrames.run,idle:()=>idle?.start(),
     complete(on){complete=on},
     begin,end,
     get settledNow(){return primed&&!jobs.size&&!scheduled},

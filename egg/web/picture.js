@@ -315,7 +315,7 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
       shadowBytes:8*(q.shadow**2+q.far**2),pictures,detail:{asked,drawn,width,height,points:width*height}
     }
   }
-  return {gl,light,post,render,resize,info,ready:light.ready,prepare:prep.prepare,focus:prep.focus,linking:prep.linking,settled:prep.settled,
+  return {gl,light,post,render,resize,info,ready:light.ready,prepare:prep.prepare,preparePreview:prep.preparePreview,renderPreview:prep.renderPreview,focus:prep.focus,linking:prep.linking,settled:prep.settled,
     cover,due,idle:prep.idle,changeView:control.view,get loading(){return !!opening},
     async speed(draw,n){const timing=await timer.speed(draw,n);return {...info(),...timing}},
     setQuality(name){control.set(eyes?'low':name)},choose,

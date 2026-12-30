@@ -2,7 +2,7 @@
 // untouched outside a picture, especially while compileAsync is running.
 export function programGuard(ctx,queue){
   const create=ctx.createProgram,signal={},failures=new WeakMap(),late=[]
-  let active=false,allow=false,count=0,misses=0
+  let active=false,allow=false,strict=false,missed=false,count=0,misses=0
   ctx.createProgram=function(){
     if(active&&!allow)throw signal
     if(active)count++
@@ -11,6 +11,7 @@ export function programGuard(ctx,queue){
   function draw(fn,gl,cam,scene,geometry,m,o,group){
     try{return fn.call(gl,cam,scene,geometry,m,o,group)}
     catch(e){if(e!==signal)throw e}
+    if(strict){missed=true;return}
     // A needsUpdate notification is consumed on entry to Three's setProgram.
     // With no change to the draw layout the previous program is still usable.
     try{return fn.call(gl,cam,scene,geometry,m,o,group)}
@@ -30,6 +31,6 @@ export function programGuard(ctx,queue){
     }finally{allow=false}
   }
   return {draw,late,get count(){return count},get misses(){return misses},
-    begin(){active=true},end(){active=false},
+    begin(preview=false){active=true;strict=preview;missed=false},end(){active=strict=false;return missed},
     dispose(){ctx.createProgram=create}}
 }

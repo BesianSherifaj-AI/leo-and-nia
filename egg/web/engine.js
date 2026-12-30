@@ -12,6 +12,7 @@ import {travel,ease5} from './gait.js'
 import {blocksWalker} from './vehicle.js'
 import {propFloor} from './physics.js'
 import {recordSeatPose} from './snapshot.js'
+import {deskChange,followFurniture,furnitureTop,onFootprint} from './item-placement.js'
 import {restoreCloth,clothAction,clothGoal,stepCloth} from './cloth-panel.js'
 import {stepFeet,restoreFootContacts,navigationStep,prepareClimb} from './stride.js'
 import {canTryEdge,edgeLoad,tiltedHalf,shareOverlappingTake,takeSharedGrip,poseSharedGrip,releaseSharedGrip,restoreSharedGrips,stepCarry} from './motion/carry.js'
@@ -119,6 +120,7 @@ export function upgrade(s){
   }
   for(const p of Object.values(s.people||{}))if(p.seatAnchor?.desk)p.seatAnchor.pc??='leo'
   s.pcs.nia.layout??=planNiaDesk(s)
+  deskChange(s)
   return s
 }
 // Simulation state is plain data. No renderer, language parser or model is needed for physics.
@@ -253,7 +255,7 @@ function attach(s,p){
     const loc=k==='held'?(p.brace==='left'?mix(p.hand,p.left,.5):p.hand):
       k==='heldLeft'?p.left:k==='belt'?local(p,-.23,.93,0):local(p,.20,.78,0)
     const b=s.items[id]
-    b.x=loc.x;b.y=loc.y;b.z=loc.z;b.vx=b.vy=b.vz=0
+    delete b.handPlaced;b.x=loc.x;b.y=loc.y;b.z=loc.z;b.vx=b.vy=b.vz=0
   }
 }
 function noise(s,who,where,what,radius=8){
@@ -902,10 +904,7 @@ export function ungrip(s,p,slot='held'){
 export function surfaceForItem(id,b,s){
   const half=itemHeight(id,b)
   if(!b||!half)return null
-  for(const [name,t] of Object.entries({...surfaces,...roomTops(s)})){
-    if(Math.abs(b.x-t.x)<=t.rx&&Math.abs(b.z-t.z)<=t.rz&&Math.abs(b.y-half-t.top)<.015)return name
-  }
-  return Math.abs(b.y-half)<.015?'floor':null
+  return furnitureTop(s,{x:b.x,y:b.y-half,z:b.z},.015)?.fixture||(Math.abs(b.y-half)<.015?'floor':null)
 }
 export function restingSurface(s,id){
   const b=s.items[id]
@@ -1885,7 +1884,7 @@ function sampleInk(s,n,p,a,dt){
 const bounce=(id,item)=>materialBounce(item?.material)??(id==='ball'?.64:id==='football'?.58:id==='cube'?.09:.17)
 function surfaceContact([id,b,w,h,d],box,px,pz){
   const x=b.x-box.x,z=b.z-box.z,rx=box.rx+w,rz=box.rz+d
-  if(b.y-h>=box.top-1e-6)return Math.abs(x)<=box.rx&&Math.abs(z)<=box.rz?box.top:0
+  if(b.y-h>=box.top-1e-6)return onFootprint(box,b.x,b.z)?box.top:0
   const u=b.x-px,v=b.z-pz
   if(Math.abs(u)+Math.abs(v)>.045){
     // Intersect long moves with the fixture's expanded footprint.
@@ -2107,9 +2106,11 @@ function physics(s,dt,events){
   }
   if(s.wildlife?.list)for(const a of s.wildlife.list)if(a.carrying)held.add(a.carrying)
   loose.length=0
+  const movedDesk=deskChange(s)
   for(const id in s.items){
     const b=s.items[id]
     if(b.hidden||b.fixed>s.time||held.has(id)||id[0]==='t'&&owns(s,id))continue
+    followFurniture(id,b,movedDesk)
     let row=rows.get(b)
     if(!row||row[0]!==id){row=[id,b,0,0,0,0,0,0];rows.set(b,row)}
     loose.push(row)

@@ -18,6 +18,8 @@ import {createSound} from './sound.js'
 import {createFloor} from './voicefloor.js'
 import {voiceOffer} from './voiceoffer.js'
 import {curtain} from './curtain.js'
+import {carrySpot} from './item-placement.js'
+import {blockReplayShortcut} from './block-history.js'
 import {mindState,orderHelp} from './mind-picker.js'
 import {createPanels,nameOf} from './panels.js'
 import {computerView} from './computerview.js'
@@ -128,6 +130,17 @@ const app={
   bring(n){const p=room.s.people.You,at=room.h.inside?{x:p.x+Math.sin(p.yaw)*1.4,z:p.z-Math.cos(p.yaw)*1.4,y:p.y}:{x:scene.focus.x,z:scene.focus.z};room.send('resident','teleport',n,at)},
   look,follow(n){look('Orbit');scene.track(scene.following===n?null:n);cams()},
   goTo(x,z,far=11,y=0){look('Orbit');scene.lookAt(x,z,far,y);cams()},
+  goToLandmark(x,z,far){
+    const result=scene.goToLandmark(x,z,far)
+    if(result==='busy')return toast(msg('The world is still loading.'))
+    look('Orbit');if(result==='blocked')toast(msg('No clear angle found. Using the usual view.'));cams()
+  },
+  frameBody(name){
+    const result=scene.frameBody(name)
+    if(result==='busy')return toast(msg('The world is still loading.'))
+    if(result==='nothing')return toast(msg('That resident is not in view.'))
+    look('Test');if(result==='blocked')toast(msg('No clear angle found. Using the usual view.'))
+  },
   join:joinBox,
   async load(arg){
     if(mindMode!=='legacy'||!status||loading||!room.live)return
@@ -508,7 +521,7 @@ function picked(hit,{button:which,x,y,shift}){
   if(t.kind==='spawn')return send('thing','spawn',t.name,at)
   if(t.kind==='flag'){send('flag',at);return app.arm({kind:'select'})}
   if(t.kind==='send'){send('walk',t.who,at,shift);return app.arm({kind:'select'})}
-  if(t.kind==='carry'){const {kind,id}=t.what;if(kind==='resident')send('resident','teleport',id,at);else if(kind==='thing')send('thing','move',id,at);else send('item',id,at);return app.arm({kind:t.back||'select'})}
+  if(t.kind==='carry'){const {kind,id}=t.what,place=kind==='resident'?at:carrySpot(hit,at);if(kind==='resident')send('resident','teleport',id,at);else if(kind==='thing')send('thing','move',id,place);else send('item',id,place);return app.arm({kind:t.back||'select'})}
   if(t.kind==='move'){if(hit.kind==='resident')app.carry({kind:'resident',id:hit.name});else if(hit.kind==='thing'||hit.kind==='item')app.carry({kind:hit.kind,id:hit.id});return}
   const cell=hit.kind==='block'&&room.s.blocks?.[hit.cell.join()]
   if(cell&&kinds[cell[0]]?.use)return send('block','press',hit.cell)
@@ -631,7 +644,8 @@ addEventListener('keydown',e=>{
     const shortcut='Alt+'+e.code.slice(-1),target=navigation?.find(item=>item.shortcut===shortcut)
     if(target){e.preventDefault();return show(target.id)}
   }
-  if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){e.preventDefault();return prefs.side&&current==='editor'?room.send('editor',{op:'undo'}):room.send('block','undo')}
+  const replay=blockReplayShortcut(e)
+  if(replay){e.preventDefault();return prefs.side&&current==='editor'&&app.editorReplay?app.editorReplay(replay):room.send('block',replay)}
   if(e.ctrlKey||e.metaKey||e.altKey)return
   if(room?.s&&carKey(e,room,toast))return
   if(room?.s.people?.You?.ride&&['Minus','Equal','PageUp','PageDown'].includes(e.code)){e.preventDefault();held.add(e.code);return}

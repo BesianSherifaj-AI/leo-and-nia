@@ -4,6 +4,7 @@ import {arenaObject,arenaRadius,arenaClear,land,courtPoint,pond,tarn,surveySpan}
 import {bounds,position,objectWidth} from './locks.js'
 import {compilePlan} from './planSketch.js'
 import {frameOf} from './forms.js'
+import {blockReplayShortcut} from './block-history.js'
 import {dateMessage,getLanguage,localize,msg,number,t,translateMarkup} from './lang.js'
 import {text} from './ui.js'
 const rad=Math.PI/180,round=x=>Math.round(x*1000)/1000
@@ -41,6 +42,7 @@ details{border-top:1px solid #34474a;padding-top:4px}details .bar{margin-top:10p
 canvas{display:block;width:100%;height:clamp(265px,38vh,530px);background:#101b1e;border-radius:6px;touch-action:none;cursor:crosshair;outline-offset:2px}
 textarea{width:100%;font:13px/1.55 ui-monospace,monospace;min-height:100px;resize:vertical;background:#0d191b;tab-size:2}
 output{font-variant-numeric:tabular-nums;color:#9bedd9;overflow-wrap:anywhere;white-space:pre-wrap}
+#history-result{max-width:100%;min-width:0}
 #count{font-size:12px;color:#9ebfc0}#readout{min-height:18px}#library,#bin,#resident{max-width:220px}
 </style>
 <section>
@@ -52,7 +54,7 @@ output{font-variant-numeric:tabular-nums;color:#9bedd9;overflow-wrap:anywhere;wh
 <canvas id="view" tabindex="0" aria-label="Measured world projection. Drag objects to move, Shift to select several, right drag to pan." data-i18n="aria-label"></canvas>
 <output id="readout"></output>
 <p id="hint" data-i18n="text">Select one object for position and width. Shift adds objects. Right drag pans. Scroll to zoom.</p>
-<div class="bar"><button id="arena" title="Place at the World X and Z below, or select the existing arena" data-i18n="text title">Arena</button><button id="undo" data-i18n="text">Undo</button><button id="redo" data-i18n="text">Redo</button><button id="copy" data-i18n="text">Copy</button><button id="group" data-i18n="text">Group</button><button id="ungroup" data-i18n="text">Ungroup</button><button id="remove" class="warn" data-i18n="text">Move to bin</button></div>
+<div class="bar"><button id="arena" title="Place at the World X and Z below, or select the existing arena" data-i18n="text title">Arena</button><button id="undo" data-i18n="text">Undo</button><button id="redo" data-i18n="text">Redo</button><output id="history-result" role="status"></output><button id="copy" data-i18n="text">Copy</button><button id="group" data-i18n="text">Group</button><button id="ungroup" data-i18n="text">Ungroup</button><button id="remove" class="warn" data-i18n="text">Move to bin</button></div>
 <div class="bar"><strong data-i18n="text">Selection</strong><label><span data-i18n="text">Turn °</span> <input id="angle" type="number" value="15" step="5"></label><button id="turn" data-i18n="text">Turn</button><label><span data-i18n="text">Scale ×</span> <input id="factor" type="number" min=".05" step=".1" value="1.2"></label><button id="scale" data-i18n="text">Scale</button><button id="ax" data-i18n="text">Align X</button><button id="az" data-i18n="text">Align Z</button><output id="resultSize"></output></div>
 <div class="bar" id="exact" hidden><strong data-i18n="text">Position (m)</strong><label>X <input type="number" id="px" step=".01"></label><label>Y <input type="number" id="py" step=".01"></label><label>Z <input type="number" id="pz" step=".01"></label><label><span data-i18n="text">Width</span> <input type="number" id="pw" min=".04" step=".01"></label><button id="apply" data-i18n="text">Set position & size</button></div>
 <details open><summary data-i18n="text">Plans & construction</summary>
@@ -148,6 +150,14 @@ export function mountEditor(root,{read,send}){
   const viewNames={top:msg('top'),front:msg('front'),side:msg('side')}
   let language=getLanguage()
   const coord=(p,i)=>i===1&&view!=='top'?-p:p
+  const editor=crypto.randomUUID(),fields=['name','source','x','z','size','yaw']
+  let lastDraft=Object.fromEntries(fields.map(id=>[id,el(id).value])),request=0,pending='',timer=0,lastResult
+  const remember=label=>{
+    const next=Object.fromEntries(fields.map(id=>[id,el(id).value]))
+    if(JSON.stringify(next)===JSON.stringify(lastDraft))return true
+    const sent=send({op:'draft',editor,before:lastDraft,after:next,label})!==false
+    lastDraft=next;return sent
+  }
   let map
   const screen=p=>p.map((v,i)=>(i?H:W)/2+coord(v-centre[i],i)*zoom)
   const worldZoom=()=>Math.min(W,H)/surveySpan
@@ -284,6 +294,16 @@ export function mountEditor(root,{read,send}){
     const s=read()||{},tag=[s.formRev,s.thingRev,s.editorRev,s.forms?.length,s.things?.length,s.bin?.length,s.castRev,s.arenaSite?.x,s.arenaSite?.z,s.news?.n,s.roadRev,s.world?.length,s.makes?.length].join('/')
     const moved=chosen.has('arena')&&(data.arenaSite?.x!==s.arenaSite?.x||data.arenaSite?.z!==s.arenaSite?.z)
     data=s
+    const result=s.editorResult
+    if(result&&result!==lastResult){
+      lastResult=result
+      if(result.editor===editor&&pending&&result.request===pending&&result.draft){
+        for(const id of fields)if(result.draft[id]!==undefined)el(id).value=result.draft[id]
+        lastDraft=Object.fromEntries(fields.map(id=>[id,el(id).value]));redraw()
+      }
+      if(result.editor===editor&&result.request===pending&&pending){clearTimeout(timer);pending='';ui.querySelector('section').inert=false;show('history-result',result.hint?msg('{note}. {hint}',{note:result.text,hint:result.hint}):result.text)}
+      else if(result.request?.startsWith(editor+':')||result.editor===editor)show('report',result.text)
+    }
     show('arena',s.arenaSite?msg('Select arena'):msg('Place arena at World X, Z'))
     if(!force&&stamp===tag){if(language!==getLanguage())paint();return}
     map=null;stamp=tag;chosen=new Set(selected().map(t=>t.id))
@@ -295,8 +315,12 @@ export function mountEditor(root,{read,send}){
     paint()
   }
   const sendEdit=cmd=>{
-    const r=send(cmd)
-    if(r?.text)show('report',r.text)
+    if(pending)return
+    const replay=cmd.op==='undo'||cmd.op==='redo',id=editor+':'+(++request)
+    if(replay){pending=id;ui.querySelector('section').inert=true}
+    const sent=send({...cmd,editor,request:id})
+    if(sent===false){pending='';ui.querySelector('section').inert=false;show(replay?'history-result':'report','Not connected right now.');return}
+    if(replay)timer=setTimeout(()=>{if(pending===id){pending='';ui.querySelector('section').inert=false;show('history-result','No reply from the world. Check the connection before trying again.')}},15000)
     update(true)
   }
   const transform=args=>{if(chosen.size)sendEdit({op:'edit',ops:transformSelection(data,[...chosen],args)})}
@@ -308,7 +332,8 @@ export function mountEditor(root,{read,send}){
     }catch(e){draft=[];show('report',el('source').value?e.message:'')}
     paint()
   }
-  for(const id of ['source','x','z','size','yaw'])el(id).oninput=redraw
+  const changeDraft=label=>{const sent=remember(label);redraw();if(!sent)show('report','Not connected right now. Draft change was not added to undo history.')}
+  for(const id of fields)el(id).oninput=()=>changeDraft(id==='source'?'text':'change')
   const parts={
     room:'X Z Width Depth Height',foundation:'X Z Width Depth Height',floor:'X Z Width Depth Height',
     level:'Bottom',window:'X Z Width Height Sill Angle',door:'X Z Width Height Sill Angle',
@@ -353,9 +378,9 @@ export function mountEditor(root,{read,send}){
       const k=el('part').value,values=[...el('args').querySelectorAll('input')].map(t=>Number(t.value))
       const finish=['cut','level','repeat','mirror','circle','lights','door','window'].includes(k)?'':el('finish').value
       el('source').value=[el('source').value,[k,...values,finish].join(' ').trim()].filter(Boolean).join('\n')
-      redraw()
+      changeDraft('part')
     },
-    back:()=>{el('source').value=el('source').value.trim().split(/[;\n]/).slice(0,-1).join('\n');redraw()},
+    back:()=>{el('source').value=el('source').value.trim().split(/[;\n]/).slice(0,-1).join('\n');changeDraft('removal')},
     undo:()=>sendEdit({op:'undo'}),redo:()=>sendEdit({op:'redo'}),copy:()=>transform({copy:true,dx:1}),
     turn:()=>transform({turn:num('angle')}),scale:()=>transform({size:num('factor')}),ax:()=>transform({align:view==='side'?'z':'x'}),az:()=>transform({align:view==='top'?'z':'y'}),
     fit,all:()=>{centre=[0,0];zoom=worldZoom();paint()},
@@ -364,7 +389,7 @@ export function mountEditor(root,{read,send}){
     load:()=>{
       const q=data.plans?.[num('library')];if(!q)return
       for(const [field,k] of Object.entries({name:'name',source:'source',x:'x',z:'z',size:'scale',yaw:'turn'}))el(field).value=q[k]
-      chosen.clear();redraw();fit()
+      changeDraft('plan');chosen.clear();fit()
     }
   }
   const rights=allow=>sendEdit({op:'rights',resident:el('resident').value,allow})
@@ -434,10 +459,11 @@ export function mountEditor(root,{read,send}){
       if(num('yaw')||num('size')!==1){show('report',msg('Draw at turn {turn} and scale {scale}, then transform the plan.',{turn:0,scale:1}));return}
       const relative=p=>axes.map((k,i)=>p[i]-[num('x'),0,num('z')][k])
       const row=strokeLine(view,relative(a),relative(b),{height:num('height'),material:el('finish').value})
-      if(row){el('source').value=[el('source').value,row].filter(Boolean).join('\n');redraw()}
+      if(row){el('source').value=[el('source').value,row].filter(Boolean).join('\n');changeDraft('wall')}
     }
     paint()
   }
+  host.addEventListener('keydown',e=>{const op=blockReplayShortcut(e);if(op){e.preventDefault();e.stopPropagation();sendEdit({op})}})
   const ratio=Math.min(2,window.devicePixelRatio||1)
   function resize(){
     W=canvas.clientWidth;H=canvas.clientHeight
@@ -445,10 +471,10 @@ export function mountEditor(root,{read,send}){
   }
   const observer=new ResizeObserver(resize);observer.observe(canvas)
   resize();update(true);changeView('top')
-  return {update,world:actions.all,select(ids){
+  return {update,replay:op=>sendEdit({op}),world:actions.all,select(ids){
     el('isolate').checked=false;chosen=new Set(ids);update(true);fit()
   },setActive(on){
     if(on)observer.observe(canvas)
     else{observer.disconnect();drag=null;stamp=''}
-  },dispose(){observer.disconnect();host.remove()}}
+  },dispose(){clearTimeout(timer);send({op:'closeDraft',editor});observer.disconnect();host.remove()}}
 }
