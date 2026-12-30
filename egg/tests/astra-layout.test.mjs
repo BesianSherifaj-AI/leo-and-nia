@@ -106,7 +106,7 @@ async function loadStudio(){
   }
   const room={live:true,role:'host',connection:1,s:{minds,people:{Leo:{},Nia:{}},sky:{hour:2}},h:{settings:{},minds,chat:[],session:'fixture'},
     send(...args){if(!this.live)return false;sent.push(args);return true},api}
-  const scene={ready:new Promise(noop),hear:noop,select:noop,setQuality:noop,syncViewport:()=>({width:1200,height:800}),picture:{info:()=>({pictures:0}),choose:()=>({ok:true})}}
+  const scene={ready:new Promise(noop),hear:noop,select:noop,setQuality:noop,track(n){this.following=n},resetCamera(){this.following=null;this.resets=(this.resets||0)+1},syncViewport:()=>({width:1200,height:800}),picture:{info:()=>({pictures:0}),choose:()=>({ok:true})}}
   let callbacks
   globalThis.guiFixtures={
     'remote.js':{between:noop,connect:(_,c)=>{callbacks=c;return room}},
@@ -413,4 +413,34 @@ test('the original resident menu, Stop, Space, H and an unsent message survive l
     assert.deepEqual(voice.splice(0),[['halted','Leo'],['halted','everyone'],['halted','everyone']])
     panelState('side','normal')
   }
+})
+
+test('narrow Studio keeps Directing open after every camera change and can return to building tools',()=>{
+  enable(390)
+  const strip=$('directing'),camera=id=>$('cams').querySelector('[value='+id+']')
+  const press=label=>{
+    const key=label==='Leo’s eyes'?'{name}’s eyes':label==='Follow Nia'?'Follow {name}':label
+    const button=strip.querySelectorAll('[data-en-label="'+key+'"]')[label==='Follow Nia'?1:0]
+    assert.ok(button,label);assert.equal(button.textContent,label);button.click()
+  }
+  const visible=(tools=false)=>{
+    assert.equal(strip.hidden,false,'the strip and its switch are visible')
+    assert.equal($('side').classList.contains('directing-only'),!tools)
+  }
+  tab('build').click();visible(true)
+  press('Show directing');visible()
+  camera('Live').click();visible()
+  for(const [label,view,follow] of [['Leo’s eyes','Leo'],['Follow Nia','Orbit','Nia'],['Orbit','Orbit'],['Overhead','Top'],['Telescope','Scope'],['Reset','Orbit'],['Director','Live']]){
+    press(label);visible()
+    assert.equal(sent.at(-1)[1],view==='Leo'?'Leo':null)
+    assert.equal(window.egg.scene.following,follow||null)
+    assert.equal(app.view,view)
+  }
+  assert.equal(window.egg.scene.resets,1)
+  camera('Top').click();visible()
+  tab('things').click();visible()
+  press('Building and object tools');visible(true)
+  assert.equal($('panel').dataset.id,'things')
+  tab('build').click();visible(true)
+  press('Show directing');visible()
 })

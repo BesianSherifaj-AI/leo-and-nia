@@ -1,4 +1,5 @@
 import {publicView} from './public-view.js'
+import {isDay} from './sky-phase.js'
 // The host's studio: the world in the middle, residents on the left, every control on the
 // right and the tools of a god below. Nothing here runs the world. It only sends requests.
 import {installStudio,portrait,focusOf,glyph} from './studiopanel.js'
@@ -419,16 +420,16 @@ for(const [id,label] of camList)$('cams').append(button(msg(label),()=>{
   look(id)
 },'',{value:id,title:id==='Orbit'?msg('Free camera. Drag to orbit, press again to reset.'):msg('{camera} camera',{camera:msg(label)})}))
 function pressed(b,v){if(b.getAttribute('aria-pressed')!==String(!!v))b.setAttribute('aria-pressed',!!v)}
-let directingTools=false,directingKey=''
+let directing=false,directingKey=''
 function syncDirecting(){
-  const root=$('directing'),on=view==='Live'&&['build','things'].includes(current),names=Object.keys(room?.s.minds||{})
-  root.hidden=!on;$('side').classList.toggle('directing-only',on&&!directingTools)
-  if(!on){directingTools=false;directingKey='';return}
-  const key=JSON.stringify([names,directingTools]);if(key===directingKey)return;directingKey=key
-  const toggle=button(msg(directingTools?'Show directing':'Building and object tools'),()=>{directingTools=!directingTools;syncDirecting()})
+  const root=$('directing'),on=['build','things'].includes(current),names=Object.keys(room?.s.minds||{})
+  root.hidden=!on;$('side').classList.toggle('directing-only',on&&directing)
+  if(!on)return
+  const key=JSON.stringify([names,directing]);if(key===directingKey)return;directingKey=key
+  const toggle=button(directing?msg('Building and object tools'):msg('Show directing'),()=>{directing=!directing;syncDirecting()})
   const residents=h('div.chips',null,names.flatMap(name=>[button(msg('{name}’s eyes',{name}),()=>look(name)),button(msg('Follow {name}',{name}),()=>app.follow(name))]))
-  const angles=h('div.chips',null,[['Orbit','Orbit'],['Top','Overhead'],['Scope','Telescope'],['Live','Live']].map(([id,label])=>button(msg(label),()=>look(id))))
-  root.replaceChildren(h('strong',null,msg('Directing')),toggle,...directingTools?[]:[residents,angles,button(msg('Reset'),()=>{scene.resetCamera();look('Orbit')})])
+  const angles=h('div.chips',null,[['Orbit',msg('Orbit')],['Top',msg('Overhead')],['Scope',msg('Telescope')],['Live',msg('Director')]].map(([id,label])=>button(label,()=>{if(id==='Orbit')scene.track(null);look(id)})))
+  root.replaceChildren(h('strong',null,msg('Directing')),toggle,...directing?[residents,angles,button(msg('Reset'),()=>{scene.resetCamera();look('Orbit')})]:[])
 }
 function cams(){
   syncDirecting()
@@ -445,7 +446,7 @@ function cams(){
     localize(b,label);localize(b,label,'title')
   }
 }
-function look(id){redraw();if(id!=='Orbit')scene.track(null);view=id;$('stage').classList.toggle('testing',id==='Test');const eyes=room?.s.minds?.[id]?id:null;room?.send('peek',eyes);if(id!=='Walk')document.exitPointerLock?.();cams()}
+function look(id){redraw();if(id!=='Orbit')scene.track(null);if(id==='Live')directing=true;view=id;$('stage').classList.toggle('testing',id==='Test');const eyes=room?.s.minds?.[id]?id:null;room?.send('peek',eyes);if(id!=='Walk')document.exitPointerLock?.();cams()}
 
 // ---------- Tools ----------
 const tools=[['select','Select','Choose, and right-click for more'],['move','Move','Pick anybody or anything up and put it down'],['build','Build','Place blocks'],['dig','Remove','Take blocks and gadgets away'],['use','Use','Press switches and start gadgets'],['walk','Step in','Walk through the world yourself']]
@@ -785,7 +786,7 @@ function renderRefresh(){
     clock.dataset.sky=sky;clock.dataset.sync=sync
     localize(clock,s.sky.sync?msg('{sky} {note}',{sky,note:msg('The clock runs with your PC.')}):sky,'title')
   }
-  const day=s.sky.sun?s.sky.sun.alt>-3:s.sky.hour>=6&&s.sky.hour<19.5
+  const day=isDay(s.sky)
   const hour=Math.floor(s.sky.hour),minute=Math.floor(s.sky.hour%1*60),clockKey=`${day}/${hour}/${minute}`
   if(clock.dataset.time!==clockKey){
     clock.dataset.time=clockKey

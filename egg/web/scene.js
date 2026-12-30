@@ -1,4 +1,4 @@
-import {fitSpeechBubble} from './speech-frame.js'
+import {fitSpeechBubble,placeSpeechBubble} from './speech-frame.js'
 import {eyePoint} from './motion/eyes.js'
 import {copyShot,easeFollow} from './camera.js'
 import {createPhones} from './phoneview.js'
@@ -902,36 +902,69 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   }
 
   // ---------- What somebody is saying, above their head ----------
-  let said={key:'',sprite:null};
+  let said={key:'',sprite:null,fallback:null},speechLine='',speechForm='';
   function speechEdge(c){
     if(said.sprite)said.sprite.visible=false;
+    if(said.fallback)said.fallback.visible=false;
     options.edgeSpeech?.(c?c.who+': '+c.text:'');
   }
+  function speechSprite(c,automatic,detached=false){
+    const probe=document.createElement('canvas').getContext('2d');probe.font='600 34px "Segoe UI",sans-serif';
+    const rows=[''],wrap=470,line=detached?c.who+': '+c.text:automatic?c.text:c.text.slice(0,170);
+    for(const w of line.split(/\s+/)){const next=rows.at(-1)?rows.at(-1)+' '+w:w;if(probe.measureText(next).width>wrap&&rows.at(-1))rows.push(w);else rows[rows.length-1]=next}
+    if(!automatic&&rows.length>5){rows.length=5;rows[4]+=' …'}
+    const w=Math.ceil(Math.max(...rows.map(r=>probe.measureText(r).width)))+56,h=rows.length*43+34,full=h+(detached?0:24);
+    if(automatic&&!detached&&w>wrap+56)return null;
+    const map=texture(w,full,x=>{
+      x.fillStyle='rgba(255,252,244,.96)';x.beginPath();x.roundRect(3,3,w-6,h-6,24);x.fill();
+      if(!detached){x.beginPath();x.moveTo(w/2-17,h-5);x.lineTo(w/2,h+20);x.lineTo(w/2+17,h-5);x.fill()}
+      x.font='600 34px "Segoe UI",sans-serif';x.fillStyle='#1b2d33';x.textAlign='center';x.textBaseline='middle';rows.forEach((r,i)=>x.fillText(r,w/2,39+i*43));
+    });
+    const sprite=new T.Sprite(keep(new T.SpriteMaterial({map,transparent:true,depthWrite:false,depthTest:false,fog:false})));
+    sprite.visible=false;sprite.center.set(.5,0);sprite.renderOrder=20;sprite.userData={ratio:w/full,rows:full/43};scene.add(sprite);return sprite;
+  }
+  function sizeSpeechBubble(bubble,tag,far){
+    const k=.125*far*bubble.userData.rows;
+    bubble.scale.set(k*bubble.userData.ratio,k,1);
+    if(tag){bubble.position.copy(tag.position);bubble.position.y+=tag.visible?.14*far:-.05}
+    else bubble.position.copy(lastCam.position);
+    return (28/height)*bubble.userData.rows*43/34;
+  }
   function speech(s,shown){
-    const c=s.caption,person=people[c?.who],automatic=options.fitSpeech?.(),anchored=shown&&person?.root.visible;
-    if(!c?.who||typeof c.text!=='string'||!c.text||s.show?.bubbles===false||!(s.time>=c.at-.1&&s.time<c.until))return speechEdge(null);
-    if(!anchored||automatic&&mode==='Scope')return speechEdge(automatic?c:null);
-    const key=JSON.stringify([c.id,c.who,c.text,!!automatic]);
+    const c=s.caption,person=people[c?.who],automatic=options.fitSpeech?.(mode),anchored=shown&&person?.root.visible&&(!automatic||mode!=='Scope');
+    if(!c?.who||typeof c.text!=='string'||!c.text||!(s.time>=c.at-.1&&s.time<c.until)){speechLine=speechForm='';return speechEdge(null)}
+    if(s.show?.bubbles===false)return speechEdge(null);
+    const line=JSON.stringify([c.id,c.who,c.at]);
+    if(speechLine!==line){speechLine=line;speechForm=''}
+    if(automatic&&(speechForm==='edge'||!speechForm&&!anchored)){speechForm='edge';return speechEdge(c)}
+    if(!automatic&&!anchored)return speechEdge(null);
+    const key=JSON.stringify([c.who,c.text,!!automatic]);
     if(said.key!==key){
       if(said.sprite)scrap(said.sprite);
-      const probe=document.createElement('canvas').getContext('2d');probe.font='600 34px "Segoe UI",sans-serif';
-      const rows=[''],wrap=470;
-      for(const w of (automatic?c.text:c.text.slice(0,170)).split(/\s+/)){const next=rows.at(-1)?rows.at(-1)+' '+w:w;if(probe.measureText(next).width>wrap&&rows.at(-1))rows.push(w);else rows[rows.length-1]=next}
-      if(!automatic&&rows.length>5){rows.length=5;rows[4]+=' …'}
-      const w=Math.ceil(Math.max(...rows.map(r=>probe.measureText(r).width)))+56,h=rows.length*43+34;
-      if(automatic&&w>wrap+56){said={key,sprite:null};return speechEdge(c)}
-      const map=texture(w,h+24,x=>{
-        x.fillStyle='rgba(255,252,244,.96)';x.beginPath();x.roundRect(3,3,w-6,h-6,24);x.fill();x.beginPath();x.moveTo(w/2-17,h-5);x.lineTo(w/2,h+20);x.lineTo(w/2+17,h-5);x.fill();
-        x.font='600 34px "Segoe UI",sans-serif';x.fillStyle='#1b2d33';x.textAlign='center';x.textBaseline='middle';rows.forEach((r,i)=>x.fillText(r,w/2,39+i*43));
-      });
-      const sprite=new T.Sprite(keep(new T.SpriteMaterial({map,transparent:true,depthWrite:false,depthTest:false,fog:false})));
-      sprite.center.set(.5,0);sprite.renderOrder=20;sprite.userData={ratio:w/(h+24),rows:(h+24)/43};scene.add(sprite);said={key,sprite};
+      if(said.fallback)scrap(said.fallback);
+      said={key,sprite:speechSprite(c,automatic),fallback:null};
     }
-    if(!said.sprite)return speechEdge(c);
-    const {sprite}=said,tag=person.tag,far=lastCam?Math.max(.42,lastCam.position.distanceTo(tag.position)*Math.tan((lastCam.fov||45)*PI/360)/2.9):1,k=.125*Math.min(3.2,far)*sprite.userData.rows;
-    sprite.visible=true;sprite.scale.set(k*sprite.userData.ratio,k,1);sprite.position.copy(tag.position);sprite.position.y+=tag.visible?.14*Math.min(3.2,far):-.05;
+    const {sprite}=said,tag=person?.tag,far=tag&&lastCam?Math.min(3.2,Math.max(.42,lastCam.position.distanceTo(tag.position)*Math.tan((lastCam.fov||45)*PI/360)/2.9)):1;
+    const top=automatic?Math.max(-.95,Math.min(.96,1-2*(options.speechTop?.()||0)/height)):.96;
     // Enlarge small text only if the readable panel still fits above the same tail.
-    if(automatic&&!fitSpeechBubble(sprite,lastCam,tag.position,(28/height)*sprite.userData.rows*43/34))return speechEdge(c);
+    if(anchored&&sprite){
+      const minHeight=sizeSpeechBubble(sprite,tag,far);
+      if(!automatic||fitSpeechBubble(sprite,lastCam,tag.position,minHeight,.96,top)){
+        if(automatic)speechForm='bubble';
+        sprite.visible=true;if(said.fallback)said.fallback.visible=false;
+        return options.edgeSpeech?.('');
+      }
+    }
+    if(!speechForm){speechForm='edge';return speechEdge(c)}
+    if(sprite)sprite.visible=false;
+    const fallback=said.fallback??=speechSprite(c,true,true);
+    const scope=mode==='Scope',minHeight=sizeSpeechBubble(fallback,scope?null:tag,far);
+    if(scope){
+      // Keep all four corners inside the New screen's 38vmin telescope opening.
+      const inner=.52*Math.min(width,height),v=inner/height;
+      placeSpeechBubble(fallback,lastCam,minHeight,Math.max(-v+.01,Math.min(v,top)),inner/width,-v);
+    }else placeSpeechBubble(fallback,lastCam,minHeight,top);
+    fallback.visible=true;
     options.edgeSpeech?.('');
   }
   // ---------- Marks for the host: a chosen resident and the cell under the mouse ----------

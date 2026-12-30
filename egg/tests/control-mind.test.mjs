@@ -1696,11 +1696,11 @@ test('World directing group exposes camera controls for each resident',async()=>
   press(button(p.$('tabs'),'World'))
   const panel=p.$('panel'),group=panel.querySelector('[data-directing]')
   assert.ok(group)
+  const camera=panel.querySelector('h3[data-en-label="Camera on the game screen"]').parentElement
   for(const name of ['Leo','Nia']){assert.ok(button(group,name+'’s eyes'));assert.ok(button(group,'Follow '+name))}
-  for(const name of ['Orbit','Live','Overhead','Telescope','Reset'])assert.ok(button(group,name))
   const start=p.wire.length
   for(const name of ['Leo','Nia']){press(button(group,name+'’s eyes'));press(button(group,'Follow '+name))}
-  for(const name of ['Orbit','Live','Overhead','Telescope','Reset'])press(button(group,name))
+  for(const name of ['Orbit','Director','Overhead','Telescope','Reset'])press(button(camera,name))
   assert.deepEqual(p.wire.slice(start).map(x=>[x.message.type,x.message.data]),[
     ['view',{name:'Leo'}],['follow',{who:'Leo'}],['view',{name:'Nia'}],['follow',{who:'Nia'}],
     ['view',{name:'Orbit'}],['view',{name:'Live'}],['view',{name:'Top'}],['view',{name:'Scope'}],['view.reset',{}]
@@ -1745,7 +1745,7 @@ test('World directing buttons follow additions, removals and renames while World
     const labels=root=>root.querySelectorAll('button').map(b=>b.textContent)
     const expected=names.flatMap(name=>[name+'’s eyes','Follow '+name])
     assert.ok(expected.every(label=>labels(p.$('cards')).includes(label)))
-    assert.deepEqual(labels(group).filter(label=>label.startsWith('Follow ')||label.endsWith('’s eyes')),expected)
+    assert.deepEqual(labels(group),expected)
     assert.equal(p.$('panel').querySelector('[data-directing]'),group)
   }
   for(const field of [p.room.s.minds,p.room.h.minds,p.room.s.people])field.Sam={...field.Leo,residentId:'id3'}
@@ -1759,6 +1759,14 @@ test('World directing buttons follow additions, removals and renames while World
   const start=p.wire.length
   press(button(group,'Follow Ada'));press(button(group,'Sam’s eyes'))
   assert.deepEqual(p.wire.slice(start).map(x=>[x.message.type,x.message.data]),[['follow',{who:'Ada'}],['view',{name:'Sam'}]])
+})
+
+test('World keeps the existing Director camera controls in one group',async()=>{
+  const p=await openDirector()
+  press(button(p.$('tabs'),'World'))
+  const labels=p.$('panel').querySelectorAll('button').map(b=>b.textContent)
+  for(const label of ['Orbit','Director','Overhead','Telescope','Reset'])assert.equal(labels.filter(value=>value===label).length,1,label)
+  assert.ok(!labels.includes('Live'))
 })
 
 test('the PRIVATE Director clock uses the sun even at 16:44',async()=>{
