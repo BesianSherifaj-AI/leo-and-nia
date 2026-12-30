@@ -1,5 +1,5 @@
 import {mindState,orderHelp} from './mind-picker.js'
-import {msg as localeMessage} from './lang.js'
+import {msg,msg as localeMessage} from './lang.js'
 import {h,text,group,note,button,row,icon,sure} from './ui.js'
 import {glyph,portrait} from './studiopanel.js'
 import {residentInspector} from './residentpanel.js'
@@ -146,7 +146,9 @@ export function extendPanels(base,app,actions){
       if(scrollTop!==offset)root.scrollTop=scrollTop
     }
     const resize=new ResizeObserver(draw);c.onOpen(()=>resize.observe(root));c.onClose(()=>resize.disconnect())
-    root.onscroll=draw;c.bind(draw);return [h('h2',null,localeMessage('All tools')),root]
+    // The undo row exists only where the page asks for it. An empty slot here would be drawn as the word "null".
+    const history=actions.editorHistory?[row(...[[msg('Undo world edit'),'undo'],[msg('Redo world edit'),'redo']].map(([label,op])=>button(label,()=>{show('editor');app.editorReplay?.(op)})))]:[]
+    root.onscroll=draw;c.bind(draw);return [h('h2',null,localeMessage('All tools')),...history,root]
   }
   for(const [id,label] of base.extra)make[id]=c=>[h('h2',null,button(icon('again'),()=>show('more'),'icon',{title:localeMessage('Back to all tools')}),localeMessage(label)),pages[id](c)]
   const stream=make.stream

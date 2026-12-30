@@ -178,10 +178,18 @@ function hairFragment(s){
     float loose=smoothstep(.5,1.,lnK);
     float belowEar=smoothstep(43.,110.,${gl(s.eye[1])}-vLnRest.y);
     float edge=loose*belowEar*smoothstep(.20,1.,lnEnd);
-    // Lower the contrast of isolated, subpixel tips against the collar.
-    vec3 fibre=mix(hair,vec3(.142,.087,.055),loose*.11+edge*.59);
+    vec3 fibre=hair;
+    float fill=.065+.045*loose;
+    if(lnHairDye.a>0.){
+      vec3 weights=vec3(.2126,.7152,.0722);
+      float naturalLight=dot(${hairRoot(s)},weights);
+      fill*=naturalLight/max(naturalLight,dot(hair,weights));
+    }else{
+      // Lower the contrast of isolated, subpixel tips against the collar.
+      fibre=mix(hair,vec3(.142,.087,.055),loose*.11+edge*.59);
+    }
     diffuseColor.rgb=fibre*(.96+lnVar*.19+.10*lnEnd);
-    totalEmissiveRadiance+=diffuseColor.rgb*(.065+.045*loose);
+    totalEmissiveRadiance+=diffuseColor.rgb*fill;
   }else if(lnK<2.5){
     vec3 lnTone=${tone};
     float root=lnBrow(lnLocal(vLnRest));

@@ -4,8 +4,9 @@ import {localize,msg,refreshLanguage,t} from './lang.js'
 import * as T from './vendor/three.module.min.js'
 import {h,button,group,row,field,cap,controls,note,text} from './ui.js'
 import {garments,wear,previewGarment} from './wardrobe.js'
-import {bodyOf,canShow} from './bodies.js'
-import {hairStyles,hairColours} from './hair-choice.js'
+import {bodyOf} from './bodies.js'
+import {hairStyles,hairColours,fixedHairLimits} from './hair-choice.js'
+import {looks} from './cast.js'
 const labels={top:msg('Tops'),bottom:msg('Bottoms'),full:msg('One-piece & sets'),outer:msg('Outerwear'),shoes:msg('Shoes'),socks:msg('Socks'),
   head:msg('Headwear'),neck:msg('Scarves'),eyes:msg('Eyewear'),hands:msg('Gloves'),wrist:msg('Watches'),waist:msg('Belts'),bag:msg('Bags')}
 const cuts={short:msg('Short'),bob:msg('Bob'),long:msg('Long'),curly:msg('Curly'),spiky:msg('Spiky'),cap:msg('Cap'),bald:msg('Bald'),
@@ -118,6 +119,8 @@ function hairEditor(c,room,who,live){
   const dye=h('input',{type:'color','aria-label':msg('Hair colour')}),roots=h('input',{type:'color','aria-label':msg('Root colour')})
   const natural=h('input',{type:'checkbox','aria-label':msg('Natural roots')})
   const title=h('summary'),message=note(),cutNote=h('p.note',{role:'status',hidden:true})
+  const rootNote=h('p.note',{role:'status',hidden:true})
+  const restore=who==='Leo'||who==='Nia'?button(msg('Natural colour'),()=>edit('hair',looks[who].hair),'quiet',{'data-hair':'natural'}):null
   const apply=button(msg('Apply hair'),async()=>{
     try{
       const patch=hairPatch(who,live(),changes)
@@ -134,9 +137,11 @@ function hairEditor(c,room,who,live){
     previous=key
     text(title,msg('Hair · {style}',{style:cuts[draft.style||'short']||cap(draft.style)}))
     style.value=draft.style||'short'
-    const fixed=bodyOf(who,draft)===who.toLowerCase()&&canShow(who,{style:style.value}).unsupported.includes('style '+style.value)
-    cutNote.hidden=!fixed
-    text(cutNote,fixed?msg("{name}'s own hair keeps its shape. The colour applies.",{name:who}):'')
+    const fixed=fixedHairLimits(who,{...draft,style:style.value})
+    cutNote.hidden=!fixed.cut
+    text(cutNote,fixed.cut?msg("{name}'s own hair keeps its shape. The colour applies.",{name:who}):'')
+    rootNote.hidden=!fixed.roots
+    text(rootNote,fixed.roots?msg("Apply hair saves the Roots setting. {name}'s hair uses the dye from root to tip.",{name:who}):'')
     dye.value=draft.hair||hairColours.brown
     roots.value=draft.roots||dye.value
     natural.checked=!draft.roots
@@ -153,8 +158,8 @@ function hairEditor(c,room,who,live){
   natural.onchange=()=>edit('roots',natural.checked?null:roots.value)
   c.bind(sync);sync()
   return h('details.quick',null,title,h('div',{style:{display:'grid',gap:'8px',padding:'0 10px 10px'}},
-    row(style,h('label.swatch',null,dye,msg('Dye')),h('label.swatch',null,roots,msg('Roots'))),cutNote,
-    h('label.row',null,natural,msg('Natural roots')),row(apply,button(msg('Reset hair'),()=>{changes={};sync();text(message,'')},'quiet')),message))
+    row(style,h('label.swatch',null,dye,msg('Dye')),h('label.swatch',null,roots,msg('Roots'))),cutNote,rootNote,
+    h('label.row',null,natural,msg('Natural roots')),row(apply,button(msg('Reset hair'),()=>{changes={};sync();text(message,'')},'quiet'),restore),message))
 }
 
 // Keep the studio's state out of the fitting room until the host presses Apply.

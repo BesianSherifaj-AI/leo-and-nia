@@ -344,6 +344,7 @@ export function god(s,life){
   const cube=v=>{const c=[0,1,2].map(i=>Math.round(Number(v?.[i])));if(!c.every(Number.isInteger))throw Error('Choose a cell first.');return c}
   // Every change by hand can be taken back, as long as nobody else changed the same cell since.
   const journal=[],future=[],copy=c=>c?[...c]:null,same=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null)
+  const changedBuilding='The building has changed since it was stamped.'
   function track(work,make=false){
     const {result,before}=recordCells(s,work,make),rows=[]
     for(const [k,c] of before)if(make||!same(c,s.grid.cells[k]))rows.push([k,make?c:copy(c),copy(s.grid.cells[k])])
@@ -354,7 +355,16 @@ export function god(s,life){
     const from=redo?future:journal,to=redo?journal:future,rows=from.at(-1)
     if(!rows)throw Error(redo?'There is nothing to redo.':'There is nothing to undo. '+undoSession)
     if(rows.form){if(!dropForm(s,rows.form))throw Error('That form is missing or locked.');from.pop();return 1}
-    if(rows.make){replayStamp(rows,redo);to.push(from.pop());return rows.length}
+    if(rows.make||rows.removedMake){
+      const stale=rows.make&&!redo&&(!s.grid.makes.includes(rows.make)||rows.some(([k],i)=>s.grid.cells[k]!==rows.stamped[i]))
+      const removed=rows.removedMake
+      if(stale||removed&&redo&&(!s.grid.makes.includes(removed)||rows.some(([k,was])=>s.grid.cells[k]!==was))){
+        from.pop();throw Error(changedBuilding)
+      }
+      if(removed)replayRemoval(rows,redo)
+      else replayStamp(rows,redo)
+      to.push(from.pop());return rows.length
+    }
     for(const [k] of rows){const why=cellLock(s,'You',...k.split(',').map(Number));if(why)throw Error(why)}
     for(const [k,was,then] of rows)if(redo?then:was){
       const [x,,z]=k.split(',').map(Number)
@@ -362,6 +372,31 @@ export function god(s,life){
     }
     for(const [k,was,then] of rows)if(same(s.grid.cells[k]?.[0],(redo?was:then)?.[0]))put(s,...k.split(',').map(Number),copy(redo?then:was))
     to.push(from.pop());return rows.length
+  }
+  function checkRemovalCell(x,y,z){
+    const why=cellLock(s,'You',x,y,z);if(why)throw Error(why)
+    const q=middle(x,y,z)
+    for(const [n,p] of Object.entries(s.people))if(!p.away&&Math.abs(p.x-q.x)<B/2+.2&&Math.abs(p.z-q.z)<B/2+.2&&p.y<=q.y+B/2+.02&&p.y+1.7>q.y-B/2)throw Error(n==='You'?'You are standing there.':n+' is standing there.')
+  }
+  function replayRemoval(rows,redo){
+    const m=rows.removedMake,at=rows.map(([k])=>k.split(',').map(Number))
+    if(redo){
+      for(const pos of at)checkRemovalCell(...pos)
+      for(const pos of at)put(s,...pos,null)
+      s.grid.makes=s.grid.makes.filter(row=>row!==m)
+    }else{
+      if(s.grid.makes.some(row=>row.id===m.id))throw Error('That building already exists.')
+      const planned=new Map(rows),lookup=(x,y,z)=>cell(s,x,y,z)||planned.get([x,y,z].join(','))
+      for(const [i,[,was]] of rows.entries()){
+        // Piston heads are internal solid cells. Give them the same space check as a solid block.
+        const why=canPlace(s,...at[i],was[0]==='head'?'wood':was[0],false,false,lookup)
+        if(why)throw Error(why)
+      }
+      // Restoring the original cells also restores the identity used by the earlier stamp entry.
+      for(const [i,[,was]] of rows.entries())put(s,...at[i],was)
+      s.grid.makes.splice(rows.makeIndex,0,m)
+    }
+    s.heavy++
   }
   function replayStamp(rows,redo){
     const at=rows.map(([k])=>k.split(',').map(Number))
@@ -376,13 +411,10 @@ export function god(s,life){
       for(const [i,[,,then]] of rows.entries())put(s,...at[i],copy(then))
       rows.stamped=rows.map(([k])=>s.grid.cells[k]);s.grid.makes.push(rows.make)
     }else{
-      if(!s.grid.makes.includes(rows.make)||rows.some(([k],i)=>s.grid.cells[k]!==rows.stamped[i]))throw Error('The building has changed since it was stamped.')
       const removing=new Set(),previous=new Map(rows.filter(([,was])=>was).map(([k,was])=>[k,was]))
       for(const pos of at)for(const [x,y,z] of digCells(s,...pos)){
         removing.add([x,y,z].join(','))
-        const why=cellLock(s,'You',x,y,z);if(why)throw Error(why)
-        const q=middle(x,y,z)
-        for(const [n,p] of Object.entries(s.people))if(!p.away&&Math.abs(p.x-q.x)<B/2+.2&&Math.abs(p.z-q.z)<B/2+.2&&p.y<=q.y+B/2+.02&&p.y+1.7>q.y-B/2)throw Error(n==='You'?'You are standing there.':n+' is standing there.')
+        checkRemovalCell(x,y,z)
       }
       if(previous.size){
         const lookup=(x,y,z)=>{const k=[x,y,z].join(',');return previous.get(k)||(!removing.has(k)&&cell(s,x,y,z))}
@@ -394,7 +426,7 @@ export function god(s,life){
     }
     s.heavy++
   }
-  const block=(what,...a)=>what==='press'?change(what,...a):['undo','redo'].includes(what)?void undo(what==='redo'):track(()=>change(what,...a))
+  const block=(what,...a)=>what==='press'||what==='make'?change(what,...a):['undo','redo'].includes(what)?void undo(what==='redo'):track(()=>change(what,...a))
   function checkLock(t){
     const why=denied(s,'You',bounds(s,t),t.id)
     if(why)throw Error(why)
@@ -405,7 +437,12 @@ export function god(s,life){
       for(const f of s.forms||[])checkLock(f)
     }
     if(what==='clear'){future.length=0;s.grid={...freshGrid(),types:s.grid.types,fabricator:s.grid.fabricator};s.prints=[];if(s.forms?.length){s.forms=[];s.formRev=(s.formRev||0)+1}s.noteRev=(s.noteRev||0)+1;s.heavy++;s.blockRev=(s.blockRev||0)+1;return}
-    if(what==='make'){const m=s.grid.makes.find(m=>m.id===at);if(!m)return;future.length=0;clearSite(s,m);s.prints=(s.prints||[]).filter(q=>q.make!==m.id);s.grid.makes=s.grid.makes.filter(q=>q!==m);s.heavy++;return}
+    if(what==='make'){
+      const i=s.grid.makes.findIndex(m=>m.id===at);if(i<0)return
+      const m=s.grid.makes[i],{before}=recordCells(s,()=>clearSite(s,m),true)
+      if(!m.plan){const rows=[...before];rows.removedMake=m;rows.makeIndex=i;journal.push(rows)}
+      future.length=0;s.prints=(s.prints||[]).filter(q=>q.make!==m.id);s.grid.makes.splice(i,1);s.heavy++;return
+    }
     const [x,y,z]=cube(at)
     if(what==='tune'&&cellLock(s,'You',x,y,z))throw Error('This area is locked.')
     if(what==='place'){const why=place(s,x,y,z,kind,num(dir,0,5,0),num(data,0,99,0));if(why)throw Error(why)}

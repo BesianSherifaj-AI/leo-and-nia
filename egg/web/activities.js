@@ -241,7 +241,7 @@ export function activity(s,n,p,a,dt,end,k){
   const envelope=(length,edge=.3)=>ease(clamp(Math.min(a.t/edge,(length-a.t)/edge),0,1))
   switch(op){
     case 'station':{
-      if(a.source){const why=fountainProblem(p,s.things.find(t=>t.id===a.source),true);if(why)return fail(why)}
+      if(a.source){const why=fountainProblem(s.things.find(t=>t.id===a.source),true);if(why)return fail(why)}
       const list=id==='piano'?[pianoReady(s)]:roomStations(s)[id]
       if(!list){
         const pc=pcForStation(id)
@@ -507,7 +507,7 @@ export function activity(s,n,p,a,dt,end,k){
       if(op==='plant'&&bed)return fail('Bed '+(slot+1)+' is already planted')
       if(op!=='plant'&&!bed)return fail('Bed '+(slot+1)+' is empty')
       if(op==='harvest'&&bed.grown<1)return fail('The '+bed.seed+' needs more time')
-      if(op==='water'&&id){const why=fountainProblem(p,s.things.find(t=>t.id===id),true);if(why)return fail(why)}
+      if(op==='water'&&id){const why=fountainProblem(s.things.find(t=>t.id===id),true);if(why)return fail(why)}
       const spot=stations.garden[slot]
       if(!a.arrived){
         const there=k.steer(s,n,p,a,spot,.05,dt)

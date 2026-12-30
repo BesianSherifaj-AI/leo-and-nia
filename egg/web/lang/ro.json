@@ -2084,9 +2084,20 @@
   "Background": "Fundal",
   "Main": "Principal",
   "Details": "Detalii",
-  "Guide": "Ghid",
+  "Guide": "Ghidaj",
   "On the {surfaces}.": "Pe {surfaces}.",
-  "Look at it goes to the {surface}.": "„Privește” te duce la {surface}.",
+  "Look at it goes to the {surface}.": "Urmărește cum desenul trece pe {surface}.",
   "Brush opacity": "Opacitatea pensulei",
-  "Layer": "Strat"
+  "Layer": "Strat",
+  "This step can no longer be undone.": "Acest pas nu mai poate fi anulat.",
+  "This step can no longer be redone.": "Acest pas nu mai poate fi refăcut.",
+  "Redo in World editor": "Refă în editorul lumii",
+  "Leo and Nia can use \"natural\" or \"default\" for hair to restore their own colour.": "Leo și Nia pot folosi \"natural\" sau \"default\" pentru a reveni la culoarea inițială a părului.",
+  "hair natural": "Păr în culoarea naturală",
+  "Your own hair keeps its shape. Only the dye colour shows.": "Părul tău își păstrează forma. Se vede doar culoarea vopselei.",
+  "When switched on, residents can drink from it and water the garden if the fountain is nearby.": "Cu fântâna pornită locuitorii pot bea apă din ea și pot uda grădina dacă fântâna este aproape.",
+  "This ride is off.": "Acest vehicul este oprit.",
+  "Natural colour": "Culoare naturală",
+  "Apply hair saves the Roots setting. {name}'s hair uses the dye from root to tip.": "Aplică coafura salvează setarea Rădăcini. Părul personajului {name} se colorează de la rădăcini până la vârfuri.",
+  "Not connected right now. Draft change was not added to undo history.": "Momentan nu este conectat. Modificarea schiței nu a fost adăugată în istoricul de anulare."
 }

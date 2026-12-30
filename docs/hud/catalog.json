@@ -42351,7 +42351,7 @@
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:316",
-        "egg/web/control-app.js:396"
+        "egg/web/control-app.js:397"
       ]
     },
     {
@@ -42389,7 +42389,7 @@
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:316",
-        "egg/web/control-app.js:399"
+        "egg/web/control-app.js:400"
       ]
     },
     {
@@ -42649,7 +42649,7 @@
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:315",
-        "egg/web/control-app.js:387"
+        "egg/web/control-app.js:388"
       ]
     },
     {
@@ -42687,7 +42687,7 @@
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:315",
-        "egg/web/control-app.js:389"
+        "egg/web/control-app.js:390"
       ]
     },
     {
@@ -42910,7 +42910,7 @@
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:315",
-        "egg/web/control-app.js:392"
+        "egg/web/control-app.js:393"
       ]
     },
     {
@@ -42948,7 +42948,7 @@
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:315",
-        "egg/web/control-app.js:393"
+        "egg/web/control-app.js:394"
       ]
     },
     {
@@ -42985,7 +42985,7 @@
       "kind": "read-only",
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
-        "egg/web/control-app.js:491"
+        "egg/web/control-app.js:492"
       ]
     },
     {
@@ -43022,7 +43022,7 @@
       "kind": "read-only",
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
-        "egg/web/control-app.js:492"
+        "egg/web/control-app.js:493"
       ]
     },
     {
@@ -43059,7 +43059,7 @@
       "kind": "read-only",
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
-        "egg/web/control-app.js:500"
+        "egg/web/control-app.js:501"
       ]
     },
     {
@@ -43096,7 +43096,7 @@
       "kind": "read-only",
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
-        "egg/web/control-app.js:582"
+        "egg/web/control-app.js:583"
       ]
     },
     {
@@ -43133,7 +43133,7 @@
       "kind": "read-only",
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
-        "egg/web/control-app.js:583"
+        "egg/web/control-app.js:584"
       ]
     },
     {
@@ -43170,7 +43170,7 @@
       "kind": "read-only",
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
-        "egg/web/control-app.js:631"
+        "egg/web/control-app.js:632"
       ]
     },
     {
@@ -45875,7 +45875,7 @@
       "kind": "read-only",
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
-        "egg/web/inspectorpanel.js:151"
+        "egg/web/inspectorpanel.js:153"
       ]
     },
     {
@@ -45912,7 +45912,7 @@
       "kind": "read-only",
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
-        "egg/web/inspectorpanel.js:183"
+        "egg/web/inspectorpanel.js:185"
       ]
     },
     {
@@ -45949,7 +45949,7 @@
       "kind": "read-only",
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
-        "egg/web/inspectorpanel.js:184"
+        "egg/web/inspectorpanel.js:186"
       ]
     },
     {
@@ -46473,7 +46473,7 @@
         "egg/web/materialpanel.js:171",
         "egg/web/materialpanel.js:173",
         "egg/web/materialpanel.js:197",
-        "egg/web/materialpanel.js:219"
+        "egg/web/materialpanel.js:220"
       ]
     },
     {
@@ -46513,13 +46513,13 @@
         "egg/web/materialpanel.js:183",
         "egg/web/materialpanel.js:184",
         "egg/web/materialpanel.js:191",
-        "egg/web/materialpanel.js:209",
-        "egg/web/materialpanel.js:227",
-        "egg/web/materialpanel.js:232",
-        "egg/web/materialpanel.js:235",
-        "egg/web/materialpanel.js:238",
-        "egg/web/materialpanel.js:243",
-        "egg/web/materialpanel.js:246"
+        "egg/web/materialpanel.js:210",
+        "egg/web/materialpanel.js:228",
+        "egg/web/materialpanel.js:234",
+        "egg/web/materialpanel.js:237",
+        "egg/web/materialpanel.js:240",
+        "egg/web/materialpanel.js:245",
+        "egg/web/materialpanel.js:248"
       ]
     },
     {
@@ -46557,9 +46557,9 @@
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/materialpanel.js:191",
-        "egg/web/materialpanel.js:214",
-        "egg/web/materialpanel.js:216",
-        "egg/web/wearpanel.js:270"
+        "egg/web/materialpanel.js:215",
+        "egg/web/materialpanel.js:217",
+        "egg/web/wearpanel.js:275"
       ]
     },
     {
@@ -46597,7 +46597,7 @@
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/materialpanel.js:196",
-        "egg/web/materialpanel.js:220"
+        "egg/web/materialpanel.js:221"
       ]
     },
     {
@@ -46708,8 +46708,8 @@
       "kind": "read-only",
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
-        "egg/web/materialpanel.js:221",
-        "egg/web/materialpanel.js:227"
+        "egg/web/materialpanel.js:222",
+        "egg/web/materialpanel.js:228"
       ]
     },
     {
@@ -47417,6 +47417,43 @@
     },
     {
       "id": "studio.literal.243",
+      "label": "Natural colour",
+      "category": "Studio",
+      "menu_path": "Studio",
+      "scope": "window",
+      "type": "unknown",
+      "unit": "unknown",
+      "min": "unknown",
+      "max": "unknown",
+      "step": "unknown",
+      "choices": "unknown",
+      "default": "unknown",
+      "default_source": "unknown",
+      "owner": "unknown",
+      "validator": "unknown",
+      "readers": "unknown",
+      "writer": "unknown",
+      "message": "unknown",
+      "persist": "unknown",
+      "apply": "read-only",
+      "effect_probe": "unknown",
+      "reset": "unknown",
+      "undo": "unknown",
+      "depends_on": "unknown",
+      "conflicts_with": "unknown",
+      "permission": "unknown",
+      "confidence": "unknown",
+      "note": "unknown",
+      "route": "unknown",
+      "risk": "none",
+      "kind": "read-only",
+      "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
+      "sources": [
+        "egg/web/wearpanel.js:123"
+      ]
+    },
+    {
+      "id": "studio.literal.244",
       "label": "Apply hair",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47449,11 +47486,11 @@
       "kind": "read-only",
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
-        "egg/web/wearpanel.js:121"
+        "egg/web/wearpanel.js:124"
       ]
     },
     {
-      "id": "studio.literal.244",
+      "id": "studio.literal.245",
       "label": "×",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47486,160 +47523,12 @@
       "kind": "read-only",
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
-        "egg/web/wearpanel.js:241"
-      ]
-    },
-    {
-      "id": "studio.literal.245",
-      "label": "Sleeves",
-      "category": "Studio",
-      "menu_path": "Studio",
-      "scope": "window",
-      "type": "unknown",
-      "unit": "unknown",
-      "min": "unknown",
-      "max": "unknown",
-      "step": "unknown",
-      "choices": "unknown",
-      "default": "unknown",
-      "default_source": "unknown",
-      "owner": "unknown",
-      "validator": "unknown",
-      "readers": "unknown",
-      "writer": "unknown",
-      "message": "unknown",
-      "persist": "unknown",
-      "apply": "read-only",
-      "effect_probe": "unknown",
-      "reset": "unknown",
-      "undo": "unknown",
-      "depends_on": "unknown",
-      "conflicts_with": "unknown",
-      "permission": "unknown",
-      "confidence": "unknown",
-      "note": "unknown",
-      "route": "unknown",
-      "risk": "none",
-      "kind": "read-only",
-      "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
-      "sources": [
-        "egg/web/wearpanel.js:274"
+        "egg/web/wearpanel.js:246"
       ]
     },
     {
       "id": "studio.literal.246",
-      "label": "Album print",
-      "category": "Studio",
-      "menu_path": "Studio",
-      "scope": "window",
-      "type": "unknown",
-      "unit": "unknown",
-      "min": "unknown",
-      "max": "unknown",
-      "step": "unknown",
-      "choices": "unknown",
-      "default": "unknown",
-      "default_source": "unknown",
-      "owner": "unknown",
-      "validator": "unknown",
-      "readers": "unknown",
-      "writer": "unknown",
-      "message": "unknown",
-      "persist": "unknown",
-      "apply": "read-only",
-      "effect_probe": "unknown",
-      "reset": "unknown",
-      "undo": "unknown",
-      "depends_on": "unknown",
-      "conflicts_with": "unknown",
-      "permission": "unknown",
-      "confidence": "unknown",
-      "note": "unknown",
-      "route": "unknown",
-      "risk": "none",
-      "kind": "read-only",
-      "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
-      "sources": [
-        "egg/web/wearpanel.js:281"
-      ]
-    },
-    {
-      "id": "studio.literal.247",
-      "label": "Find a piece",
-      "category": "Studio",
-      "menu_path": "Studio",
-      "scope": "window",
-      "type": "unknown",
-      "unit": "unknown",
-      "min": "unknown",
-      "max": "unknown",
-      "step": "unknown",
-      "choices": "unknown",
-      "default": "unknown",
-      "default_source": "unknown",
-      "owner": "unknown",
-      "validator": "unknown",
-      "readers": "unknown",
-      "writer": "unknown",
-      "message": "unknown",
-      "persist": "unknown",
-      "apply": "read-only",
-      "effect_probe": "unknown",
-      "reset": "unknown",
-      "undo": "unknown",
-      "depends_on": "unknown",
-      "conflicts_with": "unknown",
-      "permission": "unknown",
-      "confidence": "unknown",
-      "note": "unknown",
-      "route": "unknown",
-      "risk": "none",
-      "kind": "read-only",
-      "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
-      "sources": [
-        "egg/web/wearpanel.js:166"
-      ]
-    },
-    {
-      "id": "studio.literal.248",
-      "label": "{name} · {fabric}",
-      "category": "Studio",
-      "menu_path": "Studio",
-      "scope": "window",
-      "type": "unknown",
-      "unit": "unknown",
-      "min": "unknown",
-      "max": "unknown",
-      "step": "unknown",
-      "choices": "unknown",
-      "default": "unknown",
-      "default_source": "unknown",
-      "owner": "unknown",
-      "validator": "unknown",
-      "readers": "unknown",
-      "writer": "unknown",
-      "message": "unknown",
-      "persist": "unknown",
-      "apply": "read-only",
-      "effect_probe": "unknown",
-      "reset": "unknown",
-      "undo": "unknown",
-      "depends_on": "unknown",
-      "conflicts_with": "unknown",
-      "permission": "unknown",
-      "confidence": "unknown",
-      "note": "unknown",
-      "route": "unknown",
-      "risk": "none",
-      "kind": "read-only",
-      "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
-      "sources": [
-        "egg/web/wearpanel.js:206"
-      ]
-    },
-    {
-      "id": "studio.literal.249",
-      "label": "Saved print",
+      "label": "Sleeves",
       "category": "Studio",
       "menu_path": "Studio",
       "scope": "window",
@@ -47675,7 +47564,155 @@
       ]
     },
     {
+      "id": "studio.literal.247",
+      "label": "Album print",
+      "category": "Studio",
+      "menu_path": "Studio",
+      "scope": "window",
+      "type": "unknown",
+      "unit": "unknown",
+      "min": "unknown",
+      "max": "unknown",
+      "step": "unknown",
+      "choices": "unknown",
+      "default": "unknown",
+      "default_source": "unknown",
+      "owner": "unknown",
+      "validator": "unknown",
+      "readers": "unknown",
+      "writer": "unknown",
+      "message": "unknown",
+      "persist": "unknown",
+      "apply": "read-only",
+      "effect_probe": "unknown",
+      "reset": "unknown",
+      "undo": "unknown",
+      "depends_on": "unknown",
+      "conflicts_with": "unknown",
+      "permission": "unknown",
+      "confidence": "unknown",
+      "note": "unknown",
+      "route": "unknown",
+      "risk": "none",
+      "kind": "read-only",
+      "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
+      "sources": [
+        "egg/web/wearpanel.js:286"
+      ]
+    },
+    {
+      "id": "studio.literal.248",
+      "label": "Find a piece",
+      "category": "Studio",
+      "menu_path": "Studio",
+      "scope": "window",
+      "type": "unknown",
+      "unit": "unknown",
+      "min": "unknown",
+      "max": "unknown",
+      "step": "unknown",
+      "choices": "unknown",
+      "default": "unknown",
+      "default_source": "unknown",
+      "owner": "unknown",
+      "validator": "unknown",
+      "readers": "unknown",
+      "writer": "unknown",
+      "message": "unknown",
+      "persist": "unknown",
+      "apply": "read-only",
+      "effect_probe": "unknown",
+      "reset": "unknown",
+      "undo": "unknown",
+      "depends_on": "unknown",
+      "conflicts_with": "unknown",
+      "permission": "unknown",
+      "confidence": "unknown",
+      "note": "unknown",
+      "route": "unknown",
+      "risk": "none",
+      "kind": "read-only",
+      "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
+      "sources": [
+        "egg/web/wearpanel.js:171"
+      ]
+    },
+    {
+      "id": "studio.literal.249",
+      "label": "{name} · {fabric}",
+      "category": "Studio",
+      "menu_path": "Studio",
+      "scope": "window",
+      "type": "unknown",
+      "unit": "unknown",
+      "min": "unknown",
+      "max": "unknown",
+      "step": "unknown",
+      "choices": "unknown",
+      "default": "unknown",
+      "default_source": "unknown",
+      "owner": "unknown",
+      "validator": "unknown",
+      "readers": "unknown",
+      "writer": "unknown",
+      "message": "unknown",
+      "persist": "unknown",
+      "apply": "read-only",
+      "effect_probe": "unknown",
+      "reset": "unknown",
+      "undo": "unknown",
+      "depends_on": "unknown",
+      "conflicts_with": "unknown",
+      "permission": "unknown",
+      "confidence": "unknown",
+      "note": "unknown",
+      "route": "unknown",
+      "risk": "none",
+      "kind": "read-only",
+      "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
+      "sources": [
+        "egg/web/wearpanel.js:211"
+      ]
+    },
+    {
       "id": "studio.literal.250",
+      "label": "Saved print",
+      "category": "Studio",
+      "menu_path": "Studio",
+      "scope": "window",
+      "type": "unknown",
+      "unit": "unknown",
+      "min": "unknown",
+      "max": "unknown",
+      "step": "unknown",
+      "choices": "unknown",
+      "default": "unknown",
+      "default_source": "unknown",
+      "owner": "unknown",
+      "validator": "unknown",
+      "readers": "unknown",
+      "writer": "unknown",
+      "message": "unknown",
+      "persist": "unknown",
+      "apply": "read-only",
+      "effect_probe": "unknown",
+      "reset": "unknown",
+      "undo": "unknown",
+      "depends_on": "unknown",
+      "conflicts_with": "unknown",
+      "permission": "unknown",
+      "confidence": "unknown",
+      "note": "unknown",
+      "route": "unknown",
+      "risk": "none",
+      "kind": "read-only",
+      "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
+      "sources": [
+        "egg/web/wearpanel.js:284"
+      ]
+    },
+    {
+      "id": "studio.literal.251",
       "label": "Invite both",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47712,7 +47749,7 @@
       ]
     },
     {
-      "id": "studio.literal.251",
+      "id": "studio.literal.252",
       "label": "New match",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47749,7 +47786,7 @@
       ]
     },
     {
-      "id": "studio.literal.252",
+      "id": "studio.literal.253",
       "label": "Game",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47786,7 +47823,7 @@
       ]
     },
     {
-      "id": "studio.literal.253",
+      "id": "studio.literal.254",
       "label": "First resident",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47823,7 +47860,7 @@
       ]
     },
     {
-      "id": "studio.literal.254",
+      "id": "studio.literal.255",
       "label": "Second resident",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47860,7 +47897,7 @@
       ]
     },
     {
-      "id": "studio.literal.255",
+      "id": "studio.literal.256",
       "label": "Pause",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47898,7 +47935,7 @@
       ]
     },
     {
-      "id": "studio.literal.256",
+      "id": "studio.literal.257",
       "label": "End",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47935,7 +47972,7 @@
       ]
     },
     {
-      "id": "studio.literal.257",
+      "id": "studio.literal.258",
       "label": "Arena camera",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47972,7 +48009,7 @@
       ]
     },
     {
-      "id": "studio.literal.258",
+      "id": "studio.literal.259",
       "label": "Copy stream link",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48009,7 +48046,7 @@
       ]
     },
     {
-      "id": "studio.literal.259",
+      "id": "studio.literal.260",
       "label": "Move in world editor",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48046,7 +48083,7 @@
       ]
     },
     {
-      "id": "studio.literal.260",
+      "id": "studio.literal.261",
       "label": "View and location",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48083,7 +48120,7 @@
       ]
     },
     {
-      "id": "studio.literal.261",
+      "id": "studio.literal.262",
       "label": "Audience",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48120,7 +48157,7 @@
       ]
     },
     {
-      "id": "studio.literal.262",
+      "id": "studio.literal.263",
       "label": "Stop everyone",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48159,7 +48196,7 @@
       ]
     },
     {
-      "id": "studio.literal.263",
+      "id": "studio.literal.264",
       "label": "Toggle residents",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48196,7 +48233,7 @@
       ]
     },
     {
-      "id": "studio.literal.264",
+      "id": "studio.literal.265",
       "label": "Switch layouts or save your own",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48233,7 +48270,7 @@
       ]
     },
     {
-      "id": "studio.literal.265",
+      "id": "studio.literal.266",
       "label": "Lock or open the door of the Egg",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48270,7 +48307,7 @@
       ]
     },
     {
-      "id": "studio.literal.266",
+      "id": "studio.literal.267",
       "label": "Find people, places, tools and actions",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48307,7 +48344,7 @@
       ]
     },
     {
-      "id": "studio.literal.267",
+      "id": "studio.literal.268",
       "label": "The model they think with",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48345,7 +48382,7 @@
       ]
     },
     {
-      "id": "studio.literal.268",
+      "id": "studio.literal.269",
       "label": "Help, tour and shortcuts",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48382,7 +48419,7 @@
       ]
     },
     {
-      "id": "studio.literal.269",
+      "id": "studio.literal.270",
       "label": "Help",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48419,7 +48456,7 @@
       ]
     },
     {
-      "id": "studio.literal.270",
+      "id": "studio.literal.271",
       "label": "Stop everyone now (T)",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48456,7 +48493,7 @@
       ]
     },
     {
-      "id": "studio.literal.271",
+      "id": "studio.literal.272",
       "label": "Everybody goes back to their own plans",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48493,7 +48530,7 @@
       ]
     },
     {
-      "id": "studio.literal.272",
+      "id": "studio.literal.273",
       "label": "Live microphone words",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48530,7 +48567,7 @@
       ]
     },
     {
-      "id": "studio.literal.273",
+      "id": "studio.literal.274",
       "label": "Connect Mind",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48568,7 +48605,7 @@
       ]
     },
     {
-      "id": "studio.literal.274",
+      "id": "studio.literal.275",
       "label": "Message…",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48606,7 +48643,7 @@
       ]
     },
     {
-      "id": "studio.literal.275",
+      "id": "studio.literal.276",
       "label": "Message",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48644,7 +48681,7 @@
       ]
     },
     {
-      "id": "studio.literal.276",
+      "id": "studio.literal.277",
       "label": "Only this resident hears it, and the stream never shows it",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48681,7 +48718,7 @@
       ]
     },
     {
-      "id": "studio.literal.277",
+      "id": "studio.literal.278",
       "label": "Speak instead of typing. Click to start and stop, or hold V",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48719,7 +48756,7 @@
       ]
     },
     {
-      "id": "studio.literal.278",
+      "id": "studio.literal.279",
       "label": "Transcribe while you speak",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48757,7 +48794,7 @@
       ]
     },
     {
-      "id": "studio.literal.279",
+      "id": "studio.literal.280",
       "label": "Time in the world",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48795,7 +48832,7 @@
       ]
     },
     {
-      "id": "studio.literal.280",
+      "id": "studio.literal.281",
       "label": "Connecting…",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48833,7 +48870,7 @@
       ]
     },
     {
-      "id": "studio.literal.281",
+      "id": "studio.literal.282",
       "label": "Graphics memory used on this PC in GB",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48871,7 +48908,7 @@
       ]
     },
     {
-      "id": "studio.literal.282",
+      "id": "studio.literal.283",
       "label": "Memory used by this app in GB",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48909,7 +48946,7 @@
       ]
     },
     {
-      "id": "studio.literal.283",
+      "id": "studio.literal.284",
       "label": "Escape cancels auto-send",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48946,7 +48983,7 @@
       ]
     },
     {
-      "id": "studio.literal.284",
+      "id": "studio.literal.285",
       "label": "How your words count",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48984,7 +49021,7 @@
       ]
     },
     {
-      "id": "studio.literal.285",
+      "id": "studio.literal.286",
       "label": "Set everyone free",
       "category": "Private Director",
       "menu_path": "Private Director",
@@ -49021,7 +49058,7 @@
       ]
     },
     {
-      "id": "studio.literal.286",
+      "id": "studio.literal.287",
       "label": "Each recipient hears this alone. Hidden from the stream.",
       "category": "Private Director",
       "menu_path": "Private Director",
@@ -49058,7 +49095,7 @@
       ]
     },
     {
-      "id": "studio.literal.287",
+      "id": "studio.literal.288",
       "label": "Draft changed. Review it before sending.",
       "category": "Private Director",
       "menu_path": "Private Director",
@@ -49095,7 +49132,7 @@
       ]
     },
     {
-      "id": "studio.literal.288",
+      "id": "studio.literal.289",
       "label": "Front",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49132,7 +49169,7 @@
       ]
     },
     {
-      "id": "studio.literal.289",
+      "id": "studio.literal.290",
       "label": "Select & move",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49169,7 +49206,7 @@
       ]
     },
     {
-      "id": "studio.literal.290",
+      "id": "studio.literal.291",
       "label": "Draw wall",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49206,7 +49243,7 @@
       ]
     },
     {
-      "id": "studio.literal.291",
+      "id": "studio.literal.292",
       "label": "Measure",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49243,7 +49280,7 @@
       ]
     },
     {
-      "id": "studio.literal.292",
+      "id": "studio.literal.293",
       "label": "Hill brush",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49280,7 +49317,7 @@
       ]
     },
     {
-      "id": "studio.literal.293",
+      "id": "studio.literal.294",
       "label": "Pond brush",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49317,7 +49354,7 @@
       ]
     },
     {
-      "id": "studio.literal.294",
+      "id": "studio.literal.295",
       "label": "50 cm",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49354,7 +49391,7 @@
       ]
     },
     {
-      "id": "studio.literal.295",
+      "id": "studio.literal.296",
       "label": "10 cm",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49391,7 +49428,7 @@
       ]
     },
     {
-      "id": "studio.literal.296",
+      "id": "studio.literal.297",
       "label": "1 cm",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49428,7 +49465,7 @@
       ]
     },
     {
-      "id": "studio.literal.297",
+      "id": "studio.literal.298",
       "label": "Place at the World X and Z below, or select the existing arena",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49465,7 +49502,7 @@
       ]
     },
     {
-      "id": "studio.literal.298",
+      "id": "studio.literal.299",
       "label": "Plans & construction",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49502,7 +49539,7 @@
       ]
     },
     {
-      "id": "studio.literal.299",
+      "id": "studio.literal.300",
       "label": "Edit plan text",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49539,7 +49576,7 @@
       ]
     },
     {
-      "id": "studio.literal.300",
+      "id": "studio.literal.301",
       "label": "Locks & building rights",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49576,7 +49613,7 @@
       ]
     },
     {
-      "id": "studio.literal.301",
+      "id": "studio.literal.302",
       "label": "Bin · 7 days",
       "category": "Studio",
       "menu_path": "Studio > editor",

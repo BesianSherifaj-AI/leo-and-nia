@@ -56,8 +56,11 @@ for(const [style,target,body] of [['bob','part','woman'],['spiky','bob','man']])
   assert(choose({style},3,true,'Jo').ok)
   assert.equal(s.cast.Jo.look.body,body)
 }
-assert(choose({style:'bald'},3).text.includes('No scalp hair'))
+assert.match(choose({style:'bald'},3).text,/Your own hair keeps its shape/)
 assert.equal(s.cast.Nia.look.body,undefined)
+assert(!choose({hair:'natural'},5,true,'Jo').ok)
+s.cast.Jo.look.headwear=''
+assert.match(choose({style:'bald'},3,true,'Jo').text,/No scalp hair is visible/)
 
 const {hairAtMirror}=await import('../web/hair-choice.js')
 const job={},dye={hair:'teal'},previous=s.cast.Nia.look.hair

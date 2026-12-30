@@ -2086,7 +2086,18 @@
   "Details": "Detalhes",
   "Guide": "Guia",
   "On the {surfaces}.": "Em {surfaces}.",
-  "Look at it goes to the {surface}.": "«Ver» leva a {surface}.",
+  "Look at it goes to the {surface}.": "Veja o desenho passar para {surface}.",
   "Brush opacity": "Opacidade do pincel",
-  "Layer": "Camada"
+  "Layer": "Camada",
+  "This step can no longer be undone.": "Já não é possível anular este passo.",
+  "This step can no longer be redone.": "Já não é possível refazer este passo.",
+  "Redo in World editor": "Refazer no editor do mundo",
+  "Leo and Nia can use \"natural\" or \"default\" for hair to restore their own colour.": "Leo e Nia podem usar \"natural\" ou \"default\" para recuperar a cor original do cabelo.",
+  "hair natural": "Cabelo na cor natural",
+  "Your own hair keeps its shape. Only the dye colour shows.": "O seu cabelo mantém a forma. Apenas a cor da tintura fica visível.",
+  "When switched on, residents can drink from it and water the garden if the fountain is nearby.": "Com a fonte ligada os residentes podem beber dela e regar o jardim se a fonte estiver perto.",
+  "This ride is off.": "Este veículo está desligado.",
+  "Natural colour": "Cor natural",
+  "Apply hair saves the Roots setting. {name}'s hair uses the dye from root to tip.": "Aplicar penteado guarda a definição Raízes. O cabelo de {name} fica tingido da raiz às pontas.",
+  "Not connected right now. Draft change was not added to undo history.": "Sem conexão no momento. A alteração ao rascunho não foi adicionada ao histórico de ações que podem ser anuladas."
 }

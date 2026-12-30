@@ -45,7 +45,8 @@ assert.match(app,/now-lastPicture/)
 assert.doesNotMatch(hud,/root\.client(?:Width|Height)/)
 assert.match(hud,/resume\(\)\{resize\.observe\(root\)\}/)
 assert.match(hud,/resize\.disconnect\(\)/)
-assert.match(panels,/if\(stickBottom\)log\.scrollTop=log\.scrollHeight/)
+// The chat log sticks to its end through the panel's scrollTo helper, which skips writes of less than a pixel.
+assert.match(panels,/if\(stickBottom\)(?:log\.scrollTop=log\.scrollHeight|scrollTo\(log\.scrollHeight\))/)
 console.log('start input pictures', '60 fps cap and two input skips passed')
 
 test('toolbar Stop cancels pending input before sending and only confirms a sent stop',()=>{
@@ -74,7 +75,7 @@ let draws=0,updates=0,now=0,pending=false
 const fixture={
   pixelController:{observe(){},scale:1},pixelBase:[1,1300000],viewerBuffer:()=>false,
   scene,room:{view:()=>s,h:{}},view:'Orbit',app:{tool:{kind:'select'}},held:new Set(),
-  sound:{update(){updates++}},pictures:createPictureGate(),drive(){},preview(){},panels:{preview:v=>v},
+  sound:{update(){updates++}},pictures:createPictureGate(),drive(){},preview(){},panels:{preview:v=>v},showStepView(){},
   carFrame(){},lensOf(){},director:{},toast(){},prefs:{tags:true},$:()=>({hidden:true}),document:{hidden:false},
   navigator:{scheduling:{isInputPending:()=>pending}},requestAnimationFrame(){},performance:{now:()=>0}
 }

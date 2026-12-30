@@ -2086,7 +2086,18 @@
   "Details": "Dettagli",
   "Guide": "Guida",
   "On the {surfaces}.": "Su {surfaces}.",
-  "Look at it goes to the {surface}.": "«Guarda» porta a {surface}.",
+  "Look at it goes to the {surface}.": "Guarda il disegno passare su {surface}.",
   "Brush opacity": "Opacità del pennello",
-  "Layer": "Livello"
+  "Layer": "Livello",
+  "This step can no longer be undone.": "Questo passaggio non può più essere annullato.",
+  "This step can no longer be redone.": "Questo passaggio non può più essere ripristinato.",
+  "Redo in World editor": "Ripristina nell’editor del mondo",
+  "Leo and Nia can use \"natural\" or \"default\" for hair to restore their own colour.": "Leo e Nia possono usare \"natural\" o \"default\" per ripristinare il colore originale dei capelli.",
+  "hair natural": "Capelli del colore naturale",
+  "Your own hair keeps its shape. Only the dye colour shows.": "I tuoi capelli mantengono la loro forma. Si vede solo il colore della tinta.",
+  "When switched on, residents can drink from it and water the garden if the fountain is nearby.": "Quando la fontana è attiva i residenti possono bere e annaffiare il giardino se la fontana è vicina.",
+  "This ride is off.": "Questo veicolo è spento.",
+  "Natural colour": "Colore naturale",
+  "Apply hair saves the Roots setting. {name}'s hair uses the dye from root to tip.": "Applica acconciatura salva l’impostazione Radici. I capelli di {name} prendono il colore della tinta dalla radice alle punte.",
+  "Not connected right now. Draft change was not added to undo history.": "Al momento non connesso. La modifica alla bozza non è stata aggiunta alla cronologia delle operazioni annullabili."
 }

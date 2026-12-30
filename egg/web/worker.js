@@ -30,7 +30,8 @@ import {picture} from './own.js'
 import {publishInk} from './board.js'
 import {index} from './grid.js'
 import {blockCommand} from './blockcommands.js'
-import {blockHistoryNotice,undoSession} from './block-history.js'
+import {blockHistoryNotice,undoSession,undoChanged,redoChanged} from './block-history.js'
+import {msg} from './lang.js'
 import {editorState,placeCommand} from './plans.js'
 import {closeDraft} from './place.js'
 import {god,skySettings,worldSettings} from './god.js'
@@ -588,7 +589,8 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   }
 
   // ---- Input ----------------------------------------------------------------
-  let pad=null
+  let pad=null,driveKeys=new Set(),drivePad=false
+  const driveCodes=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowLeft','ArrowDown','ArrowRight']
   function walk(dt,now){
     const p=s.people.You,axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b))
     if(p.away)return
@@ -685,7 +687,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     attach(){watch=true;full=true},
     detach(){watch=false;return doors.releaseControls()},
     releaseControls(persist=true){
-      keys.clear();pad=null;bench.release(s,'You');stage.disconnect()
+      keys.clear();pad=null;driveKeys.clear();drivePad=false;bench.release(s,'You');stage.disconnect()
       for(const n in s.people)limbs.release(n)
       if(persist&&!quitting&&(savedOrders||life.hasOrders()))return save()
     },
@@ -808,7 +810,9 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       try{const r=host.block(...a);if(typeof r==='string')post('H',{note:r})}
       catch(e){
         if(!['undo','redo'].includes(a[0]))throw e
-        const text=e.message,note=text.endsWith(undoSession)?undoSession:text.startsWith('The host locked the area ')?'This area is locked.':text.startsWith('There is already ')?'That cell is occupied.':text
+        const text=e.message
+        if(text==='The building has changed since it was stamped.'){post('H',{note:a[0]==='undo'?undoChanged:redoChanged});return}
+        const note=text.endsWith(undoSession)?undoSession:text.startsWith('The host locked the area ')?'This area is locked.':text.startsWith('There is already ')?'That cell is occupied.':text
         if(!blockHistoryNotice(note))throw e
         if(note!==text&&note!==undoSession)post('D',{note:text})
         post('H',{note})
@@ -869,7 +873,14 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     garage(o){const r=vehicleTool(s,'You',o);post('H',{note:r.text})},
     road(o){const r=roadTool(s,'You',o);post('H',{note:r.text})},
     car(c){const t=s.things.find(t=>t.vehicle&&t.rider==='You');if(t)post('H',{note:controls(s,t,c)||'Stop first.'})},
-    keys(list,axes){pad=Array.isArray(axes)&&axes.length===2&&axes.every(v=>Number.isFinite(v)&&Math.abs(v)<=1)?axes:null;keys=new Set(list);heldUntil=performance.now()+440},
+    keys(list,axes){
+      const now=performance.now(),p=s.people.You,ride=!p.away&&p.ride&&s.things.find(t=>t.id===p.ride)
+      if(now>heldUntil){driveKeys.clear();drivePad=false}
+      pad=Array.isArray(axes)&&axes.length===2&&axes.every(v=>Number.isFinite(v)&&Math.abs(v)<=1)?axes:null;keys=new Set(list)
+      const nextKeys=new Set(driveCodes.filter(code=>keys.has(code))),nextPad=!!pad?.some(v=>Math.abs(v)>.1)
+      if(ride?.driveOff&&(nextPad&&!drivePad||[...nextKeys].some(code=>!driveKeys.has(code))))post('H',{note:msg('This ride is off.').english})
+      driveKeys=nextKeys;drivePad=nextPad;heldUntil=now+440
+    },
     jump(){const p=s.people.You;if(!paused&&!p.away&&!p.seated&&!p.sitProgress)enqueue(s,'You',[{op:'jump'}])},
     body(op,a,b){
       const p=s.people.You;if(p.away)throw Error('Step inside first.')

@@ -53,3 +53,27 @@ test('a world edit made after a draft is undone first; failed edits do not enter
   assert.equal(s.forms[0].x,15)
   assert.equal(command(s,{op:'undo'}).draft.source,'')
 })
+test('F5 consecutive keystrokes merge by field and edit session',()=>{
+  const s=state(),fields={source:'',x:'0',z:'0'},a={...fields,source:'w'},b={...a,source:'wall'}
+  const c={...b,x:'1'},d={...c,x:'12'},e={...d,z:'1'},f={...e,z:'13'},g={...f,z:'14'}
+  for(const [before,after,field,edit] of [[fields,a,'source',1],[a,b,'source',1],[b,c,'x',2],[c,d,'x',2],[d,e,'z',3],[e,f,'z',3],[f,g,'z',4]])
+    assert.ok(command(s,{op:'draft',label:field==='source'?'text':'change',before,after,field,edit}).ok)
+  for(const expected of [f,d,b,fields])assert.deepEqual(command(s,{op:'undo'}).draft,expected)
+  assert.equal(command(s,{op:'undo'}).ok,false)
+  for(const expected of [b,d,f,g])assert.deepEqual(command(s,{op:'redo'}).draft,expected)
+})
+test('F5 only the newest 200 history entries can be undone',()=>{
+  const s=state()
+  assert.ok(command(s,{op:'move',id:'f1',at:{x:16}}).ok)
+  for(let i=0;i<202;i++)assert.ok(command(s,draft(String(i),String(i+1))).ok)
+  for(let i=201;i>=2;i--)assert.equal(command(s,{op:'undo'}).draft.source,String(i))
+  assert.equal(command(s,{op:'undo'}).text,'Nothing to undo')
+})
+test('F5 the cap drops the oldest draft even when it belongs to another editor’s redo',()=>{
+  const s=state(),record=(before,after)=>command(s,{...draft(before,after),editor:'two'})
+  for(let i=0;i<200;i++)assert.ok(record(String(i),String(i+1)).ok)
+  for(let i=199;i>=0;i--)assert.equal(command(s,{op:'undo',editor:'two'}).draft.source,String(i))
+  assert.ok(command(s,draft('','new wall')).ok)
+  for(let i=2;i<=200;i++)assert.equal(command(s,{op:'redo',editor:'two'}).draft.source,String(i))
+  assert.equal(command(s,{op:'redo',editor:'two'}).text,'Nothing to redo')
+})

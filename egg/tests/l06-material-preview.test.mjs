@@ -1,12 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {preview} from '../web/materialpanel.js'
 import {lookup} from '../web/material-data.js'
 import {programGuard} from '../web/picture-guard.js'
 
 globalThis.document={createElement:()=>({getContext:()=>({createRadialGradient:()=>({addColorStop(){}}),fillRect(){}})})}
 
-function rig(){
+function rig(mount=preview){
   const drawn=[],status=[],programs=new WeakMap()
   let target=null,draws=[],blank=false,allow,wait=false,miss=false,queued=0
   const ctx={createProgram(){}},guard=programGuard(ctx,()=>{queued++;return true})
@@ -28,7 +29,7 @@ function rig(){
   const canvas={width:2,height:2,getContext:()=>({
     createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
     putImageData:f=>drawn.push([...f.data])})}
-  const view=preview(canvas,{gl,light:{},async preparePreview(scene,camera,rt){
+  const view=mount(canvas,{gl,light:{},async preparePreview(scene,camera,rt){
     assert.equal(target,null);assert.ok(rt)
     if(wait)await new Promise(resolve=>{allow=resolve})
     scene.traverseVisible(o=>{if(o.isMesh&&!(miss&&o.geometry.type==='SphereGeometry')){
@@ -51,6 +52,27 @@ test('H7 a guarded preview draws on open and after preparation of a changed reci
   resume();await update
   assert.equal(status.at(-1),'Preview only');assert.notDeepEqual(drawn[1],first)
   assert.equal(gl.getRenderTarget(),null);assert.equal(gl.autoClear,false)
+  view.dispose()
+})
+test('F7 a preview finishing after a newer status updates the image without replacing the status',async()=>{
+  const code=readFileSync(new URL('../web/materialpanel.js',import.meta.url),'utf8'),sent=[]
+  const viewLine=code.split('\n').find(line=>line.includes('const view=preview('))
+  const send=code.slice(code.indexOf('  function send(action)'),code.indexOf("  $('[data-tap]')"))
+  const panel=Function('preview','$','app','localize','msg','field','dialog',
+    'let workshopStatus=false,confirmed=false,frame=0,draft={},pending;'+viewLine+'\n'+send+'\nreturn {view,send}')
+  let click
+  const {view,status,drawn,wait,resume}=rig((canvas,picture,report)=>{
+    const p=panel(preview,sel=>sel==='canvas'?canvas:null,{scene:{picture},room:{send:(...a)=>sent.push(a)}},
+      (_,text)=>report(text),text=>text,()=>({value:'My oak'}),{sync(){}})
+    click=p.send;return p.view
+  })
+  wait()
+  const update=view.draw(oak)
+  click('save')
+  resume();await update
+  assert.equal(drawn.length,1)
+  assert.equal(status.at(-1),'Sent to the workshop')
+  assert.deepEqual(sent,[['material',{action:'save',name:'My oak'}]])
   view.dispose()
 })
 test('H7 an all-background read-back is diagnosed and never replaces the previous preview',async()=>{

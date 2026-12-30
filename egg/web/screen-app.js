@@ -621,6 +621,7 @@ async function start(){
     notSaved:()=>popup(msg('The world is not saved. See Director.')),
     quitFailed(){quitting=false;cover(null);popup(msg('The world is not saved. See Director.'))},
     stopFirst:()=>popup(msg('Stop first.')),
+    driveOff:()=>popup(msg('This ride is off.')),
     blockResult:text=>popup(msg(text)),
     closed(){over=true;cover(msg('Everything is saved. You can close this window.'));link.close();setTimeout(()=>window.close(),1500)}
   }})
