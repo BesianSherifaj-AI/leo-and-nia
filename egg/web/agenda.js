@@ -1001,6 +1001,7 @@ function readback(s,n){
       return wait(.9) // a motor needs about half a second to reach its speed
     }
     if(a.job){if(a.readNote){a.log.push(a.readNote);delete a.readNote;delete a.readMore}settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
+    if(m.result&&(a.row||a.under))a.stepResult={ok:m.result.ok,tool:m.result.op,result:m.result.result}
     if(a.kind==='dance'&&a.mine&&a.then&&m.result?.ok===false)return {fail:m.result.result}
     if(m.result&&!m.result.ok){
       a.fails++;a.why=m.result.result

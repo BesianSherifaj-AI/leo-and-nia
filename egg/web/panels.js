@@ -143,11 +143,18 @@ export function createPanels(app){
     const job=h('input',{placeholder:msg('Add to the list, for example: water the garden'),maxLength:300,'aria-label':msg('New task')}),add=h('form.row',null,job,h('button',null,msg('Add')))
     add.onsubmit=e=>{e.preventDefault();if(job.value.trim())return submitOrder(job,'task',n,'add',null,job.value.trim())}
     const open=t=>['waiting','active','paused'].includes(t.status)
+    const orderArrow=(t,peer,dir,label)=>{
+      const reason=!peer?'End of the list.':peer.queue!==t.queue?'Orders still being heard and task rows move in separate queues.':''
+      const b=small(dir,()=>send('task',n,dir,t.id),label)
+      if(reason)b.title=label+': '+reason
+      b.disabled=!!reason;return b
+    }
     const tasks=c.list(()=>{
       const rows=m().tasks;if(!rows.length)return h('li.empty',null,msg('Nothing on the list. They choose for themselves.'))
-      return [...rows.filter(open),...rows.filter(t=>!open(t)).slice(-4)].map(t=>h('li'+(t.status==='active'?'.now':open(t)?'':'.done'),null,
-        h('div',null,t.text,h('small',null,[t.from==='You'?'your order':t.from?'asked by '+t.from:'own plan',({waiting:'waiting',thinking:'being thought about',doing:'doing it now',done:'done',said:'done, by their own word',failed:'not done',paused:'paused',stopped:'stopped'})[t.state]||(t.status==='active'?'doing it now':t.status),t.result,t.woke?'woke '+n+' for it':''].filter(Boolean).join(', '))),
-        open(t)&&t.status!=='active'&&[small('play',()=>send('task',n,'now',t.id,t.given),'Do this now'),small('up',()=>send('task',n,'up',t.id),'Earlier'),small('down',()=>send('task',n,'down',t.id),'Later')],small('close',()=>send('task',n,'drop',t.id,t.given),t.status==='active'?'Stop and remove':'Remove')))
+      const current=rows.filter(open)
+      return [...current,...rows.filter(t=>!open(t)).slice(-4)].map((t,i)=>h('li'+(t.status==='active'?'.now':open(t)?'':'.done'),null,
+        h('div',null,t.text,h('small',null,[t.from==='You'?'your order':t.from?'asked by '+t.from:'own plan',t.blocked||(({waiting:'waiting',thinking:'being thought about',doing:'doing it now',done:'done',said:'done, by their own word',failed:'not done',paused:'paused',stopped:'stopped'})[t.state]||(t.status==='active'?'doing it now':t.status)),t.blocked?'':t.result,t.woke?'woke '+n+' for it':''].filter(Boolean).join(', '))),
+        open(t)&&t.status!=='active'&&[small('play',()=>send('task',n,'now',t.id,t.given),'Do this now'),orderArrow(t,current[i-1],'up','Earlier'),orderArrow(t,current[i+1],'down','Later')],small('close',()=>send('task',n,'drop',t.id,t.given),t.status==='active'?'Stop and remove':'Remove')))
     },()=>JSON.stringify(m().tasks))
     // A direct start of one activity.
     const what=h('select',{'aria-label':msg('Activity')},Object.entries(catalog).filter(([k])=>k!=='task').map(([k,v])=>h('option',{value:k},v.label))),idea=h('input',{placeholder:msg('Idea (optional)'),maxLength:160,'aria-label':msg('Idea')}),mate=h('select',{'aria-label':msg('With')})

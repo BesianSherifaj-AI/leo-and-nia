@@ -242,3 +242,17 @@ test('reconnecting restores private speech and diagnostics only to the host',asy
   for(const channel of ['A','S','P'])assert.ok(after.some(p=>p[0]===channel),channel)
   assert.doesNotMatch(after.filter(p=>/^[ASPH]/.test(p)).join(''),/PRIVATE_TRANSCRIPT|PRIVATE_DIAGNOSTIC|"heard":/)
 })
+
+test('the blocked order and Now agree in the host packet and never enter public packets',async t=>{
+  const r=await worker(t),s=await r.boot()
+  const text='PRIVATE_ORDER_TARGET',reason='PRIVATE_BLOCK_REASON'
+  s.minds.Nia.tasks.push({id:68,from:'You',must:true,secret:true,status:'paused',manual:true,text,block:{reason}})
+  await r.send('attach');await r.tick()
+  const host=r.packets.filter(p=>p[0]==='D').map(p=>JSON.parse(p.slice(1)).host).findLast(h=>h?.minds)
+  const q=host.minds.Nia
+  assert.equal(q.tasks.find(row=>row.id===68).text,text)
+  assert.equal(q.tasks.find(row=>row.id===68).blocked,'paused: blocked: '+reason)
+  assert.equal(q.label,'paused: blocked: '+reason)
+  for(const channel of ['A','S','P'])assert.ok(r.packets.some(p=>p[0]===channel),channel)
+  assert.doesNotMatch(r.packets.filter(p=>/^[ASPH]/.test(p)).join(''),/PRIVATE_ORDER_TARGET|PRIVATE_BLOCK_REASON/)
+})

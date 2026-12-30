@@ -496,14 +496,15 @@ test('5. A private partner or duo order needs explicit permission to send openly
 })
 
 test('6. Task controls, edits and saved-move chat pass through in either privacy state',async()=>{
-  const p=await openDirector({minds:{Leo:{tasks:[{id:17,given:39,status:'waiting',text:'check the door'}],
+  const p=await openDirector({minds:{Leo:{tasks:[{id:16,status:'waiting',text:'check the path'},
+    {id:17,given:39,status:'waiting',text:'check the door'},{id:18,status:'waiting',text:'check the bench'}],
     book:[{text:'old note'}],movement:{mine:['spin']}},Nia:{}}})
   resident(p)
   for(const on of [false,true]){
     privacy(p,on)
     const start=p.sent.length
     press(button(p.$('panel').querySelector('.section-list'),'Orders'))
-    const row=field(p,'Do this now').closest('li')
+    const row=p.$('panel').querySelectorAll('li').find(q=>q.textContent.includes('check the door'))
     for(const name of ['Do this now','Earlier','Later','Remove'])press(row.querySelector('[aria-label="'+name+'"]'))
     // panels.js has no task edit button. Exercise that command at the same
     // guarded room boundary, plus the actual panel's notebook edit and chat.
@@ -521,6 +522,33 @@ test('6. Task controls, edits and saved-move chat pass through in either privacy
       ['book','Leo','edit',0,words],['resident','edit','Leo',{persona:words}]
     ])
   }
+})
+
+test('Orders explains the queue boundary and shows the same blocked status as Now',async()=>{
+  const blocked='blocked: The door is locked, trying another way',paused='paused: blocked: The door is locked'
+  const order={id:17,status:'active',text:'check the door',blocked},Leo={label:blocked,tasks:[
+    {id:16,status:'waiting',text:'hear the request',queue:'hearing'},order]}
+  const p=await openDirector({minds:{Leo,Nia:{}}})
+  resident(p)
+  const cross=field(p,'Later')
+  assert.ok(cross.disabled)
+  assert.match(cross.title,/separate queues/)
+  const row=()=>p.$('panel').querySelectorAll('li').find(q=>q.textContent.includes(order.text))
+  assert.ok(row().textContent.includes(blocked))
+  assert.ok(!row().textContent.includes('doing it now'))
+  const section=name=>press(button(p.$('panel').querySelector('.section-list'),name))
+  section('Now')
+  assert.ok(p.$('panel').textContent.includes(blocked))
+  Object.assign(order,{status:'paused',blocked:paused});Leo.label=paused
+  p.callbacks.change('host',{minds:{Leo,Nia:{}}})
+  await p.tick()
+  assert.ok(p.$('panel').textContent.includes(paused))
+  section('Orders')
+  assert.ok(row().textContent.includes(paused))
+  assert.ok(!row().querySelector('[aria-label="Do this now"]').disabled)
+  const back=row().querySelector('[aria-label="Earlier"]')
+  assert.ok(back.disabled)
+  assert.match(back.title,/separate queues/)
 })
 
 test('7. A kept Ask draft survives reopening and both microphones until explicit Send',async()=>{

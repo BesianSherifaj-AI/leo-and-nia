@@ -250,14 +250,18 @@ test('C2f order work continues while the next order waits, then its retry preced
 })
 
 for(const [place,said] of [['board','whiteboard'],['tablet','tablet'],['floor','floor'],['table','table'],['easel','easel']])
-  test('B21 a REAL drawing on the '+said+' ends as done',async t=>{
+  test('B21 drawing on the '+said+(place==='floor'?' stays paused after three contact failures':' ends as done'),async t=>{
     const r=room(k=>k==='hear'?plan([{do:'start',activity:'draw'}],{finished:true}):k==='stroke'?{after:1,value:{place,strokes:[{d:'rect 15 15 120 70',fill:'#ff0000',color:'#000000'}],then:'finished'}}:k==='act'?{after:1,value:{steps:[],then:'finished'}}:null,{auto:false})
     r.s.people.Leo.away=true
     r.life.hear('Nia','Room','Draw something simple on the '+said+'.')
     const rows=new Set()
-    await r.run(240,()=>{for(const l of r.s.lines)if(l[7])rows.add(l[7].place);return ['done','failed','stopped'].includes(r.s.minds.Nia.tasks[0]?.status)})
+    await r.run(240,()=>{for(const l of r.s.lines)if(l[7])rows.add(l[7].place);return ['done','paused','failed','stopped'].includes(r.s.minds.Nia.tasks[0]?.status)})
+    const row=r.s.minds.Nia.tasks[0]
     t.diagnostic('ink really lies on: '+[...rows]+' | list: '+st(r,'Nia'))
-    assert.ok(rows.has(place),'drawn where asked');assert.equal(r.s.minds.Nia.tasks[0].status,'done')
+    assert.ok(rows.has(place),'drawn where asked')
+    if(place==='floor'){
+      assert.equal(row.status,'paused');assert.equal(row.block.tries,3);assert.match(row.block.reason,/short of this drawing point/)
+    }else assert.equal(row.status,'done')
   })
 
 // The desk, eating and the piano need work turns this stand-in cannot answer, so they are not here.
