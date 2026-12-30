@@ -3,6 +3,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
+import {musicCommand} from '../web/band.js'
+import {withDesk} from '../web/deskstations.js'
 const jpeg=k=>'data:image/jpeg;base64,'+Buffer.from(k).toString('base64')
 const decode=data=>Buffer.from(data.split(',')[1],'base64').toString()
 const flush=async()=>{for(let i=0;i<60;i++)await Promise.resolve()}
@@ -304,20 +306,66 @@ test('Vast queues before each autonomous look and refreshes the second clock',t=
     assert.doesNotMatch(JSON.stringify(s),/late reply/)
   }))
 
-test('private Mind details stay out of the public and Stage packets',t=>
-  fixture(t,status(0,'manual'),async({input,tick,s,packets})=>{
+test('both residents have all four private Mind fields while public and Stage packets omit them',t=>
+  fixture(t,status(0,'manual'),async({input,tick,s,packets,origin})=>{
     await input('pause',true)
     for(const n of ['Leo','Nia']){
-      s.minds[n].perception={kind:'heard',text:'private perception '+n,at:1800000000000}
+      s.minds[n].thought='private thought '+n
+      s.minds[n].thoughtAt=origin
+      s.minds[n].perception={kind:'heard',text:'private perception '+n,at:origin}
       s.minds[n].doing={kind:'task',job:{text:'private step '+n},jobs:[{do:'look',to:'private target '+n}]}
     }
     await input('attach');await tick(3)
-    const director=packets.filter(p=>p.startsWith('D')).map(p=>JSON.parse(p.slice(1))).find(p=>p.host?.minds)
+    const entries=audience=>packets.filter(p=>p.startsWith(audience)).map(p=>JSON.parse(p.slice(1)))
+    const director=entries('D').find(p=>p.host?.minds)
+    const fields=['thoughtAt','modelState','perception','action']
+    assert.ok(director)
     for(const n of ['Leo','Nia']){
-      assert.equal(director.host.minds[n].perception.text,'private perception '+n)
-      assert.equal(director.host.minds[n].action.now,'private step '+n)
+      const m=director.host.minds[n]
+      assert.equal(m.thoughtAt,origin)
+      assert.equal(m.modelState,'idle')
+      assert.deepEqual(m.perception,{kind:'heard',text:'private perception '+n,at:origin})
+      assert.deepEqual(m.action,{now:'private step '+n,next:'look private target '+n})
     }
-    for(const p of packets.filter(p=>p.startsWith('A')||p.startsWith('S')))assert.doesNotMatch(p,/private perception|private step|private target/)
+    assert.ok(entries('A').some(p=>p.snap?.minds?.Leo&&p.snap?.minds?.Nia))
+    for(const audience of ['A','S','P']){
+      const sent=entries(audience)
+      assert.ok(sent.length,audience)
+      for(const p of sent){
+        assert.doesNotMatch(JSON.stringify(p),/private thought|private perception|private step|private target|"(?:thoughtAt|modelState|perception)"\s*:/)
+        assert.ok(!p.host?.minds,audience)
+        for(const m of Object.values(p.snap?.minds||{}))for(const field of fields)
+          assert.ok(!Object.hasOwn(m,field),audience+' '+field)
+      }
+    }
+  }))
+
+test('the Music action envelope delivers pause and replay feedback for both Egg PCs',t=>
+  fixture(t,status(0,'manual'),async({input,tick,s,packets})=>{
+    await input('attach');await tick(3)
+    const feedback=()=>packets.filter(p=>p.startsWith('D')).map(p=>JSON.parse(p.slice(1))).filter(p=>p.ran).at(-1).ran
+    for(const pc of ['leo','nia']){
+      const title='Open score '+pc
+      withDesk(s,pc,()=>{
+        musicCommand(s,'You',{action:'write',abc:'D8 | Z',title:'Other draft'})
+        musicCommand(s,'Nia',{action:'studio',abc:'C8 | Z',title})
+      })
+      await input('program','app','pause','music',pc)
+      assert.match(feedback().text,/Paused at the start/)
+      assert.equal(feedback().pc,pc)
+      withDesk(s,pc,()=>{
+        assert.equal(s.desk.doc.title,title)
+        assert.equal(s.desk.doc.playing,false)
+      })
+      s.pcs[pc].input='linux'
+      await input('program','app','pause','music',pc)
+      assert.equal(feedback().text,'Nothing is playing')
+      assert.equal(s.pcs[pc].input,'linux')
+      await input('program','app','play','music',pc)
+      assert.equal(s.tune.title,title)
+      await input('program','app','stop','music',pc)
+      assert.equal(s.tune.over,true)
+    }
   }))
 
 test('resident view result keeps the capture time even if the answer arrives later',t=>
@@ -331,4 +379,33 @@ test('resident view result keeps the capture time even if the answer arrives lat
     rig.advance(12000)
     await input('thought',id,{kind:'talk',finished:true,see:'a green table'})
     assert.deepEqual(s.minds.Leo.perception,{kind:'saw',text:'a green table',at:captured})
+  }))
+
+test('private model status follows the wire request during capture, response, error and cancellation',t=>
+  fixture(t,status(1,'local'),async rig=>{
+    const {input,tick,life,questions,packets}=rig
+    await input('model',status(1,'local'));await input('attach');await tick(130)
+    const current=()=>packets.filter(p=>p.startsWith('D')).map(p=>JSON.parse(p.slice(1))).filter(p=>p.host?.minds).at(-1).host.minds.Leo
+    rig.delayCapture();rig.delayDecode()
+    const count=questions().length
+    life.hear('Leo','Room','Look around');await flush()
+    await tick(10)
+    assert.equal(questions().length,count)
+    assert.equal(current().modelState,'waiting')
+    assert.equal(current().thinking,'hear')
+    rig.resumeCapture(jpeg('current view'));rig.resumeDecode()
+    await tick(16)
+    assert.equal(questions().length,count+1)
+    assert.equal(current().modelState,'thinking')
+    await input('thought',questions().at(-1)[0],{kind:'talk',finished:true})
+    await tick(16)
+    assert.equal(current().modelState,'idle')
+    for(const end of ['error','cancel']){
+      life.hear('Leo','Room','Look around');await tick(16)
+      assert.equal(current().modelState,'thinking')
+      if(end==='error')await input('thought',questions().at(-1)[0],null,'Model failed.')
+      else await input('model',status(2,'manual'))
+      await tick(16)
+      assert.equal(current().modelState,'idle')
+    }
   }))

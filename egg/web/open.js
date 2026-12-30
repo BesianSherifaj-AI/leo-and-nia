@@ -1,4 +1,5 @@
 import {handshakeAligned,hugDuration,shoulderDuration} from './motion/partner.js'
+import {recordHearing} from './mind-details.js'
 import {buildingPose,faceBlock} from './motion/construction.js'
 import {stirStation,stirPot,stir} from './motion/stir.js'
 import {arenaSpace} from './arenaSite.js'
@@ -330,7 +331,7 @@ function blend(p,from,to,f){
   const j=p.joints??={}
   for(const key of new Set([...Object.keys(from),...Object.keys(to)])){const v=(from[key]||0)+((to[key]||0)-(from[key]||0))*f;if(Math.abs(v)<.05)delete j[key];else j[key]=v}
 }
-const say=(s,n,what)=>{const m=s.minds[n];if(m){m.heard.push({at:round(s.time),what,from:{x:0,y:0,z:0}});m.heard=m.heard.slice(-8)}}
+const say=(s,n,what)=>{const m=s.minds[n];if(m)recordHearing(m,{at:round(s.time),what,from:{x:0,y:0,z:0}},8)}
 
 export function open(s,n,p,a,dt,end,k){
   if(a.op==='hair')return mirrorStep(s,n,p,a,dt,end,k,walk,face)
