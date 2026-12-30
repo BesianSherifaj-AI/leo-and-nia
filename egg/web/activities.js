@@ -11,6 +11,7 @@ import {timeStep,homePlace,lightHour} from './clock.js'
 import {tasteText,foods,bodyStep,freshBody} from './senses.js'
 import {applyFood} from './powers.js'
 import {deskLabel,pcForStation} from './deskstations.js'
+import {gardenFountain} from './fountain.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),round=v=>Math.round(v*100)/100
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
@@ -381,6 +382,7 @@ export function activity(s,n,p,a,dt,end,k){
       if(op==='plant'&&bed)return fail('Bed '+(slot+1)+' is already planted')
       if(op!=='plant'&&!bed)return fail('Bed '+(slot+1)+' is empty')
       if(op==='harvest'&&bed.grown<1)return fail('The '+bed.seed+' needs more time')
+      if(op==='water'&&id){const source=gardenFountain(s,id);if(!source)return fail('The fountain is not near the garden');if(!source.on)return fail('The fountain is off')}
       const spot=stations.garden[slot]
       if(!a.arrived){
         const there=k.steer(s,n,p,a,spot,.05,dt)
@@ -399,14 +401,14 @@ export function activity(s,n,p,a,dt,end,k){
         const seed=seeds.includes(id)?id:seeds[Math.floor(s.time*7)%seeds.length]
         s.garden[slot]={seed,grown:.04,water:.55,by:n,ask:a.ask||null,at:round(s.time)}
         record(s,n,'garden','planted a '+seed)
-      }else if(op==='water'){bed.water=1;record(s,n,'garden','watered the '+bed.seed)}
+      }else if(op==='water'){const source=gardenFountain(s,id||null);if(id&&!source?.on)return fail(source?'The fountain is off':'The fountain is not near the garden');bed.water=1;a.waterSource=source?.id;record(s,n,'garden','watered the '+bed.seed+(source?' from the fountain':''))}
       else{
         s.basket++;s.garden[slot]=null;const many={tomato:4,strawberry:6,pumpkin:2,sunflower:2,carrot:5,potato:5,onion:4,corn:4,basil:3}[bed.seed]||2;(s.pantry??={})[bed.seed]=(s.pantry[bed.seed]||0)+many;a.got=many
         record(s,n,'garden','harvested a '+bed.seed)
       }
       s.heavy++
       feel(s,n,{create:4,fun:4})
-      return end(true,op==='plant'?'Planted '+s.garden[slot].seed+' in bed '+(slot+1):op==='water'?'Watered bed '+(slot+1):'Harvested '+a.got+' '+bed.seed+', now in the pantry of the kitchen')
+      return end(true,op==='plant'?'Planted '+s.garden[slot].seed+' in bed '+(slot+1):op==='water'?'Watered bed '+(slot+1)+(a.waterSource?' from the fountain':''):'Harvested '+a.got+' '+bed.seed+', now in the pantry of the kitchen')
     }
     case 'shoot':{
       if(p.held!=='ball'&&!a.thrown)return fail('Hold the ball in your right hand first')

@@ -44,7 +44,9 @@ import {isLocked} from './locks.js'
 import {doorways,wayIn} from './siteSurvey.js'
 import {mirrorAction,mirrorStep} from './hair-mirror.js'
 import {animalCommand,animalSpot,findAnimal} from './animals.js'
-export const openOps=['hair','arena','phone','garage','road','editor','material','control','animal','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
+import {isFountain} from './fountain.js'
+import {record} from './activities.js'
+export const openOps=['hair','arena','phone','garage','road','editor','material','control','animal','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','drink','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands','shoulder touch']
 // Work that happens inside the Egg. The way there is walked first.
 const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
@@ -90,7 +92,7 @@ export function openStep(s,a){
   if(['press','label','store','fetch'].includes(a.op))step.at=Array.isArray(a.at)&&a.at.length===3&&a.at.every(Number.isInteger)?a.at:null
   if(a.op==='make')step.thing=checkThing(a.thing,s.work?.shelf)
   if(a.op==='control')Object.assign(step,{thing:a.thing,part:a.part,value:a.value})
-  if(['ride','off','fire','drive'].includes(a.op)&&a.id)step.id=String(a.id).slice(0,12)
+  if(['ride','off','fire','drink','drive'].includes(a.op)&&a.id)step.id=String(a.id).slice(0,12)
   driveFields(a,step)
   return step
 }
@@ -920,6 +922,16 @@ export function open(s,n,p,a,dt,end,k){
       row.done=row.parts.length;p.crouch=0;k.rest(p);s.thingRev=(s.thingRev||0)+1
       if(a.plate){const b=s.items[a.id];delete b.fixed;const full=p.held||p.heldLeft;if(!full)p.held=a.id;else Object.assign(b,{x:p.x-.5,y:.3,z:p.z});if(full)return end(true,'Made “'+row.name+'” ('+row.id+'). It stands on the floor beside me, since I hold the '+(byId(s,full)?.name||full)+(isMachine(row)?bench.untouched(row):''));if(p.held===a.id){k.attach(s,p);return end(true,'Made “'+row.name+'” ('+row.id+'), it is in my hand now'+(isMachine(row)?bench.untouched(row):''))}}
       return end(true,'Made “'+row.name+'” ('+row.id+'), '+(isMachine(row)?'assembled'+bench.untouched(row):big?'big enough to ride':'small enough to hold'))
+    }
+    case 'drink':{
+      const t=byId(s,a.id);if(!isFountain(t))return fail('The fountain is gone')
+      if(!t.on)return fail('The fountain is off')
+      const q=placeOf(s,t),there=dist(p,q)<=1.5+(t.big||0)*.5||walk(s,n,p,a,q,1+(t.big||0)*.5,dt,k,run)
+      if(there===false)return fail('Could not get to the fountain');if(!there)return
+      if(!t.on)return fail('The fountain is off')
+      if(s.minds[n]?.mood)s.minds[n].mood.fun=clamp(s.minds[n].mood.fun+3,0,100)
+      record(s,n,'calm','drank from the fountain and felt refreshed')
+      return end(true,'Drank from the fountain and felt refreshed')
     }
     case 'fire':{
       if(!a.id){const library=useMadeLibrary(s,n,a.to);if(library)return end(library.ok,library.text)}
