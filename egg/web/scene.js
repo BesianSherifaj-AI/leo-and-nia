@@ -24,7 +24,7 @@ import {createCabinet} from './garmentCabinet.js';
 import {fitting} from './garmentState.js'
 import {gazeAngles} from './express.js';
 import {captureField,verticalField} from './sight.js';
-import {countNonBlack,readTarget} from './eye-read.js';
+import {readEyeTile} from './eye-read.js';
 import {eyeSize,eyeLayout,eyeInfo,paintEyeFrame,zoomFov} from './eyeframe.js'
 import {buildHouse} from './conservatory.js';
 import {finishProps} from './house-details.js';
@@ -133,6 +133,13 @@ export function sceneCrowdCounter(exact=false){
   }
 }
 
+export function bodyPlan({eyes,people,studioBodies,quality,assetHeaders}){
+  return {factory:eyes?null:people,headers:!eyes&&studioBodies&&quality!=='low'?assetHeaders:null,
+    quality:eyes||quality==='low'?'low':'high'}
+}
+export function bodiesDressed(s,people,bodies){
+  return !bodies||!lifelike(s)||Object.keys(people).every(n=>s.people[n]?.away||bodies.ready(n))
+}
 export function createScene(...args){
   const build=buildScene(...args)
   for(;;){const part=build.next();if(part.done)return part.value}
@@ -756,8 +763,9 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       if(dressing.get(name)===job)dressing.delete(name);
     });
   }};
-  const bodies=practiceOnly?null:options.people?.(bodyScene,picture.prepare,options.studioBodies&&options.quality!=='low'?options.assetHeaders:null)??createBodies(bodyScene,{prepare:picture.prepare,quality:options.eyes||options.quality==='low'?'low':'high'});
-  let arriving=!!options.people
+  const body=bodyPlan(options);
+  const bodies=practiceOnly?null:body.factory?.(bodyScene,picture.prepare,body.headers)??createBodies(bodyScene,{prepare:picture.prepare,quality:body.quality});
+  let arriving=!!body.factory
   yield
   let heard=options.mouth;
   // Residents come, go and change their look at any time.
@@ -780,7 +788,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
         },e=>console.warn('Player head preparation:',e.message))
       }
       clearTimeout(debut.get(name));debut.delete(name);
-      if(real&&options.people)bodies.wear(name,look)
+      if(real&&body.factory)bodies.wear(name,look)
       else if(real)dressLater(name,look);else bodies?.drop(name);
     }
     for(const name of Object.keys(people))if(!names.includes(name)){people[name].drop();bodies?.drop(name);delete people[name];delete worn[name]}
@@ -1521,11 +1529,14 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     },aspect)
   }
   // With `later` the picture comes as a promise. Without it the page waits for the card in this step.
-  function capture(...args){
-    const result=captureResult(...args)
+  function capture(s,name,scope,tags,later){
+    const result=takePicture(s,name,scope,tags,later,false)
     return result?.then?result.then(q=>q?.image):result?.image
   }
   function captureResult(s,name,scope,tags,later){
+    return takePicture(s,name,scope,tags,later,!options.eyes)
+  }
+  function takePicture(s,name,scope,tags,later,track){
     const momentRequest=tags?.view==='moment',phoneRequest=!!scope?.phone,size=eyeSize(s.settings?.eyes)
     const surface=momentRequest||phoneRequest?null:eyeSurface(size),layout=surface?.layout
     const aspect=momentRequest||phoneRequest?512/360:layout.view.w/layout.view.h
@@ -1539,20 +1550,18 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
         momentAt=now
         picture.render(scene,camera,elapsed,frame)
         const bytes=new Uint8Array(512*360*4)
-        const stats={}
-        return readTarget(gl,frame,bytes,{stats}).then(()=>{
+        return readEyeTile(gl,frame,bytes,{later:true,track}).then(reads=>{
           for(let y=0;y<360;y++)pixels.data.set(bytes.subarray(y*2048,(y+1)*2048),(359-y)*2048)
           ctx.putImageData(pixels,0,0)
-          return {image:out.toDataURL('image/jpeg',.88),tiles:[{reads:[stats]}]}
+          return {image:out.toDataURL('image/jpeg',.88),tiles:[{reads}]}
         })
       }
       if(scope?.phone){
         picture.render(scene,camera,1/60,frame)
-        gl.readRenderTargetPixels(frame,0,0,512,360,buffer)
-        if(gl.getContext().isContextLost())throw Error('Eye frame unavailable')
+        const reads=readEyeTile(gl,frame,buffer,{track})
         for(let y=0;y<360;y++)pixels.data.set(buffer.subarray(y*2048,(y+1)*2048),(359-y)*2048)
         ctx.putImageData(pixels,0,0)
-        return {image:out.toDataURL('image/jpeg',.83),tiles:[{reads:[{path:'sync',nonBlack:countNonBlack(buffer)}]}]}
+        return {image:out.toDataURL('image/jpeg',.83),tiles:[{reads}]}
       }
       if(!phoneRequest&&tags?.view&&(!scope||tags.view==='telescope')){
         const request={...tags,zoom:1,width:layout.view.w,height:layout.view.h,frameInfo:eyeInfo(s,name),frameSize:size}
@@ -1562,22 +1571,25 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
           first=false
           return picture.render(...args)
         }}:picture
-        return captureField(gl,scene,panels,camera,request,surface.target,{worker:options.eyes})
+        // Readback yields to the display. Re-enter the resident view for a redraw
+        // so its head choice, lighting and scenery match the first capture.
+        const redraw=track?(saved,target)=>behind(s,name,scope,tags,(cam,turn)=>{
+          cam.copy(saved);cam.updateMatrixWorld();turn()
+          picture.render(scene,cam,0,target)
+        },aspect):undefined
+        return captureField(gl,scene,panels,camera,request,surface.target,{worker:!track,redraw})
       }
       picture.render(scene,camera,1/60,surface.target)
       const bytes=new Uint8Array(layout.view.w*layout.view.h*4)
-      const info=eyeInfo(s,name),stats={}
-      const finish=()=>{
-        if(gl.getContext().isContextLost())throw Error('Eye frame unavailable')
+      const info=eyeInfo(s,name)
+      const finish=reads=>{
         eyePixels(surface,bytes)
         if(scope){surface.viewContext.fillStyle='#000';surface.viewContext.beginPath();surface.viewContext.rect(0,0,layout.view.w,layout.view.h);surface.viewContext.arc(layout.view.w/2,layout.view.h/2,layout.view.h/2-2,0,TAU,true);surface.viewContext.fill('evenodd')}
         paintEyeFrame(surface.context,surface.canvas,info,size)
-        return {image:surface.image.toDataURL('image/jpeg',.88),tiles:[{reads:[stats]}]}
+        return {image:surface.image.toDataURL('image/jpeg',.88),tiles:[{reads}]}
       }
-      if(later)return readTarget(gl,surface.target,bytes,{stats}).then(finish)
-      gl.readRenderTargetPixels(surface.target,0,0,layout.view.w,layout.view.h,bytes)
-      stats.path='sync';stats.nonBlack=countNonBlack(bytes)
-      return finish()
+      const reads=readEyeTile(gl,surface.target,bytes,{later,track})
+      return later?reads.then(finish):finish(reads)
     },aspect)
   }
   const ray=new T.Raycaster(),input=new AbortController(),at2=new T.Vector2();ray.layers.enable(1);
@@ -1702,7 +1714,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     built:()=>arena.ready()&&stageView.ready()&&decor?.built()!==false,
     prepareStage:()=>stageView.prime(picture.prepare),
     // Everybody who should have a real body has put it on.
-    dressed:s=>!bodies||!lifelike(s)||Object.keys(people).every(n=>s.people[n]?.away||bodies.ready(n)),
+    dressed:s=>bodiesDressed(s,people,bodies),
     setQuality(ratio,pixels,shadow,surface){
       if(typeof ratio==='string')picture.setQuality(ratio);
       else{

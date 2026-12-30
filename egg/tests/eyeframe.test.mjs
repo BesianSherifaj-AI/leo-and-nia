@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {createWorld,upgrade} from '../web/engine.js'
 import {eyeInfo,eyeLayout,eyeText,paintEyeFrame,zoomFov,zoomValue} from '../web/eyeframe.js'
 import {captureField,verticalField,eyeSheet} from '../web/sight.js'
+import {readEyeTile} from '../web/eye-read.js'
 import {PerspectiveCamera} from '../web/vendor/three.module.min.js'
 import {residentInspector} from '../web/residentpanel.js'
 import {makeDocument} from './screen-dom.mjs'
@@ -116,7 +117,7 @@ test('every configured size reads back each pixel row into a real picture',async
   }finally{globalThis.document=old;delete globalThis.FileReader}
 })
 
-test('a black wide tile with a lit centre rereads the same wide buffer once',async()=>{
+test('a blank wide tile is drawn again once with its original camera',async()=>{
   for(const retry of [1,0,'unavailable',null]){
     const images=[],titles=[],draws=[],reads=[]
     const target={width:2,height:2,clone(){return wide}},wide={width:2,height:2,dispose(){wide.disposed=true}}
@@ -127,33 +128,37 @@ test('a black wide tile with a lit centre rereads the same wide buffer once',asy
     const oldDoc=globalThis.document,oldReader=globalThis.FileReader
     Object.assign(globalThis,{document,FileReader})
     const camera=new PerspectiveCamera(70,1,.025,80)
+    camera.position.set(1,2,3)
+    const drawCount=rt=>draws.filter(draw=>draw.target===rt).length
     const gl={getContext:()=>({isContextLost:()=>false}),async readRenderTargetPixelsAsync(rt,x,y,w,h,bytes){
       assert.ok(!rt.disposed)
       const attempt=reads.push(rt)
       await Promise.resolve()
       bytes[3]=255 // Alpha alone is still black.
-      if(rt===wide&&attempt===3){
+      if(rt===wide&&attempt===3&&drawCount(wide)===2){
         if(retry==='unavailable')throw Error('Read failed')
         bytes[1]=retry
       }
       if(rt===target&&retry!==null)bytes[10]=1
     }}
     try{
-      const result=await captureField(gl,{},{render(s,c,dt,rt){draws.push([c.fov,rt])}},camera,{view:'closer'},target)
-      assert.deepEqual(reads,retry===null?[wide,target]:[wide,target,wide])
-      assert.deepEqual(draws,[[verticalField(110,1),wide],[verticalField(18,1),target]])
+      const result=await captureField(gl,{},{render(s,c,dt,rt){draws.push({fov:c.fov,target:rt,position:c.position.toArray()})}},camera,{view:'closer'},target)
+      assert.deepEqual(reads,[wide,target,wide])
+      assert.deepEqual(draws.map(d=>[d.fov,d.target,d.position]),[
+        [verticalField(110,1),wide,[1,2,3]],[verticalField(18,1),target,[1,2,3]],[verticalField(110,1),wide,[1,2,3]]
+      ])
       assert.equal(camera.fov,70)
       assert.equal(wide.disposed,true)
       assert.equal(result.image,'jpeg')
       assert.deepEqual(result.tiles.map(tile=>tile.reads),[
-        [{path:'three-async',nonBlack:0},...(retry===null?[]:[{path:'three-async',nonBlack:retry==='unavailable'?null:retry}])],
+        [{path:'three-async',nonBlack:0},{path:'three-async',nonBlack:retry==='unavailable'?null:retry??0}],
         [{path:'three-async',nonBlack:retry===null?0:1}]
       ])
       assert.equal(images[0][9],retry===1?1:0)
       assert.equal(images[1][2],retry===null?0:1)
-      const failed=retry===0||retry==='unavailable'
-      assert.equal(result.tiles[0].failure,failed?'retry':undefined)
-      assert.equal(titles.some(text=>/read failed/i.test(text)),failed)
+      assert.equal(result.tiles[0].failure,retry===null?'blank':retry!==1?'retry':undefined)
+      assert.equal(result.tiles[1].failure,retry===null?'blank':undefined)
+      assert.equal(titles.some(text=>/failed|could not be drawn/i.test(text)),retry!==1)
     }finally{
       Object.assign(globalThis,{document:oldDoc,FileReader:oldReader})
     }
@@ -173,21 +178,24 @@ test('Focus shows the partial capture and its read counts in Studio, and directs
     return node
   }
   const s=createWorld(),views=[],reads=nonBlack=>({path:'gpu-fence',nonBlack})
+  let bothBlank=false
   const app={who:'Leo',room:{s,h:{}},look:id=>views.push(id),scene:{async captureResult(state,name,scope,tags){
     assert.equal(state,s);assert.equal(name,'Leo');assert.equal(tags.view,'closer')
-    return {image:'data:image/jpeg;base64,AA==',tiles:[{reads:[reads(0),reads(0)],failure:'retry'},{reads:[reads(4)]}]}
+    return {image:'data:image/jpeg;base64,AA==',tiles:bothBlank?
+      [{reads:[reads(0),reads(0)],failure:'blank'},{reads:[reads(0)],failure:'blank'}]:
+      [{reads:[reads(0),reads(0)],failure:'retry'},{reads:[reads(4)]}]}
   }}}
   try{
     const panel=residentInspector(app,root)
     panel.pick('Focus');await Promise.resolve()
     const page=root.querySelector('.resident-detail'),status=page.querySelectorAll('.note').at(-1)
-    assert.match(status.textContent,/Wide view read failed after one retry. Centre detail is available./)
+    assert.match(status.textContent,/Wide view capture failed after one retry. Centre detail is available./)
     assert.match(status.title,/Wide view.*gpu-fence: 0 non-black pixels \/ gpu-fence: 0 non-black pixels\nCentre detail.*gpu-fence: 4 non-black pixels/)
     assert.equal(page.querySelector('img').hidden,false)
     const {setLanguage}=await import('../web/lang.js')
     t.mock.method(globalThis,'fetch',async()=>({ok:true,json:async()=>({
       'Captured at {seconds} s of world time. {result}':'Spielzeit {seconds}. {result}',
-      'Wide view read failed after one retry. Centre detail is available.':'Weitwinkel fehlgeschlagen.',
+      'Wide view capture failed after one retry. Centre detail is available.':'Weitwinkel fehlgeschlagen.',
       'Wide view':'Weitwinkel','Centre detail':'Mitte','{count} non-black pixels':'{count} sichtbare Pixel'
     })}))
     const refresh=page.querySelectorAll('button').find(b=>b.dataset.enLabel==='Take a fresh look')
@@ -197,11 +205,33 @@ test('Focus shows the partial capture and its read counts in Studio, and directs
       assert.match(status.textContent,/Spielzeit .*Weitwinkel fehlgeschlagen/)
       assert.match(status.title,/Weitwinkel.*0 sichtbare Pixel.*\nMitte.*4 sichtbare Pixel/)
     }finally{await setLanguage('en',{save:false})}
+    bothBlank=true
+    refresh.click();await Promise.resolve()
+    assert.match(status.textContent,/The eye picture could not be drawn. Take a fresh look./)
     app.scene={}
     page.querySelectorAll('button').find(b=>b.dataset.enLabel==='Take a fresh look').click()
     assert.equal(status.textContent,'Open Studio to take a fresh look.')
     page.querySelectorAll('button').find(b=>b.dataset.enLabel==='Follow their live view').click()
     assert.deepEqual(views,['Leo'])
+  }finally{globalThis.document=old}
+})
+
+test('the Focus card identifies the simpler body in the model view',async()=>{
+  const old=globalThis.document,doc=makeDocument('<body>'),root=doc.createElement('div'),title=doc.createElement('h2')
+  root.append(title);title.after=node=>root.append(node)
+  globalThis.document=doc
+  const query=root.querySelectorAll.bind(root),create=doc.createElement
+  root.querySelectorAll=s=>s===':scope > .group'?[]:query(s)
+  root.querySelector=s=>s==='h2'?title:query(s)[0]
+  doc.createElement=tag=>{
+    const node=create(tag)
+    if(tag==='select')Object.defineProperty(node,'options',{get:()=>node.children})
+    return node
+  }
+  try{
+    const panel=residentInspector({who:'Nia',room:{s:createWorld(),h:{}},scene:{}},root)
+    panel.pick('Focus')
+    assert.match(root.querySelector('.resident-detail').textContent,/The resident's model receives the same view with the simpler body\./)
   }finally{globalThis.document=old}
 })
 
@@ -248,6 +278,21 @@ test('resident model eye cards retain the original single render target',async()
     assert.equal(result.image,'jpeg')
     assert.equal(reads,2)
   }finally{Object.assign(globalThis,{document:oldDoc,FileReader:oldReader})}
+})
+
+test('sync and async single views scan pixels only for capture diagnostics',async()=>{
+  const frame={width:2,height:2},drawn=new Uint8Array(16)
+  drawn[0]=71
+  let reads=0
+  const bytes=new Proxy(drawn,{get(target,key){if(/^\d+$/.test(key))reads++;return target[key]}})
+  const gl={getContext:()=>({isContextLost:()=>false}),readRenderTargetPixels(){},async readRenderTargetPixelsAsync(){}}
+  for(const [later,path] of [[false,'sync'],[true,'three-async']]){
+    reads=0
+    assert.deepEqual(await readEyeTile(gl,frame,bytes,{later}),[])
+    assert.equal(reads,0)
+    assert.deepEqual(await readEyeTile(gl,frame,bytes,{later,track:true}),[{path,nonBlack:1}])
+    assert.ok(reads>0)
+  }
 })
 
 test('the eye sheet narrows the rendered fields instead of cropping a wide image',()=>{

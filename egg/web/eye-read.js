@@ -7,6 +7,14 @@ export function countNonBlack(bytes){
   for(let i=0;i<bytes.length;i+=4)if(bytes[i]||bytes[i+1]||bytes[i+2])count++
   return count
 }
+export function readEyeTile(gl,target,bytes,{later,track}={}){
+  const stats=track?{}:undefined,reads=stats?[stats]:[]
+  if(later)return readTarget(gl,target,bytes,{stats}).then(()=>reads)
+  gl.readRenderTargetPixels(target,0,0,target.width,target.height,bytes)
+  if(gl.getContext().isContextLost())throw Error('Eye frame unavailable')
+  if(stats){stats.path='sync';stats.nonBlack=countNonBlack(bytes)}
+  return reads
+}
 export async function readTarget(gl,target,bytes,{wait=()=>new Promise(r=>setTimeout(r,4)),again=40,stats}={}){
   const c=gl.getContext(),{width,height}=target,lost=()=>Error('Eye frame unavailable')
   const finish=()=>{if(stats)stats.nonBlack=countNonBlack(bytes);return bytes}

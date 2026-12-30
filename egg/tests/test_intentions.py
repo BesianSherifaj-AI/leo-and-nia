@@ -14,6 +14,11 @@ import resident
 
 
 class IntentTest(unittest.TestCase):
+    def test_move_manual_gives_current_joint_ranges(self):
+        for text in ("torsoYaw -35..35", "Shoulder -50..170", "Wrist -70..70", "Thumb 0..90", "Knee 0..145"):
+            with self.subTest(text=text):
+                self.assertIn(text, hands.DANCE)
+
     def test_plain_note_survives_speech_without_a_slot_number(self):
         for row in [dict(say="Twice a day is generous.",note="Terrace drying interrupted by rain"),
                     dict(say="The blue is new.",pause=30,note="Sitting in ocean blue before turning it back.")]:
