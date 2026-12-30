@@ -1,6 +1,10 @@
+import {pond} from './places.js'
+import {pondFloorRadius} from './pondview.js'
+
 const colors={hen:0xe5cf9c,cock:0xb86a36,dog:0x9a6844,cat:0xc6b6a0,bird:0x426b52,fish:0x7fabb6,
   beetle:0x537b43,worm:0x8d685d,butterfly:0xd4a651,eye:0x171915,fishFin:0x97bdc5}
-const size={hen:.42,cock:.45,dog:.58,cat:.4,bird:.28,fish:.31,beetle:.09,worm:.1,butterfly:.12}
+const size={hen:.42,cock:.45,dog:.58,cat:.4,bird:.28,fish:.145,beetle:.09,worm:.1,butterfly:.12}
+const fishDrawRadius=pondFloorRadius-2.4*size.fish-.01
 const fillPatches=g=>{
   const p=g.attributes.position,c=new Float32Array(p.count*3)
   for(let i=0;i<p.count;i++){
@@ -58,14 +62,17 @@ export function createAnimalBodies(scene,THREE){
       const moving=(a.walk||0)>.01,phase=time*6+(a.phase||i)*1.9
       const blink=Math.abs((time+(a.phase||i)*.53)%3.9-3.79)<.08?.02:.065
       if(k==='fish'){
-        // The simulation keeps its original height for behavior; only the mesh dives.
+        // Leave enough deep water for the nose and tail at every yaw. Only the mesh is clamped.
+        const dx=a.x-pond.x,dz=a.z-pond.z,d=Math.hypot(dx,dz)
+        const pose=d>fishDrawRadius?{...a,x:pond.x+dx*fishDrawRadius/d,z:pond.z+dz*fishDrawRadius/d}:a
         const bob=Math.max(.13,Math.min(.23,a.y??.18))-.18,bodyY=-.26+.45*bob-(a.y||0)
-        put(bodies,i,a,0,bodyY,0,u*.68,u*.48,u*1.75);tint(bodies,i,k)
-        put(heads,i,a,0,bodyY+u*.06,u*1.61,u*.43,u*.38,u*.5);tint(heads,i,k)
-        put(tails,i,a,0,bodyY,u*-1.66,u*1.24,u*1.76,u*2.7,Math.sin(phase*.35)*.42,Math.PI/2,.18);tint(tails,i,'fishFin')
-        put(beaks,i,a,0,bodyY+u*.5,u*.06,u*.29,u*1.25,u*.80);tint(beaks,i,'fishFin')
+        put(bodies,i,pose,0,bodyY,0,u*.68,u*.48,u*1.75);tint(bodies,i,k)
+        put(heads,i,pose,0,bodyY+u*.06,u*1.61,u*.43,u*.38,u*.5);tint(heads,i,k)
+        put(tails,i,pose,0,bodyY,u*-1.66,u*1.24,u*1.76,u*2.7,Math.sin(phase*.35)*.42,Math.PI/2,.18);tint(tails,i,'fishFin')
+        put(beaks,i,pose,0,bodyY+u*.57,u*.06,u*.75,u*1.9,u*5.5);tint(beaks,i,'fishFin')
+        const eye=blink*u/.62
         for(let side=-1;side<=1;side+=2){
-          put(eyes,e,a,side*u*.34,bodyY+u*.27,u*1.83,blink*.5,blink*.5,blink*.5);tint(eyes,e,'eye');e++
+          put(eyes,e,pose,side*u*.34,bodyY+u*.27,u*1.83,eye,eye,eye);tint(eyes,e,'eye');e++
         }
         continue
       }

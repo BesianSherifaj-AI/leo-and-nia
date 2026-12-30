@@ -7,8 +7,8 @@ export function landscape({mesh,keep}){
   for(const [name,size] of [['position',3],['normal',3],['color',3],['uv',2],['detail',1]])
     blank.setAttribute(name,new T.Float32BufferAttribute(size,size))
   blank.setDrawRange(0,0)
-  function batch(name,parent,mat,build){
-    const m=mesh(parent,blank,mat)
+  function batch(name,parent,mat,build,initial=blank){
+    const m=mesh(parent,initial,mat)
     jobs.set(name,{m,build})
     return m
   }
