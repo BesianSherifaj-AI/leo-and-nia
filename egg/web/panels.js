@@ -205,11 +205,16 @@ export function createPanels(app){
     if(!n||!H().minds?.[n])return overview(c)
     const m=()=>H().minds?.[n]||{mood:{},tasks:[],book:[]},cast=()=>H().cast?.[n]||{look:{},voice:{}},edit=o=>send('resident','edit',n,o),pub=()=>s().minds?.[n]||{}
     const right=h('span'),left=h('span'),handNote=h('span')
-    const title=h('input',{value:n,maxLength:16,'aria-label':msg('Name')}),now=h('div'),last=h('small'),hands=h('p.note',null,right,' · ',left,handNote)
+    const title=h('input',{value:n,maxLength:16,'aria-label':msg('Name')}),now=h('div'),blockage=h('div'),last=h('small'),hands=h('p.note',null,right,' · ',left,handNote)
+    const blockLine=({reason,paused,retry})=>paused?msg('paused: blocked: {reason}',{reason}):retry?
+      msg('blocked: {reason}, trying another way',{reason}):msg('blocked: {reason}',{reason})
+    const orderResult=t=>t.result==='No progress after Play.'?msg('No progress after Play.'):
+      t.result==='Invitation expired before both residents were free.'?msg('Invitation expired before both residents were free.'):t.result
     title.onchange=()=>{const v=title.value.trim();if(v&&v!==n){app.renamed(n,v);send('resident','rename',n,v)}}
     title.onkeydown=e=>{if(e.key==='Enter')title.blur()}
     c.bind(()=>{
       const d=pub().doing,q=m();text(now,(q.thinking?'Thinking… ':'')+(q.label||pub().label||'')+(d?.title?': '+d.title:'')+(d?.thought?'. “'+d.thought+'”':''))
+      text(blockage,q.blocked?blockLine(q.blocked):'');blockage.hidden=!q.blocked
       text(last,q.error?'Last problem: '+q.error:q.last?.text?(q.last.ok?'Last result: ':'Did not work: ')+q.last.text:'');last.hidden=!last.textContent
       const p=s().people[n],l=q.heldLeft||(p?.brace==='left'&&q.held),r=q.held,a=q.handActivity
       text(right,r?msg('Right hand is holding {item}',{item:nameOf(r)}):a?.right==='working'?msg('Right hand is working'):
@@ -225,6 +230,7 @@ export function createPanels(app){
     const sourceLabels={owner:'Owner',stream:'Stream',resident:'Resident',ai:'AI'}
     const orderSource=t=>{
       const kind=Object.hasOwn(sourceLabels,t.sourceKind)?t.sourceKind:'unknown'
+      if(kind==='resident'&&!t.from&&t.sourceName===n)return h('span.order-source.resident',null,msg('{resident} · own plan',{resident:n}))
       return h('span.order-source.'+kind,null,kind==='unknown'?'Unknown source':sourceLabels[kind]+(t.sourceName?' · '+t.sourceName:''))
     }
     const orderArrow=(t,peer,dir,label)=>{
@@ -237,7 +243,7 @@ export function createPanels(app){
       const rows=m().tasks;if(!rows.length)return h('li.empty',null,msg('Nothing on the list. They choose for themselves.'))
       const current=rows.filter(open)
       return [...current,...rows.filter(t=>!open(t)).slice(-4)].map((t,i)=>h('li'+(t.status==='active'?'.now':open(t)?'':'.done'),{'data-order-id':t.id},
-        h('div',null,t.text,h('small',null,orderSource(t),' · ',[t.choice?'own choice':'',t.blocked||(({waiting:'waiting',thinking:'being thought about',doing:'doing it now',done:'done',said:'done, by their own word',failed:'not done',paused:'paused',stopped:'stopped'})[t.state]||(t.status==='active'?'doing it now':t.status)),t.blocked?'':t.result,t.woke?'woke '+n+' for it':''].filter(Boolean).join(', '))),
+        h('div',null,t.text,h('small',null,orderSource(t),' · ',t.block?blockLine(t.block):[t.choice?'own choice':'',t.blocked||(({waiting:'waiting',thinking:'being thought about',doing:'doing it now',done:'done',said:'done, by their own word',failed:'not done',paused:'paused',stopped:'stopped'})[t.state]||(t.status==='active'?'doing it now':t.status)),t.blocked?'':orderResult(t),t.woke?'woke '+n+' for it':''].filter(Boolean).join(', '))),
         open(t)&&t.status!=='active'&&[small('play',()=>send('task',n,'now',t.id,t.given),'Do this now'),orderArrow(t,current[i-1],'up','Earlier'),orderArrow(t,current[i+1],'down','Later')],small('close',()=>send('task',n,'drop',t.id,t.given),t.status==='active'?'Stop and remove':'Remove')))
     },()=>JSON.stringify(m().tasks))
     // A direct start of one activity.
@@ -266,7 +272,7 @@ export function createPanels(app){
     const hairControl=paint('hair',msg('Hair'));hairControl.dataset.panelControl='hair-colour'
     const styleControl=c.pick(msg('Hair style'),styles.map(v=>[v,msg(v==='halfup'?'Half up':cap(v))]),()=>cast().look.style,v=>edit({look:{style:v}}));styleControl.dataset.panelControl='hair-style'
     return [h('h2',{style:{'--who':tone(n)}},h('span.face',null,n[0]),title),
-      group(msg('Right now'),now,last,c.pick(msg('Hand pace'),paceChoices,()=>String(m().pace??'auto'),v=>edit({pace:v==='auto'?'auto':Number(v)})),h('div.chips',null,button(msg('Stop'),()=>send('stop',n)),button(msg('Set free'),()=>send('free',n)),button(msg('Follow'),()=>app.follow(n)),button(msg('Their eyes'),()=>app.look(n)),button(msg('Pick up'),()=>app.carry({kind:'resident',id:n})),button(msg('Bring to me'),()=>app.bring(n)),button(msg('Send somewhere'),()=>app.arm({kind:'send',who:n})))),
+      group(msg('Right now'),now,blockage,last,c.pick(msg('Hand pace'),paceChoices,()=>String(m().pace??'auto'),v=>edit({pace:v==='auto'?'auto':Number(v)})),h('div.chips',null,button(msg('Stop'),()=>send('stop',n)),button(msg('Set free'),()=>send('free',n)),button(msg('Follow'),()=>app.follow(n)),button(msg('Their eyes'),()=>app.look(n)),button(msg('Pick up'),()=>app.carry({kind:'resident',id:n})),button(msg('Bring to me'),()=>app.bring(n)),button(msg('Send somewhere'),()=>app.arm({kind:'send',who:n})))),
       group(msg('Orders and plans'),tasks,add,note(msg('They finish your orders from top to bottom and rest or choose freely afterwards.'))),
       group(msg('Host override · Start an activity'),go),
       group(msg('Own moves'),moves),

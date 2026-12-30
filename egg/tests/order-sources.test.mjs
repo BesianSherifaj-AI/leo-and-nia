@@ -73,7 +73,7 @@ test('legacy rows use only the documented evidence, and explicit sources survive
   room(s)
   assert.deepEqual(m.tasks.map(source),[
     ['owner','You'],['stream','Nia'],['resident','Nia'],['unknown','You'],
-    ['unknown','A visitor'],['unknown','Nia'],['unknown',null],['ai','Model A']
+    ['unknown','A visitor'],['unknown','Nia'],['resident','Leo'],['ai','Model A']
   ])
   assert.deepEqual(m.orders.map(source),[['owner','You'],['stream','Nia']])
   assert.equal(m.tasks[3].must,false)
@@ -85,7 +85,7 @@ function mutatingRoom(n,peer){
   m.tasks=[
     ['owner','You'],['stream','You'],['resident',peer],['resident',n],['ai','Model A'],['unknown',null]
   ].map(([sourceKind,sourceName],i)=>({id:'j'+(i+1),given:i+1,text:'Task '+i,status:'paused',
-    manual:true,sourceKind,sourceName,from:sourceName,must:i<2}))
+    manual:true,sourceKind,sourceName,from:sourceName,must:i<2||sourceKind==='unknown'}))
   s.jobId=m.tasks.length
   const r=room(s)
   r.life.order(n,{text:'Observe the room'})
@@ -111,7 +111,7 @@ for(const [n,peer] of [['Leo','Nia'],['Nia','Leo']])test('model orders edits are
   assert.ok(first.c.orderRows.some(q=>q.id===a.id&&q.sourceKind==='resident'))
   for(const row of [owner,stream,ai,unknown]){
     for(const op of ['up','down','edit','drop'])
-      assert.match(await attempt(op,row.id,'New words'),new RegExp(row.sourceKind+'.*only the owner','i'))
+      assert.equal(await attempt(op,row.id,'New words'),'This order comes from '+row.sourceKind+'. Only the owner can change it.')
   }
   assert.match(await attempt('up',a.id),/stream.*only the owner/i)
   assert.match(await attempt('down',b.id),/ai.*only the owner/i)

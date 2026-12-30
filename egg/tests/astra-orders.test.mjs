@@ -243,10 +243,11 @@ for(const n of ['Leo','Nia'])test('a locked-door walk stays visible through thre
   life.task(n,'now',row.id,row.given)
   await until(()=>calls.length===3)
   assert.equal(row.status,'active')
+  assert.equal(row.block,undefined)
   assert.equal(calls[2].context.private,true)
   calls[2].answer.resolve({steps:[],then:'finished'})
-  await until(()=>row.status==='paused')
-  assert.equal(row.block.reason,reason)
+  await until(()=>row.status==='failed')
+  assert.equal(row.result,'No progress after Play.')
   assert.equal(m.tasks[0],row)
 })
 

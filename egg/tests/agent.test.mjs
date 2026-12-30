@@ -88,9 +88,9 @@ test('two failed attempts are counted and the resident can stop without losing t
   const play={do:'start',activity:'music',idea:'calm',together:'alone'}
   const {s,life,run,calls}=rig({hear:order([play],'go play piano',{reply:''}),act:(c,i)=>i===1?{steps:[play],then:'finished'}:{steps:[],then:'cannot',think:c.done.at(-1)}})
   s.people.Leo.held='apple';life.hear('Leo','Room','go play piano','Leo')
-  await run(60,()=>s.minds.Leo.tasks[0]?.status==='paused')
+  await run(60,()=>s.minds.Leo.tasks[0]?.status==='failed')
   const [row]=s.minds.Leo.tasks
-  assert.equal(row.status,'paused');assert.equal(row.manual,true);assert.match(life.blockedText(row),/^paused: blocked: .*hand is occupied: apple/)
+  assert.equal(row.status,'failed');assert.match(row.result,/hand is occupied: apple/)
   const decisions=calls.filter(c=>c[0]==='act')
   assert.equal(decisions.length,2);assert.match(decisions[1][1].done.at(-1),/tried 2 times/);assert.equal(s.people.Leo.held,'apple')
 })

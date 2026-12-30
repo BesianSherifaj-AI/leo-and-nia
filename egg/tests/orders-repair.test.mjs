@@ -63,10 +63,9 @@ for(const [n,speed,user] of [['Leo',1,'Owner'],['Nia',10,'You']]){
     const paused=room(n,speed)
     paused.m.tasks.push({id:'owner',text:'Hold',from:'You',sourceKind:'owner',sourceName:'You',status:'paused',must:true,manual:true})
     await paused.deliver('order',user)
-    assert.equal(await paused.run(()=>paused.calls.length,30),false)
-    paused.life.task(n,'drop','owner')
     assert.ok(await paused.run(()=>paused.calls.length===1))
     assert.equal(paused.calls[0].c.source,'viewer')
+    assert.equal(paused.m.tasks.find(q=>q.id==='owner').status,'paused')
   })
 
   test(n+' keeps an owner invitation open while answering an unrelated request',async()=>{
@@ -88,6 +87,7 @@ for(const [n,speed,user] of [['Leo',1,'Owner'],['Nia',10,'You']]){
     await flush()
     assert.equal(row.status,'stopped')
     assert.match(row.result,/declined/)
+    assert.ok(await r.run(()=>r.m.tasks.find(q=>q.text==='Unrelated request').status==='active'))
   })
 
   test(n+' gets a work turn even if it alternates Earlier and Later',async()=>{
@@ -168,14 +168,17 @@ test('Now drops the old blockage when a private turn order is heard and succeeds
   const r=room('Leo',10);r.s.locked=true;Object.assign(r.p,{x:0,z:9})
   const row=r.life.order('Leo',{text:'Walk to rug',steps:[{do:'go',to:'rug'}],fin:true,secret:true})
   assert.ok(await r.run(()=>r.calls.length===1))
-  r.calls[0].answer.resolve({steps:[],then:'cannot',think:'locked'})
+  for(let i=0;i<2;i++){
+    assert.ok(await r.run(()=>r.calls.length===i+1))
+    r.calls[i].answer.resolve({steps:[{do:'go',to:'rug'}],then:'keep going'})
+  }
   assert.ok(await r.run(()=>row.manual))
   assert.match(r.life.blockedStatus('Leo'),/paused: blocked:.*locked/i)
   assert.match(r.reload().life.blockedStatus('Leo'),/paused: blocked:.*locked/i)
   r.life.hear('Leo','Leo','Another private order')
-  assert.ok(await r.run(()=>r.calls.length===2))
+  assert.ok(await r.run(()=>r.calls.length===3))
   assert.equal(r.life.blockedStatus('Leo'),'')
-  r.calls[1].answer.resolve({kind:'order',task:'Turn',steps:[turn],finished:true})
+  r.calls[2].answer.resolve({kind:'order',task:'Turn',steps:[turn],finished:true})
   assert.ok(await r.run(()=>r.m.tasks.some(q=>q.status==='done')))
   assert.equal(r.life.blockedStatus('Leo'),'')
   assert.match(r.m.result.result,/Turned/)

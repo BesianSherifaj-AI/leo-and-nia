@@ -38,7 +38,7 @@ test('a words-only Order gets one receipt in its channel and still permits silen
 test('a self-chosen pause, plan, lesson and explicit resumption survive a new day and JSON reload',async()=>{
   let s=fresh()
   const a=runWorld(s,()=>({mode:'pause',lesson:'Pin A is an input.',nextStep:'Inspect that pin.'}))
-  a.life.order('Leo',{text:'Test the connection.'})
+  a.life.order('Leo',{text:'Test the connection.',soft:true,from:null,sourceKind:'resident',sourceName:'Leo'})
   await a.until(()=>s.minds.Leo.tasks[0]?.voluntary)
   s=JSON.parse(JSON.stringify(s));s.time+=86400
   assert.equal(s.minds.Leo.book.at(-1).text,'Pin A is an input.')
@@ -46,7 +46,7 @@ test('a self-chosen pause, plan, lesson and explicit resumption survive a new da
   s.settings.auto=s.minds.Leo.initiative=true;s.minds.Nia.initiative=false
   await b.until(()=>b.calls.some(([k])=>k==='act'))
   const c=b.calls.find(([k])=>k==='act')[1]
-  assert.equal(c.nextStep,'Inspect that pin.');assert.equal(c.must,true)
+  assert.equal(c.nextStep,'Inspect that pin.');assert.equal(c.must,false)
   assert.ok(c.book.includes('Pin A is an input.'))
 })
 test('a rejected mark leaves other marks in order and identifies the offending part',()=>{
