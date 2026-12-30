@@ -2,7 +2,7 @@ import {cutsArena} from './places.js'
 import {arenaSpace} from './arenaSite.js'
 import {compilePlan,planBounds} from './planSketch.js'
 import {lockArea,lockThing,setRights,bump,denied,reply} from './locks.js'
-import {addStroke,editThings,moveThing,copyThing,removeThing,restoreThing,undo,redo,bin} from './place.js'
+import {addStroke,editThings,moveThing,copyThing,removeThing,restoreThing,undo,redo,bin,recordDraft} from './place.js'
 import {names as surfaceNames} from './materials.js'
 import {bindForms,frameOf,hanging,LIMIT,inside} from './forms.js'
 import {startPrint} from './store.js'
@@ -72,6 +72,7 @@ export function placeCommand(s,who,c){
       case 'copy':return copyThing(s,who,id,at)
       case 'remove':return removeThing(s,who,id)
       case 'restore':return restoreThing(s,who,id)
+      case 'draft':return who==='You'?recordDraft(s,who,c.editor,c.before,c.after,['wall','part','text','plan','change','removal'].includes(c.label)?c.label:'change'):no('Only the host can record a private draft.')
       case 'undo':return undo(s,who)
       case 'redo':return redo(s,who)
       case 'bin':return yes(bin(s).map(e=>e.id+' removed by '+e.by).join(', ')||'The bin is empty.')

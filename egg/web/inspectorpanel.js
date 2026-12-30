@@ -103,7 +103,7 @@ export function extendPanels(base,app,actions){
     },
     editor:c=>{
       const root=h('div.editor-host')
-      c.onOpen(()=>{if(editor)editor.setActive(true);else editor=mountEditor(root,{read:()=>({...room.s,plans:room.h.plans,locks:room.h.locks,bin:room.h.bin,editorRev:room.h.editorRev}),send:cmd=>room.send('editor',cmd)})})
+      c.onOpen(()=>{if(editor)editor.setActive(true);else editor=mountEditor(root,{read:()=>({...room.s,plans:room.h.plans,locks:room.h.locks,bin:room.h.bin,editorRev:room.h.editorRev,editorResult:room.h.editorResult}),send:cmd=>room.send('editor',cmd)})})
       c.onClose(()=>editor?.setActive(false))
       c.bind(()=>editor?.update())
       return root

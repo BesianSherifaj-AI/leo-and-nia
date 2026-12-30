@@ -148,6 +148,14 @@ export function mountEditor(root,{read,send}){
   const viewNames={top:msg('top'),front:msg('front'),side:msg('side')}
   let language=getLanguage()
   const coord=(p,i)=>i===1&&view!=='top'?-p:p
+  const editor=crypto.randomUUID(),fields=['name','source','x','z','size','yaw']
+  let lastDraft=Object.fromEntries(fields.map(id=>[id,el(id).value])),request=0,pending='',timer=0,lastResult
+  const remember=label=>{
+    const next=Object.fromEntries(fields.map(id=>[id,el(id).value]))
+    if(JSON.stringify(next)===JSON.stringify(lastDraft))return true
+    const sent=send({op:'draft',editor,before:lastDraft,after:next,label})!==false
+    lastDraft=next;return sent
+  }
   let map
   const screen=p=>p.map((v,i)=>(i?H:W)/2+coord(v-centre[i],i)*zoom)
   const worldZoom=()=>Math.min(W,H)/surveySpan
@@ -284,6 +292,16 @@ export function mountEditor(root,{read,send}){
     const s=read()||{},tag=[s.formRev,s.thingRev,s.editorRev,s.forms?.length,s.things?.length,s.bin?.length,s.castRev,s.arenaSite?.x,s.arenaSite?.z,s.news?.n,s.roadRev,s.world?.length,s.makes?.length].join('/')
     const moved=chosen.has('arena')&&(data.arenaSite?.x!==s.arenaSite?.x||data.arenaSite?.z!==s.arenaSite?.z)
     data=s
+    const result=s.editorResult
+    if(result&&result!==lastResult){
+      lastResult=result
+      if(result.editor===editor&&result.draft){
+        for(const id of fields)if(result.draft[id]!==undefined)el(id).value=result.draft[id]
+        lastDraft=Object.fromEntries(fields.map(id=>[id,el(id).value]));redraw()
+      }
+      if(result.request===pending&&pending){clearTimeout(timer);pending='';ui.querySelector('section').inert=false;show('report',result.text)}
+      else if(result.request?.startsWith(editor+':')||result.editor===editor)show('report',result.text)
+    }
     show('arena',s.arenaSite?msg('Select arena'):msg('Place arena at World X, Z'))
     if(!force&&stamp===tag){if(language!==getLanguage())paint();return}
     map=null;stamp=tag;chosen=new Set(selected().map(t=>t.id))
@@ -295,8 +313,12 @@ export function mountEditor(root,{read,send}){
     paint()
   }
   const sendEdit=cmd=>{
-    const r=send(cmd)
-    if(r?.text)show('report',r.text)
+    if(pending)return
+    const replay=cmd.op==='undo'||cmd.op==='redo',id=editor+':'+(++request)
+    if(replay){pending=id;ui.querySelector('section').inert=true}
+    const sent=send({...cmd,request:id})
+    if(sent===false){pending='';ui.querySelector('section').inert=false;show('report','Not connected right now.');return}
+    if(replay)timer=setTimeout(()=>{if(pending===id){pending='';ui.querySelector('section').inert=false;show('report','No reply from the world. Check the connection before trying again.')}},15000)
     update(true)
   }
   const transform=args=>{if(chosen.size)sendEdit({op:'edit',ops:transformSelection(data,[...chosen],args)})}
@@ -308,7 +330,8 @@ export function mountEditor(root,{read,send}){
     }catch(e){draft=[];show('report',el('source').value?e.message:'')}
     paint()
   }
-  for(const id of ['source','x','z','size','yaw'])el(id).oninput=redraw
+  const changeDraft=label=>{const sent=remember(label);redraw();if(!sent)show('report','Not connected right now. Draft change was not added to undo history.')}
+  for(const id of fields)el(id).oninput=()=>changeDraft(id==='source'?'text':'change')
   const parts={
     room:'X Z Width Depth Height',foundation:'X Z Width Depth Height',floor:'X Z Width Depth Height',
     level:'Bottom',window:'X Z Width Height Sill Angle',door:'X Z Width Height Sill Angle',
@@ -353,9 +376,9 @@ export function mountEditor(root,{read,send}){
       const k=el('part').value,values=[...el('args').querySelectorAll('input')].map(t=>Number(t.value))
       const finish=['cut','level','repeat','mirror','circle','lights','door','window'].includes(k)?'':el('finish').value
       el('source').value=[el('source').value,[k,...values,finish].join(' ').trim()].filter(Boolean).join('\n')
-      redraw()
+      changeDraft('part')
     },
-    back:()=>{el('source').value=el('source').value.trim().split(/[;\n]/).slice(0,-1).join('\n');redraw()},
+    back:()=>{el('source').value=el('source').value.trim().split(/[;\n]/).slice(0,-1).join('\n');changeDraft('removal')},
     undo:()=>sendEdit({op:'undo'}),redo:()=>sendEdit({op:'redo'}),copy:()=>transform({copy:true,dx:1}),
     turn:()=>transform({turn:num('angle')}),scale:()=>transform({size:num('factor')}),ax:()=>transform({align:view==='side'?'z':'x'}),az:()=>transform({align:view==='top'?'z':'y'}),
     fit,all:()=>{centre=[0,0];zoom=worldZoom();paint()},
@@ -364,7 +387,7 @@ export function mountEditor(root,{read,send}){
     load:()=>{
       const q=data.plans?.[num('library')];if(!q)return
       for(const [field,k] of Object.entries({name:'name',source:'source',x:'x',z:'z',size:'scale',yaw:'turn'}))el(field).value=q[k]
-      chosen.clear();redraw();fit()
+      changeDraft('plan');chosen.clear();fit()
     }
   }
   const rights=allow=>sendEdit({op:'rights',resident:el('resident').value,allow})
@@ -434,10 +457,11 @@ export function mountEditor(root,{read,send}){
       if(num('yaw')||num('size')!==1){show('report',msg('Draw at turn {turn} and scale {scale}, then transform the plan.',{turn:0,scale:1}));return}
       const relative=p=>axes.map((k,i)=>p[i]-[num('x'),0,num('z')][k])
       const row=strokeLine(view,relative(a),relative(b),{height:num('height'),material:el('finish').value})
-      if(row){el('source').value=[el('source').value,row].filter(Boolean).join('\n');redraw()}
+      if(row){el('source').value=[el('source').value,row].filter(Boolean).join('\n');changeDraft('wall')}
     }
     paint()
   }
+  host.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){e.preventDefault();e.stopPropagation();sendEdit({op:e.shiftKey?'redo':'undo'})}})
   const ratio=Math.min(2,window.devicePixelRatio||1)
   function resize(){
     W=canvas.clientWidth;H=canvas.clientHeight
@@ -450,5 +474,5 @@ export function mountEditor(root,{read,send}){
   },setActive(on){
     if(on)observer.observe(canvas)
     else{observer.disconnect();drag=null;stamp=''}
-  },dispose(){observer.disconnect();host.remove()}}
+  },dispose(){clearTimeout(timer);observer.disconnect();host.remove()}}
 }

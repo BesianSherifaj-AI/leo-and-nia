@@ -702,7 +702,12 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       if(s.minds[n])life.task(n,what,id,value,extra)
     },
     book(...a){host.book(...a)},
-    editor(cmd){const r=placeCommand(s,'You',cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
+    editor(cmd){
+      const r=placeCommand(s,'You',cmd)
+      if(cmd?.op==='draft'){if(!r.ok)post('D',{host:{editorResult:{editor:cmd.editor,text:r.text,ok:false}}});return}
+      if(cmd?.request||r.draft)post('D',{host:{editorResult:{request:cmd?.request,editor:r.editor,draft:r.draft,text:r.text,ok:r.ok}}})
+      if(!cmd?.request)post('D',r.ok?{note:r.text}:{error:r.text})
+    },
     async modelEdit(cmd,pc=deskPC(s,'You')){
       desktop.switchInput(pc,'egg')
       builds++
