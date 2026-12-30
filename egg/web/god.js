@@ -25,6 +25,7 @@ import {zone} from './nav.js'
 import {worldData} from './agenda.js'
 import {motionSettings} from './eye-memory.js'
 import {paceValue} from './pace.js'
+import {clockStamp} from './clock.js'
 
 import {addressed,called,doubtfulAddress,withoutAddress,stopping,stopTargets} from './spoken.js'
 
@@ -89,7 +90,7 @@ export function god(s,life){
     const cost=n=>{const a=s.minds[n].doing;return (s.people[n].asleep?50:0)+(a?catalog[a.kind].light?3:12:0)+(s.minds[n].tasks.some(t=>t.must&&t.status==='active')?30:0)+Math.max(0,20-(s.time-(s.people[n].quiet||0)))/10}
     return crew().sort((a,b)=>cost(a)-cost(b))[0]
   }
-  const hostLine=(channel,text,to)=>({id:s.session+'-'+(++s.serial),channel,from:'You',text,to,at:Math.round(s.time*100)/100,date:new Date().toISOString()})
+  const hostLine=(channel,text,to)=>({id:s.session+'-'+(++s.serial),channel,from:'You',text,to,at:Math.round(s.time*100)/100,clock:clockStamp(s),date:new Date().toISOString()})
   function chat(channel,raw,to,awake,manual=false,manner=s.settings.manner){
     if(manner?.spoken)return heard(channel,raw,to,awake,manner)
     if(typeof manner!=='string')manner=s.settings.manner

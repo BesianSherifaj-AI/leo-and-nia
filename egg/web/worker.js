@@ -107,7 +107,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   function post(audience,data){
     if(!watch||socket.readyState!==1)return
     // Free-form notices and program output belong only to the owner.
-    const packet=audience==='D'?data:publicView(audience,data)
+    const packet=audience==='D'||audience==='R'?data:publicView(audience,data)
     if(audience==='H'&&!data.receipt&&!packet?.note)post('D',data)
     if(!packet)return
     const text=serializeSnapshot(packet)
@@ -797,6 +797,11 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   const invalidAddresses=new Set()
   const silent=new Set(['keys','peek','face','thought','sentence','detach','releaseControls','attach','studio'])
   async function input([kind,...rest]){
+    if(kind==='chatHistory'){
+      const [ticket]=rest
+      if(typeof ticket==='string'&&/^[\w-]{24}$/.test(ticket))post('R',{ticket,session:s.session,rows:s.chat})
+      return
+    }
     if(!Object.hasOwn(doors,kind))return
     if(quitting){
       if(kind==='pause'&&rest[0])wasPaused=s.paused=dirty=true
