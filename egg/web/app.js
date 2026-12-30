@@ -1034,4 +1034,4 @@ function frame(now){
   observerFrame?.(now,!!drawn&&!covered,idle,asleep||covered,dt*1000)
 }
 animation=requestAnimationFrame(frame)
-window.egg={room,scene,app}
+window.egg={room,scene,app,get observer(){return observer}} // bench

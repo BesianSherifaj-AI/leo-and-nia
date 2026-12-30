@@ -67,6 +67,41 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
   let ui, master, errorLine, telemetry, pending, lastSight
   let selected = null, clean = false, active = false, mounted = false, generation = 0
   let failed = false, session, link, layoutDirty = true
+  let measuring = false, since = null, timings // bench
+
+  function measure(on) { // bench
+    if (on && !measuring) {
+      timings = [0, 1].map(() => ({ms: new Float64Array(600), count: 0, next: 0}))
+      since = performance.now()
+    }
+    measuring = !!on
+  }
+
+  function timed(ring, run, ...args) { // bench
+    const start = performance.now()
+    try { return run(...args) }
+    finally {
+      ring.ms[ring.next] = performance.now()-start
+      ring.next = (ring.next+1)%ring.ms.length
+      ring.count = Math.min(ring.count+1, ring.ms.length)
+    }
+  }
+
+  function samples() { // bench
+    const copy = ring => ring ? Array.from({length: ring.count}, (_, i) =>
+      ring.ms[(ring.next+ring.ms.length-ring.count+i)%ring.ms.length]) : []
+    return {frame: copy(timings?.[0]), draw: copy(timings?.[1]), since}
+  }
+
+  function frameHook(now, drawn, idle, covered, elapsed) { // bench
+    if (measuring) return timed(timings[0], frame, now, drawn, idle, covered, elapsed)
+    return frame(now, drawn, idle, covered, elapsed)
+  }
+
+  function drawHook(record) { // bench
+    if (measuring) return timed(timings[1], record)
+    return record()
+  }
 
   function reflow() { layoutDirty = true; redraw() }
   function stop(error) {
@@ -140,7 +175,7 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
 
   function refreshVisibility() {
     active = settings.enabled && !clean && !failed && mounted
-    setFrame(active ? owned(frame) : null, active && settings.labels ? owned(record => { if (settings.labels) record() }) : null)
+    setFrame(active ? owned(frameHook) : null, active && settings.labels ? owned(drawHook) : null) // bench
     master.setAttribute('aria-pressed', String(settings.enabled && !failed))
     root.hidden = !active
     if (active && !ui) mount()
@@ -505,6 +540,7 @@ export function createObserver({root, canvas, before, controls, storage, redraw,
 
   guard(resume)
   return {sync, follow, escape, toggle, stop, host,
+    measure, samples, version: 'observer-bench-1', // bench
     dockSync() { if (active && ui.dock.open) ui.dock.sync() }, // dock
     ownsDock: node => active && settings.dock && ui.regions.dock.contains(node), // dock
     owns: node => mounted && (node === master || active && root.contains(node)),

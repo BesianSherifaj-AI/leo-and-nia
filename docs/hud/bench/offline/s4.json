@@ -1,0 +1,39 @@
+{
+  "scenario": "S4",
+  "evidence": "measured offline, synthetic fixture",
+  "metrics": {
+    "applyPresses": 4,
+    "applyMessages": 4,
+    "retries": 0,
+    "incidentalWrites": 0,
+    "readMessages": 14,
+    "rejectionReadback": 1,
+    "timeoutReadback": 1
+  },
+  "baseline": {},
+  "samples": [
+    {
+      "reducedMotion": false,
+      "applyPresses": 2,
+      "applyMessages": 2,
+      "retries": 0,
+      "incidentalWrites": 0,
+      "rejectionReadback": 1,
+      "timeoutReadback": 1,
+      "readMessages": 7
+    },
+    {
+      "reducedMotion": true,
+      "applyPresses": 2,
+      "applyMessages": 2,
+      "retries": 0,
+      "incidentalWrites": 0,
+      "rejectionReadback": 1,
+      "timeoutReadback": 1,
+      "readMessages": 7
+    }
+  ],
+  "notes": [
+    "Both motion preferences used the same real dock and settings-client paths. The DOM stand-in does not render CSS motion. Read-only reconciliation was counted separately."
+  ]
+}
