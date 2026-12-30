@@ -73,6 +73,17 @@ test('the automatic edge speech bubble is separate from public captions',async t
   page.press('cams','Free');assert.equal(fitSpeech(),false)
 })
 
+test('automatic speech clears the real header height, or zero when the buttons are hidden',async t=>{
+  const page=await open(t),{speechTop,edgeSpeech}=page.sceneOptions
+  page.$('world').getBoundingClientRect=()=>({top:5})
+  page.$('top').getBoundingClientRect=()=>({bottom:65})
+  assert.equal(speechTop(),60)
+  edgeSpeech('Leo: Hello');assert.equal(page.$('notes').style['--speech-top'],'72px')
+  page.key('KeyH');assert.equal(speechTop(),0)
+  edgeSpeech('Leo: Hello');assert.equal(page.$('notes').style['--speech-top'],'12px')
+  page.key('KeyH');assert.equal(speechTop(),60)
+})
+
 test('the title is always exactly The Egg',async t=>{
   t.after(()=>setLanguage('en',{save:false}))
   const page=await open(t),same=()=>{assert.equal(page.document.title,'The Egg');assert.equal(page.document.titleWrites,0)}

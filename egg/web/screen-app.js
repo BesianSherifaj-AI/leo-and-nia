@@ -545,8 +545,10 @@ function drive(dt){
 
 // ---------- The picture ----------
 const pictures=createPictureGate()
-let last=0,lastPicture=0,animation,captionOf='',edgeSpeechOf=''
+let last=0,lastPicture=0,animation,captionOf='',edgeSpeechOf='',edgeSpeechTop
+function speechTop(){return hidden?0:$('top').getBoundingClientRect().bottom-$('world').getBoundingClientRect().top}
 function edgeSpeech(line){
+  if(line){const top=speechTop()+12;if(top!==edgeSpeechTop){edgeSpeechTop=top;$('notes').style.setProperty('--speech-top',top+'px')}}
   if(line===edgeSpeechOf)return
   edgeSpeechOf=line;text($('edgeSpeech'),line);show($('edgeSpeech'),!!line)
 }
@@ -622,7 +624,7 @@ async function start(){
     refresh();if(held.size&&gate.h.inside)gate.send('keys',[...held])
   },180)
   sound=createSound(gate.soundKey,{music:0},createFloor('studio'))
-  const building=createSceneAsync($('world'),picked,false,null,{quality:startQuality(prefs),people,studioBodies:true,fitSpeech:()=>view==='Live'||view==='Stage',edgeSpeech,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:gate.assetHeaders,hover:e=>{mouse=e}})
+  const building=createSceneAsync($('world'),picked,false,null,{quality:startQuality(prefs),people,studioBodies:true,fitSpeech:()=>view==='Live'||view==='Stage',speechTop,edgeSpeech,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:gate.assetHeaders,hover:e=>{mouse=e}})
   void curtain(building,()=>gate.s,$('stage')).then(opened)
   scene=await building
   // The lips of the bodies follow the voice that is really playing.
