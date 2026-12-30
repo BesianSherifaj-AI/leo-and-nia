@@ -1,0 +1,97 @@
+{
+  "scenario": "S2",
+  "evidence": "measured offline, synthetic fixture",
+  "metrics": {
+    "steps": 9,
+    "crossResidentFrames": 0,
+    "falseFreshOrConsumed": 0,
+    "worldWrites": 0
+  },
+  "baseline": {},
+  "samples": [
+    {
+      "step": "submit A-left frame 8",
+      "resident": "Leo",
+      "badge": "Studio does not receive the eye frame sent to the model.",
+      "displayedFrame": null,
+      "displayedAgeMs": null,
+      "crossResidentFrames": 0,
+      "falseFreshOrConsumed": 0
+    },
+    {
+      "step": "select B-right before A decode",
+      "resident": "Nia",
+      "badge": "Studio does not receive the eye frame sent to the model.",
+      "displayedFrame": null,
+      "displayedAgeMs": null,
+      "crossResidentFrames": 0,
+      "falseFreshOrConsumed": 0
+    },
+    {
+      "step": "deliver late A",
+      "resident": "Nia",
+      "badge": "Studio does not receive the eye frame sent to the model.",
+      "displayedFrame": null,
+      "displayedAgeMs": null,
+      "crossResidentFrames": 0,
+      "falseFreshOrConsumed": 0
+    },
+    {
+      "step": "deliver old frame 7",
+      "resident": "Nia",
+      "badge": "Studio does not receive the eye frame sent to the model.",
+      "displayedFrame": null,
+      "displayedAgeMs": null,
+      "crossResidentFrames": 0,
+      "falseFreshOrConsumed": 0
+    },
+    {
+      "step": "omit image",
+      "resident": "Nia",
+      "badge": "Studio does not receive the eye frame sent to the model.",
+      "displayedFrame": null,
+      "displayedAgeMs": null,
+      "crossResidentFrames": 0,
+      "falseFreshOrConsumed": 0
+    },
+    {
+      "step": "cross expiry",
+      "resident": "Nia",
+      "badge": "Studio does not receive the eye frame sent to the model.",
+      "displayedFrame": null,
+      "displayedAgeMs": null,
+      "crossResidentFrames": 0,
+      "falseFreshOrConsumed": 0
+    },
+    {
+      "step": "disconnect",
+      "resident": "Nia",
+      "badge": "Studio does not receive the eye frame sent to the model.",
+      "displayedFrame": null,
+      "displayedAgeMs": null,
+      "crossResidentFrames": 0,
+      "falseFreshOrConsumed": 0
+    },
+    {
+      "step": "reconnect under new session",
+      "resident": null,
+      "badge": "No selection; eye section hidden",
+      "displayedFrame": null,
+      "displayedAgeMs": null,
+      "crossResidentFrames": 0,
+      "falseFreshOrConsumed": 0
+    },
+    {
+      "step": "select B-right in new session",
+      "resident": "Nia",
+      "badge": "Studio does not receive the eye frame sent to the model.",
+      "displayedFrame": null,
+      "displayedAgeMs": null,
+      "crossResidentFrames": 0,
+      "falseFreshOrConsumed": 0
+    }
+  ],
+  "notes": [
+    "Studio has no model-eye image channel. The synthetic race tests the inspector’s honest unavailable state, including reconnect."
+  ]
+}
