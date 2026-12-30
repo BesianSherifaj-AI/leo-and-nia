@@ -1,10 +1,10 @@
 // Orthographic bind-space sampling of the loaded, opaque skin and hair.
 export const angles=[0,45,90,135,180,225,270,315,360]
 export const regions={
-  'detailed leo':{top:[-44,-89,44,35],rear:[-46,1665,46,1793],fine:{0:[-87,1700,-45,1760],90:[-55,1700,12,1760],135:[-30,1620,15,1683],225:[-29,1600,15,1668],270:[-12,1700,55,1760],315:[-62,1700,-17,1760]}},
-  'standard leo':{top:[-44,-38,44,74],rear:[-46,1674,46,1814],fine:{0:[-63,1756,63,1790],135:[-125,1650,-74,1730],225:[74,1650,125,1730],315:[32,1754,73,1794]}},
-  'detailed nia':{top:[-42,-74,42,30],rear:[-52,1627,52,1671],fine:{0:[-49,1618,49,1665],45:[-56,1615,-15,1656],135:[-14,1490,33,1560],225:[-33,1490,14,1560],360:[-7,45,34,86]}},
-  'standard nia':{top:[-42,-37,42,79],rear:[-48,1620,48,1680],fine:{0:[-47,1604,47,1650],45:[-116,1611,-75,1652],135:[-122,1510,-69,1590],225:[69,1510,122,1590]}}
+  'detailed leo':{top:[-44,-89,44,35],rear:[-46,1665,46,1793],sideFloor:1763,fine:{0:[-87,1700,-45,1760],90:[-55,1700,12,1760],135:[-30,1620,15,1683],225:[-29,1600,15,1668],270:[-12,1700,55,1760],315:[-62,1700,-17,1760]}},
+  'standard leo':{top:[-44,-38,44,74],rear:[-46,1674,46,1814],sideFloor:1789,fine:{0:[-63,1756,63,1790],135:[-125,1650,-74,1730],225:[74,1650,125,1730],315:[32,1754,73,1794]}},
+  'detailed nia':{top:[-42,-74,42,30],rear:[-52,1627,52,1671],sideFloor:1629,fine:{0:[-49,1618,49,1665],45:[-56,1615,-15,1656],135:[-14,1490,33,1560],225:[-33,1490,14,1560],360:[-7,45,34,86]}},
+  'standard nia':{top:[-42,-37,42,79],rear:[-48,1620,48,1680],sideFloor:1645,fine:{0:[-47,1604,47,1650],45:[-116,1611,-75,1652],135:[-122,1510,-69,1590],225:[69,1510,122,1590]}}
 }
 
 export function scalpMeshes(model,who){
@@ -17,13 +17,15 @@ export function scalpMeshes(model,who){
   return {skin,hair}
 }
 
-export function project({skin,hair},who,angle){
+export function project({skin,hair},who,angle,elevation=0){
   const rad=angle*Math.PI/180,cs=Math.cos(rad),sn=Math.sin(rad),top=angle===360
+  const tilt=elevation*Math.PI/180,up=Math.cos(tilt),near=Math.sin(tilt)
   return [...skin,...hair].map((m,i)=>{
     const {index,attributes:{position:p}}=m.geometry,xyz=new Float32Array(p.count*3)
     for(let j=0;j<p.count;j++){
       const x=p.getX(j)*1000,y=p.getY(j)*1000,z=p.getZ(j)*1000,k=j*3
-      xyz[k]=cs*x-sn*z;xyz[k+1]=top?z:y;xyz[k+2]=top?y:sn*x+cs*z
+      const depth=sn*x+cs*z
+      xyz[k]=cs*x-sn*z;xyz[k+1]=top?z:up*y-near*depth;xyz[k+2]=top?y:near*y+up*depth
     }
     // The V4 Hair material also contains brows, lashes, glints and stubble.
     const ids=m.material.name==='Hair'?index.array.filter(j=>who==='Leo'?j<52650||j>=64695:j>=7005):index.array
@@ -59,21 +61,21 @@ export function raster(parts,rect,step,mask){
 
 export const exposed=({skinDepth,hairDepth},i)=>Number.isFinite(skinDepth[i])&&hairDepth[i]<=skinDepth[i]
 
-// Exact squared Euclidean distance to the nearest visible hair sample. The
-// horizontal sweep feeds the lower envelope of parabolas in each column.
-export function distanceToHair({skinDepth,hairDepth,w,h}){
+// Exact squared Euclidean distance to the nearest visible hair sample, or a
+// supplied set of samples. The row sweep feeds the parabola envelope in each column.
+export function distanceToHair({skinDepth,hairDepth,w,h},visible=i=>hairDepth[i]>skinDepth[i]){
   const dist=new Float32Array(w*h),row=new Float64Array(h),sites=new Int32Array(h),edge=new Float64Array(h+1),missing=(w+h)**2
   for(let y=0;y<h;y++){
     const start=y*w;let last=-w-h
     for(let x=0;x<w;x++){
       const i=start+x
-      if(hairDepth[i]>skinDepth[i])last=x
+      if(visible(i))last=x
       dist[i]=(x-last)**2
     }
     last=w+w+h
     for(let x=w-1;x>=0;x--){
       const i=start+x
-      if(hairDepth[i]>skinDepth[i])last=x
+      if(visible(i))last=x
       dist[i]=Math.min(dist[i],(x-last)**2,missing)
     }
   }

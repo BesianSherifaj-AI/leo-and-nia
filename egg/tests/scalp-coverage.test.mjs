@@ -55,10 +55,32 @@ function compile(material){
 }
 
 const mutations={face:'if (scalpP.z > 35.0 && scalpP.y > 1550.0) scalpCover = 1.0;',
-  crown:'if (scalpP.y > 1600.0 && scalpP.z < 35.0) scalpCover = 0.0;'}
+  crown:'if (scalpP.y > 1600.0 && scalpP.z < 35.0) scalpCover = 0.0;',
+  sides:'if (abs(scalpP.x) > 62.0) scalpCover = 0.0;'}
 const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x))
 const smoothstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)}
 const mix=(a,b,t)=>a+(b-a)*t
+
+function strandShader(shader){
+  const chunk=shader.fragmentShader.match(/if\(lnK<1\.5\)\{([\s\S]*?)\}else if\(lnK<2\.5\)/)?.[1]
+  assert.ok(chunk,'missing installed crown and locks fragment')
+  const translated=chunk.replace(/\b(?:float|vec3)\s+/g,'let ')
+    .replace(/diffuseColor\.rgb=(\w+)\*([^;]+);/g,'diffuseColor.rgb=scale($1,$2);')
+    .replace(/totalEmissiveRadiance\+=diffuseColor\.rgb\*([^;]+);/g,'totalEmissiveRadiance=scale(diffuseColor.rgb,$1);')
+  const evaluate=new Function('lnK','lnEnd','lnVar','vLnRest','lnHairDye','vec3','mix','smoothstep','scale','dot','max',
+    'const diffuseColor={};let totalEmissiveRadiance;'+translated+'\nreturn [...diffuseColor.rgb,...totalEmissiveRadiance];')
+  const dot=(a,b)=>a.reduce((sum,v,i)=>sum+v*b[i],0)
+  return (kind,end,variation,height,dye)=>evaluate(kind,end,variation,{y:height},dye,(...v)=>v,
+    (a,b,t)=>a.map((v,i)=>mix(v,b[i],t)),smoothstep,(v,n)=>v.map(x=>x*n),dot,Math.max)
+}
+
+const strandRoots={leo:[.052,.027,.016],nia:[.043,.023,.016]},eyeHeight={leo:1674.36,nia:1560.64}
+function originalStrand(who,kind,end,variation,height){
+  const loose=smoothstep(.5,1,kind),belowEar=smoothstep(43,110,eyeHeight[who]-height)
+  const edge=loose*belowEar*smoothstep(.20,1,end)
+  const diffuse=strandRoots[who].map((v,i)=>mix(v,[.142,.087,.055][i],loose*.11+edge*.59)*(.96+variation*.19+.10*end))
+  return [...diffuse,...diffuse.map(v=>v*(.065+.045*loose))]
+}
 
 // Translate the actual installed vertex chunk, including the final assignment.
 // The raster interpolates those vertex values just as an orthographic view does.
@@ -106,6 +128,31 @@ for(const kind of ['detailed','standard'])for(const who of ['leo','nia'])test(`$
       assert.equal(full,gaps.length,`${full}/${gaps.length} gaps show root paint`)
       assert.match(shader.fragmentShader,/diffuseColor\.rgb=mix\(diffuseColor\.rgb,.*scalpCover\)/)
       t.diagnostic(`${view}: ${full}/${gaps.length} gaps painted`)
+    })
+    await t.test('raised side gaps reveal root colour',()=>{
+      const tilt=65,up=Math.cos(tilt*Math.PI/180),near=Math.sin(tilt*Math.PI/180)
+      const gaps=[]
+      for(const side of [90,270]){
+        const center=region.rear[3]*up
+        const grid=raster(project(meshes,title(who),side,tilt),[-150,center-160,150,center+145],.25,coverage)
+        const outer=exterior(grid,distanceToHair(grid)),fromExterior=distanceToHair(grid,i=>outer[i]===2)
+        let count=0,full=0
+        for(let i=0;i<fromExterior.length;i++){
+          if(fromExterior[i]<(3/grid.step)**2||!exposed(grid,i))continue
+          const y=grid.bottom+Math.floor(i/grid.w)*grid.step,depth=grid.skinDepth[i]
+          // Recover bind height and signed lateral distance from the raised view.
+          // The height floor clears the forehead and temples even under a fringe.
+          if(up*y+near*depth<region.sideFloor||up*depth-near*y<48)continue
+          count++
+          if(grid.cover[i]>=.999)full++
+        }
+        gaps.push({side,count,full})
+      }
+      t.diagnostic(gaps.map(({side,count,full})=>`side ${side}: ${full}/${count} gaps painted`).join(', '))
+      for(const {side,count,full} of gaps){
+        assert.ok(count>=100,`side ${side}: only ${count} enclosed samples above the hairline`)
+        assert.equal(full,count,`side ${side}: ${full}/${count} gaps show root paint`)
+      }
     })
     await t.test('forehead, temples, ears and neck stay skin with a soft scalp edge',()=>{
       for(const [patch,view] of [['front',0],['temple',90],['temple',270],['ear',90],['ear',270],['neck',180]]){
@@ -160,5 +207,30 @@ for(const kind of ['detailed','standard'])for(const who of ['leo','nia'])test(`$
       if(preview)assert.equal(tint()[3],0)
       else assert.deepEqual(tint(),original)
     })
+    if(preview){
+      const strand=strandShader(compile(hair[0].material)),tip=[1,1,.18,eyeHeight[who]-125]
+      const luma=rgb=>rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722
+      await t.test('detailed dyed lock tips keep their dye hue',()=>{
+        for(const swatch of ['#3f5fa8','#eee1c7']){
+          const rgb=new Color(swatch).toArray(),[r,g,b]=strand(...tip,{rgb,a:1})
+          assert.ok(Math.abs(g/r-rgb[1]/rgb[0])<1e-6&&Math.abs(b/r-rgb[2]/rgb[0])<1e-6,`${swatch} tip turned into ${[r,g,b]}`)
+        }
+      })
+      await t.test('detailed light dyes do not increase strand self-light',()=>{
+        for(const sample of [tip,[0,.45,-.3,eyeHeight[who]+90]]){
+          const natural=luma(originalStrand(who,...sample).slice(3))
+          const emitted=luma(strand(...sample,{rgb:new Color('#eee1c7').toArray(),a:1}).slice(3))
+          assert.ok(emitted<=natural+1e-7,`dye emitted ${emitted}, natural hair emitted ${natural}`)
+        }
+      })
+      await t.test('detailed natural strand diffuse and self-light match the old floats byte for byte',()=>{
+        for(const kind of [0,1])for(const end of [0,.2,.6,1])for(const variation of [-.5,.18,.5])for(const offset of [-125,-76,0,90]){
+          const sample=[kind,end,variation,eyeHeight[who]+offset],rgb=new Color('#eee1c7').toArray()
+          const current=Float32Array.from(strand(...sample,{rgb,a:0}))
+          const prior=Float32Array.from(originalStrand(who,...sample))
+          assert.deepEqual(Buffer.from(current.buffer),Buffer.from(prior.buffer))
+        }
+      })
+    }
   }finally{polish?.release?.();body.dispose()}
 })
