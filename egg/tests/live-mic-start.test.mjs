@@ -4,6 +4,7 @@ import vm from 'node:vm'
 import {readFileSync} from 'node:fs'
 import {publicView} from '../web/public-view.js'
 import {bindLiveMic} from '../web/mic.js'
+import {stepPreference} from '../web/step-camera.js'
 
 const source=readFileSync(new URL('../web/app.js',import.meta.url),'utf8')
 const lines=source.split('\n')
@@ -18,7 +19,7 @@ assert.ok(boxLine&&prefsLine&&storedLine&&micLine&&keepLine)
 test('live microphone is off at start and is not saved',()=>{
   const stored={egg:JSON.stringify({liveMic:true,quality:'high',liveMicDelay:1000,privateDraft:'PRIVATE_TRANSCRIPT'})}
   const localStorage={getItem:key=>stored[key]??null,setItem:(key,value)=>stored[key]=value}
-  const app=vm.runInNewContext(`${boxLine}\n${prefsLine}\n${storedLine}\n${micLine}\nconst app={${keepLine}}; ({prefs,keep:app.keep.bind(app)})`,{localStorage,publicView})
+  const app=vm.runInNewContext(`${boxLine}\n${prefsLine}\n${storedLine}\n${micLine}\nconst app={${keepLine}}; ({prefs,keep:app.keep.bind(app)})`,{localStorage,publicView,stepPreference})
   assert.equal(app.prefs.liveMic,false)
   assert.equal(app.prefs.quality,'high')
   assert.equal(app.prefs.liveMicDelay,1000)

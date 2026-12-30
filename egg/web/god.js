@@ -482,7 +482,11 @@ export function god(s,life){
     else if(what==='drop')b.splice(i,1)
     else if(what==='clear')b.length=0
   }
-  const set=(k,v)=>{if(!Object.hasOwn(settings,k))throw Error('Unknown setting.');s.settings[k]=settings[k](v)}
+  const set=(k,v)=>{
+    if(!Object.hasOwn(settings,k))throw Error('Unknown setting.')
+    if(k==='approve'&&s.settings.approve&&!v)life.keepHeld?.()
+    s.settings[k]=settings[k](v)
+  }
   return {lock,step,place:place_,form,program,store,chat,add,drop,rename,edit,teleport,give,block,thing,item,board,album,sky,book,set,named,listener,flag,walk,stamp:(name,at)=>{const r=track(()=>stamp(s,name,spotIn(at)),true);if(typeof r==='string')throw Error(r);return r}}
 }
 export const places=Object.keys(landmarks)

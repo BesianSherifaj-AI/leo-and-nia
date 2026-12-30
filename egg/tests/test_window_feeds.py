@@ -12,6 +12,27 @@ import runtime
 
 
 class WindowFeeds(unittest.TestCase):
+    def test_director_releases_controls_before_editor_cleanup_with_a_stream_open(self):
+        relay = runtime.Runtime.__new__(runtime.Runtime)
+        relay.worker = Mock()
+        relay.room = SimpleNamespace()
+        relay.closed, relay.lock = threading.Event(), threading.RLock()
+        relay.windows = set()
+        director, stream = MagicMock(), MagicMock()
+        director.__iter__.return_value = iter(())
+
+        def stream_packets():
+            relay.window(director, True, "D")
+            yield '["closeEditorClient","forged"]'
+
+        stream.__iter__.return_value = stream_packets()
+        with patch.object(runtime.Window, "_pump"):
+            relay.window(stream, False)
+        sent = [json.loads(c.args[0]) for c in relay.worker.send.call_args_list]
+        self.assertEqual([packet[0] for packet in sent],
+                         ["attach", "attach", "releaseControls", "closeEditorClient", "detach"])
+        self.assertEqual(len(sent[3][1]), 32)
+
     def test_viewer_cannot_send_any_order_edit_to_the_worker(self):
         relay = runtime.Runtime.__new__(runtime.Runtime)
         relay.worker_key, relay.worker = "worker", Mock()
