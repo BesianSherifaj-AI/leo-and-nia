@@ -599,6 +599,7 @@
   "Choose a move": "चाल चुनें",
   "Choose a saved block in the library first.": "पहले लाइब्रेरी में सहेजा ब्लॉक चुनें।",
   "Choose a text file": "टेक्स्ट फ़ाइल चुनें",
+  "No file chosen": "कोई फ़ाइल नहीं चुनी गई",
   "Choose a text, Python, Markdown, CSV, TSV or JSON file up to 32,000 characters.": "32,000 अक्षरों तक की टेक्स्ट, Python, Markdown, CSV, TSV या JSON फ़ाइल चुनें।",
   "Choose one, then click where it should appear.": "एक चुनें, फिर जहाँ दिखाना हो वहाँ क्लिक करें।",
   "Choose somebody on the left or in the world to control everything about them.": "बाएँ या दुनिया में किसी को चुनें ताकि आप उसके बारे में सब नियंत्रित कर सकें।",

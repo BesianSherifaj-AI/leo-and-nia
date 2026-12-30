@@ -599,6 +599,7 @@
   "Choose a move": "動きを選択",
   "Choose a saved block in the library first.": "先にライブラリから保存済みのブロックを選んでください。",
   "Choose a text file": "テキストファイルを選択",
+  "No file chosen": "ファイルが選択されていません",
   "Choose a text, Python, Markdown, CSV, TSV or JSON file up to 32,000 characters.": "テキスト、Python、Markdown、CSV、TSV、JSONのファイルを選びます。最大32,000文字です。",
   "Choose one, then click where it should appear.": "1つ選び、置きたい場所をクリックしてください。",
   "Choose somebody on the left or in the world to control everything about them.": "左側または世界から住人を選び、その人のすべてを操作します。",

@@ -115,7 +115,7 @@ body.clean #hud,body.clean #tube{bottom:0}
 #panel button{max-width:100%;white-space:normal}
 #panel .two{grid-template-columns:repeat(2,minmax(0,1fr))}
 #panel .two>*{min-width:0}
-#panel .two.build-dimensions{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}#panel .build-dimensions .field>span{gap:8px}
+#panel .two.build-dimensions{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(145px,calc(50% - 5px))),1fr))}#panel .build-dimensions .field>span{gap:8px}
 #panel .segments{flex-wrap:wrap}
 #panel[data-id=chat]{padding-bottom:10px}
 #panel .talk{padding-top:12px}
@@ -125,9 +125,9 @@ body.clean #hud,body.clean #tube{bottom:0}
 .quick[open] summary{color:var(--sun)}
 #panel .quick .group{border:0;padding-top:0}
 .catalog{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.catalog>button{height:136px;min-width:0;overflow-wrap:normal;word-break:normal}
 .catalog button span{min-width:0}
 .catalog button,.layout-grid button{display:flex;align-items:center;gap:10px;white-space:normal;text-align:left;padding:14px 10px;background:var(--card);border:1px solid var(--line)}
+.catalog>button{height:136px;min-width:0;overflow-wrap:normal;word-break:normal}
 .catalog svg,.layout-grid svg{color:var(--sun)}
 .catalog small{display:block;margin-top:4px;font-weight:400;color:var(--soft)}
 .studio-box{width:min(510px,90vw);padding:20px;border:1px solid var(--line);max-height:90vh}

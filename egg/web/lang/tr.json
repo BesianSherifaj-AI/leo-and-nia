@@ -599,6 +599,7 @@
   "Choose a move": "Bir hareket seçin",
   "Choose a saved block in the library first.": "Önce kitaplıktan kayıtlı bir blok seçin.",
   "Choose a text file": "Bir metin dosyası seçin",
+  "No file chosen": "Dosya seçilmedi",
   "Choose a text, Python, Markdown, CSV, TSV or JSON file up to 32,000 characters.": "En fazla 32.000 karakterlik metin, Python, Markdown, CSV, TSV veya JSON dosyası seçin.",
   "Choose one, then click where it should appear.": "Birini seçin, ardından görünmesini istediğiniz yere tıklayın.",
   "Choose somebody on the left or in the world to control everything about them.": "Hakkındaki her şeyi denetlemek için soldan veya dünyadan birini seçin.",

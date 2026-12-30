@@ -137,8 +137,9 @@
     body #people{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));overflow:auto;flex:none}
     body #people .face{width:32px;height:32px}
     body #people button{grid-template-columns:32px minmax(0,1fr) auto;padding:3px 5px;gap:0 5px}
-    body #people b,body #people small{grid-column:2/4;white-space:nowrap}
-    body #people .mood,body #people em{display:none}
+    body #people b,body #people small{grid-column:2/4}
+    body #people b{white-space:nowrap}
+    body #people em{display:none}
     body #crew footer{flex-direction:row;padding:3px 0 0}
     body #crew footer button{flex:1;min-height:32px;white-space:nowrap}
     &:root body #side{grid-row:2/4;grid-column:1;width:calc(100% - 8px);margin:8px 4px calc(var(--tray) + var(--step) + 8px)}
