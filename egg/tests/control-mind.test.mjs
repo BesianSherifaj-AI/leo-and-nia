@@ -16,6 +16,16 @@ afterEach(()=>{
   assert.deepEqual(refused.splice(0),[],'Stage rejected Director traffic')
 })
 
+test('the open side panel leaves the step-in buttons free',()=>{
+  const css=read('../web/gui-repair.css'),studio=read('../web/studio.css')
+  assert.match(css,/body\.layout-side-normal:not\(:has\(#stage>\.stage-grips\)\):has\(#body:not\(\[hidden\]\)\) #side\{margin-block-end:calc\(var\(--tray\) \+ min\(112px,22dvh\) \+ 8px\)\}/)
+  assert.match(css,/#crew\{max-height:min\(214px,22dvh\)\}/)
+  assert.match(studio,/#stage #body:not\(\[hidden\]\)\{[^}]*max-height:40cqh;overflow:auto/)
+  assert.match(css,/--tray:calc\(var\(--cmd\) \+ var\(--shelf\) \+ var\(--ask-space\)\)/)
+  assert.match(css,/body #stage #dock\{[^}]*bottom:calc\(var\(--cmd\) \+ var\(--ask-space\)\)/)
+  assert.match(css,/body\{--cmd:136px\}/)
+})
+
 function screen(page,stageOpen=true,answers){
   return {
     createLink(side,{known,on,peer}){

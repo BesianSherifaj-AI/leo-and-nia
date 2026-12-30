@@ -10,7 +10,7 @@ import {roadTool} from './roads.js'
 import {controls} from './vehicleactions.js'
 import {initPhysics} from './physics.js'
 import {clothSnapshot} from './cloth-panel.js'
-import {arenaPublic,arenaControl,arenaDesk,crowd} from './arena.js'
+import {arenaPublic,arenaControl,arenaDesk} from './arena.js'
 // The one place where the simulation runs. It owns the save, all residents, their eyes
 // and the public feed. Windows only send input and draw what they receive.
 import {larder,lots} from './places.js'
@@ -685,7 +685,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       return spoken?!!note:!note?.startsWith('Message not sent.')
     },
     // From the audience bridge or from the host's queue.
-    request(a){try{if(a.kind==='arena')crowd(s,a.user,a.idea);else life.request(a)}catch{}},
+    request(a){try{life.request(a)}catch{}},
     vote(a){life.vote(String(a.user),a.choice)},
     thanks(a){life.thank(String(a.user).slice(0,40),String(a.what||'').slice(0,60))},
     approve(id){life.approve(id)},drop(id){life.drop(id)},poll(){if(!s.poll)life.openPoll(60)},
@@ -698,7 +698,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     },
     stop(n){if(n!=='everyone'&&!s.minds[n])throw Error('That resident has left.');for(const k of n==='everyone'?crew():[n])if(s.minds[k])life.stop(k,30)},
     free(n){for(const k of n==='everyone'?crew():[n])if(s.minds[k])life.resume(k)},
-    setting(k,v){host.set(k,v);if(k==='motion'||k==='eyes')life.clearEyes()},
+    setting(k,v){host.set(k,v);if(k==='motion'||k==='eyes')life.clearEyes();if(k==='approve')stage.holdRequests()},
     resident(what,a,b){
       if(what==='add'){const made=host.add(a||{});post('H',{note:made.join(', ')+(made.length>1?' have':' has')+' moved in.'})}
       else if(what==='drop')host.drop(a)

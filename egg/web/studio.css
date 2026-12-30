@@ -810,3 +810,30 @@ body.clean #stage #dock{margin-bottom:0}
   #stage:has(#ask-guide:not([hidden])) > :is(#command,#dock,#world,#hud,#tube,#cross){--ask-space:54px}
   #ask-guide{font-size:12px}
 }
+
+/* The Step in dock follows the actual composer rows, including wrapped controls. */
+:root:not([data-gui="2"]) body:not(.clean,.layout-crew-full,.layout-side-full) #stage:has(#body:not([hidden])){
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;align-content:end
+}
+:root:not([data-gui="2"]) body:not(.clean) #stage:has(#body:not([hidden]))>#dock{position:relative;inset:auto;grid-row:2}
+:root:not([data-gui="2"]) body:not(.clean) #stage:has(#body:not([hidden]))>#command{position:relative;inset:auto;grid-row:3}
+:root:not([data-gui="2"]) body.layout-empty.layout-awake:not(.clean) #stage:has(#body:not([hidden]))>#command{bottom:auto;margin-block-end:12px}
+:root:not([data-gui="2"]) body.layout-crew-closed #stage{--step-grip-start:42px}
+:root:not([data-gui="2"]) body.layout-side-closed #stage{--step-grip-end:42px}
+:root:not([data-gui="2"]) body:not(.clean) #stage #body:not([hidden]){
+  margin-inline:var(--step-grip-start,0px) var(--step-grip-end,0px);
+  max-width:calc(100% - var(--step-grip-start,0px) - var(--step-grip-end,0px))
+}
+@media(max-width:980px){
+  :root:not([data-gui="2"]) body.layout-crew-normal:not(.clean):has(#body:not([hidden])) .layout-edge.crew{inset-inline:97px auto}
+  :root:not([data-gui="2"]) body.layout-side-normal:not(.clean):has(#body:not([hidden])) .layout-edge.side{inset-inline:auto 2px}
+  :root:not([data-gui="2"]) body.layout-side-normal:not(.clean) #stage{--step-grip-end:42px}
+  :root:not([data-gui="2"]) body.layout-side-normal:not(.clean):has(#body:not([hidden])) #side{
+    bottom:min(calc(var(--tray) + var(--ask-space,0px) + var(--step-panel-gap,228px)),calc(100dvh - 112px));min-height:0;overflow:auto
+  }
+  :root:not([data-gui="2"]) body.layout-side-normal:has(#ask-guide:not([hidden])) #side{--ask-space:54px}
+}
+@media(max-width:620px){
+  :root:not([data-gui="2"]) body:not(.clean,.layout-empty):has(#body:not([hidden])) #top{max-height:104px}
+  :root:not([data-gui="2"]) body.layout-side-normal #side{--step-panel-gap:262px}
+}

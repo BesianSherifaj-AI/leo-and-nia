@@ -27,6 +27,7 @@ import {deskPC,deskScreens,withDesk} from './deskstations.js'
 import {openApp} from './deskapps.js'
 import {deskDecisions} from './deskdecision.js'
 import {member} from './cast.js'
+import {crowd} from './arena.js'
 import {drawings,builds,find,beyond,line,chatter,page,seedsFor} from './library.js'
 import {strokes} from './drawing.js'
 import {expand} from './build.js'
@@ -1267,22 +1268,39 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
 
   // Requests from the host or the audience wait here in priority order.
+  function audienceEffect(r){
+    if(r.kind==='weather'){
+      const w=weatherFor(r.idea||'')
+      s.sky.weather=w;s.sky.until=w==='clear'?0:s.time+240
+      record(s,null,'weather',(r.user||'Chat')+' changed the weather: '+w)
+    }else crowd(s,r.user,r.idea)
+  }
+  const immediate=r=>r.kind==='weather'||r.kind==='arena'
+  const priority=(a,b)=>b.weight-a.weight||a.at-b.at
+  const retained=r=>r.status==='held'&&(r.retained||!s.settings.approve)
   function request(r){
-    // The sky is not in the hands of a resident. A wish of the viewers changes it directly.
-    if(r.kind==='weather'){const w=weatherFor(r.idea||'');s.sky.weather=w;s.sky.until=w==='clear'?0:s.time+240;record(s,null,'weather',(r.user||'Chat')+' changed the weather: '+w);changed();return null}
+    const held=s.settings.approve&&!r.host
+    if(immediate(r)&&!held){audienceEffect(r);changed();return null}
     const kind=r.kind,row={id:++s.serial,kind,idea:String(r.idea||'').slice(0,120),user:String(r.user||'').slice(0,40)||null,
-      who:s.minds[r.who]?r.who:null,weight:Math.max(0,Math.min(100,Number(r.weight)||0)),at:s.time,status:s.settings.approve&&!r.host?'held':'waiting'}
+      who:s.minds[r.who]?r.who:null,weight:Math.max(0,Math.min(100,Number(r.weight)||0)),at:s.time,status:held?'held':'waiting'}
     // Marks for work that was promised before: whose it is, how often it failed, and the build it belongs to.
     for(const k of ['own','secret','tries','credited','plot'])if(r.host&&r[k])row[k]=r[k]
-    if(kind!=='ask'&&!catalog[kind])throw Error('Unknown request')
+    if(kind!=='ask'&&!catalog[kind]&&!immediate(row))throw Error('Unknown request')
     s.requests.push(row)
-    // Keep the best requests when a crowd arrives.
-    if(s.requests.length>40)s.requests=s.requests.sort((a,b)=>b.weight-a.weight||a.at-b.at).slice(0,40)
+    // A rush of new requests must not discard ones already held for the owner.
+    if(s.requests.length>40)s.requests=s.requests.sort((a,b)=>Number(!!retained(b))-Number(!!retained(a))||priority(a,b)).slice(0,40)
     changed()
     return row
   }
-  const queue=()=>s.requests.filter(r=>r.status==='waiting').sort((a,b)=>b.weight-a.weight||a.at-b.at)
+  const queue=()=>s.requests.filter(r=>r.status==='waiting').sort(priority)
   const drop=id=>{s.requests=s.requests.filter(r=>r.id!==id);changed()}
+  function keepHeld(){for(const r of s.requests)if(r.status==='held')r.retained=true}
+  function approve(id){
+    const row=s.requests.find(r=>r.id===id)
+    if(!row)return
+    if(immediate(row)){audienceEffect(row);drop(id)}
+    else{row.status='waiting';delete row.retained;changed()}
+  }
   // One station holds one resident, and one building goes up at a time.
   const users=(n,kind)=>others(s,n).filter(k=>s.minds[k].doing?.kind===kind)
   const joining=n=>!!s.plot||users(n,'build').some(k=>!s.minds[k].doing.cheered)
@@ -1362,7 +1380,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(p&&!p.done&&s.time>=p.ends){
       const top=Math.max(...p.options.map(o=>o.votes)),best=pick(p.options.filter(o=>o.votes===top),random)
       p.done=s.time;p.winner=best.label;p.voters={}
-      if(top>0){request({kind:best.kind,user:'chat',weight:20,host:true});record(s,null,'poll','Chat chose: '+best.label)}
+      if(top>0){request({kind:best.kind,user:'chat',weight:20});record(s,null,'poll','Chat chose: '+best.label)}
       changed()
     }else if(p?.done&&s.time-p.done>8){s.poll=null;changed()}
     if(!s.poll&&s.settings.poll>0&&s.time-(hold.poll??(hold.poll=s.time))>s.settings.poll*60){hold.poll=s.time;openPoll()}
@@ -3166,7 +3184,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     return true
   }
   function clearEyes(n){if(sampleEyes)memory.clear(n)}
-  return {step,reset:resetLife,modelLost,pause,hasOrders:()=>!!s.timedOrders?.length||crew().some(n=>s.minds[n].orders.some(q=>q.must)||s.minds[n].pending.some(hostOrder)),clearEyes,request,drop,approve(id){const r=s.requests.find(q=>q.id===id);if(r)r.status='waiting';changed()},vote,openPoll,thank,cancel,direct,tell,facts,
+  return {step,reset:resetLife,modelLost,pause,hasOrders:()=>!!s.timedOrders?.length||crew().some(n=>s.minds[n].orders.some(q=>q.must)||s.minds[n].pending.some(hostOrder)),clearEyes,request,drop,keepHeld,approve,vote,openPoll,thank,cancel,direct,tell,facts,
     thinking:n=>thinking[n]&&!thinking[n].queued?thinking[n].key||(s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null):s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null,
     modelState:n=>thinking[n]?.sent||deepThoughts.state(n)==='thinking'?'thinking':thinking[n]||deepThoughts.state(n)==='waiting'?'waiting':'idle',
     nextMindOrder,

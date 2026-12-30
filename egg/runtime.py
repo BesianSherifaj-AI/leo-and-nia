@@ -411,15 +411,20 @@ class Runtime:
             why = line_text("the Studio window" if host else "the stream window", conn, time.monotonic() - opened)
             if last_host and getattr(self.room, "providers", None):
                 self.room.providers.detached(self.room, why)
+            if worker and last_host and not empty:
+                try:
+                    worker.send('["releaseControls"]')
+                except (ConnectionClosed, OSError):
+                    pass
             if worker and me.editor_client:
                 try:
                     worker.send(json.dumps(["closeEditorClient", me.editor_client]))
                 except (ConnectionClosed, OSError):
                     pass
-            if worker and (empty or last_host):
+            if worker and empty:
                 try:
-                    worker.send('["detach"]' if empty else '["releaseControls"]')
-                except ConnectionClosed:
+                    worker.send('["detach"]')
+                except (ConnectionClosed, OSError):
                     pass
 
     def browser(self, pw, flags):

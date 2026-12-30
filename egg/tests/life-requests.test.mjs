@@ -4,8 +4,57 @@ import assert from 'node:assert/strict'
 import {housing} from '../web/engine.js'
 import {addResident} from '../web/cast.js'
 import {goalFor,honest} from '../web/life.js'
+import {god} from '../web/god.js'
 import {drawings,builds} from '../web/library.js'
 import {rig,mind} from './life-rig.js'
+
+test('viewer weather stays held across the switch until allowed or removed',async()=>{
+  const {s,life,run}=rig(),host=god(s,life)
+  s.settings.auto=false
+  host.set('approve',true)
+  const snow=life.request({kind:'weather',idea:'snow',user:'Snow fan'})
+  const rain=life.request({kind:'weather',idea:'rain',user:'Rain fan'})
+  const ordinary=life.request({kind:'emote',idea:'wave',user:'Wave fan',who:'Nia'})
+  assert.equal(s.sky.weather,'clear')
+  assert.equal(s.sky.until,0)
+  host.set('approve',false)
+  await run(5)
+  assert.equal(s.sky.weather,'clear')
+  assert.equal(s.sky.until,0)
+  assert.deepEqual(s.requests.map(r=>[r.id,r.status]),[snow,rain,ordinary].map(r=>[r.id,'held']))
+  life.drop(rain.id)
+  life.approve(rain.id)
+  assert.equal(s.sky.weather,'clear')
+  life.approve(snow.id)
+  assert.equal(s.sky.weather,'snow')
+  assert.equal(s.sky.until,s.time+240)
+  assert.deepEqual(s.requests.map(r=>r.id),[ordinary.id])
+  assert.equal(s.events.filter(e=>e.kind==='weather').length,1)
+  life.request({kind:'weather',idea:'clear',user:'Sun fan'})
+  assert.equal(s.sky.weather,'clear')
+})
+
+test('arena votes and a stream poll winner wait for approval, even after a rush of new requests',async()=>{
+  const {s,life,run}=rig(),host=god(s,life)
+  s.settings.auto=false
+  host.set('approve',true)
+  const ballot=life.request({kind:'arena',idea:'!game basketball',user:'A fan'})
+  assert.equal(s.arena?.votes?.basketball,undefined)
+  life.openPoll(1);life.vote('A fan',1);await run(1.2)
+  const winner=s.requests.find(r=>r.user==='chat')
+  assert.equal(winner.status,'held')
+  host.set('approve',false)
+  for(let i=0;i<40;i++)life.request({kind:'emote',idea:'wave',user:'Fan '+i,weight:100})
+  assert.equal(s.requests.length,40)
+  assert.deepEqual(s.requests.filter(r=>r.status==='held').map(r=>r.id),[winner.id,ballot.id])
+  host.set('approve',true)
+  for(let i=0;i<40;i++)life.request({kind:'emote',idea:'wave',user:'Another fan '+i,weight:100})
+  assert.deepEqual(s.requests.slice(0,2).map(r=>[r.id,r.status]),[[winner.id,'held'],[ballot.id,'held']])
+  life.approve(ballot.id)
+  assert.equal(s.arena.votes.basketball,1)
+  life.approve(winner.id)
+  assert.equal(winner.status,'waiting')
+})
 
 test('a promise is kept when both boards are taken, also without free time',async()=>{
   const {s,life,run}=rig();life.welcome(addResident(s,'Mira',{},housing(s)));for(const m of Object.values(s.minds))m.initiative=false
