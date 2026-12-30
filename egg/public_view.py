@@ -41,7 +41,7 @@ def _project(rule, value):
         return value if isinstance(value, bool) else _SKIP
     if rule == "number":
         return value if type(value) in (int, float) else _SKIP
-    if rule == "geometry":
+    if rule in ("geometry", "inkValue"):
         if isinstance(value, list):
             return [_project(rule, item) for item in value]
         if not isinstance(value, dict):

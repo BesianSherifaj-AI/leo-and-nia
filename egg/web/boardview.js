@@ -3,7 +3,7 @@ import {drawingError} from './recovery.js'
 // Furniture and sheet share contact coordinates with the worker. Static
 // fittings are batched separately from the changeable art and the wood.
 import * as T from './vendor/three.module.min.js'
-import {frameFor,surface} from './board.js'
+import {frameFor,supportPose,drawingPlace} from './board.js'
 import {paintPiece} from './ink.js'
 import {painter} from './painting.js'
 import {projector} from './apps/slides.js'
@@ -20,7 +20,7 @@ function moulding(make,parent,w,h,z,thick,depth){
   }
 }
 export function boardAt(make,parent,id='wall'){
-  const {group,mesh,box,texture,contact,keep,bake}=make
+  const {group,mesh,box,texture,contact,keep,release,bake}=make
   const fixtures=group(parent),tray=group(parent),wood=walnut(make)
   const frame=group(fixtures,0,1.65,-4.29)
   box(frame,shadow,0,0,-.074,4.18,2.18,.072)
@@ -59,7 +59,8 @@ export function boardAt(make,parent,id='wall'){
   const white=texture(2048,1024,(c,w,h)=>{c.fillStyle='#fff';c.fillRect(0,0,w,h)})
   const update=painter(white,keep)
   const mat=std(keep,{map:white,color:0xe7e8e4,roughness:.51,emissive:0x333432,emissiveMap:white})
-  const sheet=mesh(fixtures,new T.PlaneGeometry(4,2),mat,0,1.65,-4.25,false)
+  const wall=supportPose(id).local
+  const sheet=mesh(fixtures,new T.PlaneGeometry(wall.w,2),mat,wall.x,wall.y,wall.z,false)
   sheet.userData.board=id
   const masonry=group(parent)
   masonry.visible=false
@@ -69,13 +70,14 @@ export function boardAt(make,parent,id='wall'){
     for(const x of [-2.13,2.13])box(masonry,0xbcb5a7,x,1.39,-4.34,.17,2.78,.22)
     bake(masonry)
   }
-  const stations=new Map(),blank=std(keep,{color:0xe3e4df,roughness:.55})
+  const stations=new Map()
   function support(m){
-    const f=surface(m),g=group(parent,f.x,f.y,f.z),geo=new T.PlaneGeometry(f.w,2*f.w/3)
+    const f=supportPose(id,m).local,g=group(parent,f.x,f.y,f.z),geo=new T.PlaneGeometry(f.w,2*f.w/3)
     const crop=frameFor(m.side),uv=geo.attributes.uv
     for(let i=0;i<uv.count;i++)uv.setXY(i,(2+crop.x+(uv.getX(i)-.5)*crop.w)/4,(crop.y-.65+(uv.getY(i)-.5)*2*crop.w/3)/2)
     if(f.desk)g.rotation.y=PI/2
-    const face=m.place==='floor'?std(keep,{map:white,transparent:true,depthWrite:false,roughness:.97}):mat
+    const face=m.place==='floor'?std(keep,{transparent:true,depthWrite:false,roughness:.97}):
+      std(keep,{color:0xe7e8e4,roughness:.51,emissive:0x333432})
     const plane=mesh(g,geo,face,0,0,0,false)
     if(f.flat)plane.rotation.x=-PI/2
     if(m.place==='easel'){
@@ -95,29 +97,51 @@ export function boardAt(make,parent,id='wall'){
       box(g,shadow,0,-.013,0,f.w+.043,.022,2*f.w/3+.034)
       box(g,metal,0,-.026,0,f.w+.039,.006,2*f.w/3+.03)
     }else if(m.place==='table')box(g,0xf2ebd7,0,-.004,0,f.w+.002,.006,2*f.w/3+.002)
-    return g
+    return {g,attach(){
+      const map=texture(2048,1024,()=>{}),update=painter(map,keep)
+      face.map=map;if(m.place!=='floor')face.emissiveMap=map;face.needsUpdate=true
+      return {map,update}
+    },detach({map,update}){
+      face.map=null;face.emissiveMap=null;face.needsUpdate=true
+      release(update.resource);release(map);map.image.width=map.image.height=0
+    }}
   }
-  let painted,length=0,last,tail=[]
+  let painted,length=0,last,tail=[],boardLines=[]
   const project=projector(make,sheet)
   function paint(lines,slide){
-    if(project(slide))return
+    project(slide)
+    const now=performance.now()
+    for(const station of stations.values())if(station.ink&&now-station.emptySince>=5000){
+      station.detach(station.ink);delete station.ink;delete station.rows
+    }
     if(lines===painted&&length===lines.length&&tail.every(([i,l])=>lines[i]===l)&&last===lines.at(-1))return
-    const more=length&&lines.length>length&&lines[length-1]===last
-    try{update(lines,more?length:0)}catch(e){drawingError(id+' board',e);return}
-    for(const g of stations.values())g.visible=false
-    let onBoard=!lines.length
+    const onBoard=[],bySupport=new Map()
     tail=[]
     for(let i=0;i<lines.length;i++){
       const m=lines[i]?.[7]
       if(m?.trace)tail.push([i,lines[i]])
-      if(!m||['board','wall'].includes(m.place)){onBoard=true;continue}
-      const key=m.place+m.side
-        if(!stations.has(key))try{stations.set(key,support(m))}
-        catch(e){drawingError(id+' drawing '+(m.id??i),e);continue}
-      stations.get(key).visible=true
+      const place=drawingPlace(m?.place)
+      if(place==='board'){onBoard.push(lines[i]);continue}
+      const key=place+':'+(m.side||'')
+      if(!stations.has(key))try{stations.set(key,support(m))}
+      catch(e){drawingError(id+' drawing '+(m.id??i),e);continue}
+      if(!bySupport.has(key))bySupport.set(key,[])
+      bySupport.get(key).push(lines[i])
+    }
+    const repaint=(update,rows,old=[])=>{
+      if(rows.length===old.length&&old.every((l,i)=>l===rows[i]))return
+      update(rows,rows.length>old.length&&old.every((l,i)=>l===rows[i])?old.length:0)
+    }
+    try{repaint(update,onBoard,boardLines);boardLines=onBoard}catch(e){drawingError(id+' board',e)}
+    for(const [key,station] of stations){
+      const rows=bySupport.get(key)
+      station.g.visible=!!rows
+      if(!rows){station.emptySince??=now;continue}
+      delete station.emptySince
+      try{station.ink??=station.attach();repaint(station.ink.update,rows,station.rows);station.rows=rows}
+      catch(e){drawingError(id+' '+key,e)}
     }
     masonry.visible=id==='garden'&&lines.some(l=>l?.[7]?.place==='wall')
-    sheet.material=onBoard?mat:blank
     painted=lines;length=lines.length;last=lines.at(-1)
   }
   return {fixtures,tray,sheet,white,paint}

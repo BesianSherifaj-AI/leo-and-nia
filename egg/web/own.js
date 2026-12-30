@@ -38,7 +38,7 @@ function smooth(p){
 // One decided stroke becomes one or more movements of the pen.
 export function strokeOps(t,side,by){
   if(t.d||t.group)return compile([t],{side,by})
-  const {color,brush,hand,points,tool}=t
+  const {color,brush,hand,points,tool,opacity,layer}=t
   const {wide,left}=frame(side),width=brushWidth(brush),line=width*4,p=points.map(([x,y])=>[clamp(x,0,100)/100*wide,clamp(y,0,100)/100*tall])
   let x0=Math.min(...p.map(t=>t[0])),x1=Math.max(...p.map(t=>t[0])),y0=Math.min(...p.map(t=>t[1])),y1=Math.max(...p.map(t=>t[1]))
   const dot=([x,y])=>[[x,y],[Math.min(wide,x+.004),y]],round=/round/.test(hand)
@@ -64,9 +64,9 @@ export function strokeOps(t,side,by){
     }
   }
   const style=['chalk','spray','neon','eraser'].includes(tool)?tool:undefined
-  return paths.map(path=>({op:'draw',target:'board',color:style==='eraser'?'#ffffff':color,width,...(style?{style}:{}),points:path.map(([x,y])=>[+(left+clamp(x,0,wide)/4).toFixed(4),+(top+clamp(y,0,tall)/2).toFixed(4)])}))
+  return paths.map(path=>({op:'draw',target:'board',color:style==='eraser'?'#ffffff':color,width,...(style?{style}:{}),...(opacity!==undefined?{opacity}:{}),...(layer!==undefined?{layer}:{}),points:path.map(([x,y])=>[+(left+clamp(x,0,wide)/4).toFixed(4),+(top+clamp(y,0,tall)/2).toFixed(4)])}))
 }
-export const strokeText=t=>t.d?'- '+(t.part||'stroke')+' '+t.d:'- '+(t.part||'stroke')+': '+(t.name||t.color)+(t.tool&&t.tool!=='marker'?' '+t.tool:'')+', brush '+t.brush+', '+t.hand+' '+JSON.stringify(t.points)
+export const strokeText=t=>t.d?'- '+(t.part||'stroke')+' '+t.d:'- '+(t.part||'stroke')+': '+(t.name||t.color)+(t.tool&&t.tool!=='marker'?' '+t.tool:'')+', brush '+t.brush+(t.opacity===undefined?'':', opacity '+t.opacity)+', '+t.hand+' '+JSON.stringify(t.points)
 
 // Blocks obey two rules: one block per place, and nothing floats.
 export function place(cells,blocks,limit=430){

@@ -113,7 +113,7 @@ function camera(id){
   if(id==='Orbit'&&view==='Orbit')scene.resetCamera()
   look(id)
 }
-function goTo(x,z,far=10,y=0){look('Orbit');scene.lookAt(x,z,far,y);refresh()}
+function goTo(x,z,far=10,y=0,...angle){look('Orbit');scene.lookAt(x,z,far,y,...angle);refresh()}
 
 // ---------- Tools ----------
 const tools=[['select',msg('Select')],['move',msg('Move')],['build',msg('Build')],['dig',msg('Remove')],['use',msg('Use')],['walk',msg('Step in')]]
@@ -329,7 +329,7 @@ const handlers={
   }),
   'view.reset':loaded(()=>{scene.resetCamera();look('Orbit');return true}),
   follow:loaded(d=>{follow(d.who);return true}),
-  goto:loaded(d=>{goTo(d.x,d.z,d.far,d.y);return true}),
+  goto:loaded(d=>{goTo(d.x,d.z,d.far,d.y,...(d.angle?[d.angle]:[]));return true}),
   landmark:loaded(({x,z,far})=>{const result=scene.goToLandmark(x,z,far);if(result!=='busy'){look('Orbit');refresh()}return result}),
   'frame.body':loaded(({who})=>{
     if(who===null){if(view==='Test')look('Orbit');return true}

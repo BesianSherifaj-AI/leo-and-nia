@@ -31,8 +31,8 @@ export function painter(texture,keep){
     }
     worker.postMessage({width:canvas.width,height:canvas.height,start,tail})
   }
-  keep({dispose})
-  return (lines,from)=>{
+  const resource=keep({dispose(){dispose();latest=null}})
+  const update=(lines,from)=>{
     latest=lines;version++
     if(failed||typeof OffscreenCanvas==='undefined'||typeof Worker==='undefined')return direct(lines,from)
     if(!worker&&lines.length<512&&!lines.some(l=>l[7]?.shape))return direct(lines,from)
@@ -44,4 +44,6 @@ export function painter(texture,keep){
     }
     if(!busy)send()
   }
+  update.resource=resource
+  return update
 }

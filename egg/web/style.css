@@ -149,6 +149,7 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
 .cards button[aria-pressed=true]{background:var(--lift);color:var(--ink);box-shadow:inset 0 0 0 2px var(--sun)}
 .cards small{display:block;font-weight:400}
 .paper{width:100%;display:block;border-radius:8px;background:#fff;touch-action:none;cursor:crosshair}
+.board-brush-sliders{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,115px),1fr));gap:0 12px}
 .album{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .album .empty{grid-column:1/-1}
 .album figure{background:var(--bg);border-radius:9px;overflow:hidden}
@@ -272,3 +273,6 @@ body.clean{grid-template-rows:0 minmax(0,1fr)}body.clean #stage{margin:0;border-
 #hud .tags span{position:absolute;left:0;top:0;display:flex;gap:6px;align-items:baseline;background:#0b1a1fa8;border-radius:7px;padding:2px 8px;white-space:nowrap;will-change:transform}#hud .tags small{color:#9fdccf;font-variant-numeric:tabular-nums}#hud .tags .person{box-shadow:inset 0 -2px 0 #ffd27a}
 @container (max-width:760px){#hud .mind{display:none}}
 #tube{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 50%,transparent 0 min(44cqw,44cqh),#05080c min(45cqw,45cqh))}#tube span{position:absolute;left:50%;top:18px;transform:translateX(-50%);color:#d9e6ff;font-weight:600}
+
+.board-surface:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:.35rem .6rem;max-width:100%;min-width:0}
+.board-surface select{min-width:0;max-width:100%}

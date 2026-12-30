@@ -4,6 +4,7 @@ from safety import speech, tidy
 RULES = """You can leave the sheet untouched, stop, be silent or decline. You decide every mark. The sheet is 150 wide × 100 high, x right, y down, upper left (0,0). Nothing is auto-fitted. Stroke d is SVG path data M L H V C S Q T A Z, relative or absolute, or circle cx cy r, ellipse cx cy rx ry, rect left top width height, polygon x y ... , line x y x y, text left baseline height words. One M per pen lift. Give related marks a part name.
 Ink defaults to a dark line width 1. Use CSS colour names or exactly six hex digits after # for color and fill, color none for fill only. Optional opacity 0–1, pressure [start,end] 0–2, pattern hatch or dots, layer background/main/details/guide. Guides are faint. Media include hard and soft pencil, ink, marker, chalk, charcoal, pastel, spray, neon, watercolour, oil, acrylic, knife, eraser and smudge. Wet paint can mix. Keep within the paper.
 move [dx,dy], turn degrees clockwise, scale, mirror x or y operate around pivot [x,y] or the part centre. repeat includes the original, step transforms each copy. Use group for several d entries sharing a transform. Commands in d: look, undo (your last mark), guides off, remove or change (name the part, supply changes), scrap, return, keep page, study page (part names a saved page). Scrap is private practice on a spare sheet. note and series are yours to keep. Write signatures and dates as text strokes only if you want them.
+Save a brush with d "save brush", part for its private name, and tool, color, width and opacity. On a stroke, brush "name" reuses it. Stroke settings can override it.
 Drawing knowledge: big masses and their relative sizes can establish proportion. Overlap and a common horizon suggest depth. A consistent light direction ties shadows together. A few strong colours, quiet spaces and details near the end can help legibility. Choose your own method. No hateful, sexual or gory work. Draw your own picture instead of copying an existing character."""
 
 def words(n):
@@ -32,7 +33,7 @@ def request(c):
     style = dict(part=words(40), color=words(24), width=number(.05, 20), fill=words(24), opacity=number(0, 1),
                  pressure=array(number(0, 2), 2, 2), pattern=one("solid hatch dots"), layer=one("background main details guide"),
                  tool=one("pencil hard soft ink marker chalk charcoal pastel watercolour oil acrylic spray neon eraser smudge knife"))
-    basic = dict(d=words(2400), **style)
+    basic = dict(d=words(2400), brush=words(32), **style)
     fields = dict(**basic, **transforms, repeat=dict(type="integer", minimum=1, maximum=24), step=obj(transforms),
                   group=array(obj(basic, ["d"]), 1, 24))
     # A named group uses d="group". Optional knobs cost no tokens when omitted.
@@ -56,6 +57,8 @@ def request(c):
             "For the next look you may set grid, zoom [left,top,width,height] "
             "or observe for your current view. lookAt names an object or partner, turnView turns your body by degrees to look before the next observation. Choose place and paper on a fresh sheet. " +
             str(c.get("studio") or "")[:1450])
+    if c.get("brushes"):
+        task += " Your saved brushes: " + ", ".join(tidy(b["name"], 32) for b in c["brushes"][:12]) + "."
     if c.get("mate"):
         task += f" Drawing with {tidy(c['mate'], 24)}. Your area is {tidy(c.get('side'), 12)}. shared true uses the common full sheet."
     return RULES, task, options, dict(temperature=.6, tokens=1650)
@@ -68,6 +71,8 @@ def checked(r):
     def clean(row):
         if "part" in row:
             row["part"] = tidy(row["part"], 40)
+        if "brush" in row:
+            row["brush"] = tidy(row["brush"], 32)
         d = row.get("d", "").strip()
         if d.lower().startswith("text "):
             pieces = d.split(maxsplit=4)

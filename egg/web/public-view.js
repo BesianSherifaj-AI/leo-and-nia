@@ -32,7 +32,7 @@ function project(rule,v){
   if(rule===true)return typeof v==='object'?undefined:v
   if(rule==='boolean')return typeof v==='boolean'?v:undefined
   if(rule==='number')return typeof v==='number'&&Number.isFinite(v)?v:undefined
-  if(rule==='geometry'){
+  if(rule==='geometry'||rule==='inkValue'){
     if(typeof v!=='object')return v
     if(Array.isArray(v))return v.map(item=>project(rule,item))
   }

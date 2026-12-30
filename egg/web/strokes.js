@@ -155,6 +155,9 @@ function lineOnly(shape){
     return !end||path.every(([a,b])=>Math.abs((a-x)*(end[1]-y)-(b-y)*(end[0]-x))<1e-7)
   })
 }
+export const inkOpacity=value=>Number.isFinite(value)?Math.max(0,Math.min(1,value)):1
+export const visibleInk=line=>inkOpacity(line?.[7]?.opacity)>0
+export const ownerInk=line=>!line?.[7]?.by||line[7].by==='You'
 export function medium(t){
   const tool=one(t.tool||'ink',tools),layer=one(t.guide?'guide':t.layer||'main',layers)
   const width=num(t.width??1,.05,20),opacity=num(t.opacity??1,0,1)
@@ -166,6 +169,32 @@ export function medium(t){
   if(!color&&!fill)bad('Color none without a fill leaves nothing to see.')
   if(t.pattern&&!fill)bad('A pattern needs a fill colour.')
   return {tool,layer,width,opacity,pressure,color,fill,pattern}
+}
+const brushName=value=>String(value??'').trim().replace(/\s+/g,' ')
+const brushIndex=(brushes,name)=>brushes.findIndex(b=>b.name.toLowerCase()===name.toLowerCase())
+export function saveBrush(brushes,t){
+  const name=brushName(t.part)
+  if(!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _-]{0,31}$/u.test(name))bad('Use a brush name of 1 to 32 letters, numbers, spaces, hyphens or underscores.')
+  if(!t.tool||!t.color||t.color==='none'||t.width==null||t.opacity==null)bad('Saving a brush needs tool, color, width and opacity.')
+  const {tool,color,width,opacity}=medium({tool:t.tool,color:t.color,width:t.width,opacity:t.opacity})
+  const at=brushIndex(brushes,name),brush={name,tool,color,width,opacity}
+  if(at>=0)return brushes.map((b,i)=>i===at?brush:b)
+  if(brushes.length>=12)bad('Use an existing brush name to replace one of your 12 saved brushes.')
+  return [...brushes,brush]
+}
+export function brushStroke(t,brushes){
+  if(t.brush===undefined&&!t.group?.some(p=>p.brush!==undefined))return t
+  const apply=row=>{
+    const {brush,...stroke}=row
+    if(brush===undefined)return stroke
+    const preset=brushes[brushIndex(brushes,brushName(brush))]
+    if(!preset)bad('No brush with that name in your sketchbook.')
+    const {tool,color,width,opacity}=preset
+    return {tool,color,width,opacity,...stroke}
+  }
+  const mark=apply(written(t))
+  if(mark.group)mark.group=mark.group.map(apply)
+  return mark
 }
 // A repeat includes the original. Subsequent copies receive the specified
 // step around the same pivot. A group uses a single common bounding box.

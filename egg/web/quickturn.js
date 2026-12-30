@@ -40,7 +40,7 @@ export function createQuick(s,{now=()=>performance.now()/1000}={}){
   }
   function fits(n,item){
     const p=s.people[n]
-    if(!item?.spoken||item.full||item.wish||item.viewer||item.wordsOnly||item.stopped||item.bad||item.void||item.tries>2||!p)return false
+    if(!item?.spoken||item.full||item.sharedOrder||item.wish||item.viewer||item.wordsOnly||item.stopped||item.bad||item.void||item.tries>2||!p)return false
     if(p.asleep||p.ride||p.fall||s.minds[n].doing?.with)return false
     // A short Stop ends motion now. A condition needs the full turn with the original words.
     if(conditionalStop(item.text,Object.keys(s.minds)))return false

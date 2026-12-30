@@ -129,7 +129,7 @@ const app={
   carry(what){app.arm({kind:'carry',what,back:app.tool.kind==='move'?'move':'select'})},
   bring(n){const p=room.s.people.You,at=room.h.inside?{x:p.x+Math.sin(p.yaw)*1.4,z:p.z-Math.cos(p.yaw)*1.4,y:p.y}:{x:scene.focus.x,z:scene.focus.z};room.send('resident','teleport',n,at)},
   look,follow(n){look('Orbit');scene.track(scene.following===n?null:n);cams()},
-  goTo(x,z,far=11,y=0){look('Orbit');scene.lookAt(x,z,far,y);cams()},
+  goTo(x,z,far=11,y=0,angle){look('Orbit');scene.lookAt(x,z,far,y,angle);cams()},
   goToLandmark(x,z,far){
     const result=scene.goToLandmark(x,z,far)
     if(result==='busy')return toast(msg('The world is still loading.'))
@@ -239,7 +239,7 @@ function crew(){
     pressed(r.b,app.who===n);const thinking=!!m.thinking;if(r.face.classList.contains('think')!==thinking)r.face.classList.toggle('think',thinking)
     pressed(r.follow,view==='Orbit'&&scene.following===n);pressed(r.eyes,view===n)
     text(r.jobs,open?msg('{count} ›',{count:open}):'›');if(r.open!==open){r.open=open;localize(r.jobs,open?msg('{count} on the list',{count:open}):msg('Inspect {name}',{name:n}),'title')}
-    const activity=d?.title||m.label||msg('Free');text(r.what,activity);localize(r.what,activity,'title')
+    const activity=(d?.kind==='draw'&&m.label)||d?.title||m.label||msg('Free');text(r.what,activity);localize(r.what,activity,'title')
     const energy=Number.isFinite(m.mood?.energy)?Math.round(m.mood.energy):null,focus=Number.isFinite(m.mood?.focus)?Math.round(m.mood.focus):null,feeling=h_[n]?.feeling||m.feeling||''
     if(r.energyValue!==energy||r.focusValue!==focus||r.feeling!==feeling){
       r.energyValue=energy;r.focusValue=focus;r.feeling=feeling

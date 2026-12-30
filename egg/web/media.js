@@ -1,3 +1,4 @@
+import {inkOpacity} from './strokes.js'
 // Deterministic pigment in sheet units. All grain is anchored to the paper,
 // so zoom, partial travel and replay don't move flecks under a stroke.
 import {travel} from './board.js'
@@ -190,7 +191,7 @@ function mark(g,m,path,all,r,wet){
   if(tool==='spray')return scatter(g,m,samples,r,true)
   if(tool==='eraser'){
     g.save();g.clip(shape);g.globalAlpha=m.opacity
-    if(m.place==='floor')g.clearRect(0,0,150,100)
+    if(m.place==='floor'){g.globalCompositeOperation='destination-out';g.fillStyle='#000';g.fillRect(0,0,150,100)}
     else ground(g,m.paper)
     g.restore();return
   }
@@ -279,9 +280,11 @@ function cover(g,m,area,wet,r){
   g.restore()
 }
 export function lay(g,m,wet){
+  const opacity=inkOpacity(m.opacity)*(m.layer==='guide'?.23:1)
+  if(!opacity)return
+  if(m.opacity!==opacity)m={...m,opacity}
   g.save();g.beginPath();g.rect(0,0,150,100);g.clip()
   g.lineCap='round';g.lineJoin='round'
-  if(m.layer==='guide')m={...m,opacity:m.opacity*.23}
   const {paths,rows}=travel(m),[row,index,x,y]=m.trace||[paths.length]
   const visible=paths.slice(0,row)
   if(m.trace)visible.push([...paths[row].slice(0,index),[x,y]])

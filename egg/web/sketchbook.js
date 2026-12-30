@@ -1,6 +1,7 @@
 // Private notes and measured evidence. No prompt or motor chooses a subject.
-import {box,middle,transform,checkBounds,compile,medium,pathsFor} from './strokes.js'
-import {record,frameFor} from './board.js'
+import {box,brushStroke,middle,transform,checkBounds,compile,medium,pathsFor,saveBrush,ownerInk,visibleInk} from './strokes.js'
+import {record,frameFor,drawingPlace,freeDrawingRoom,fitDrawingOps,resumedDrawing,coversOwnerInk} from './board.js'
+import {mayWipeDrawing,protectedDrawingReason} from './activities.js'
 import {inked} from './checkMarks.js'
 import {bases,drySeconds} from './media.js'
 import {paintPage} from './ink.js'
@@ -69,7 +70,7 @@ export function lookBack(canvas,lines,side='',options={}){
   return canvas.toDataURL('image/jpeg',.94)
 }
 const quit=why=>{throw Error(why)}
-export function edit(lines,by,cmd){
+export function edit(lines,by,cmd,protectedMarks=lines.filter(ownerInk)){
   const who=l=>l[7]?.by===by
   if(cmd.d==='undo'){
     const i=lines.findLastIndex(who)
@@ -91,17 +92,23 @@ export function edit(lines,by,cmd){
     const updated={...m,...medium(options),shape}
     if(m.trace)quit('A partial mark can be removed, not transformed.')
     pathsFor(updated)
-    return record(updated)
+    const line=record(updated)
+    if(by!=='You'&&coversOwnerInk(protectedMarks,line))quit(protectedDrawingReason)
+    return line
   })
 }
 const sheet=(s,a)=>a.board&&a.board!=='wall'?s.boards[a.board]:s
+const referenceLines=(page,a)=>page.sheetRun===a.sheetRun&&a.sheetRun?page.lines.slice(0,page.sheetBase||0):page.lines
+const startsNew=(page,a)=>!!a.sheetRun&&!a.keepSheet&&page.sheetRun!==a.sheetRun
 export function seeDrawing(s,n,a,picture,eyes){
   const page=sheet(s,a),mind=s.minds[n],book=mind.sketchbook,side=a.shared?'':a.side||''
-  const view=mind.vision!==false&&!!(a.turn||a.mate||page.lines.length)
+  const lines=resumedDrawing(s,a,page)?.lines||page.lines
+  const view=mind.vision!==false&&!!(a.turn||a.mate||lines.length)
   const study=a.studyPage&&book?.pages.findLast(p=>p.title===a.studyPage)
-  return {studio:[a.place||'board',a.paper||page.lines.find(l=>l[7])?.[7].paper||'whiteboard',a.scrap?'on scrap':book?.underScrap?'Previous sheet stored under scrap at '+book.underScrap.board:'',a.series||'',
-    facts(page.lines,s.time,side),book?.notes?.slice(-3).join(' '),book?.pages?.length?'Sketchbook: '+book.pages.map(p=>p.title).slice(-5).join(', '):''].join(' '),
-    image:view?picture?.(page.lines,side,a.look):undefined,studyPage:study?.title,mate:a.mate,side,
+  return {studio:[a.place||'board',a.paper||lines.find(l=>l[7]?.paper)?.[7].paper||'whiteboard',a.scrap?'on scrap':book?.underScrap?'Previous sheet stored under scrap at '+book.underScrap.board:'',a.series||'',
+    facts(lines,s.time,side),a.keepSheet?'The existing marks stay. Submit the new drawing in normal sheet coordinates, and it fits into the free area.': '',
+    book?.notes?.slice(-3).join(' '),book?.pages?.length?'Sketchbook: '+book.pages.map(p=>p.title).slice(-5).join(', '):''].join(' '),
+    image:view?picture?.(lines,side,a.look):undefined,studyPage:study?.title,mate:a.mate,side,brushes:book?.brushes,
     ...(view&&study?{reference:picture?.(study.lines,'')}:view&&a.observe?{referenceAt:Date.now(),reference:eyes?.(n,undefined,undefined,true)}:{})}
 }
 function viewOptions(r){
@@ -114,29 +121,42 @@ function viewOptions(r){
 export function drawTurn(s,n,a,r,boardFor){
   const mind=s.minds[n],book=mind.sketchbook??={notes:[],pages:[]}
   const changes=[],marks=[]
+  let brushes=book.brushes
   try{
-    const look=viewOptions(r),shared=r.shared??a.shared??false,side=shared?'':a.side||''
-    const board=r.place==='wall'?'garden':a.board||'wall'
+    const group=s.drawingOrders?.[a.sharedOrder],look=viewOptions(r),shared=group?false:r.shared??a.shared??false
+    let side=shared?'':a.side||''
+    const askedPlace=group?.place||(a.keepSheet&&a.place?a.place:r.place)
+    const board=askedPlace==='wall'?'garden':a.board||'wall'
     const page=sheet(s,{board})
     if(board!==(a.board||'wall')&&(a.mate||a.scrap||sheet(s,a).lines.length||page.lines.length||boardFor?.(s,n,{wish:board})!==board))
       quit('The outdoor wall needs a free garden board, a clear route and a new sheet.')
-    let lines=page.lines,scrap=a.scrap,studyPage
-    const owned=lines.find(l=>l[7]?.side===side)?.[7]
-    let place=r.place||owned?.place||a.place||'board'
-    let paper=r.paper||owned?.paper||a.paper||({wall:'wall',table:'sketch',easel:'canvas'}[place]||'whiteboard')
+    const protectedMarks=mayWipeDrawing(s,n)?[]:page.lines.filter(ownerInk)
+    if(protectedMarks.length)a.keepSheet=true
+    const pic=protectedMarks.length?null:resumedDrawing(s,a,page),pending=!!pic||startsNew(page,a)
+    const base=a.keepSheet?(pic?pic.lines.slice(0,a.keptBase||0):referenceLines(page,a)):[]
+    let lines=pic?.lines||(pending?[]:page.lines),scrap=a.scrap,studyPage
+    const owned=lines.slice(base.length).find(l=>l[7]?.side===side)?.[7]
+    let place=askedPlace||owned?.place||a.place||'board'
+    let paper=group?.paper||r.paper||owned?.paper||a.paper||({wall:'wall',table:'sketch',easel:'canvas'}[place]||'whiteboard')
     if(owned&&(owned.paper!==paper||owned.place!==place)&&!r.strokes.some(t=>t.d==='scrap'))quit('Choose the paper and place on a fresh sheet.')
     for(const t of r.strokes){
       const op=t.d
       if(op==='look')continue
+      if(op==='save brush'){
+        brushes=saveBrush(brushes||[],t);changes.push('Saved a brush.');continue
+      }
       if(op==='study page'){
         if(!book.pages.some(p=>p.title===t.part))quit('No sketchbook page named '+t.part+'.')
         studyPage=t.part;continue
       }
       if(['undo','guides off','change','remove'].includes(op)){
         if(marks.length)quit('Edit previous marks before drawing new ones.')
-        lines=edit(lines,n,t);changes.push(op+' '+(t.part||''));continue
+        if(pic)quit('Make the first new mark before editing the resumed sheet.')
+        lines=[...base,...edit(lines.slice(base.length),n,t,protectedMarks)];changes.push(op+' '+(t.part||''));continue
       }
       if(op==='scrap'||op==='return'){
+        if(a.keepSheet)quit('The reference stays on this sheet.')
+        if(pending&&page.lines.length)quit('Make the first new mark before switching sheets.')
         if(a.mate||marks.length)quit('Switch sheets alone and before making marks.')
         if(op==='scrap'){
           if(scrap||book.underScrap)quit('You already have a sheet under scrap. Return to it first.')
@@ -149,26 +169,41 @@ export function drawTurn(s,n,a,r,boardFor){
         changes.push(op);continue
       }
       if(op==='keep page'){
-        if(!lines.length||marks.length)quit('Keep a visible page before adding new strokes.')
+        if(!lines.some(visibleInk)||marks.length)quit('Keep a visible page before adding new strokes.')
         if(book.pages.length+changes.filter(c=>typeof c==='object').length>=24)quit('Your 24-page sketchbook is full.')
         changes.push({title:r.title||t.part||'Study',series:r.series||a.series||'',at:s.time,lines:lines.slice()});continue
       }
-      marks.push(t)
+      marks.push(brushStroke(t,brushes||[]))
     }
     if(a.board==='garden'&&['tablet','table'].includes(place))quit('The table and tablet are indoors.')
-    if(a.mate&&['table','tablet'].includes(place))quit('Two can share the board or easel.')
+    if((a.mate||group?.participants.length>1)&&['table','tablet'].includes(place))quit('Two can share the board or easel.')
     if(scrap&&r.then==='give up'){
       lines=scrap.lines;paper=scrap.paper||'whiteboard';place=scrap.place||'board';scrap=null
     }
     if(scrap&&r.then==='finished')quit('Return from scrap before finishing.')
-    const fresh=compile(marks,{by:n,side,paper,place,board})
+    let room
+    const fellowMarks=group?.participants.length>2?lines.filter(l=>l[7]?.by&&l[7].by!==n&&l[7].side===side):[]
+    if((a.keepSheet||fellowMarks.length)&&marks.length){
+      const shapePlace=drawingPlace(place)
+      const refs=[...new Set([...base,...protectedMarks,...fellowMarks])]
+      room=freeDrawingRoom(refs,shapePlace,side,a.direction||a.below)
+      if(!room&&!group&&!a.ops?.length&&!a.mate)for(const candidate of ['left','right']){
+        room=freeDrawingRoom(refs,shapePlace,candidate,a.direction||a.below)
+        if(room){side=candidate;break}
+      }
+      if(!room)quit(protectedDrawingReason)
+    }
+    let fresh=compile(marks,{by:n,side,paper,place,board})
+    if(room)fresh=fitDrawingOps(fresh,room,side)
     if(lines.length+fresh.length>6000)quit('The sheet holds up to 6000 marks.')
+    if(group&&fresh.length){group.place??=place;group.paper??=paper}
     if(r.note)book.notes=[...book.notes,r.note].slice(-24)
+    if(brushes!==book.brushes)book.brushes=brushes
     for(const q of changes)if(typeof q==='object')book.pages.push(q)
     if(scrap&&!a.scrap)book.underScrap={...scrap,board:a.board||'wall'}
     if(!scrap&&(a.scrap||changes.includes('return')))delete book.underScrap
-    if(lines!==page.lines){page.lines=lines;s.heavy++}
-    Object.assign(a,{board,paper,place,look,shared,scrap,studyPage,observe:!!r.observe,series:r.series||a.series})
+    if(!pending&&lines!==page.lines){page.lines=lines;page.boardTitle=null;delete page.boardSaved;s.heavy++}
+    Object.assign(a,{board,paper,place,side,look,shared,scrap,studyPage,observe:!!r.observe,series:r.series||a.series})
     if(r.lookAt||Number.isFinite(r.turnView)){
       a.study=r.lookAt?{op:'look',target:r.lookAt}:{op:'turn',amount:r.turnView}
       a.observe=true
