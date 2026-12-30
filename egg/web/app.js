@@ -16,6 +16,7 @@ import {createSound} from './sound.js'
 import {createFloor} from './voicefloor.js'
 import {voiceOffer} from './voiceoffer.js'
 import {curtain} from './curtain.js'
+import {carrySpot} from './item-placement.js'
 import {mindState,orderHelp} from './mind-picker.js'
 import {createPanels,nameOf} from './panels.js'
 import {computerView} from './computerview.js'
@@ -492,7 +493,7 @@ function picked(hit,{button:which,x,y,shift}){
   if(t.kind==='spawn')return send('thing','spawn',t.name,at)
   if(t.kind==='flag'){send('flag',at);return app.arm({kind:'select'})}
   if(t.kind==='send'){send('walk',t.who,at,shift);return app.arm({kind:'select'})}
-  if(t.kind==='carry'){const {kind,id}=t.what;if(kind==='resident')send('resident','teleport',id,at);else if(kind==='thing')send('thing','move',id,at);else send('item',id,at);return app.arm({kind:t.back||'select'})}
+  if(t.kind==='carry'){const {kind,id}=t.what,place=kind==='resident'?at:carrySpot(hit,at);if(kind==='resident')send('resident','teleport',id,at);else if(kind==='thing')send('thing','move',id,place);else send('item',id,place);return app.arm({kind:t.back||'select'})}
   if(t.kind==='move'){if(hit.kind==='resident')app.carry({kind:'resident',id:hit.name});else if(hit.kind==='thing'||hit.kind==='item')app.carry({kind:hit.kind,id:hit.id});return}
   const cell=hit.kind==='block'&&room.s.blocks?.[hit.cell.join()]
   if(cell&&kinds[cell[0]]?.use)return send('block','press',hit.cell)

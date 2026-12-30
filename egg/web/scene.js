@@ -1,3 +1,4 @@
+import {furnitureHit} from './item-placement.js'
 import {eyePoint} from './motion/eyes.js'
 import {copyShot,easeFollow} from './camera.js'
 import {createPhones} from './phoneview.js'
@@ -1403,7 +1404,10 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       if(data.thing||data.thingIds)return {kind:'thing',id:data.thing||data.thingIds[first.instanceId],point:first.point,next:under?.next};
       for(const [id,{g}] of Object.entries(objects)){let q=o;while(q&&q!==g)q=q.parent;if(q)return {kind:'item',id,point:first.point,next:under?.next}}
       if(data.board)return {kind:'board',id:data.board,uv:first.uv,point:first.point};
-      if(under?.kind==='ground'&&first.point.y>.12)return {kind:'scenery',point:under.point,next:under.next};
+      if(under?.kind==='ground'&&first.point.y>.12){
+        const normal=first.face?.normal?.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(o.matrixWorld)),support=furnitureHit(latest,first.point,normal);
+        return {kind:'scenery',point:under.point,next:under.next,...(support?{support}:{})};
+      }
     }
     // Seen from far above, an entire person can be smaller than a fingertip.
     let nearest=18,name=null;

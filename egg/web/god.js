@@ -1,4 +1,5 @@
 import {retireAddresses} from './messages.js'
+import {furnitureHit} from './item-placement.js'
 import {arenaSpace} from './arenaSite.js'
 import {isMachine} from './circuits.js'
 import {printLines} from './garmentState.js'
@@ -333,7 +334,8 @@ export function god(s,life){
       const p=spotIn(at),machine=isMachine(t)
       const why=denied(s,'You',bounds({},{...t,...p}));if(why)throw Error(why)
       releaseItem(a)
-      Object.assign(t,{x:p.x,z:p.z,y:floorAt(s,p.x,p.z,p.y||0),...(machine?{v:2,speedMps:0}:{v:0})})
+      const support=at?.support&&!t.big&&!machine&&furnitureHit(s,p,{y:1})
+      Object.assign(t,{x:p.x,z:p.z,y:support?support.y:floorAt(s,p.x,p.z,p.y||0),...(machine?{v:2,speedMps:0}:{v:0})})
       if(s.items[a])Object.assign(s.items[a],{x:p.x,y:t.y+.25,z:p.z,vx:0,vy:0,vz:0})
       resetPose(a)
       s.thingRev=(s.thingRev||0)+1
