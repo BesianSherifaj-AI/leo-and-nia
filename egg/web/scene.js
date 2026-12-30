@@ -15,7 +15,7 @@ import {roomReflection} from './light.js';
 import {disposeLamps} from './lamps.js'
 import {formAt,frameOf} from './forms.js';
 import {clothingPreview} from './cutaway.js';
-import {createBodies} from './bodies.js';
+import {createBodies,lifelike} from './bodies.js';
 import {createCabinet} from './garmentCabinet.js';
 import {fitting} from './garmentState.js'
 import {gazeAngles} from './express.js';
@@ -704,7 +704,6 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   let arriving=!!options.people
   yield
   let heard=options.mouth;
-  const lifelike=s=>!s.practiceRoom&&(s.show?.bodies??s.settings?.bodies??'real')!=='simple';
   // Residents come, go and change their look at any time.
   function gather(s){
     if(arriving){

@@ -59,6 +59,10 @@ import {unsupportedLook,statureOf,statureRange} from './integrated-rig.js'
 
 const women=new Set(['bun','long','bob','curly'])
 export const bodyOf=(name,look)=>look.body==='man'?'leo':look.body==='woman'?'nia':name==='Leo'?'leo':name==='Nia'?'nia':women.has(look.style)?'nia':'leo'
+const usesIntegratedRig=(name,look)=>name.toLowerCase()===bodyOf(name,look)
+export const lifelike=s=>!s.practiceRoom&&(s.show?.bodies??s.settings?.bodies??'real')!=='simple'
+// Both approved integrated rigs and their Studio outfits have fixed facial geometry.
+export const fixedFace=(s,name)=>lifelike(s)&&usesIntegratedRig(name,s.cast?.[name]?.look||looks[name]||looks.You)
 // Everything a hand, foot or knee reaches is a point in the world. A smaller or taller person reaches it
 // exactly while touching something, and otherwise moves like their own size.
 export function bodyPose(p,k){
@@ -164,7 +168,7 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
       o.body.setLook(look)
       return o.pending=Promise.resolve()
     }
-    o.pending=loadHuman(who,look,{quality,deferWear:parallelWear,integrated:name.toLowerCase()===who}).then(async body=>{
+    o.pending=loadHuman(who,look,{quality,deferWear:parallelWear,integrated:usesIntegratedRig(name,look)}).then(async body=>{
       if(o.gone||o.ticket!==ticket)return body.dispose()
       if(o.look!==look)body.setLook(o.look)
       try{

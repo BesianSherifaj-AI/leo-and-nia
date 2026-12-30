@@ -4,6 +4,7 @@ import {portrait,focusOf} from './studiopanel.js'
 import {faceMuscles,createFaceMuscles} from './facemuscle.js'
 import {jointLimits} from './limits.js'
 import {dressingRoom} from './wearpanel.js'
+import {fixedFace} from './bodies.js'
 
 // Only the studio render sees these overrides. Never mutate a worker snapshot.
 export function testPose(state,n,test){
@@ -44,21 +45,25 @@ export function residentInspector(app,root,base){
     finally{refresh.disabled=false}
   }
   function tests(face){
-    const values={},fields=h('div.test-fields'),rig=createFaceMuscles(n)
+    const values={},fields=h('div.test-fields')
     const side=h('select',null,...['Both','Left','Right'].map(v=>h('option',{value:v.toLowerCase()},msg(v))))
+    const reason=face&&note(msg('Face muscles are not available on the detailed body yet. The model has no facial morph targets or joints for these movements.'))
+    let rig=face&&createFaceMuscles(n),unavailable
     function apply(){
+      if(face&&fixedFace(room.s,n))return
       const joints={}
-      rig.relax()
+      if(face)rig.relax()
       for(const [key,v] of Object.entries(values)){
         if(face)rig.set(key,side.value,v/100)
         else joints[key]=v
       }
       if(face)for(let i=0;i<24;i++)rig.update(1/60)
-      test={face:face?{...rig.shapes}:{},joints}
+      test={face:face?{...rig.shapes}:null,joints}
     }
     side.onchange=apply
     function reset(){
       test=null
+      if(face)rig=createFaceMuscles(n)
       for(const k in values)delete values[k]
       for(const el of fields.querySelectorAll('input')){el.value=0;text(el.previousElementSibling.lastChild,'0')}
     }
@@ -66,7 +71,7 @@ export function residentInspector(app,root,base){
     for(const k of keys){
       const [min,max]=face?[0,100]:jointLimits[k]
       const val=h('b',null,'0'),range=h('input',{type:'range',min,max,step:1,value:0})
-      range.oninput=()=>{values[k]=Number(range.value);text(val,range.value+(face?'%':'°'));apply()}
+      range.oninput=()=>{if(!range.disabled){values[k]=Number(range.value);text(val,range.value+(face?'%':'°'));apply()}}
       fields.append(h('label.field.range',null,h('span',null,face?faceMuscles[k].plain:k.replace(/([A-Z])/g,' $1'),val),range))
     }
     const camera=()=>{
@@ -74,7 +79,16 @@ export function residentInspector(app,root,base){
       app.scene.setShot({pos:{x:p.x+Math.sin(p.yaw)*(face?.85:4),y,z:p.z-Math.cos(p.yaw)*(face?.85:4)},target:{x:p.x,y,z:p.z},fov:face?30:36})
       app.look('Test')
     }
-    return group(face?'Face muscles':'Joint tests',note(msg('Local preview only. Leaving this section clears the test.')),row(button('Frame '+(face?'face':'body'),camera),button(msg('Reset'),reset)),face&&field(msg('Side'),side),fields)
+    if(face)refreshExtra=()=>{
+      const fixed=fixedFace(room.s,n)
+      if(fixed===unavailable)return
+      if(fixed&&unavailable===false)reset()
+      unavailable=fixed
+      reason.hidden=!fixed
+      side.disabled=fixed
+      for(const range of fields.querySelectorAll('input'))range.disabled=fixed
+    }
+    return group(face?'Face muscles':'Joint tests',note(msg('Local preview only. Leaving this section clears the test.')),reason,row(button('Frame '+(face?'face':'body'),camera),button(msg('Reset'),reset)),face&&field(msg('Side'),side),fields)
   }
   function pick(k){
     clearPreview();refreshExtra=()=>{}
@@ -135,7 +149,7 @@ export function residentInspector(app,root,base){
   return {
     pick(title){pick(Object.keys(sections).find(k=>k===title||sections[k].includes(title))||'Now')},
     refresh(){refreshExtra()},
-    preview(s){return test?testPose(s,n,test):s},
+    preview(s){return test&&(!test.face||!fixedFace(s,n))?testPose(s,n,test):s},
     clearPreview,
     setActive(on){active=on;dressing?.setActive(on&&extra.contains(dressing.root));if(!on)clearPreview()},
     dispose(){clearPreview();dressing?.dispose()}
