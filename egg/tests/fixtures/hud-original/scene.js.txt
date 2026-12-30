@@ -1,0 +1,28 @@
+  listen('pointerdown',e=>{
+    if(e.button>2)return;
+    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY,button:e.button,pan:e.shiftKey||e.button>0,moved:false};
+    canvas.setPointerCapture(e.pointerId);
+  });
+  listen('pointermove',e=>{
+    if(pointer?.id!==e.pointerId){if(!pointer)options.hover?.(e);return}
+    const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;
+    if(Math.hypot(dx,dy)>4)pointer.moved=true;
+    if(!pointer.moved)return;
+    const x=e.clientX-pointer.px,y=e.clientY-pointer.py;
+    pointer.px=e.clientX;pointer.py=e.clientY;
+    if(mode!=='Orbit'&&mode!=='Top')adjustCamera(x*.22,y*-.22);
+    else if(pointer.pan||mode==='Top'){
+      const scale=(mode==='Top'?2*topScale:distance*.65)/Math.max(1,canvas.clientHeight);
+      adjustCamera(0,0,1,-x*scale,y*scale);
+    }else adjustCamera(x*-.34,y*.29);
+  });
+  listen('pointercancel',()=>{pointer=null});
+  listen('pointerup',e=>{
+    if(pointer?.id!==e.pointerId)return;
+    const {moved,button}=pointer;pointer=null;
+    if(!lastCam||moved)return;
+    const bounds=canvas.getBoundingClientRect();
+    if(probe?.pick((e.clientX-bounds.left)/bounds.width,(e.clientY-bounds.top)/bounds.height))return;
+    onPick?.(pick(e),{button,shift:e.shiftKey,ctrl:e.ctrlKey,x:e.clientX,y:e.clientY});
+  });
+  listen('wheel',e=>{

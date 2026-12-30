@@ -222,6 +222,10 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
   }
   return {wear,drop,report,canShow,
     ready:name=>!!all.get(name)?.real,
+    drawnRoot(name, fallback){
+      const o=all.get(name)
+      return o?.real ? o.body.root : o?.hidden ? null : fallback
+    },
     headPose(name){
       const o=all.get(name),bone=o?.real&&o.body.bones.head
       if(!bone)return null

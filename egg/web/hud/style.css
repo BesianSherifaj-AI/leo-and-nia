@@ -1,6 +1,6 @@
 #observer[hidden], #observer [hidden]{display:none!important}
 body.clean #observer{display:none}
-#top .observer-master{white-space:nowrap;border:1px solid var(--line)}
+#top .observer-master{max-inline-size:6em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid var(--line)}
 #top .observer-master[aria-pressed=true]{color:#82e9f1;border-color:currentColor;background:#17363d}
 
 #observer{
@@ -23,17 +23,33 @@ body.clean #observer{display:none}
   background:var(--observer-panel);
 }
 #observer .observer-identity{
-  height:32px;
+  box-sizing:border-box;
   display:flex;
   gap:4px;
   align-items:center;
   padding:2px 3px;
+  overflow:auto;
   border-inline-start:2px solid var(--observer-accent);
 }
-#observer .observer-identity select{
-  flex:1;
+#observer .observer-roster{
+  display:flex;
+  gap:4px;
   min-width:0;
+  flex:1;
+  overflow:auto;
+}
+#observer .observer-roster button{flex:0 0 auto;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#observer .observer-identity.compact,#observer .compact .observer-roster{flex-direction:column;align-items:stretch}
+#observer .compact button{white-space:normal;overflow-wrap:anywhere}
+#observer :is(.observer-edge,.observer-rail-handle,.observer-diagnostics-handle){
+  max-width:100%;
+  white-space:nowrap;
+  overflow:hidden;
   text-overflow:ellipsis;
+}
+.observer-error{
+  min-inline-size:0;max-inline-size:min(44ch,60vw);padding:4px 6px;color:#edf7fb;background:#081520;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;
 }
 #observer :is(button,select){
   pointer-events:auto;
@@ -48,6 +64,8 @@ body.clean #observer{display:none}
 #observer :is(button,select):focus-visible{outline:2px solid var(--observer-accent);outline-offset:-2px}
 #observer button[aria-pressed=true]{color:var(--observer-accent);border-color:currentColor;background:#17363d}
 #observer .observer-options{
+  box-sizing:border-box;
+  overflow-wrap:anywhere;
   display:grid;
   grid-template-columns:repeat(2,minmax(0,1fr));
   gap:4px;
@@ -89,7 +107,7 @@ body.clean #observer{display:none}
 #observer .observer-pose-achieved{stroke:var(--observer-accent);fill:var(--observer-accent)}
 #observer .observer-pose-targets{stroke:#ffd494;fill:none}
 #observer .observer-diagnostics-bar{display:flex;align-items:center;gap:6px;height:24px;max-width:100%}
-#observer .observer-diagnostics-bar button{flex:none;min-width:24px}
+#observer .observer-diagnostics-bar button{flex:none;min-width:24px;max-width:100%}
 #observer .observer-diagnostics-bar small{
   padding:3px 5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:var(--observer-panel);
 }

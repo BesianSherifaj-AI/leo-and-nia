@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/icon.svg">
+<script src="/screen-switch.js"></script>
+<script type="module" src="/picture-entry.js"></script>
+<link rel="modulepreload" href="/app.js">
+<link rel="modulepreload" href="/scene.js">
+<link rel="modulepreload" href="/vendor/three.module.min.js">
+<link rel="modulepreload" href="/head.js">
+<link rel="modulepreload" href="/hair.js">
+<link rel="modulepreload" href="/skin.js">
+<title data-i18n="text">The Egg · Studio</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/stagepanel.css">
+<link rel="stylesheet" href="/studio.css">
+<link rel="stylesheet" href="/gui-repair.css">
+</head>
+<body>
+<header id="top">
+  <div id="pace" class="segments" role="group" data-i18n="aria-label" aria-label="Speed of time"></div>
+  <button id="toolbarStop" data-i18n="text title aria-label" title="Stop everyone" aria-label="Stop everyone">Stop</button>
+  <button id="quit" data-i18n="text">Save and close</button>
+  <button id="toggleCrew" class="bare" data-i18n="title aria-label" title="Show or hide residents" aria-label="Toggle residents"></button>
+  <strong id="brand">The Egg</strong>
+  <span id="language"></span>
+  <button id="layouts" data-i18n="text title" title="Switch layouts or save your own">Layouts</button>
+  <span id="clock" data-i18n="title" title="Time in the world"></span>
+  <button id="door" class="bare" data-i18n="title" title="Lock or open the door of the Egg"></button>
+  <button id="find" data-i18n="title" title="Find people, places, tools and actions"><span data-i18n="text">Search</span><kbd>Ctrl K</kbd></button>
+  <button id="mind" class="bare" aria-controls="panel" data-i18n="title" title="The model they think with"><i class="dot"></i><span id="mindText" aria-live="polite" aria-atomic="true" data-i18n="text">Connecting…</span></button>
+  <button id="sound" class="bare" aria-pressed="false" data-i18n="title" title="Sound in this window"></button>
+  <button id="help" data-i18n="title aria-label" title="Help, tour and shortcuts" aria-label="Help">?</button>
+</header>
+<aside id="crew" data-i18n="aria-label" aria-label="Residents">
+  <header><h2><span data-i18n="text">Residents</span> <span id="crewCount"></span></h2><button id="join" data-i18n="text">Add</button></header>
+  <ul id="people"></ul>
+  <div id="guide"></div>
+  <div id="health" aria-live="polite"></div>
+  <div id="meters">
+    <div class="meter" data-i18n="title" title="Graphics memory used on this PC in GB"><span>GPU</span><b id="vramText">–</b><i><u id="vram"></u></i></div>
+    <div class="meter" data-i18n="title" title="Memory used by this app in GB"><span>RAM</span><b id="ramText">–</b><i><u id="ram"></u></i></div>
+  </div>
+  <footer><button id="stopAll" data-i18n="text title" title="Stop everyone now (T)">Stop everyone</button><button id="freeAll" data-i18n="text title" title="Everybody goes back to their own plans">Set free</button></footer>
+</aside>
+<section id="stage">
+  <canvas id="world" dir="ltr" tabindex="0" data-i18n="aria-label" aria-label="The world in 3D. Drag to turn, right-drag to move, scroll to zoom."></canvas>
+  <div id="cams" class="segments" role="group" data-i18n="aria-label" aria-label="Camera"></div>
+  <div id="hud" hidden></div>
+  <i id="tube" hidden><span></span></i>
+  <p id="hint" hidden></p>
+  <i id="cross" hidden></i>
+  <div id="dock">
+    <p id="caption" aria-live="polite"></p>
+    <div id="body" hidden></div>
+    <div id="tools" role="toolbar" data-i18n="aria-label" aria-label="Tools"></div>
+    <div id="spoken" hidden>
+      <div id="spoken-status" role="status" aria-live="polite"></div>
+      <div id="spoken-list"></div>
+      <div id="spoken-live-wrap" hidden>
+        <div id="open-mic-line" role="status"></div>
+        <input id="spoken-live" maxlength="1800" autocomplete="off" data-i18n="aria-label" aria-label="Live microphone words">
+        <button id="live-send" type="button" data-i18n="text aria-label" aria-label="Send">Send</button>
+        <div id="mic-partial" aria-hidden="true" hidden><span></span><span></span></div>
+        <div id="mic-countdown" data-i18n="title" title="Escape cancels auto-send" aria-hidden="true" hidden></div>
+      </div>
+    </div>
+  </div>
+    <form id="command">
+      <div id="ask-guide" hidden>
+        <span id="ask-note" role="status" aria-atomic="true"></span>
+        <button id="connect-mind" data-i18n="text" type="button" aria-controls="panel">Connect Mind</button>
+      </div>
+      <div id="manner" class="segments" role="group" data-i18n="aria-label" aria-label="How your words count"></div>
+      <select id="to" data-i18n="aria-label" aria-label="Who should hear this"></select>
+      <div id="say-wrap">
+        <input id="say" maxlength="1800" autocomplete="off" data-i18n="placeholder aria-label" placeholder="Message…" aria-label="Message">
+      </div>
+      <label id="secret" data-i18n="title" title="Only this resident hears it, and the stream never shows it"><input type="checkbox" id="private"><span data-i18n="text">Private</span></label>
+      <button type="button" id="mic" data-i18n="title" title="Speak instead of typing. Click to start and stop, or hold V"></button>
+      <button type="button" id="live-mic" role="switch" aria-checked="false" data-i18n="title text" title="Transcribe while you speak">Live microphone</button>
+      <button id="send" class="main" data-i18n="text">Send</button>
+    </form>
+</section>
+<aside id="side" data-i18n="aria-label" aria-label="Controls">
+  <nav id="tabs" role="tablist" aria-orientation="vertical"></nav>
+  <div id="panel" role="tabpanel"></div>
+</aside>
+<div id="menu" role="menu" hidden></div>
+<dialog id="join-box"></dialog>
+<div id="toast" role="alert"></div>
+<div id="cover"><p id="coverText" data-i18n="text">Waking up the Egg…</p></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

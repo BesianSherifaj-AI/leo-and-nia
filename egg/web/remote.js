@@ -120,7 +120,7 @@ export function createPresentationClock(delay=.085){
   }
 }
 
-export function connect(key,{ready,change,error,note,closed,state,studio,redraw,feed}){
+export function connect(key,{ready,change,error,note,closed,state,studio,redraw,feed,snapshot}){
   // The original single-window studio still includes the owner's private controls.
   // An unspecified connection anywhere else gets only the Stage controls.
   feed??=studio&&['/','/index.html'].includes(globalThis.location?.pathname)?'D':'S'
@@ -220,6 +220,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
     if(snap.shots){c.s.shots=[...(c.s.shots||[]),...snap.shots].slice(-60);delete snap.shots}
     Object.assign(c.s,snap)
     c.s.session=playbackSession
+    snapshot?.(c.s)
     const sheets=c.s.sheets??={wall:[],garden:[]}
     for(const [id,lines] of Object.entries(packet.sheets||{}))sheets[id]=lines
     for(const [id,lines] of Object.entries(packet.inks||{}))sheets[id]=sheets[id].concat(lines)

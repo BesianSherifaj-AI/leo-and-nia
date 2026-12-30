@@ -29,7 +29,22 @@ const moves = [[0, 0], [-24, -14], [24, -14], [-40, 0], [40, 0], [0, -30]]
 const overlaps = (a, b) => a.left < b.right + 3 && a.right > b.left - 3 &&
   a.top < b.bottom + 3 && a.bottom > b.top - 3
 
-export function placeLabels(tags, selected, picture, exclusions = []) {
+const contains = (box, x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
+const orient = (a, b, c) => (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x)
+function crosses(a, b, c, d) {
+  return Math.max(a.x,b.x) >= Math.min(c.x,d.x) && Math.max(c.x,d.x) >= Math.min(a.x,b.x) &&
+    Math.max(a.y,b.y) >= Math.min(c.y,d.y) && Math.max(c.y,d.y) >= Math.min(a.y,b.y) &&
+    orient(a,b,c)*orient(a,b,d) <= 0 && orient(c,d,a)*orient(c,d,b) <= 0
+}
+const start = box => ({x:(box.left+box.right)/2,y:box.bottom})
+function leaderHits(from, to, box) {
+  if (contains(box,from.x,from.y) || contains(box,to.x,to.y)) return true
+  const a = {x:box.left,y:box.top}, b = {x:box.right,y:box.top}
+  const c = {x:box.right,y:box.bottom}, d = {x:box.left,y:box.bottom}
+  return crosses(from,to,a,b) || crosses(from,to,b,c) || crosses(from,to,c,d) || crosses(from,to,d,a)
+}
+
+export function placeLabels(tags, selected, picture, exclusions = [], anchors = tags) {
   const ordered = [...tags.filter(tag => tag.id === selected), ...tags.filter(tag => tag.id !== selected)]
   const occupied = [...exclusions]
   const placed = []
@@ -40,7 +55,9 @@ export function placeLabels(tags, selected, picture, exclusions = []) {
       const box = {left, right: left + tag.width, top: bottom - tag.height, bottom}
       if (box.left < picture.left || box.right > picture.left + picture.width ||
           box.top < picture.top || box.bottom > picture.top + picture.height ||
-          occupied.some(other => overlaps(box, other))) continue
+          occupied.some(other => overlaps(box, other) || leaderHits(start(box), tag, other)) ||
+          anchors.some(other => other.id !== tag.id && contains(box,other.x,other.y)) ||
+          placed.some(other => leaderHits(start(other), other, box) || crosses(start(box),tag,start(other),other))) continue
       occupied.push(box)
       placed.push({...box, id: tag.id, x: tag.x, y: tag.y})
       break

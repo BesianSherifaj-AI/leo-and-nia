@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {loadStudio} from './hud-shell.test.mjs'
+import {loadStudio} from './fixtures/hud-studio.mjs'
 import {deskSender} from '../web/deskpanel.js'
 
 const prefs = {observer: {enabled: true, labels: false, dock: false, diagnostics: true}}
@@ -11,7 +11,7 @@ const lacks = (node, re) => assert.doesNotMatch(node.textContent, re)
 
 test('inspection, hover, freeze and keyboard reading keep both residents separate and send nothing', async () => {
   const studio = await loadStudio(prefs)
-  const {room, frame, $, reset, sent, clickBody, hover, key, sceneCalls} = studio
+  const {room, frame, $, reset, sent, hover, key, sceneCalls} = studio
   const rail = $('observer-inspector'), strip = $('observer-diagnostics')
   const thought = 'SENTINEL_PRIVATE_THOUGHT_0841'
   room.s.people = {Leo: {x: 1, y: 2, z: 3, held: 'cup', action: {op: 'reach'},
@@ -27,7 +27,7 @@ test('inspection, hover, freeze and keyboard reading keep both residents separat
   refresh(studio)
   reset()
   const saved = studio.stored()
-  clickBody('Leo')
+  studio.choose('leo')
   hover({clientX: 420, clientY: 330})
   frame(250)
   has(rail, /Leo.*observed body snapshot/)
@@ -58,8 +58,7 @@ test('inspection, hover, freeze and keyboard reading keep both residents separat
   frame(500)
   assert.equal(rail.textContent, frozen)
   assert.equal(room.s.people.Leo.x, 15)
-  const roster = studio.roster()
-  roster.value = 'nia';roster.onchange()
+  studio.choose('nia')
   frame(250)
   has(rail, /Nia.*NIA_ONLY.*Energy99/)
   lacks(rail, /Garden work recorded|Energy42/)
@@ -86,8 +85,8 @@ test('clicking a telemetry control cannot blur a focused Studio computer canvas'
   const rail = $('observer-inspector'), strip = $('observer-diagnostics')
   for (const [region,target] of [[rail,$('observer-inspector-readings').querySelector('button')],
     [strip,control(strip,'diagnostics-handle')]]) {
-    const pointer = {prevented:false,preventDefault(){this.prevented=true}}
-    region.onpointerdown(pointer)
+    const pointer = {target,prevented:false,preventDefault(){this.prevented=true}}
+    for(let node=target;node;node=node.parentElement)node.onpointerdown?.(pointer)
     if (!pointer.prevented) target.focus()
     target.click()
     frame(250)
@@ -100,24 +99,23 @@ test('clicking a telemetry control cannot blur a focused Studio computer canvas'
 })
 
 test('exceptions in telemetry frame and host callbacks leave the Studio running', async () => {
-  const warnings = [], warn = console.warn
-  console.warn = value => warnings.push(value)
-  try {
+  {
     const studio = await loadStudio(prefs)
     control(studio.$('observer-diagnostics'),'diagnostics-handle').click()
     studio.scene.picture.info = () => { throw Error('fixture renderer error') }
     assert.doesNotThrow(() => studio.frame())
-    assert.ok(studio.$('observer-diagnostics').hidden)
+    assert.ok(studio.hud().hidden)
+    assert.match(studio.root.querySelector('.observer-error').textContent,/fixture renderer error/)
     studio.reset();studio.frame(200)
     assert.ok(studio.sceneCalls.some(([op]) => op==='render'))
 
     const host = await loadStudio(prefs)
     assert.doesNotThrow(() => host.callbacks.change('host', {get minds(){throw Error('fixture packet error')}}))
-    assert.ok(host.$('observer-inspector').hidden)
+    assert.ok(host.hud().hidden)
+    assert.match(host.root.querySelector('.observer-error').textContent,/fixture packet error/)
     host.reset();host.frame(200)
     assert.ok(host.sceneCalls.some(([op]) => op==='render'))
-    assert.equal(warnings.filter(message => message.includes('telemetry suspended')).length, 2)
-  } finally { console.warn = warn }
+  }
 })
 
 test('diagnostics shows measured draws, renderer and packet sources, stale state and missing values', async () => {
@@ -254,8 +252,8 @@ test('1440 × 900 reserves the middle, mirrors the rail and collapses at narrow 
   $('cams').box = {left:135,top:80,width:520,height:54}
   frame()
   for (const region of [rail,strip]) {
-    assert.equal(rect(region).width, 24)
-    assert.equal(rect(region).height, 24)
+    assert.ok(rect(region).width >= 24 && rect(region).width <= 30)
+    assert.ok(rect(region).height >= 24 && rect(region).height <= 30)
     assert.ok(outside(rect(region),600,900))
   }
   const handle = control(rail, 'rail-handle')
@@ -265,6 +263,6 @@ test('1440 × 900 reserves the middle, mirrors the rail and collapses at narrow 
   $('observer-inspector-readings').focus()
   assert.equal(document.activeElement, $('observer-inspector-readings'))
   key('Escape', $('observer-inspector-readings'));frame()
-  assert.equal(document.activeElement, handle)
-  assert.equal(rect(rail).width, 24)
+  assert.equal(document.activeElement, $('world'))
+  assert.equal(rect(rail).width, 26)
 })

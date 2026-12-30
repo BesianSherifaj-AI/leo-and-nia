@@ -77,7 +77,7 @@ function poseChart(chart) {
   }
 }
 
-export function createInspector(region, redraw) {
+export function createInspector(region, redraw, owned = action => action) {
   const header = h('b.observer-telemetry-title')
   const info = h('small.observer-evidence')
   const groups = [h('ul'), h('ul'), h('ul'), h('ul')]
@@ -87,19 +87,19 @@ export function createInspector(region, redraw) {
   const frozenNote = h('p.observer-evidence', null, msg('Display frozen. The world continues.'))
   const empty = h('p', null, msg('Select a resident to inspect.'))
   let selected, selectedName, frozen = false, narrow = false, open = false, next = -Infinity
-  const toggle = button(msg('I'), () => {
+  const toggle = button(msg('I'), owned(() => {
     open = !open
     visibility()
     redraw()
-  }, 'observer-rail-handle', {'aria-controls': 'observer-inspector-readings', 'aria-expanded': 'false',
+  }), 'observer-rail-handle', {'aria-controls': 'observer-inspector-readings', 'aria-expanded': 'false',
     'aria-label': msg('Inspector'), title: msg('Inspector')})
-  const freeze = button(msg('Freeze display'), () => {
+  const freeze = button(msg('Freeze display'), owned(() => {
     frozen = !frozen
     freeze.setAttribute('aria-pressed', String(frozen))
     frozenNote.hidden = !frozen
     text(freeze, msg(frozen ? 'Resume display' : 'Freeze display'))
     redraw()
-  }, '', {'aria-pressed': 'false'})
+  }), '', {'aria-pressed': 'false'})
   const readout = h('div', null, frozenNote,
     h('section', null, h('h3', null, msg('Model eye frame')),
       h('p', null, msg('Studio does not receive the eye frame sent to the model.'))),

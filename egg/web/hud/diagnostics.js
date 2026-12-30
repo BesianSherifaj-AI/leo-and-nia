@@ -6,15 +6,15 @@ const traceMs = 2000, traceTop = 50, maxSamples = 240
 const short = n => Math.round(n*10)/10
 const missing = () => msg('not measured')
 
-export function createDiagnostics(region, redraw, renderer) {
+export function createDiagnostics(region, redraw, renderer, owned = action => action) {
   const rate = h('small')
   let open = false, active = false, narrow = false, next = -Infinity, lastDraw = null, lastPicture = null
   const samples = []
-  const toggle = button(msg('Diagnostics'), () => {
+  const toggle = button(msg('Diagnostics'), owned(() => {
     open = !open
     visibility()
     redraw()
-  }, 'observer-diagnostics-handle', {'aria-expanded': 'false', 'aria-controls': 'observer-diagnostics-readings',
+  }), 'observer-diagnostics-handle', {'aria-expanded': 'false', 'aria-controls': 'observer-diagnostics-readings',
     'aria-label': msg('Diagnostics'), title: msg('Diagnostics')})
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
   const svg = document.createElementNS(path.namespaceURI || 'http://www.w3.org/2000/svg', 'svg')
@@ -28,7 +28,7 @@ export function createDiagnostics(region, redraw, renderer) {
     'aria-label': msg('Diagnostics readings')}, summary, svg, rows)
   region.append(h('div.observer-diagnostics-bar', null, toggle, rate), readings)
 
-  const traceSource = 'app.js frame(now) after scene.render'
+  const traceSource = msg('app.js frame(now) after scene.render')
   const rowsById = new Map()
   function row(id, label, value, source, age) {
     let field = rowsById.get(id)
@@ -132,7 +132,7 @@ export function createDiagnostics(region, redraw, renderer) {
     const packetAge = ageSince(now, Math.max(packetAt ?? -Infinity, mindAt ?? -Infinity))
     row('packet', 'Newest state packet seen by Studio', packetAge === null ? null : msg('{age} s since first seen', {
       age: Math.floor(packetAge/100)/10
-    }), 'room.s.people snapshot in frame / room.s.minds on Director packet', ageText(packetAge))
+    }), msg('room.s.people snapshot in frame / room.s.minds on Director packet'), ageText(packetAge))
     row('link', 'Studio link', typeof link === 'boolean' ? msg(link ? 'Live' : 'Offline') : null, 'room.live', seen)
     numeric('clock', 'World clock', state?.time, 'room.s.time', readingsAge, 'world s')
     numeric('speed', 'World speed', speed, 'room.h.worldSpeed', ageText(ageSince(now, ownerAt)), '×')
