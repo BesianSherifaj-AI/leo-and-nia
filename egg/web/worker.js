@@ -29,7 +29,8 @@ import {publishInk} from './board.js'
 import {index} from './grid.js'
 import {blockCommand} from './blockcommands.js'
 import {editorState,placeCommand} from './plans.js'
-import {god} from './god.js'
+import {god,skySettings,worldSettings} from './god.js'
+import {createSettingsTransactions,settingsObject} from './settings-transaction.js'
 import {senses,setFeelText,eyesOpen,bodyEyesOpen,eyesUnavailable,setEyesUnavailable} from './senses.js'
 import {fileIndex} from './deskedit.js'
 import {connectComputer} from './deskdevices.js'
@@ -295,6 +296,50 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   if(s.settings.goal.mode==='builds'&&s.settings.goal.label==='Fill the valley together')s.settings.goal.target=lots.length
 
   let builds=0,editVersion=0,savedOrders=life.hasOrders()
+  const simSettings=()=>({speed:s.settings.speed,paused})
+  let skyRate,skySync,skyWeather,skyUntil,skyLights
+  const transactions=createSettingsTransactions({
+    epoch:engineId,now:()=>performance.now(),available:()=>!conflict&&!quitting,
+    sample(scope){
+      if(scope==='world.sim')return simSettings()
+      return scope==='world.sky'?skySettings(s.sky,s.time,s.scope):worldSettings(s)
+    },
+    signature(scope){
+      if(scope==='world.sim')return JSON.stringify(simSettings())
+      if(scope==='world.settings')return JSON.stringify(worldSettings(s))
+      const {rate,sync,weather,until,lights}=s.sky
+      skyRate=rate;skySync=sync;skyWeather=weather;skyUntil=until;skyLights=lights
+      return JSON.stringify([rate,sync,weather,until,lights])
+    },
+    prepare(scope,patch){
+      let candidate
+      if(scope==='world.sim'&&settingsObject(patch)&&Object.hasOwn(patch,'paused')){
+        if(Object.keys(patch).length!==1)return {code:'unsafe_batch'}
+        if(typeof patch.paused!=='boolean')return {code:'invalid_value'}
+        candidate={keys:['paused'],commit:patch.paused!==paused?()=>pause(patch.paused):null}
+      }else candidate=host.prepareSettings(scope,patch)
+      if(!candidate.commit)return candidate
+      const settings={...s.settings},sky=s.sky,scopeValues=s.scope&&{...s.scope}
+      const before={dirty,changed,editVersion,paused,lastTick,publish,heavy:s.heavy,savedPause:s.paused}
+      const oldKeys=new Set(keys),oldPad=pad
+      return {...candidate,rollback(){
+        for(const key of Object.keys(s.settings))if(!Object.hasOwn(settings,key))delete s.settings[key]
+        Object.assign(s.settings,settings)
+        s.sky=sky
+        if(scopeValues)Object.assign(s.scope,scopeValues)
+        s.heavy=before.heavy;s.paused=before.savedPause
+        ;({dirty,changed,editVersion,paused,lastTick,publish}=before)
+        keys=oldKeys;pad=oldPad
+      },commit(){
+        candidate.commit()
+        if(candidate.motion)life.clearEyes()
+        editVersion++;touch()
+      }}
+    },
+    reply(route,packet){
+      if(socket.readyState===1)try{socket.send('X'+JSON.stringify([route,packet]))}catch{}
+    }
+  })
   let writeId
   function saveState(){const {voiceCut,...state}=s;return state}
   async function writeSnapshot(){
@@ -342,7 +387,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       // explicitly while the warning stays up, or retry while paused.
       if(migrationPending&&!saveError&&!e.conflict)doors.pause(true)
       dirty=true;saveStatus='Save failed';saveError=saveFailure(e)
-      if(e.conflict){conflict=true;paused=true;life.clearEyes()}
+      if(e.conflict){conflict=true;paused=true;transactions.reconcile('world.sim');life.clearEyes()}
       post('H',{error:e.message})
     }).finally(()=>{
       writing=null;publishSave()
@@ -559,6 +604,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     if(kind==='Everything'||kind==='Creations'){delete s.pc;delete s.modelDrafts;delete s.modelGifts;if(s.desk?.app==='model')delete s.desk}
     if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.musicRecording;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
     s.settings=kept;s.place??=homePlace();s.sky.sync??=true;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
+    if(kind==='Everything'||kind==='Environment')transactions.reconcile('world.sky',true)
     if(kind==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
     s.caption=null;s.lines2=[];delete s.voiceCut;delete s.expressions;speech.reset()
     for(const p of Object.values(s.people)){delete p.face;delete p.gesture;delete p.lean;p.speaking=false}
@@ -569,7 +615,15 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   const drafts=Object.fromEntries(pcNames.map(pc=>[pc,receiveParts(cmd=>doors.modelEdit(cmd,pc))]))
   const opening=eyeStart(wake)
   if(isolated){opening.dispose();void wake()}
+  function pause(on){
+    if(conflict&&!on)throw Error('A newer snapshot exists.')
+    if(paused&&!on){lastTick=performance.now();publish=0}
+    if(on)life.pause()
+    s.paused=paused=!!on;doors.releaseControls(false)
+  }
   const doors={
+    'settings.apply':transactions.apply,
+    'settings.read':transactions.read,
     studio:opening.studio,
     pcInput(pc,input){
       desktop.switchInput(pc,input)
@@ -683,7 +737,13 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     },
     stop(n){if(n!=='everyone'&&!s.minds[n])throw Error('That resident has left.');for(const k of n==='everyone'?crew():[n])if(s.minds[k])life.stop(k,30)},
     free(n){for(const k of n==='everyone'?crew():[n])if(s.minds[k])life.resume(k)},
-    setting(k,v){host.set(k,v);if(k==='motion'||k==='eyes')life.clearEyes()},
+    setting(k,v){
+      const scope=k==='speed'?'world.sim':'world.settings',before=JSON.stringify(s.settings[k])
+      transactions.reconcile(scope)
+      host.set(k,v)
+      transactions.reconcile(scope,JSON.stringify(s.settings[k])!==before)
+      if(k==='motion'||k==='eyes')life.clearEyes()
+    },
     resident(what,a,b){
       if(what==='add'){const made=host.add(a||{});post('H',{note:made.join(', ')+(made.length>1?' have':' has')+' moved in.'})}
       else if(what==='drop')host.drop(a)
@@ -720,7 +780,12 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     walk(n,at,run){host.walk(n,at,run)},
     board(...a){host.board(...a)},
     album(...a){host.album(...a)},
-    sky(a){host.sky(a)},
+    sky(a){
+      transactions.reconcile('world.sky')
+      const hour=s.sky.hour
+      host.sky(a)
+      transactions.reconcile('world.sky',hour!==s.sky.hour)
+    },
     speaking(on){life.speaking(!!on)},
     peek(n){peek=n&&s.minds[n]?n:null;shown=null;if(paused)changed=true},
     lock(on,call){host.lock(on,call)},
@@ -742,12 +807,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     },
     face(yaw,pitch){const p=s.people.You;if(!p.away&&Number.isFinite(yaw)&&!p.ride){if(paused)changed=true;p.yaw=yaw;p.pitch=Math.max(-1.4,Math.min(1.4,Number(pitch)||0))}},
     scenery(on){s.scenery=!!on;scene?.setScenery(s.scenery)},
-    pause(on){
-      if(conflict&&!on)throw Error('A newer snapshot exists.')
-      if(paused&&!on){lastTick=performance.now();publish=0}
-      if(on)life.pause()
-      s.paused=paused=!!on;doors.releaseControls(false)
-    },
+    pause(on){pause(on);transactions.reconcile('world.sim')},
     reset:wipe,
     async save(saveId){
       if(conflict)throw Error('A newer snapshot exists.')
@@ -797,6 +857,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   const silent=new Set(['keys','peek','face','thought','sentence','detach','releaseControls','attach','studio'])
   async function input([kind,...rest]){
     if(!Object.hasOwn(doors,kind))return
+    if(kind==='settings.apply'||kind==='settings.read')return doors[kind](...rest)
     if(quitting){
       if(kind==='pause'&&rest[0])wasPaused=s.paused=dirty=true
       if(!['stop','model','chat','task'].includes(kind)&&!(kind==='deliver'&&['chat','task','stop'].includes(rest[2]?.[0])))return
@@ -815,7 +876,12 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     if(!silent.has(kind)&&!['save','quit','modelEdit'].includes(kind))touch()
   }
   socket.onopen=()=>socket.send(key)
-  socket.onmessage=event=>input(JSON.parse(event.data)).catch(e=>post('H',{error:e.message}))
+  socket.onmessage=event=>{
+    const command=JSON.parse(event.data)
+    return input(command).catch(e=>{
+      if(command?.[0]!=='settings.apply'&&command?.[0]!=='settings.read')post('H',{error:e.message})
+    })
+  }
   socket.onclose=()=>{clearInterval(loop);recorder.close().catch(()=>{});closeEyes();desktop.close();doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'));physics?.dispose()}
   // The server waits for the next number. A slow step is not a broken engine, a lost line is.
   let steps=1
@@ -823,6 +889,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   let publish=0
   const loop=setInterval(()=>{
     if(quitting||socket.readyState!==1)return
+    transactions.boundary()
     const began=performance.now(),now=began,elapsed=Math.max(0,(now-lastTick)/1000),dt=Math.min(.25,elapsed)
     if(elapsed>1)console.warn('The engine paused for '+elapsed.toFixed(1)+' s')
     if(!conflict&&!paused){
@@ -833,6 +900,9 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       refreshPrinterWindows(s)
       life.step(elapsed);host.step()
     }
+    const {rate,sync,weather,until,lights}=s.sky
+    if(rate!==skyRate||sync!==skySync||weather!==skyWeather||until!==skyUntil||lights!==skyLights)
+      transactions.reconcile('world.sky')
     stage.poll(now)
     lastTick=now;steps++
     if(!paused)dirty=true

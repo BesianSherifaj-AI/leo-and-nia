@@ -12,6 +12,7 @@ import socket
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
 import life
 from public_view import public_view
@@ -26,6 +27,37 @@ CHROME = next((p for p in (Path(os.environ.get(k, "")) / "Google/Chrome/Applicat
 # How long one step of the world may take before the engine counts as stuck. A full graphics card
 # or a busy disk can hold it for many seconds, and a restart would only repeat that work.
 PATIENCE = 90
+SETTINGS_SCOPES = ("world.sim", "world.sky", "world.settings")
+SETTINGS_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
+SETTINGS_RESUME_SECONDS = 12 * 60
+
+
+def private_owner(host, feed):
+    return host and feed == "D"
+
+
+def settings_id(value):
+    return isinstance(value, str) and SETTINGS_ID.fullmatch(value) is not None
+
+
+def settings_envelope(command):
+    if len(command) != 2 or not isinstance(command[1], dict):
+        return False
+    kind, request = command
+    if request.get("scope") not in SETTINGS_SCOPES or not settings_id(request.get("clientId")):
+        return False
+    if kind == "settings.read":
+        ops = request.get("unresolved", [])
+        check = request.get("check")
+        return (settings_id(request.get("readId")) and isinstance(ops, list) and len(ops) <= 8
+                and all(isinstance(op, dict) and settings_id(op.get("opId")) for op in ops)
+                and (check is None or isinstance(check, dict)))
+    revision = request.get("expectedRevision")
+    return (settings_id(request.get("opId")) and settings_id(request.get("ownerEpoch"))
+            and type(revision) is int and 0 <= revision < 2**53
+            and type(request.get("deadline")) is int
+            and request.get("mode") in ("apply", "stage", "cancel")
+            and isinstance(request.get("patch"), dict))
 
 
 def line_text(who, conn, seconds, error=None):
@@ -86,6 +118,7 @@ class Window:
     def __init__(self, conn, host, feed="S", attach=None):
         self.conn, self.host, self.feed = conn, host, feed
         self.receipts = set()
+        self.settings_route = None
         self.box = queue.Queue(maxsize=800)
         self.attach, self.lock, self.behind = attach, threading.Lock(), False
         threading.Thread(target=self._pump, daemon=True).start()
@@ -139,6 +172,7 @@ class Runtime:
         self.closed = threading.Event()
         self.worker = self.thread = None
         self.windows = set()
+        self.settings_sessions = {}
         self.pending = []
         self.restarts = 0
         self.trouble = ""  # What the studio says while the engine is away.
@@ -259,6 +293,9 @@ class Runtime:
                         if turn:
                             turn.cancel()
                     continue
+                if audience == "X":
+                    self.settings_reply(conn, body)
+                    continue
                 # H carries shared host notices. Each host gets only its own snapshot:
                 # S Stage (default), D private Director or legacy studio, P phone.
                 if audience not in ("A", "H", "S", "D", "P"):
@@ -301,6 +338,45 @@ class Runtime:
         except (ConnectionClosed, OSError):
             pass
 
+    def settings_reply(self, worker, body):
+        try:
+            route, packet = json.loads(body)
+        except (TypeError, ValueError, RecursionError):
+            return
+        if not settings_id(route) or not isinstance(packet, dict):
+            return
+        if tuple(packet) not in (("settings.read",), ("settings.ack",)):
+            return
+        with self.lock:
+            if self.worker is worker:
+                for window in self.windows:
+                    if private_owner(window.host, window.feed) and window.settings_route == (worker, route):
+                        window.put(json.dumps(packet))
+                        break
+
+    def settings_connection(self, window, resume):
+        """Under the relay lock, bind a server-issued identity to this window."""
+        now = time.monotonic()
+        token = window.settings_token
+        if token:
+            session = self.settings_sessions.get(token)
+            return session[0] if session and session[1] is window else None
+        for token, (_, active, expiry) in list(self.settings_sessions.items()):
+            if active is None and expiry <= now:
+                del self.settings_sessions[token]
+        session = self.settings_sessions.get(resume) if settings_id(resume) else None
+        if session:
+            owner, active, _ = session
+            if active is not None:
+                active.settings_route = None
+            token = resume
+        else:
+            token, owner = str(uuid4()), str(uuid4())
+        self.settings_sessions[token] = (owner, window, None)
+        window.settings_token = token
+        window.put(json.dumps({"settings.session": {"resumeToken": token}}))
+        return owner
+
     def window(self, conn, host, feed="S"):
         def attach():
             with self.lock:
@@ -309,6 +385,7 @@ class Runtime:
                 try: worker_now.send('["attach"]')
                 except (ConnectionClosed, OSError): pass
         me = Window(conn, host, feed, attach)
+        me.settings_token = None
         with self.lock:
             if self.closed.is_set() or len(self.windows) > 12:
                 return
@@ -333,6 +410,31 @@ class Runtime:
                 if (not isinstance(command, list) or not command or not isinstance(command[0], str)
                         or command[0] in ("model", "sentence", "thought", "attach", "detach")):
                     me.put('{"error":"Invalid Studio command."}')
+                    continue
+                if command[0].startswith("settings."):
+                    if not private_owner(me.host, me.feed) or command[0] not in ("settings.read", "settings.apply"):
+                        continue
+                    if not settings_envelope(command):
+                        me.put('{"error":"Invalid settings request."}')
+                        continue
+                    kind, request = command
+                    resume = request.pop("resumeToken", None)
+                    with self.lock:
+                        worker = self.worker
+                        owner = self.settings_connection(me, resume) if worker else None
+                        if worker and owner and (me.settings_route is None or me.settings_route[0] is not worker):
+                            me.settings_route = (worker, str(uuid4()))
+                        route = me.settings_route[1] if owner else None
+                    if worker and route:
+                        try:
+                            worker.send(json.dumps([kind, request, route, me.feed, owner], allow_nan=False))
+                            continue
+                        except ValueError:
+                            me.put('{"error":"Invalid settings request."}')
+                            continue
+                        except (ConnectionClosed, OSError):
+                            pass
+                    me.put('{"error":"Not connected right now."}')
                     continue
                 receipt = command[1] if command[0] == "deliver" and len(command) > 1 else None
                 with self.lock:
@@ -359,6 +461,11 @@ class Runtime:
             me.box.put(None) if not me.box.full() else None
             with self.lock:
                 self.windows.discard(me)
+                if me.settings_token:
+                    session = self.settings_sessions.get(me.settings_token)
+                    if session and session[1] is me:
+                        self.settings_sessions[me.settings_token] = (session[0], None,
+                                                                     time.monotonic() + SETTINGS_RESUME_SECONDS)
                 worker, empty = self.worker, not self.windows
                 last_host = host and not any(window.host for window in self.windows)
             why = line_text("the Studio window" if host else "the stream window", conn, time.monotonic() - opened)

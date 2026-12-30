@@ -1,4 +1,5 @@
 import {publicView} from './public-view.js'
+import {createSettingsClient} from './settings-client.js'
 // A window onto the Egg. It sends input, receives snapshots and draws between them,
 // so motion stays smooth at any frame rate. It never runs the simulation.
 const angle=(a,b,t)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t
@@ -133,6 +134,8 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
   let saveId
   const pending=new Map()
   const director=()=>c.role==='host'&&feed==='D'
+  const settings=createSettingsClient(transmit,director)
+  if(feed==='D')c.settings=settings.api
   function failPending(){
     for(const finish of pending.values())finish(false)
     pending.clear()
@@ -181,6 +184,17 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
     }
   }
   function receive(packet){
+    if(Object.hasOwn(packet,'settings.session')){
+      if(director())settings.session(packet['settings.session']?.resumeToken)
+      return
+    }
+    if(Object.hasOwn(packet,'settings.read')||Object.hasOwn(packet,'settings.ack')){
+      if(director()){
+        const kind=Object.hasOwn(packet,'settings.read')?'settings.read':'settings.ack'
+        settings.receive(kind,packet[kind])
+      }
+      return
+    }
     if(!director()){
       const kind=packet.snap||packet.closed?'A':packet.host?(c.role==='host'?feed:''):'H'
       packet=publicView(kind,packet)
@@ -234,6 +248,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
       engineId=packet.engineId
       c.live=true
       if(studio&&attached)send('studio',shown)
+      if(attached&&feed==='D')settings.attach(engineId)
       state?.('live')
       if(!seen){seen=true;ready?.(c)}
       else change?.('full',snap)
@@ -256,15 +271,16 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
       c.role=role
       // The line is fine, but the world itself is starting again. The host may know why.
       if(trouble)state?.('waiting',trouble)
-      socket=new WebSocket(url)
-      socket.onopen=()=>{c.connection++;socket.send(role==='host'&&feed!=='S'?feed+':'+key:key);lastPicture=performance.now();hinted=false;until=lastPicture+QUIET;wait=700}
-      socket.onmessage=e=>receive(JSON.parse(e.data))
-      socket.onclose=()=>retry()
+      const line=socket=new WebSocket(url)
+      let ended=false
+      line.onopen=()=>{if(socket!==line||stop||ended)return;c.connection++;line.send(role==='host'&&feed!=='S'?feed+':'+key:key);lastPicture=performance.now();hinted=false;until=lastPicture+QUIET;wait=700}
+      line.onmessage=e=>{if(socket===line&&!stop&&!ended)receive(JSON.parse(e.data))}
+      line.onclose=()=>{if(socket===line&&!stop&&!ended){ended=true;retry()}}
     }catch{retry()}
   }
   function retry(reason='waiting'){
     if(stop)return
-    c.live=false;failPending();state?.(reason)
+    c.live=false;failPending();settings.detach();state?.(reason)
     retryTimer=setTimeout(open,wait);wait=Math.min(8000,wait*1.6)
   }
   const watch=setInterval(()=>{
@@ -279,7 +295,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
   globalThis.addEventListener?.('pagehide',pageHide)
   function dispose(){
     if(stop)return
-    stop=true;c.live=false;failPending()
+    stop=true;c.live=false;failPending();settings.dispose()
     opening.abort()
     clearInterval(watch);clearTimeout(retryTimer)
     globalThis.removeEventListener?.('pagehide',pageHide)
