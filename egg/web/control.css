@@ -26,10 +26,10 @@ html.director body .resident-card>button{flex:1 1 auto;padding:3px 7px}
 html.director body .resident-card>.resident-pick{flex:1 1 100%;display:grid;grid-template-columns:36px minmax(0,1fr) auto;grid-template-areas:"face name tasks" "face doing doing" "face mood mood";column-gap:8px;align-items:center;min-width:0;padding:4px 6px;text-align:start}
 html.director body .resident-pick>:first-child{grid-area:face;width:34px;height:34px}
 html.director body .resident-pick>:nth-child(2){grid-area:name}
-html.director body .resident-pick>:nth-child(3){grid-area:doing;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-html.director body .resident-pick>:nth-child(3){overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:normal}
+html.director body .resident-pick>:nth-child(3){grid-area:doing;min-width:0}
 html.director body .resident-card>button:not(.resident-pick){white-space:nowrap;overflow-wrap:normal}
 html.director body .resident-pick>:nth-child(4){grid-area:mood;min-width:0;font-weight:400;color:var(--soft)}
+html.director body .resident-pick>.resident-status{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;block-size:2lh;white-space:normal;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
 html.director body .resident-pick>:nth-child(5){grid-area:tasks;font-weight:400;color:var(--soft)}
 html.director body .resident-pick[aria-pressed=true]{background:#213934;color:var(--ink)}
 

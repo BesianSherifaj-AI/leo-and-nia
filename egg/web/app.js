@@ -209,7 +209,7 @@ function crew(){
   names.forEach((n,i)=>{
     let r=rows.get(n)
     if(!r){
-      const face=portrait(n),name=h('b',null,n),jobs=h('em'),what=h('small'),mood=h('small.mood'),focus=h('small'),b=button('',()=>app.select(n))
+      const face=portrait(n),name=h('b',null,n),jobs=h('em'),what=h('small.resident-status'),mood=h('small.mood.resident-status'),focus=h('small.resident-status'),b=button('',()=>app.select(n))
       b.append(face,name,jobs,what,mood,h('span.gaze',null,icon('eye'),focus))
       b.ondblclick=()=>app.follow(n);b.oncontextmenu=e=>{e.preventDefault();menu(e.clientX,e.clientY,...residentMenu(n))};localize(b,msg('Click for everything about {name}, double-click to follow',{name:n}),'title')
       const follow=button(msg('Follow'),()=>{app.select(n,false);app.follow(n)},'bare',{title:msg('Track {name} with the camera',{name:n})})
@@ -223,17 +223,17 @@ function crew(){
     pressed(r.b,app.who===n);const thinking=!!m.thinking;if(r.face.classList.contains('think')!==thinking)r.face.classList.toggle('think',thinking)
     pressed(r.follow,view==='Orbit'&&scene.following===n);pressed(r.eyes,view===n)
     text(r.jobs,open?msg('{count} ›',{count:open}):'›');if(r.open!==open){r.open=open;localize(r.jobs,open?msg('{count} on the list',{count:open}):msg('Inspect {name}',{name:n}),'title')}
-    text(r.what,d?.title||m.label||msg('Free'))
+    const activity=d?.title||m.label||msg('Free');text(r.what,activity);localize(r.what,activity,'title')
     const energy=Number.isFinite(m.mood?.energy)?Math.round(m.mood.energy):null,focus=Number.isFinite(m.mood?.focus)?Math.round(m.mood.focus):null,feeling=h_[n]?.feeling||m.feeling||''
     if(r.energyValue!==energy||r.focusValue!==focus||r.feeling!==feeling){
       r.energyValue=energy;r.focusValue=focus;r.feeling=feeling
       const fields=[feeling,energy===null?'':msg('{label} {count}',{label:msg('Energy'),count:energy}),focus===null?'':msg('{label} {count}',{label:msg('Focus'),count:focus})].filter(Boolean)
-      r.mood.replaceChildren(...fields.flatMap((field,i)=>[...(i?[' · ']:[]),typeof field==='string'?field:localize(document.createTextNode(''),field)]))
-      if(!fields.length)r.mood.append(localize(document.createTextNode(''),msg('No mood shared')))
+      const mood=fields.length?{toString:()=>fields.join(' · ')}:msg('No mood shared')
+      localize(r.mood,mood);localize(r.mood,mood,'title')
     }
     const pace=h_[n]?.pace??'auto'
     if(r.handPace!==pace){r.handPace=pace;text(r.pace,pace==='auto'?msg('Auto'):msg('{rate}×',{rate:pace}))}
-    text(r.focus,focusOf(room.s.people[n],h_[n]))
+    const gaze=focusOf(room.s.people[n],h_[n]);text(r.focus,gaze);localize(r.focus,gaze,'title')
   })
 }
 function syncRecipients(){

@@ -89,8 +89,11 @@ export function controls(refreshers){
   }
 }
 // Destructive buttons ask once more on the button itself.
-export function sure(label,run,ask=msg('Sure? Click again')){
-  let armed=0;const b=button(label,()=>{if(Date.now()-armed<3500){armed=0;text(b,label);b.classList.remove('armed');run();return}armed=Date.now();text(b,ask);b.classList.add('armed');setTimeout(()=>{if(armed&&Date.now()-armed>=3400){armed=0;text(b,label);b.classList.remove('armed')}},3500)},'quiet')
+export function sure(label,run,ask=msg('Sure? Click again'),labelClass){
+  let armed=0
+  const caption=labelClass?h('span.'+labelClass,null,label):null
+  const paint=value=>{text(caption||b,value);if(caption)localize(b,value,'title')}
+  const b=button(caption||label,()=>{if(Date.now()-armed<3500){armed=0;paint(label);b.classList.remove('armed');run();return}armed=Date.now();paint(ask);b.classList.add('armed');setTimeout(()=>{if(armed&&Date.now()-armed>=3400){armed=0;paint(label);b.classList.remove('armed')}},3500)},'quiet',caption?{title:label,'data-en-label':label.english}:undefined)
   return b
 }
 // A title may bring something along for its right side: [title, element].

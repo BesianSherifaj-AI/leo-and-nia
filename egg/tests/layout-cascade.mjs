@@ -11,13 +11,14 @@ const split=(source,separator)=>source.match(/\([^()]*\)|\[[^\]]*\]|[^()[\]]/g)?
 const alternatives=source=>split(source,/^,$/)
 const atom=/(::?[\w-]+(?:\([^()]*\))?|[.#][\w-]+|\[[^\]]+\]|[\w-]+|\*)/gy
 
-export function element(tag,{id='',classes='',attrs={},parent}={}){
-  const node={tag,id,classes:classes.split(' '),attrs,parent,children:[]}
+export function element(tag,{id='',classes='',attrs={},parent,pseudo=''}={}){
+  const node={tag,id,classes:classes.split(' '),attrs,parent,pseudo,children:[]}
   parent?.children.push(node)
   return node
 }
 function compound(selector,node){
   let score=0,end=0
+  if(node.pseudo&&!selector.endsWith('::'+node.pseudo))return -1
   for(const {0:part,index} of selector.matchAll(atom)){
     end=index+part.length
     const value=part.slice(1)
@@ -29,6 +30,8 @@ function compound(selector,node){
       score+=100
     }
     else if(part===':root'){if(node.parent)return -1;score+=100}
+    else if(part===':last-child'){if(node.parent?.children.at(-1)!==node)return -1;score+=100}
+    else if(part==='::'+node.pseudo){score++}
     else if(/^:nth-child\(\d+\)$/.test(part)){
       if(node.parent?.children.indexOf(node)+1!==Number(part.slice(11,-1)))return -1
       score+=100

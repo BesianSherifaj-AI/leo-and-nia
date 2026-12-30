@@ -126,7 +126,7 @@ export function computerPanel(c,room,editor,open,pc='leo'){
     row(button(msg('Open'),()=>source()?open(source(),read().screen.title):text(note,msg('No source on screen.'))),button(msg('Copy code'),copy),button(msg('Save Egg picture'),save)),
     row(pick,button(msg('Show'),()=>send('program','app','',pick.value)),button(msg('Power on'),()=>send('program','app','power on','home'))),hints,body,
     row(button(msg('Send action'),submit,'main'),button(msg('Edit current'),()=>{body.value='write '+(desktop.app==='code'?source():read().desk?.doc?.text||'');body.focus()})),
-    h('div.upload-row',null,recipient,upload,uploadStatus,button(msg('Give file'),()=>handoff(upload.files[0]))),
+    h('div.upload-row',null,recipient,upload,button(msg('Give file'),()=>handoff(upload.files[0])),uploadStatus),
     row(displays,button(msg('Link display'),()=>send('program','display','',displays.value)),button(msg('Previous version'),()=>{
       const old=room.h.files?.[editor.name]?.history?.at(-1)
       if(old)open(old.text,editor.name)

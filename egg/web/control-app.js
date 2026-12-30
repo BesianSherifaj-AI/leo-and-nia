@@ -573,7 +573,7 @@ function renderCards(){
     let card=cards.get(name)
     if(!card){
       const pick=button('',()=>select(name),'resident-pick')
-      const face=portrait(name),label=h('b'),doing=h('span'),mood=h('small'),tasks=h('small')
+      const face=portrait(name),label=h('b'),doing=h('span.resident-status'),mood=h('small.resident-status'),tasks=h('small')
       pick.append(face,label,doing,mood,tasks)
       const stop=button(msg('Stop {name}',{name}),()=>room.send('stop',name))
       const free=button(msg('Set {name} free',{name}),()=>room.send('free',name))
@@ -592,13 +592,14 @@ function renderCards(){
     const energy=Number.isFinite(mindState.mood?.energy)?Math.round(mindState.mood.energy):null
     const focus=Number.isFinite(mindState.mood?.focus)?Math.round(mindState.mood.focus):null
     const feeling=host.feeling||mindState.feeling||msg('Mood unknown')
-    const moodText=[feeling,
+    const fields=[feeling,
       energy===null?'':msg('{label} {count}',{label:msg('Energy'),count:energy}),
       focus===null?'':msg('{label} {count}',{label:msg('Focus'),count:focus})
-    ].filter(Boolean).join(' · ')
+    ].filter(Boolean),mood={toString:()=>fields.join(' · ')}
+    const activity=mindState.doing?.title||mindState.label||msg('Free')
     text(card.label,name)
-    text(card.doing,mindState.doing?.title||mindState.label||msg('Free'))
-    text(card.mood,moodText)
+    text(card.doing,activity);localize(card.doing,activity,'title')
+    localize(card.mood,mood);localize(card.mood,mood,'title')
     text(card.tasks,msg('{count} tasks',{count:active}))
     card.pick.setAttribute('aria-pressed',String(app.who===name))
     card.follow.setAttribute('aria-pressed',String(state.following===name))
