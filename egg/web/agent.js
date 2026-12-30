@@ -449,7 +449,7 @@ export function compile(s,n,step){
     case 'kick':up();return job('kick the football to '+step.to,[{op:'kick',to:ref(step.to),power:step.power??50,lift:step.power>70?14:4}])
     case 'use':{
       const water=/^water bed ([1-4]) from fountain (t\d+)$/i.exec(step.what),drink=/^drink from fountain (t\d+)$/i.exec(step.what)
-      if(water||drink){const id=(water||drink).at(-1).toLowerCase(),t=s.things.find(t=>t.id===id&&isFountain(t));if(!t)return {text:'use fountain',ops:[],result:'The fountain is gone',bad:true};const why=fountainProblem(p,t,!!water);if(why&&t.on)return {text:'use fountain',ops:[],result:why,bad:true};if(!why)up();return water?job('water bed '+water[1]+' from fountain',[{op:'station',target:'garden',source:id},{op:'water',amount:Number(water[1]),target:id}]):job('drink from fountain',[{op:'drink',id}])}
+      if(water||drink){const id=(water||drink).at(-1).toLowerCase(),t=s.things.find(t=>t.id===id&&isFountain(t));if(!t)return {text:'use fountain',ops:[],result:'The fountain is gone',bad:true};const why=fountainProblem(t,!!water);if(why&&t.on)return {text:'use fountain',ops:[],result:why,bad:true};if(!why)up();return water?job('water bed '+water[1]+' from fountain',[{op:'go',to:id,source:id},{op:'go',to:stations.garden[water[1]-1],source:id},{op:'water',amount:Number(water[1]),target:id}]):job('drink from fountain',[{op:'drink',id}])}
       if(/^(display|shelve) [0-9]+$/.test(step.what))return job(step.what,[{op:'ship',target:step.what}])
       if(/^made [0-9a-f]{12}$/i.test(step.what))return job(step.what,[{op:'fire',to:step.what}])
       const f=find(step.what),aim=step.at&&step.at!=='nothing'?ref(step.at):'',at=aim===f.id?'':aim

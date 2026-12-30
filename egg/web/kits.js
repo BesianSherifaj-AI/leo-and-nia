@@ -1,3 +1,4 @@
+import {msg} from './lang.js'
 import {onArena} from './places.js'
 import {arenaSpace} from './arenaSite.js'
 import {isMachine} from './circuits.js'
@@ -20,7 +21,7 @@ export const gadgets={
   lantern:{name:'Warm Lantern',what:'a light to carry around',size:'hand',does:['light'],speed:3,parts:[part('base','tube',[5,1,5],[4,1,4],'#5b3626'),part('flame','ball',[5,4.4,5],[2.6,4,2.6],'#ffb347',{moves:'bob',glow:true}),part('cap','cone',[5,7.8,5],[4.2,2,4.2],'#5b3626'),part('handle','ring',[5,9.2,5],[2.2,2.2,.4],'#d9a93a')]},
   robot:{name:'Bolt',what:'a little robot that rolls around on its own',size:'table',does:['drive','light','tone'],speed:4,tone:12,parts:[part('body','box',[5,3.8,5],[4,4,3.4],'#8b949a'),part('head','box',[5,7.2,5],[3.2,2.4,3],'#b9c1c7',{moves:'swing',axis:'y'}),part('eye','ball',[4.2,7.4,3.4],[.8,.8,.4],'#2f74c9',{glow:true}),part('eye','ball',[5.8,7.4,3.4],[.8,.8,.4],'#2f74c9',{glow:true}),part('antenna','tube',[5,9,5],[.3,1.6,.3],'#2b2f36'),part('wheel','wheel',[2.6,1,5],[.8,2,2],'#2b2f36',{moves:'roll',axis:'x'}),part('wheel','wheel',[7.4,1,5],[.8,2,2],'#2b2f36',{moves:'roll',axis:'x'})]},
   plane:{name:'Paper Swift',what:'a small plane you can ride',size:'ride',does:['fly','drive','motor'],speed:8,parts:[part('body','tube',[5,3.6,5],[1.9,9.4,1.9],'#f4efe4',{tilt:[90,0,0]}),part('wing','box',[5,4,4.4],[10,.3,2.2],'#2f74c9'),part('tail','box',[5,4.4,9.1],[4.4,.3,1.2],'#2f74c9'),part('fin','box',[5,5.5,9.1],[.3,2,1.2],'#c8402f'),part('seat','box',[5,4.8,5.6],[1.4,.5,1.6],'#5b3626'),part('propeller','box',[5,3.6,.2],[.5,4.4,.2],'#5b3626',{moves:'spin',axis:'z'}),part('wheel','wheel',[3.9,1.2,3],[.4,1.2,1.2],'#2b2f36',{moves:'roll',axis:'x'}),part('wheel','wheel',[6.1,1.2,3],[.4,1.2,1.2],'#2b2f36',{moves:'roll',axis:'x'})]},
-  fountain:{name:'Water Fountain',what:'sprays water when switched on',size:'big',does:['water','light'],speed:5,parts:[part('basin','tube',[5,1,5],[9,2,9],'#9a9b98'),part('water','tube',[5,1.9,5],[8,.5,8],'#6bb7d6'),part('column','tube',[5,3.6,5],[1.4,4,1.4],'#9a9b98'),part('bowl','cone',[5,5.8,5],[4,1.4,4],'#9a9b98',{tilt:[180,0,0]}),part('drop','ball',[5,7,5],[1.2,1.2,1.2],'#6bb7d6',{moves:'bob',glow:true})]}
+  fountain:{name:'Water Fountain',what:msg('When switched on, residents can drink from it and water the garden if the fountain is nearby.').english,size:'big',does:['water','light'],speed:5,parts:[part('basin','tube',[5,1,5],[9,2,9],'#9a9b98'),part('water','tube',[5,1.9,5],[8,.5,8],'#6bb7d6'),part('column','tube',[5,3.6,5],[1.4,4,1.4],'#9a9b98'),part('bowl','cone',[5,5.8,5],[4,1.4,4],'#9a9b98',{tilt:[180,0,0]}),part('drop','ball',[5,7,5],[1.2,1.2,1.2],'#6bb7d6',{moves:'bob',glow:true})]}
 }
 for(const g of Object.values(gadgets))for(const q of g.parts)q.tilt??=[0,0,0]
 

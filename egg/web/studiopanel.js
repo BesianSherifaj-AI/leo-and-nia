@@ -160,7 +160,7 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     for(const title of ['Start','Live','Break','End','Replay last 8 s','Copy upright link','Mint','Ice','Amber']){
       add(msg(title),'Broadcast',()=>{show('stream');[...$('panel').querySelectorAll('button[data-en-label]')].find(b=>b.dataset.enLabel===title)?.click()},'stream screen theme')
     }
-    for(const [name,op] of [[msg('Undo world edit'),'undo'],[msg('Redo world edit'),'redo']])add(name,'World editor',()=>room.send('editor',{op}))
+    for(const [name,op] of [[msg('Undo world edit'),'undo'],[msg('Redo world edit'),'redo']])add(name,'World editor',()=>{show('editor');app.editorReplay?.(op)})
     for(const k in kinds)add(blockLabel(k),'Block',()=>{app.brush.block=k;app.brush.data=0;show('build');app.arm({kind:'build'})})
     for(const k in gadgets)add(gadgets[k].name||k,'Gadget',()=>app.arm({kind:'spawn',name:k}))
     for(const k in machines)add(machines[k].name||k,'Machine',()=>app.arm({kind:'stamp',name:k}))

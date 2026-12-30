@@ -72,7 +72,7 @@ export function placeCommand(s,who,c,client){
       case 'copy':return copyThing(s,who,id,at)
       case 'remove':return removeThing(s,who,id)
       case 'restore':return restoreThing(s,who,id)
-      case 'draft':return who==='You'?recordDraft(s,who,c.editor,c.before,c.after,['wall','part','text','plan','change','removal'].includes(c.label)?c.label:'change',client):no('Only the host can record a private draft.')
+      case 'draft':return who==='You'?recordDraft(s,who,c.editor,c.before,c.after,['wall','part','text','plan','change','removal'].includes(c.label)?c.label:'change',client,['source','name','x','z','size','yaw'].includes(c.field)?c.field:undefined,c.edit):no('Only the host can record a private draft.')
       case 'closeDraft':return who==='You'&&typeof c.editor==='string'&&c.editor?closeDraft(s,who,c.editor,client):no('Choose a private draft.')
       case 'undo':return undo(s,who,c.editor,client)
       case 'redo':return redo(s,who,c.editor,client)

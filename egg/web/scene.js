@@ -1,5 +1,5 @@
 import {fitSpeechBubble,placeSpeechBubble} from './speech-frame.js'
-import {furnitureHit} from './item-placement.js'
+import {supportUnder} from './item-placement.js'
 import {eyePoint} from './motion/eyes.js'
 import {stepAim,stepBodyVisible,stepCamera,stepObstacleCache,stepReach,useStepCamera} from './step-camera.js'
 import {solidAt} from './grid.js'
@@ -1629,8 +1629,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       for(const [id,{g}] of Object.entries(objects)){let q=o;while(q&&q!==g)q=q.parent;if(q)return reachable({kind:'item',id,point:first.point,next:under?.next})}
       if(data.board)return reachable({kind:'board',id:data.board,uv:first.uv,point:first.point});
       if((stepWalking||under?.kind==='ground')&&first.point.y>.12){
-        let fixture=o;while(fixture&&!furnitureRoots.has(fixture))fixture=fixture.parent;
-        const normal=first.face?.normal?.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(o.matrixWorld)),support=fixture&&furnitureHit(latest,first.point,normal,furnitureRoots.get(fixture));
+        const normal=first.face?.normal?.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(o.matrixWorld)),support=supportUnder(latest,first,normal,furnitureRoots);
         if(stepWalking&&(stepActive||support||!under))return reachable({kind:'scenery',point:first.point,next:under?.next,...(support?{support}:{})});
         if(under?.kind==='ground')return {kind:'scenery',point:under.point,next:under.next,...(support?{support}:{})};
       }

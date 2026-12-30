@@ -27,6 +27,11 @@ export function furnitureHit(s,point,normal,name){
   const match=furnitureTop(s,point,.014,name)
   return match?{x:point.x,y:match.box.top,z:point.z}:null
 }
+export function supportUnder(s,hit,normal,roots){
+  let root=hit.object
+  while(root&&!roots.has(root))root=root.parent
+  return root?furnitureHit(s,hit.point,normal,roots.get(root)):null
+}
 export const carrySpot=(hit,at)=>hit?.support?{...hit.support,support:true}:at
 export function handPlacement(s,id,b,p,supported,drop=.3){
   const match=supported&&furnitureTop(s,p,.014)

@@ -16,6 +16,7 @@ import {kinds} from './grid.js'
 import {gadgets,machines} from './kits.js'
 import {createRefreshGate} from './layout.js'
 import {portrait} from './studiopanel.js'
+import {blockReplayShortcut} from './block-history.js'
 import {$,h,text,button,group,field} from './ui.js'
 import {msg,localize,startLanguage,dateMessage} from './lang.js'
 
@@ -483,7 +484,7 @@ mind=createMind({room:()=>room,toast,refresh,hold:()=>talk.hold(),guide:()=>talk
 talk=createTalk({room:()=>room,mind:()=>mind,prefs,keep,toast,refresh,show,key,chosen:()=>app.who,kept:store.draft,saveDraft})
 
 // panels
-panels=extendPanels(createPanels(app),app,{show,shut(){},clean(){},residentMenu:null,menuFor:null,phone:()=>$('phone-place').previousElementSibling?.click(),materials:openOld})
+panels=extendPanels(createPanels(app),app,{show,shut(){},clean(){},residentMenu:null,menuFor:null,editorHistory:true,phone:()=>$('phone-place').previousElementSibling?.click(),materials:openOld})
 const morePanel=panels.make.more,worldPanel=panels.make.world
 panels.make.more=c=>[
   ...morePanel(c),
@@ -767,10 +768,10 @@ function keys(event){
   }
   if(event.defaultPrevented||dialog||event.target?.shadowRoot||!room?.live||typing)return
   if(event.ctrlKey&&event.code==='KeyK'){event.preventDefault();show('more');return}
-  if(event.ctrlKey&&event.code==='KeyZ'&&current==='editor'){
+  const replay=blockReplayShortcut(event)
+  if(replay&&current==='editor'&&app.editorReplay){
     event.preventDefault()
-    room.send('editor',{op:'undo'})
-    return
+    return app.editorReplay(replay)
   }
   if(event.altKey&&!event.ctrlKey&&!event.metaKey&&/^Digit[1-7]$/.test(event.code)){
     event.preventDefault()
@@ -806,7 +807,7 @@ function openHelp(){
   const shortcuts=[
     ['Alt 1–7','Open a panel'],['Enter','Write a message'],['V','Hold to talk'],
     ['Space','Pause or go on'],['F','Follow a resident'],['G','Open vehicles'],
-    ['Ctrl Z','Undo in World editor'],['Ctrl K','Open More'],['Escape','Close or disarm']
+    ['Ctrl Z','Undo in World editor'],['Ctrl Y',msg('Redo in World editor').english],['Ctrl K','Open More'],['Escape','Close or disarm']
   ]
   const rows=shortcuts.map(([key,label])=>
     h('tr',null,h('th',null,key),h('td',null,msg(label))))

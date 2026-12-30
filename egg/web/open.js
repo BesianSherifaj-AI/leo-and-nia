@@ -434,6 +434,7 @@ export function open(s,n,p,a,dt,end,k){
     }
     case 'garage':case 'road':return fitting(s,n,a,end)
     case 'go':{
+      if(a.source){const why=fountainProblem(byId(s,a.source),true);if(why)return fail(why)}
       const t=whereIs(s,n,a.to);if(!t)return fail('I do not know where “'+(a.to.x?'that':a.to)+'” is')
       if(t.who===n)return fail('That is me')
       if(a.how==='teleport')return teleportGo(s,n,p,a,dt,end,k,t)
@@ -1001,7 +1002,7 @@ export function open(s,n,p,a,dt,end,k){
       return end(true,'Made “'+row.name+'” ('+row.id+'), '+(isMachine(row)?'assembled'+bench.untouched(row):big?'big enough to ride':'small enough to hold'))
     }
     case 'drink':{
-      const t=byId(s,a.id),why=fountainProblem(p,t);if(why)return fail(why)
+      const t=byId(s,a.id),why=fountainProblem(t);if(why)return fail(why)
       const q=placeOf(s,t),there=dist(p,q)<=1.5+(t.big||0)*.5||walk(s,n,p,a,q,1+(t.big||0)*.5,dt,k,run)
       if(there===false)return fail('Could not get to the fountain');if(!there)return
       record(s,n,'fountain','drank from the fountain')

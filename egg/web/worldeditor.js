@@ -151,11 +151,13 @@ export function mountEditor(root,{read,send}){
   let language=getLanguage()
   const coord=(p,i)=>i===1&&view!=='top'?-p:p
   const editor=crypto.randomUUID(),fields=['name','source','x','z','size','yaw']
-  let lastDraft=Object.fromEntries(fields.map(id=>[id,el(id).value])),request=0,pending='',timer=0,lastResult
-  const remember=label=>{
+  let lastDraft=Object.fromEntries(fields.map(id=>[id,el(id).value])),request=0,pending='',timer=0,lastResult,typing=null,edit=0
+  const remember=(label,field)=>{
     const next=Object.fromEntries(fields.map(id=>[id,el(id).value]))
     if(JSON.stringify(next)===JSON.stringify(lastDraft))return true
-    const sent=send({op:'draft',editor,before:lastDraft,after:next,label})!==false
+    if(!field||typing!==field){typing=field;edit++}
+    const sent=send({op:'draft',editor,before:lastDraft,after:next,label,field,edit})!==false
+    if(!sent)typing=null
     lastDraft=next;return sent
   }
   let map
@@ -301,8 +303,8 @@ export function mountEditor(root,{read,send}){
         for(const id of fields)if(result.draft[id]!==undefined)el(id).value=result.draft[id]
         lastDraft=Object.fromEntries(fields.map(id=>[id,el(id).value]));redraw()
       }
-      if(result.editor===editor&&result.request===pending&&pending){clearTimeout(timer);pending='';ui.querySelector('section').inert=false;show('history-result',result.hint?msg('{note}. {hint}',{note:result.text,hint:result.hint}):result.text)}
-      else if(result.request?.startsWith(editor+':')||result.editor===editor)show('report',result.text)
+      if(result.editor===editor&&result.request===pending&&pending){clearTimeout(timer);pending='';ui.querySelector('section').inert=false}
+      if(result.request?.startsWith(editor+':')||result.editor===editor)show('history-result',result.hint?msg('{note}. {hint}',{note:result.text,hint:result.hint}):result.text)
     }
     show('arena',s.arenaSite?msg('Select arena'):msg('Place arena at World X, Z'))
     if(!force&&stamp===tag){if(language!==getLanguage())paint();return}
@@ -316,10 +318,11 @@ export function mountEditor(root,{read,send}){
   }
   const sendEdit=cmd=>{
     if(pending)return
+    typing=null
     const replay=cmd.op==='undo'||cmd.op==='redo',id=editor+':'+(++request)
     if(replay){pending=id;ui.querySelector('section').inert=true}
     const sent=send({...cmd,editor,request:id})
-    if(sent===false){pending='';ui.querySelector('section').inert=false;show(replay?'history-result':'report','Not connected right now.');return}
+    if(sent===false){pending='';ui.querySelector('section').inert=false;show('history-result',msg('Not connected right now.'));return}
     if(replay)timer=setTimeout(()=>{if(pending===id){pending='';ui.querySelector('section').inert=false;show('history-result','No reply from the world. Check the connection before trying again.')}},15000)
     update(true)
   }
@@ -332,8 +335,11 @@ export function mountEditor(root,{read,send}){
     }catch(e){draft=[];show('report',el('source').value?e.message:'')}
     paint()
   }
-  const changeDraft=label=>{const sent=remember(label);redraw();if(!sent)show('report','Not connected right now. Draft change was not added to undo history.')}
-  for(const id of fields)el(id).oninput=()=>changeDraft(id==='source'?'text':'change')
+  const changeDraft=(label,field)=>{const sent=remember(label,field);redraw();if(!sent)show('history-result',msg('Not connected right now. Draft change was not added to undo history.'))}
+  for(const id of fields){
+    el(id).oninput=()=>changeDraft(id==='source'?'text':'change',id)
+    el(id).onblur=()=>{typing=null}
+  }
   const parts={
     room:'X Z Width Depth Height',foundation:'X Z Width Depth Height',floor:'X Z Width Depth Height',
     level:'Bottom',window:'X Z Width Height Sill Angle',door:'X Z Width Height Sill Angle',
@@ -475,6 +481,6 @@ export function mountEditor(root,{read,send}){
     el('isolate').checked=false;chosen=new Set(ids);update(true);fit()
   },setActive(on){
     if(on)observer.observe(canvas)
-    else{observer.disconnect();drag=null;stamp=''}
+    else{observer.disconnect();drag=null;stamp='';typing=null}
   },dispose(){clearTimeout(timer);send({op:'closeDraft',editor});observer.disconnect();host.remove()}}
 }
