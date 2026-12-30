@@ -269,22 +269,25 @@ export function god(s,life){
   const cube=v=>{const c=[0,1,2].map(i=>Math.round(Number(v?.[i])));if(!c.every(Number.isInteger))throw Error('Choose a cell first.');return c}
   // Every change by hand can be taken back, as long as nobody else changed the same cell since.
   const journal=[],future=[],copy=c=>c?[...c]:null,same=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null)
-  function track(work){
+  function track(work,make=false){
     const {result,before}=recordCells(s,work),rows=[]
     for(const [k,c] of before)if(!same(c,s.grid.cells[k]))rows.push([k,copy(c),copy(s.grid.cells[k])])
-    if(rows.length){journal.push(rows);future.length=0}
+    if(rows.length){if(make&&result&&typeof result==='object')rows.make=result;journal.push(rows);future.length=0}
     return result
   }
   function undo(redo=false){
     const from=redo?future:journal,to=redo?journal:future,rows=from.at(-1)
     if(!rows)throw Error('There is nothing to '+(redo?'redo.':'take back.'))
     if(rows.form){if(!dropForm(s,rows.form))throw Error('That form is missing or locked.');from.pop();return 1}
+    if(rows.make&&rows.some(([k,was,then])=>!same(s.grid.cells[k]?.[0],(redo?was:then)?.[0])))throw Error('The building has changed since it was stamped.')
+    if(rows.make&&redo&&s.grid.makes.some(m=>m.id===rows.make.id))throw Error('That building already exists.')
     for(const [k] of rows){const why=cellLock(s,'You',...k.split(',').map(Number));if(why)throw Error(why)}
     for(const [k,was,then] of rows)if(redo?then:was){
       const [x,,z]=k.split(',').map(Number)
       if(onArena(s,x*.5+.25,z*.5+.25,.25))throw Error(arenaSpace(s))
     }
     for(const [k,was,then] of rows)if(same(s.grid.cells[k]?.[0],(redo?was:then)?.[0]))put(s,...k.split(',').map(Number),copy(redo?then:was))
+    if(rows.make){if(redo)s.grid.makes.push(rows.make);else s.grid.makes=s.grid.makes.filter(m=>m.id!==rows.make.id);s.heavy++}
     to.push(from.pop());return rows.length
   }
   const block=(what,...a)=>what==='press'?change(what,...a):['undo','redo'].includes(what)?void undo(what==='redo'):track(()=>change(what,...a))
@@ -443,7 +446,7 @@ export function god(s,life){
     else if(what==='clear')b.length=0
   }
   const set=(k,v)=>{if(!Object.hasOwn(settings,k))throw Error('Unknown setting.');s.settings[k]=settings[k](v)}
-  return {lock,step,place:place_,form,program,store,chat,add,drop,rename,edit,teleport,give,block,thing,item,board,album,sky,book,set,named,listener,flag,walk,stamp:(name,at)=>{const r=track(()=>stamp(s,name,spotIn(at)));if(typeof r==='string')throw Error(r);return r}}
+  return {lock,step,place:place_,form,program,store,chat,add,drop,rename,edit,teleport,give,block,thing,item,board,album,sky,book,set,named,listener,flag,walk,stamp:(name,at)=>{const r=track(()=>stamp(s,name,spotIn(at)),true);if(typeof r==='string')throw Error(r);return r}}
 }
 export const places=Object.keys(landmarks)
 export {gadgets,machines}

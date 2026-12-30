@@ -1070,8 +1070,10 @@ export function removeThing(s,id){
 }
 // What happens when somebody uses it. Only the powers its maker gave it.
 export function useThing(s,t,n,goal,k){
+  if(isMachine(t))return (t.madeSound?soundMade(s,t):'')||t.name+' uses its connected controls and chip pins.'
+  const switching=t.does.some(d=>['light','motor','drive','fly'].includes(d))
+  if(switching&&t.on){t.on=false;s.thingRev=(s.thingRev||0)+1;t.used=(t.used||0)+1;return t.name+' is off'}
   const playback=t.madeSound?soundMade(s,t):''
-  if(isMachine(t))return playback||t.name+' uses its connected controls and chip pins.'
   const p=s.people[n],q=placeOf(s,t),held=p&&[p.held,p.heldLeft].includes(t.id),yaw=held?p.yaw:t.yaw,from={x:q.x+Math.sin(yaw)*(.2+(t.big||0)*.5),y:q.y+(t.big?t.big*.35:.1),z:q.z-Math.cos(yaw)*(.2+(t.big||0)*.5)}
   const out=[]
   if(playback)out.push(playback)
@@ -1086,7 +1088,7 @@ export function useThing(s,t,n,goal,k){
     else if(power==='tone'){sound(s,'0,0,0','note',t.tone||12);Object.assign(s.grid.shots.at(-1),{x:q.x,y:q.y,z:q.z});out.push('It played a tone')}
     else if(power==='jump'){if(!t.big&&!held){const b=s.items[t.id];b.vy=4.5}out.push('It jumped')}
   }
-  if(t.does.some(d=>['light','motor','drive','fly'].includes(d))){t.on=!t.on;s.thingRev=(s.thingRev||0)+1;out.push(t.name+' is '+(t.on?'on':'off'))}
+  if(switching){t.on=true;s.thingRev=(s.thingRev||0)+1;out.push(t.name+' is on')}
   t.used=(t.used||0)+1
   return out.join('. ')||t.name+' does nothing yet'
 }
