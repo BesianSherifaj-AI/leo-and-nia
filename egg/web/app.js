@@ -170,6 +170,7 @@ function show(id,reveal=true){
   if(reveal)layout.set('side',full?'full':'normal')
   layout.apply(false)
   panels.visible(layout.visible('side')&&room.live)
+  syncDirecting()
 }
 function shut(on){layout.set('side',on?'closed':'normal')}
 $('toggleCrew').append(icon('crew'));$('toggleCrew').onclick=()=>layout.toggle('crew')
@@ -418,7 +419,19 @@ for(const [id,label] of camList)$('cams').append(button(msg(label),()=>{
   look(id)
 },'',{value:id,title:id==='Orbit'?msg('Free camera. Drag to orbit, press again to reset.'):msg('{camera} camera',{camera:msg(label)})}))
 function pressed(b,v){if(b.getAttribute('aria-pressed')!==String(!!v))b.setAttribute('aria-pressed',!!v)}
+let directingTools=false,directingKey=''
+function syncDirecting(){
+  const root=$('directing'),on=view==='Live'&&['build','things'].includes(current),names=Object.keys(room?.s.minds||{})
+  root.hidden=!on;$('side').classList.toggle('directing-only',on&&!directingTools)
+  if(!on){directingTools=false;directingKey='';return}
+  const key=JSON.stringify([names,directingTools]);if(key===directingKey)return;directingKey=key
+  const toggle=button(msg(directingTools?'Show directing':'Building and object tools'),()=>{directingTools=!directingTools;syncDirecting()})
+  const residents=h('div.chips',null,names.flatMap(name=>[button(msg('{name}’s eyes',{name}),()=>look(name)),button(msg('Follow {name}',{name}),()=>app.follow(name))]))
+  const angles=h('div.chips',null,[['Orbit','Orbit'],['Top','Overhead'],['Scope','Telescope'],['Live','Live']].map(([id,label])=>button(msg(label),()=>look(id))))
+  root.replaceChildren(h('strong',null,msg('Directing')),toggle,...directingTools?[]:[residents,angles,button(msg('Reset'),()=>{scene.resetCamera();redraw()})])
+}
 function cams(){
+  syncDirecting()
   const eyes=room?.s.minds?.[view]?view:null,follow=view==='Orbit'&&scene.following
   const target=app.who||Object.keys(room?.s.minds||{})[0]
   for(const b of $('cams').children){

@@ -22,6 +22,7 @@ input:not([type=checkbox],[type=range],[type=color]),select,textarea{background:
 input::placeholder,textarea::placeholder{color:#8b9c9f}
 select{padding-right:4px}
 textarea{resize:vertical;min-height:34px}
+.notebook-read{display:none}
 input[type=range]{width:100%;accent-color:var(--sun);height:18px}
 input[type=checkbox]{accent-color:var(--sun);width:16px;height:16px;flex:none;margin:1px 0 0}
 input[type=color]{appearance:none;width:30px;height:30px;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:none;cursor:pointer}

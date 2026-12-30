@@ -89,6 +89,8 @@ const savedPrefs={crew:true,side:true}
 const layout=createLayout({prefs:savedPrefs,keep:()=>kept++,scene:{sleep:on=>sleep.push(on)},getActivePanel:()=>active})
 let beforeWrites=classWrites;layout.apply(false);assert.equal(classWrites,beforeWrites,'unchanged layout wrote classes')
 assert.equal(layout.state('crew'),'normal');assert.equal(layout.state('side'),'normal')
+layout.clean(true);assert.equal(layout.visible('crew'),false);assert.equal(layout.visible('side'),false)
+layout.clean(false);assert.equal(layout.state('crew'),'normal');assert.equal(layout.state('side'),'normal');assert.equal(layout.visible('crew'),true);assert.equal(layout.visible('side'),true)
 const press=(code,shift=false,key='')=>{
   let prevented=false
   const event={code,shiftKey:shift,key,defaultPrevented:false,target:{tagName:'BODY',matches:()=>false},preventDefault(){prevented=true}}

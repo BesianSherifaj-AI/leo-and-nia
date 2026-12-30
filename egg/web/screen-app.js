@@ -1,3 +1,4 @@
+import {isDay} from './sky-phase.js'
 import {publicView} from './public-view.js'
 // The Stage: the one game screen, also the one that viewers see. The world and harmless controls.
 // The words of the server end in screen-gate.js. Everything private is in the Director window.
@@ -452,7 +453,7 @@ function refresh(){
   when($('pause'),!!s.paused,()=>$('pause').replaceChildren(icon(s.paused?'play':'pause'),word(s.paused?msg('Resume'):msg('Pause'))))
   for(const q of $('left').querySelectorAll('.pace'))press(q,!s.paused&&Number(q.value)===Math.round(speed*10)/10)
   when($('left'),slow&&speed,()=>{if(slow)localize($('left'),msg('World {speed}× · slowed for speech',{speed:Math.round(speed*10)/10}),'title');else{clearMessage($('left'),'title');$('left').removeAttribute('title')}})
-  const day=s.sky.sun?s.sky.sun.alt>-3:s.sky.hour>=6&&s.sky.hour<19.5,hour=Math.floor(s.sky.hour),minute=Math.floor(s.sky.hour%1*60)
+  const day=isDay(s.sky),hour=Math.floor(s.sky.hour),minute=Math.floor(s.sky.hour%1*60)
   when($('clock'),day+'/'+hour+'/'+minute,()=>{const time=dateMessage(Date.UTC(2000,0,1,hour,minute),{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'UTC'});text($('clock'),day?msg('Day {time}',{time}):msg('Night {time}',{time}))})
   when($('door'),!!s.locked,()=>$('door').replaceChildren(icon(s.locked?'lock':'unlock'),word(s.locked?msg('Door locked'):msg('Door open'))))
   press($('sound'),soundOn)
@@ -607,7 +608,7 @@ async function start(){
     refresh();if(held.size&&gate.h.inside)gate.send('keys',[...held])
   },180)
   sound=createSound(gate.soundKey,{music:0},createFloor('studio'))
-  const building=createSceneAsync($('world'),picked,false,null,{quality:startQuality(prefs),people,studioBodies:true,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:gate.assetHeaders,hover:e=>{mouse=e}})
+  const building=createSceneAsync($('world'),picked,false,null,{quality:startQuality(prefs),people,studioBodies:true,fitSpeech:()=>view==='Live',ratio:1.5,pixels:2_600_000,redraw,assetHeaders:gate.assetHeaders,hover:e=>{mouse=e}})
   void curtain(building,()=>gate.s,$('stage')).then(opened)
   scene=await building
   // The lips of the bodies follow the voice that is really playing.
