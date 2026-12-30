@@ -1,7 +1,7 @@
 // Private Studio V4. Only after the existing preview verified the exact bytes,
 // four opaque materials, garment coverage, skin and hierarchy. No game hooks.
 import * as T from './vendor/three.module.min.js'
-import {scalpVertex} from './scalp-paint.js'
+import {scalpVertex,setScalpPaint} from './scalp-paint.js'
 
 const specs = {
   Leo:{
@@ -210,7 +210,7 @@ function hairFragment(s){
 
 function prepareShader(shader,i,s,root,dye){
   const hair=i===3,skin=i===1
-  if(skin)scalpVertex(shader,'detailed',s===specs.Leo?'leo':'nia')
+  if(skin)scalpVertex(shader)
   const common='varying vec3 vLnRest;\n'+(hair?'varying vec3 vLnGuide;\n':'')
   let vs=common+shader.vertexShader,fs=common+shader.fragmentShader
   vs=once(vs,'#include <begin_vertex>','vLnRest=1000.*position;')
@@ -276,8 +276,9 @@ export function installStudioPolish(scene,spec,hairDye=undyed){
   }
   requireOk(!active.has(scene),'already installed')
   const root=roots(meshes[1],meshes[3],s)
+  setScalpPaint(meshes[1].geometry,'detailed',spec.body.toLowerCase())
   const changed=[]
-  // Do not touch the outfit material, the geometry or any flex attributes.
+  // Leave the outfit and all existing geometry attributes as supplied.
   for(let i=1;i<4;i++){
     const m=meshes[i].material,compile=m.onBeforeCompile,cache=m.customProgramCacheKey
     const prior=cache.call(m)
@@ -286,7 +287,7 @@ export function installStudioPolish(scene,spec,hairDye=undyed){
       compile.call(this,shader,renderer)
       prepareShader(shader,i,s,root,hairDye)
     }
-    m.customProgramCacheKey=()=>prior+'-studio-polish-3-face4-'+spec.body+'-'+i
+    m.customProgramCacheKey=()=>prior+'-studio-polish-4-face4-'+spec.body+'-'+i
     m.needsUpdate=true
   }
   const material=meshes[3].material

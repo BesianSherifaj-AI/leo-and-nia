@@ -1111,7 +1111,7 @@ export async function loadHuman(who,look={},options={}){
   const ribbons=rig&&parts.filter(({o})=>/^(Leo|Nia)_hair(?:_fine)?001$/.test(o.name))
     .map(({o})=>({color:o.material.color,original:o.material.color.clone()}))
   const dye=rig&&new T.Color(),defaultHair=looks[who==='nia'?'Nia':'Leo'].hair
-  if(rig)bindScalp(model.getObjectByName('Near_Head').material,who,
+  if(rig)bindScalp(model.getObjectByName('Near_Head'),who,
     model.getObjectByName((who==='leo'?'Leo':'Nia')+'_hair001').material.color)
   function show(){
     portrait?.setVisible?.(head)
