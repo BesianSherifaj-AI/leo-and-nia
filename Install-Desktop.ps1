@@ -33,7 +33,7 @@ if ($Awareness -or $PythonWindow) {
     $scriptPath = Join-Path $PSScriptRoot 'egg\server.py'
     $arguments = ''
     $label = 'Leo & Nia.lnk'
-    $description = 'Start a fresh Leo and Nia Egg in Manual mode.'
+    $description = 'Continue your last Leo and Nia world in Manual mode; a fresh one starts if none is saved.'
 }
 foreach ($path in @($entry, $icon, $scriptPath)) {
     $file = Get-Item -LiteralPath $path

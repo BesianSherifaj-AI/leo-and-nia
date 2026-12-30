@@ -29,7 +29,7 @@ The world runs on your Windows PC. You can choose an already running local model
    py -3.11 -X utf8 egg/listen_fetch.py
    ```
 
-2. Double-click **`Start Leo and Nia.cmd`** to start fresh. Each launch gets an empty folder under `egg/data/playtests/`. Paintings, memories, chats and saves stay with their world; player settings stay in `egg/data/settings`. Both are local, Git-ignored folders. Earlier worlds remain on disk.
+2. Double-click **`Start Leo and Nia.cmd`**. It continues the world you last selected and makes a safe copy of it first; if no world is saved yet, a fresh one starts. A fresh world gets its own empty folder under `egg/data/playtests/`. Paintings, memories, chats and saves stay with their world; player settings stay in `egg/data/settings`. Both are local, Git-ignored folders. Earlier worlds remain on disk.
 
 For a desktop shortcut, run `.\Install-Desktop.ps1` from the application folder in PowerShell. **Leo & Nia** opens the same launcher. To replace an old SIM-Cloud shortcut, use `.\Install-Desktop.ps1 -MigrateSimCloud`. It checks the original target and saves a backup. The separate [Awareness room](docs/ROOM-LAB.md) has its own shortcut.
 
