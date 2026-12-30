@@ -4,7 +4,8 @@ import {initPhones,retireAddresses} from './messages.js'
 import {recoverSaved} from './recovery.js'
 import {releaseTracking,stanceInConversation} from './motion/conversation.js'
 import {playHands,releaseKeys} from './motion/keys.js'
-import {handshakeAligned} from './motion/partner.js'
+import {handshakeAligned,handshakeObstruction} from './motion/partner.js'
+import {pianoStool,placement as instrumentPlacement} from './fingering.js'
 import {pushItem} from './motion/push.js'
 import {travel,ease5} from './gait.js'
 import {blocksWalker} from './vehicle.js'
@@ -310,7 +311,7 @@ function leaveAction(s,n,p,a,ok,stopped=false){
   p.walk=0;relax(s,p,a);p.action=null
   if(stopped){p.offer=null;delete p.lower}
   moves.resolveGoals(p);rest(p);attach(s,p)
-  if(q)finish(s,a.to,false,n+' ended the '+a.kind,true)
+  if(q)finish(s,a.to,false,a.handshakeFailure||n+' ended the '+a.kind,true)
 }
 export function halt(s,name){
   const p=s.people[name];if(!p)return
@@ -574,7 +575,19 @@ function blocked(s,n,x,z,y,ghost,escaping){
     // Someone already inside a new footprint may always walk out of it.
     const me=s.people[n]
     const solids=roomSolids(s)
+    const at=instrumentPlacement(s,'piano'),c=Math.cos(at[3]),sn=Math.sin(at[3])
+    const pianoZone=q=>{
+      const dx=q.x-at[0],dz=q.z-at[2],lateral=c*dx-sn*dz,depth=sn*dx+c*dz
+      if(Math.abs(lateral)<.89&&depth>-.48&&depth<.327)return 'piano'
+      const atKeys=me.action?.op==='station'&&me.action.target?.toLowerCase()==='piano'&&
+        (me.action.pianoSide||Math.abs(lateral)<.014&&Math.abs(depth-pianoStool.stand)<.014)
+      if(Math.abs(lateral)<pianoStool.width*.5+.27&&Math.abs(depth-pianoStool.depth)<pianoStool.halfDepth+(atKeys?.145:.263))return 'piano stool'
+      return ''
+    }
+    const piano=pianoZone({x,z})
+    if(piano&&pianoZone(me)!==piano)return piano
     for(const id in solids){
+      if(id==='piano')continue
       const t=solids[id],within=q=>t.round?Math.hypot(q.x-t.x,q.z-t.z)<t.rx+.24:Math.abs(q.x-t.x)<t.rx+.24&&Math.abs(q.z-t.z)<t.rz+.24
       if(within({x,z})&&!within(me))return id
     }
@@ -2255,8 +2268,11 @@ export function tick(s,seconds,stage){
     stepCarry(s,dt)
     for(const [n,p] of Object.entries(s.people)){
       const a=p.action
-      if(a?.kind==='handshake'&&a.joined!=null&&!a.gripComplete&&!handshakeAligned(p,reciprocal(s,n,a)))
-        finish(s,n,false,'Lost alignment with '+a.to+' during the handshake')
+      if(a?.kind==='handshake'&&a.joined!=null&&!a.gripComplete){
+        const q=reciprocal(s,n,a),obstruction=handshakeObstruction(s,p,q)
+        if(obstruction)a.handshakeFailure=obstruction
+        if(obstruction||!handshakeAligned(p,q))finish(s,n,false,obstruction||'Lost alignment with '+a.to+' during the handshake')
+      }
     }
     for(const p of Object.values(s.people)){
       if(constrainJoints(p,false))arms(p)

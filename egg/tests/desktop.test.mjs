@@ -1,11 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import {runComputer,deskInput,stepProgram,restoreProgram,saveFile,connectDisplay} from '../web/deskprogram.js'
 import {editSource,deskAction,startTyping,hostDesk,openApp,takePhoto} from '../web/deskedit.js'
 import {keyPosition,typingKey} from '../web/deskkeys.js'
 import {sourceNow} from '../web/apps/code.js'
 import {createWorld,tick,enqueue,snapPose} from '../web/engine.js'
 import {stations} from '../web/places.js'
+import {deskSpot,withDesk} from '../web/deskstations.js'
+import {playHands} from '../web/motion/keys.js'
 const state=()=>({time:0,files:{}})
 const advance=(s,n=1)=>{for(let i=0;i<n;i++){s.time+=1/60;stepProgram(s,1/60)}}
 const source=`screen.size(400, 240)
@@ -125,6 +128,32 @@ test('typing on the feet keeps the seat free, typing on the chair does not',()=>
     enqueue(s,'Leo',[{op:'type',seconds:2,standing}]);for(let i=0;i<60;i++)tick(s,1/60)
     assert.equal(p.action.op,'type');assert.equal((p.motor.stool||0)>.9,!standing)
   }
+})
+// Standing palm targets, orientations, presses and hover positions sampled
+// from the pre-repair worker, rounded to micrometres before fingerprinting.
+for(const [name,baseline] of [
+  ['Leo','14c7c99ede34f76bbf82abcfd7e1a578ef387cef188e9b045afc1cefd487e582'],
+  ['Nia','d5170faa920009ab8236be784d07a821ccfa96f25b2343cf424e60a1545e6208']
+])test(name+' standing keyboard motion is unchanged',()=>{
+  const pc=name.toLowerCase()
+  const s=createWorld(),p=s.people[name],dt=1/60
+  Object.assign(p,deskSpot(pc,s));snapPose(s,name)
+  const program='qweruiopasdfjklzxcvnm1234567890'
+  const seconds=withDesk(s,pc,()=>startTyping(s,name,{},{do:'save it',program}))
+  assert.equal(seconds,program.length/16)
+  p.action={op:'type',pc,standing:true,on:0,t:0,seconds}
+  const frames=[]
+  for(let i=0;i<seconds/dt;i++){
+    p.action.t=s.time=i*dt;playHands(s,name,dt)
+    const hands=['right','left'].map(side=>{
+      const h=p.motor[side]
+      assert.ok(!h.seatedKeys)
+      return [p[side==='left'?'left':'hand'],h.axis,h.keyNormal,h.pads,h.hover]
+    })
+    frames.push(hands)
+  }
+  const trace=JSON.stringify(frames,(_,v)=>typeof v==='number'?Math.round(v*1e6):v)
+  assert.equal(createHash('sha256').update(trace).digest('hex'),baseline)
 })
 test('only a finished physical screen may be connected',()=>{
   const s=state()

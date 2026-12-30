@@ -7,7 +7,8 @@ import {createMotion} from '../web/motion.js'
 import {createSoft} from '../web/soft.js'
 import {Group,Vector3} from '../web/vendor/three.module.min.js'
 import {stations} from '../web/places.js'
-import {playingFingers,layouts} from '../web/fingering.js'
+import {playingFingers,layouts,pianoReady,placement,worldPoint} from '../web/fingering.js'
+import {fittedSurface,loadFitted,poseFitted} from './fitted-scene.mjs'
 import {playHands} from '../web/motion/keys.js'
 import {keyPosition} from '../web/deskkeys.js'
 import {compile} from '../web/strokes.js'
@@ -17,6 +18,7 @@ import {fitWritingTool} from '../web/motion/props.js'
 const dt=1/60
 function scene(name='Leo',at={x:0,z:2.2,yaw:0}){
   const s=createWorld(),p=s.people[name]
+  if(typeof at==='function')at=at(s)
   for(const [who,other] of Object.entries(s.people))if(who!==name)other.away=true
   Object.assign(p,at);snapPose(s,name)
   return {s,p}
@@ -277,32 +279,54 @@ test('a conversation needs a real speaker, yields to a chosen gaze and never add
 })
 
 for(const name of ['Leo','Nia']){
-  test(name+' plays a two-hand chord on the first beat and lifts the pedal',async()=>{
-    const {s,p}=scene(name,stations.piano[0]),b=await loadRig(name.toLowerCase()),motion=createMotion(b)
+  test(name+' plays a two-hand chord on the first beat and lifts the pedal',async t=>{
+    const {s,p}=scene(name,pianoReady),b=await loadFitted(name),motion=createMotion(b)
     const notes=[48,55,60,64,67].map(m=>[0,m,.32,.6,'piano','1',{hand:m<60?'left':'right',pedal:.22}])
     s.tune={at:.45,id:12,by:name,players:[name],notes,length:1.5}
-    let first,down=false,up=false
+    const arm=b.meshes.find(m=>m.name==='Near_Arms'),at=placement(s,'piano'),c=Math.cos(at[3]),sn=Math.sin(at[3])
+    const tips=new Map(),v=new Vector3()
+    const across=v=>v.x*c-v.z*sn,depth=v=>v.x*sn+v.z*c
+    let first,down=false,up=false,keyGap=0,pedalGap=0
     for(let i=0;i<66;i++){
-      tick(s,dt);motion.update(p,{s,name,dt});b.root.updateMatrixWorld(true)
-      const t=s.time-s.tune.at
+      tick(s,dt);poseFitted(b,motion,p,{s,name,dt,t:s.time,alive:true})
+      const elapsed=s.time-s.tune.at
       const taps=playingFingers(s,name).filter(q=>q.down===1)
       if(taps.length===5){
-        first??=t
+        first??=elapsed
         for(const q of taps){
           const digit=['thumb','index','middle','ring','pinky'][q.finger-1]
-          const tip=b.bones[digit+'_03'+(q.hand==='left'?'_l':'_r')]
-          const pad=new Vector3(0,tip.position.length()*.73,0).applyMatrix4(tip.matrixWorld)
-          assert.ok(pad.distanceTo(q.point)<.004,q.midi+' pad error '+pad.distanceTo(q.point))
+          const suffix=q.hand==='left'?'_l':'_r',bone=digit+'_03'+suffix
+          if(!tips.has(bone)){
+            const ids=fittedSurface(b,arm,bone,digit+'Tip'+suffix,.012)
+            assert.ok(ids.length,bone)
+            tips.set(bone,ids)
+          }
+          const [key]=layouts.piano.notes[q.midi],column=layouts.piano.step*(key.black?.56:.958)/2
+          const front=.112,back=front+(key.black?.094:.15)
+          let gap=Infinity
+          for(const id of tips.get(bone)){
+            arm.getVertexPosition(id,v).applyMatrix4(arm.matrixWorld)
+            const z=depth(v)-depth({x:at[0],z:at[2]})
+            const y=q.point.y-.063*(z-key.at[2])
+            gap=Math.min(gap,Math.hypot(v.y-y,Math.max(0,Math.abs(across(v)-across(q.point))-column),
+              Math.max(0,front-z,z-back)))
+          }
+          keyGap=Math.max(keyGap,gap)
         }
       }
-      if(t>.35){
-        const goal=p.motor.pedal
-        // body.test.mjs checks the fitted pedal contact independently of the legacy foot offset.
-        if(goal.y<.075)down=true
+      if(elapsed>=.32){
+        const pressed=elapsed<.54,goal=worldPoint([.076,pressed?.069:.078,.113],placement(s,'piano'))
+        const pad=new Vector3().fromArray(b.marks.ball_r).applyMatrix4(b.bones.ball_r.matrixWorld)
+        pedalGap=Math.max(pedalGap,pad.distanceTo(goal))
+        if(pressed)down=true
         else if(down)up=true
       }
     }
+    b.dispose()
     assert.ok(first>=0&&first<.04&&down&&up)
+    t.diagnostic('key surface '+(keyGap*1000).toFixed(2)+' mm, pedal '+(pedalGap*1000).toFixed(2)+' mm')
+    assert.ok(pedalGap<=.001,'pedal pad error '+pedalGap)
+    assert.ok(keyGap<=.005,'fitted fingertip to key surface '+keyGap)
   })
 
   test(name+' pencil starts at the traced point and three pads surround its barrel',async()=>{

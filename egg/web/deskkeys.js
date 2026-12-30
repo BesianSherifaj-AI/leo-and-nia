@@ -25,7 +25,16 @@ export function typingKey(s,pc='leo'){
   if(q&&(progress<0||progress>=q.text.length))return null
   const k=keyPosition(q?q.text[Math.floor(progress)]:held.name,pc,s)
   if(k){
-    k.depth=q?.text?Math.sin(Math.PI*(progress%1))*.0035:.0035
+    const phase=progress%1
+    // Seated document input gives the wrist time to travel before a key moves.
+    const stroke=q?.seated?Math.max(0,Math.min(1,(phase-.43)/.47)):phase
+    k.depth=q?.text?Math.sin(Math.PI*stroke)*.0035:.0035
+    if(q?.seated){
+      k.seated=true
+      if('6yhn'.includes(k.key.toLowerCase()))k.hand='right'
+      k.preparing=phase<=.43||phase>=.90
+    }
+    if(k.preparing)k.depth=0
     k.y-=k.depth
   }
   return k

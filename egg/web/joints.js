@@ -302,8 +302,13 @@ export function createJointPass(body){
       }
       if(boardGrip&&j.name==='upperarm_r')clearance.align(bone,p.hand)
       project(j,target)
+      const arm=phase==='digits'&&p?.motor?.[j.name.endsWith('_r')?'right':'left']
+      // The computed key trajectory already times the lift and depression.
+      // Keep the anatomical angle limits without adding a second attack.
+      const keyboard=arm?.seatedKeys
       if(ready&&step){
-        if(!target.equals(j.last)||j.x||j.y||j.z)advance(j,step,budget)
+        if(keyboard)j.x=j.y=j.z=0
+        else if(!target.equals(j.last)||j.x||j.y||j.z)advance(j,step,budget)
       }else if(ready&&dt===0)target.copy(j.last)
       else j.x=j.y=j.z=0
       j.last.copy(target)

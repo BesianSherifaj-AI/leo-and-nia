@@ -19,13 +19,20 @@ def _compile(rule):
         for tag in ("$", "@"):
             for name in rule.pop(tag, "").split():
                 rule[name] = True if tag == "$" else "geometry"
+        if base := rule.pop("+", None):
+            for name, field in _SCHEMA[base].items():
+                rule.setdefault(name, field)
 
 
+_compile(_SCHEMA["geometry"])
 _compile(_SCHEMA)
 _PATTERNS = {name: re.compile(pattern) for name, pattern in _SCHEMA["patterns"].items()}
 
 
 def _project(rule, value):
+    if isinstance(rule, str) and rule in _SCHEMA["ranges"]:
+        lo, hi = _SCHEMA["ranges"][rule]
+        return value if type(value) in (int, float) and lo <= value <= hi else _SKIP
     if value is None:
         return None
     if rule is True:

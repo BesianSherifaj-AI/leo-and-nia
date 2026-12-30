@@ -4,7 +4,7 @@ import {larder,solids,roomTops,roomSolids,roomStations,stations,plot,hoop,seeds,
 import {cellPoint,settle,batchSize,libraryAction} from './build.js'
 import {freshCast,member} from './cast.js'
 import {freshGrid} from './grid.js'
-import {layouts} from './fingering.js'
+import {layouts,pianoReady} from './fingering.js'
 import {freshSoccer,extraItems} from './open.js'
 import {freshInner,recall} from './mind.js'
 import {timeStep,homePlace,lightHour} from './clock.js'
@@ -132,7 +132,7 @@ export function activity(s,n,p,a,dt,end,k){
   const envelope=(length,edge=.3)=>ease(clamp(Math.min(a.t/edge,(length-a.t)/edge),0,1))
   switch(op){
     case 'station':{
-      const list=roomStations(s)[id]
+      const list=id==='piano'?[pianoReady(s)]:roomStations(s)[id]
       if(!list){
         const pc=pcForStation(id)
         return fail(pc?'No open floor space for '+deskLabel(pc)+'.':'Unknown place')
@@ -149,9 +149,31 @@ export function activity(s,n,p,a,dt,end,k){
         }
       }
       if(!a.arrived){
-        const there=k.steer(s,n,p,a,a.spot,.06,dt)
-        if(there===false)return fail(p.touch+'; no clear path to the '+id)
-        if(!there)return
+        if(id==='piano'&&!a.pianoSide&&Math.hypot(p.x-a.spot.x,p.z-a.spot.z)>.15){
+          a.entry??=[pianoReady(s,-1.03),pianoReady(s,1.03)]
+            .filter(q=>!k.blocked(s,n,q.x,q.z,p.y))
+            .sort((u,v)=>Math.hypot(p.x-u.x,p.z-u.z)-Math.hypot(p.x-v.x,p.z-v.z))[0]
+          if(!a.entry)return fail('Both approaches to the piano stool are blocked')
+          const there=k.steer(s,n,p,a,a.entry,.018,dt)
+          if(there===false)return fail(p.touch+'; no clear approach to the piano stool')
+          if(!there)return
+          a.pianoSide=true;a.path=null;a.replans=0
+        }
+        if(id==='piano'){
+          // Face the keys while sidestepping into the narrow space ahead of the stool.
+          a.pianoSide=true
+          if(!turn(a.spot.yaw))return
+          const x=a.spot.x-p.x,z=a.spot.z-p.z,d=Math.hypot(x,z)
+          if(d>.008){
+            const step=Math.min(d,dt*.75)/d
+            if(!k.move(s,n,x*step,z*step))return fail(p.touch+'; no clear path to the piano')
+            return
+          }
+        }else{
+          const there=k.steer(s,n,p,a,a.spot,.06,dt)
+          if(there===false)return fail(p.touch+'; no clear path to the '+id)
+          if(!there)return
+        }
         a.arrived=true;p.walk=0
       }
       look(id==='telescope'?.12:id==='gallery'||id==='hoop'?.12:id==='stage'?-.05:-.42)
@@ -285,9 +307,11 @@ export function activity(s,n,p,a,dt,end,k){
       return end(true,'Moved “'+q.name+'” to the valley')
     }
     case 'perform':{
-      if(!near(p,'piano'))return fail('Go to the piano first')
+      const ready=pianoReady(s)
+      if(Math.hypot(p.x-ready.x,p.z-ready.z)>.42)return fail('Go to the piano first')
       if(!Array.isArray(a.notes)||!a.notes.length)return fail('No melody to play')
-      turn(-PI/2);look(-.36)
+      if(!turn(ready.yaw))return
+      look(-.36)
       if(!a.started){
         a.started=true;a.length=clamp(a.notes.at(-1)[0]+a.notes.at(-1)[2]+.4,2,32)
         s.tune={id:++s.serial,title:a.text||'Untitled tune',by:n,ask:a.ask||null,notes:a.notes,at:s.time+Math.max(0,.31-a.notes[0][0]),length:a.length,bpm:a.bpm}

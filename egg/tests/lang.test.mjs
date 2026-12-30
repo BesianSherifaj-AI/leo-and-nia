@@ -345,3 +345,12 @@ test('no file that imports t hides it behind a local of the same name',async()=>
   }
   assert.deepEqual(bad,[])
 })
+
+test('resident hand labels bind complete messages and substitute the item name',async()=>{
+  const messages=messageKeys(await read(new URL('panels.js',web))).map(([key])=>key)
+  for(const hand of ['Right','Left']){
+    for(const status of ['free','working','posed','holding {item}'])
+      assert.ok(messages.includes(hand+' hand is '+status),hand+' hand '+status)
+    assert.match(english[hand+' hand is holding {item}'],/\{item\}/)
+  }
+})

@@ -14,10 +14,20 @@ function compile(rule){
     for(const key of rule[tag].split(' '))rule[key]=tag==='$'?true:'geometry'
     delete rule[tag]
   }
+  if(rule['+']){
+    const base=schema[rule['+']]
+    delete rule['+']
+    for(const key of Object.keys(base))if(!Object.hasOwn(rule,key))rule[key]=base[key]
+  }
 }
+compile(schema.geometry)
 compile(schema)
 const patterns=Object.fromEntries(Object.entries(schema.patterns).map(([name,re])=>[name,new RegExp('^(?:'+re+')$')]))
 function project(rule,v){
+  if(typeof rule==='string'&&Object.hasOwn(schema.ranges,rule)){
+    const [lo,hi]=schema.ranges[rule]
+    return typeof v==='number'&&v>=lo&&v<=hi?v:undefined
+  }
   if(v==null)return v
   if(rule===true)return typeof v==='object'?undefined:v
   if(rule==='boolean')return typeof v==='boolean'?v:undefined

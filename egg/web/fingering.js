@@ -160,6 +160,11 @@ export function placement(s,id,by){
   if(item&&Number.isFinite(item.x)&&Number.isFinite(item.z))return [item.x,item.y||0,item.z,item.yaw||0,0]
   return l.home
 }
+export const pianoStool={depth:.69,width:.70,halfDepth:.1625,stand:.355}
+export function pianoReady(s,lateral=0){
+  const at=placement(s,'piano'),p=worldPoint([lateral,0,pianoStool.stand],at)
+  return {...p,yaw:-at[3]}
+}
 export function worldPoint([x,y,z],[px,py,pz,yaw,roll=0,mirror=1]){
   x*=mirror
   const r=x*Math.cos(roll)-y*Math.sin(roll)
