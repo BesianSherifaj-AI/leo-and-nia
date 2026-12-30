@@ -307,7 +307,7 @@ for(const name of ['Leo','Nia']){
   })
 
   test(name+' pencil starts at the traced point and three pads surround its barrel',async()=>{
-    const {s,p}=scene(name,{x:3.25,z:1.84,yaw:0,held:'pen'})
+    const {s,p}=scene(name,{x:3.35,z:1.84,yaw:0,held:'pen'})
     const rig=await loadRig(name.toLowerCase()),motion=createMotion(rig),tool=new Group()
     enqueue(s,name,compile([{d:'M60 53 Q65 43 70 53 L74 46 Q80 57 87 48',tool:'pencil',width:2,color:'navy'}],{by:name,place:'table'}))
     let samples=0

@@ -2,7 +2,10 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from egg.public_view import _SCHEMA, public_view
 

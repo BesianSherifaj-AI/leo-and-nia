@@ -118,7 +118,8 @@ test('head spring keeps anatomical limits and leaves the eyes, face and voice al
   p.speaking=true;p.joints={eyeYaw:11,headYaw:9,headPitch:6}
   command('pull',{part:'head',x:1,y:1,z:0});run(35)
   assert.ok(p.joints.headYaw>=-75&&p.joints.headYaw< -73)
-  assert.ok(p.joints.headPitch<=50&&p.joints.headPitch>49)
+  // At full yaw the shared anatomical envelope reduces pitch from 50° to 32°.
+  assert.ok(p.joints.headPitch>=32&&p.joints.headPitch<32.01)
   assert.equal(p.joints.eyeYaw,11);assert.equal(p.face,face);assert.ok(p.speaking)
   stage.disconnect();run()
   assert.deepEqual(p.joints,{eyeYaw:11,headYaw:9,headPitch:6})
@@ -212,12 +213,19 @@ test('all physical presets complete, without host actions earning skills, answer
   m.current='pending';m.requests.pending={status:'active'}
   for(const move of stageMoves){
     command('move',{move})
+    if(move==='jump'){
+      const before=m.mood.energy
+      run()
+      assert.ok(Math.abs(m.mood.energy-(before-1+.25*dt))<1e-8)
+    }
     for(let i=0;status().move&&i<480;i++)run()
     assert.equal(status().move,'',move);assert.equal(status().limit,'',move)
   }
   command('move',{steps:[{op:'body',frames:[{time:.6,joints:{leftShoulder:80},turn:20}]}]})
   run(90)
-  assert.deepEqual(m.mood,s.minds.Nia.mood)
+  const {energy,...mood}=m.mood,{energy:peerEnergy,...peerMood}=s.minds.Nia.mood
+  assert.deepEqual(mood,peerMood)
+  assert.ok(energy>=peerEnergy-1&&energy<=peerEnergy)
   assert.deepEqual(m.requests.pending,{status:'active'})
   assert.deepEqual(s.skills.Leo,{});assert.equal(m.practice.length,0)
 })

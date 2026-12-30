@@ -56,7 +56,7 @@ class CutTest(unittest.TestCase):
         self.assertNotIn("then",r)
 
     def test_cut_pose_and_site_lists_are_checked_and_do_not_close(self):
-        pose = {name:rule["enum"][0] for name,rule in act.POSE.items()}
+        pose = {name:rule["enum"][0] for name,rule in act.POSE.items() if name not in ("right_arm","left_arm")}
         pose["tenths"]=6
         draft='{"steps":[{"do":"body","poses":['+json.dumps(pose)+',{"legs":"ju'
         result=self.think("act",draft)

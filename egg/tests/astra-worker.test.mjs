@@ -50,8 +50,9 @@ async function worker(t,{legacy=false,saveReply}={}){
     }
   }
   const old=new Map()
-  t.after(()=>{
+  t.after(async()=>{
     if(socket){socket.readyState=3;socket.onclose?.()}
+    await new Promise(resolve=>setImmediate(resolve))
     hooks.deregister()
     for(const [key,descriptor] of old){
       if(descriptor)Object.defineProperty(globalThis,key,descriptor)
