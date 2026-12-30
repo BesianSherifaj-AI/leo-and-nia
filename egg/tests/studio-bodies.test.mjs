@@ -5,9 +5,10 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {createBodies} from '../web/bodies.js'
 import {createWorld,enqueue,tick} from '../web/engine.js'
-import {Group,PerspectiveCamera} from '../web/vendor/three.module.min.js'
+import {Color,Group,PerspectiveCamera,ShaderLib} from '../web/vendor/three.module.min.js'
 import {startPeople} from '../web/picture-start.js'
 import {status} from '../web/__ln_preview.mjs'
+import {god} from '../web/god.js'
 
 globalThis.self=globalThis
 globalThis.ProgressEvent??=class{constructor(type,args){Object.assign(this,args,{type})}}
@@ -53,6 +54,22 @@ test('Leo and Nia wear the V4 outfits and move with their original rigs',async t
     scene.traverse(node=>{if(node.material?.name==='Studio outfit')outfits.push(node)})
     assert.equal(outfits.length,2)
     for(const m of outfits)assert.equal(m.skeleton.bones.length,53)
+    const swatches={'Leo':'#b77542','Nia':'#506fa2'}
+    const host=god(s,{})
+    for(const name of actors){
+      host.edit(name,{look:{hair:swatches[name]}})
+      assert.ok((await bodies.wear(name,s.cast[name].look)).ok)
+      const dyes=[]
+      scene.traverse(m=>{
+        if(m.parent!==outfits[actors.indexOf(name)].parent||!['Face and hands','Hair'].includes(m.material?.name))return
+        const {vertexShader,fragmentShader}=ShaderLib.standard,shader={vertexShader,fragmentShader,uniforms:{}}
+        m.material.onBeforeCompile(shader)
+        dyes.push(shader.uniforms.lnHairDye)
+      })
+      assert.equal(dyes.length,2)
+      assert.equal(dyes[0],dyes[1])
+      assert.deepEqual(dyes[0].value.toArray(),[...new Color(swatches[name]).toArray(),1])
+    }
     const step=()=>{
       tick(s,1/60)
       actors.forEach((name,i)=>bodies.update(name,s.people[name],avatars[i],{on:true,t:s.time,dt:1/60,alive:true,s}))
