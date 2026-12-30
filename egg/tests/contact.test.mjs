@@ -1,12 +1,43 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {createWorld,tick,enqueue,halt,move,owner} from '../web/engine.js'
+import {createWorld,tick,enqueue,halt,move,owner,snapPose} from '../web/engine.js'
 import {h} from '../web/item-spec.js'
 
 const advance=(s,t)=>{for(let i=0;i<Math.round(t*60);i++)tick(s,1/60)}
 const run=(s,n,a,t=14)=>{enqueue(s,n,a);advance(s,t)}
 const gap=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z)
 const collect=[{op:'approach',target:'apple'},{op:'take',target:'apple'}]
+
+test('an overlapping pair can only step apart, inside or outside',()=>{
+  for(const z of [2,9]){
+    const s=createWorld(),{Leo:p,Nia:q}=s.people
+    Object.assign(s,{open:true,locked:false})
+    Object.assign(p,{x:0,z,pass:100});Object.assign(q,{x:.35,z})
+    assert.equal(move(s,'Leo',.06,0),false)
+    assert.equal(move(s,'Leo',-.06,0),true)
+    assert.ok(gap(p,q)>.35)
+  }
+})
+
+test('opposing trips through the Egg doorway keep their distance and both finish',()=>{
+  const s=createWorld(),{Leo:p,Nia:q}=s.people
+  Object.assign(s,{open:true,locked:false})
+  s.people.You.away=true
+  Object.assign(p,{x:0,z:5.8,yaw:Math.PI});Object.assign(q,{x:0,z:8,yaw:0})
+  snapPose(s,'Leo');snapPose(s,'Nia')
+  enqueue(s,'Leo',[{op:'go',to:{x:0,z:8},near:.19}])
+  enqueue(s,'Nia',[{op:'go',to:{x:0,z:5.8},near:.19}])
+  let clear=Infinity
+  for(let i=0;i<600&&(i===0||p.action||q.action);i++){
+    tick(s,1/60)
+    clear=Math.min(clear,Math.hypot(p.x-q.x,p.z-q.z))
+  }
+  assert.ok(clear>=.58-1e-8,'minimum separation '+clear)
+  for(const n of ['Leo','Nia']){
+    const {x,z,touch,action}=s.people[n]
+    assert.ok(s.minds[n].result?.ok,JSON.stringify({n,x,z,touch,action,result:s.minds[n].result}))
+  }
+})
 function flight(s,id,x,y,z,vx,vy,vz){
   return Object.assign(s.items[id],{x,y,z,vx,vy,vz})
 }

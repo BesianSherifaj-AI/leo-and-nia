@@ -630,6 +630,7 @@ function makeArm(body,side,sign,leg){
     }
     handDir.normalize()
     if(finite(motor?.musicAim))handDir.copy(motor.musicAim)
+    if(finite(motor?.gripAxis))handDir.lerp(tmp.copy(motor.gripAxis).normalize(),motor.gripAxis.weight).normalize()
     if(motor?.nib){
       const nib=motor.nib
       palmN.lerp(tmp.copy(nib.normal),nib.weight).normalize()

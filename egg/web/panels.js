@@ -124,7 +124,7 @@ export function createPanels(app){
     c.bind(()=>{
       const d=pub().doing,q=m();text(now,(q.thinking?'Thinking… ':'')+(q.label||pub().label||'')+(d?.title?': '+d.title:'')+(d?.thought?'. “'+d.thought+'”':''))
       text(last,q.error?'Last problem: '+q.error:q.last?.text?(q.last.ok?'Last result: ':'Did not work: ')+q.last.text:'');last.hidden=!last.textContent
-      const p=s().people[n],hand=(side,id)=>id?nameOf(id):p?.motor?.[side]?.busy?'busy':'free'
+      const p=s().people[n],hand=(side,id)=>id?'holding '+nameOf(id):q.handActivity?.[side]||'free'
       text(hands,'Right hand '+hand('right',q.held)+' · Left hand '+hand('left',q.heldLeft||(p?.brace==='left'&&q.held))+(q.hands?'. '+q.hands:''))
     })
     // Orders and plans.

@@ -4,7 +4,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {loadHuman} from '../web/human.js'
-import {Group,MeshStandardMaterial,Vector3} from '../web/vendor/three.module.min.js'
+import {Group,MeshStandardMaterial,Ray,Triangle,Vector3} from '../web/vendor/three.module.min.js'
 import {bodyPose,bodyOf,residentLook,createBodies} from '../web/bodies.js'
 
 import {createWorld,snapPose,enqueue,tick} from '../web/engine.js'
@@ -13,6 +13,11 @@ import {createSoft} from '../web/soft.js'
 import {clothing,contacts} from './lab/measure.mjs'
 import * as engine from '../web/engine.js'
 import setup from './lab/outfit-review.mjs'
+import {deskSpot} from '../web/deskstations.js'
+import {keyPosition} from '../web/deskkeys.js'
+import {placement,worldPoint} from '../web/fingering.js'
+import {musicianSeat} from '../web/motion/props.js'
+import {stations} from '../web/places.js'
 
 const request=globalThis.fetch
 globalThis.self=globalThis
@@ -27,6 +32,19 @@ globalThis.fetch=async r=>{
 
 const fallback={createHead:null,createHair:null,skinMaterial:null}
 const find=(b,n)=>b.meshes.find(m=>m.name===n)
+function fittedSurface(b,mesh,bone,mark,radius){
+  const {position,skinIndex,skinWeight}=mesh.geometry.attributes
+  const index=b.skeleton.bones.indexOf(b.bones[bone])
+  const bind=b.skeleton.boneInverses[index].clone().invert()
+  const target=new Vector3().fromArray(b.marks[mark]).applyMatrix4(bind)
+  const ids=[],v=new Vector3()
+  for(let i=0;i<position.count;i++){
+    let weight=0
+    for(let j=0;j<4;j++)if(skinIndex.getComponent(i,j)===index)weight+=skinWeight.getComponent(i,j)
+    if(weight>=.5&&v.fromBufferAttribute(position,i).distanceTo(target)<=radius)ids.push(i)
+  }
+  return ids
+}
 function checkEyes(b,globes=true){
   const {head,eye_l,eye_r}=b.bones
   const bind=bone=>new Vector3().setFromMatrixPosition(
@@ -94,6 +112,185 @@ test('desk and piano contacts use the actual fingertip markers on both fitted ri
       }
     }finally{b.dispose()}
   }
+})
+
+test('piano entry and pedal keep fitted legs outside the stool',async t=>{
+  const boxes=[]
+  musicianSeat((color,x,y,z,w,h,d)=>boxes.push([x,y,z,w/2,h/2,d/2]),.69,.70)
+  for(const side of [-1,1]){
+    boxes.push([side*.295,.148,.69,.015,.017,.116])
+    for(const end of [-1,1])boxes.push([side*.295,.021,.69+end*.108,.023,.014,.023])
+  }
+  const results=[]
+  for(const name of ['Leo','Nia']){
+    const s=createWorld(),p=s.people[name],dt=1/60
+    s.people[name==='Leo'?'Nia':'Leo'].away=true
+    Object.assign(p,stations.piano[0])
+    snapPose(s,name)
+    const b=await loadHuman(name.toLowerCase(),{},fallback),motion=createMotion(b),v=new Vector3()
+    const parts=b.meshes.filter(m=>m.name.startsWith('Near_')&&m.isSkinnedMesh).map(m=>{
+      const {skinIndex,skinWeight}=m.geometry.attributes,ids=[]
+      for(let i=0;i<skinIndex.count;i++){
+        let leg=0
+        for(let j=0;j<4;j++)if(/^(thigh|calf|foot|ball)_/.test(m.skeleton.bones[skinIndex.getComponent(i,j)]?.name))leg+=skinWeight.getComponent(i,j)
+        if(leg>.5)ids.push(i)
+      }
+      return [m,ids]
+    })
+    const at=placement(s,'piano',name),c=Math.cos(at[3]),sn=Math.sin(at[3])
+    s.tune={by:name,notes:[[.3,60,.8,.6,'piano','1',{pedal:.4}],[.55,69,1,.6,'piano']],at:s.time,seconds:1.8}
+    let deepest=0,frame=0,pedal=0
+    for(let i=0;i<108;i++){
+      tick(s,dt)
+      motion.update(bodyPose(p,1),{s,name,dt,t:s.time,alive:true})
+      b.root.updateMatrixWorld(true)
+      for(const [m,ids] of parts)for(const j of ids){
+        m.getVertexPosition(j,v).applyMatrix4(m.matrixWorld)
+        const dx=v.x-at[0],dz=v.z-at[2],x=c*dx-sn*dz,z=sn*dx+c*dz
+        for(const [bx,by,bz,w,h,d] of boxes){
+          const depth=Math.min(w-Math.abs(x-bx),h-Math.abs(v.y-at[1]-by),d-Math.abs(z-bz))
+          if(depth>deepest){deepest=depth;frame=i}
+        }
+      }
+      if(i>=36&&i<=101){
+        const elapsed=s.time-s.tune.at
+        const contact=worldPoint([.076,elapsed>=1.1&&elapsed<1.5?.069:.078,.113],at)
+        const ball=v.fromArray(b.marks.ball_r).applyMatrix4(b.bones.ball_r.matrixWorld)
+        pedal=Math.max(pedal,ball.distanceTo(contact))
+      }
+    }
+    assert.ok(parts.some(([,ids])=>ids.length>100))
+    t.diagnostic(name+' stool penetration '+(deepest*1000).toFixed(1)+' mm (frame '+frame+'), pedal pad within '+(pedal*1000).toFixed(1)+' mm')
+    results.push({name,deepest,pedal})
+    b.dispose()
+  }
+  assert.ok(results.every(r=>r.deepest<.00001&&r.pedal<=.005),JSON.stringify(results))
+})
+
+test('typing uses fitted fingertips on the keys and above the home row at each real desk',async t=>{
+  const results=[]
+  for(const name of ['Leo','Nia']){
+    const pc=name.toLowerCase(),s=createWorld(),p=s.people[name],dt=1/60
+    s.people[name==='Leo'?'Nia':'Leo'].away=true
+    const spot=deskSpot(pc,s),c=Math.cos(spot.yaw),sn=Math.sin(spot.yaw)
+    const across=v=>v.x*c+v.z*sn,forward=v=>v.x*sn-v.z*c
+    const corners=['Esc','Del','Ctrl','Right'].map(key=>keyPosition(key,pc,s))
+    const keyTop=keyPosition('J',pc,s).y
+    const bounds=f=>[Math.min(...corners.map(f))-.009,Math.max(...corners.map(f))+.009]
+    const [minX,maxX]=bounds(across),[minZ,maxZ]=bounds(forward)
+    Object.assign(p,spot);snapPose(s,name)
+    const b=await loadHuman(pc,{},fallback),motion=createMotion(b),v=new Vector3(),arm=find(b,'Near_Arms')
+    const tips={}
+    for(const suffix of ['_l','_r'])for(const digit of ['thumb','index','middle','ring','pinky']){
+      const bone=digit+'_03'+suffix
+      tips[bone]=fittedSurface(b,arm,bone,digit+'Tip'+suffix,.012)
+      assert.ok(tips[bone].length,bone)
+    }
+    enqueue(s,name,[{op:'sit',target:pc==='leo'?'computer':'nia computer'},{op:'type',seconds:4,text:'q p q p'}])
+    let press=0,hover=0,outside=0,worst=0,samples=0,miss
+    for(let i=0;i<310;i++){
+      tick(s,dt)
+      motion.update(bodyPose(p,1),{name,s,dt,t:s.time,alive:true});b.root.updateMatrixWorld(true)
+      if(p.seated!=='computer'||p.motor.instrument!=='desk')continue
+      for(const [side,suffix] of [['left','_l'],['right','_r']]){
+        const h=p.motor[side]
+        if(h.keyed<1)continue
+        for(const [contact,pads] of [[true,h.pads],[false,h.hover]])for(const [digit,pad] of Object.entries(pads||{})){
+          if(pad.weight<.95||!contact&&digit==='thumb')continue
+          const target=new Vector3(pad.x,pad.y,pad.z),bone=digit+'_03'+suffix
+          let gap=Infinity,lowest
+          for(const id of tips[bone]){
+            arm.getVertexPosition(id,v).applyMatrix4(arm.matrixWorld)
+            if(!lowest||v.y<lowest.y)lowest=v.clone()
+            // The cap is a surface. In particular, the space bar can be
+            // pressed by either thumb anywhere along its width.
+            gap=Math.min(gap,Math.hypot(v.y-pad.y,
+              Math.max(0,Math.abs(forward(v)-forward(target))-.0075),
+              Math.max(0,Math.abs(across(v)-across(target))-(digit==='thumb'?.052:.0075))))
+          }
+          v.copy(lowest)
+          if(contact){if(gap>press){press=gap;miss={i,digit,side,pad,tip:v.toArray(),key:p.action.lastKey?.key}}samples++}
+          else{
+            hover=Math.max(hover,v.y-keyTop);worst=Math.min(worst,v.y-keyTop)
+            const x=across(v),z=forward(v)
+            outside=Math.max(outside,minX-x,x-maxX,minZ-z,z-maxZ)
+          }
+        }
+      }
+    }
+    t.diagnostic(name+' press '+(press*1000).toFixed(1)+' mm, hover '+(hover*1000).toFixed(1)+' mm, outside '+(outside*1000).toFixed(1)+' mm, low '+(worst*1000).toFixed(1)+' mm '+JSON.stringify(miss))
+    results.push({name,press,hover,outside,worst,samples})
+    b.dispose()
+  }
+  assert.ok(results.every(r=>r.samples>20&&r.press<=.005&&r.hover<=.020&&r.outside<.001&&r.worst>=0),JSON.stringify(results))
+})
+
+for(const [distance,heading,offset] of [[.86,Math.PI/2,0],[.94,-.76,.42]])test('handshake at '+distance+' m brings the fitted right palms together without interpenetrating fingers',async t=>{
+  const s=createWorld(),names=['Leo','Nia'],dt=1/60,r=[]
+  for(const [i,name] of names.entries()){
+    const along=(i-.5)*distance
+    Object.assign(s.people[name],{x:along*Math.sin(heading),z:-along*Math.cos(heading),yaw:heading+i*Math.PI+(i?offset:-offset)})
+    snapPose(s,name)
+    enqueue(s,name,[{op:'greet',kind:'handshake',to:names[1-i]}])
+    const b=await loadHuman(name.toLowerCase(),{},fallback),mesh=find(b,'Near_Arms')
+    const {skinIndex,skinWeight}=mesh.geometry.attributes,faces=[],finger=[],hand=new Set(),points=[]
+    for(let j=0;j<skinIndex.count;j++){
+      const bone=mesh.skeleton.bones[skinIndex.getX(j)].name
+      if(skinWeight.getX(j)<.45||!(/^(hand|(thumb|index|middle|ring|pinky)_\d\d)_r$/.test(bone)))continue
+      hand.add(j);points[j]=new Vector3()
+      if(bone!=='hand_r')finger.push(j)
+    }
+    const ix=mesh.geometry.index
+    for(let j=0;j<ix.count;j+=3){
+      const a=ix.getX(j),b=ix.getX(j+1),c=ix.getX(j+2)
+      if(hand.has(a)&&hand.has(b)&&hand.has(c))faces.push(new Triangle(points[a],points[b],points[c]))
+    }
+    const palm=fittedSurface(b,mesh,'hand_r','palm_r',.040)
+    assert.ok(palm.length&&faces.length&&finger.length)
+    r.push({b,mesh,faces,finger,palm,hand,points,motion:createMotion(b)})
+  }
+  const close=new Vector3(),norm=new Vector3(),delta=new Vector3()
+  const rays=[[.2,.9,.4],[-.4,-.3,1],[.3,.6,-.7]].map(v=>new Ray(new Vector3(),new Vector3(...v).normalize()))
+  let palmGap=0,penetration=0,frames=0
+  let next=.65
+  for(let frame=0;frame<145;frame++){
+    tick(s,dt)
+    for(const [i,{b,motion}] of r.entries()){
+      const name=names[i]
+      motion.update(bodyPose(s.people[name],1),{name,s,dt,t:s.time,alive:true})
+      b.root.updateMatrixWorld(true)
+    }
+    const joined=s.people.Leo.action?.joinAt
+    if(joined==null||s.time-joined<next||next>1.66)continue
+    next+=1/6
+    frames++
+    for(const {mesh,hand,points} of r)for(const id of hand)mesh.getVertexPosition(id,points[id]).applyMatrix4(mesh.matrixWorld)
+    let gap=Infinity
+    for(const a of r[0].palm)for(const b of r[1].palm)gap=Math.min(gap,r[0].points[a].distanceTo(r[1].points[b]))
+    palmGap=Math.max(palmGap,gap)
+    for(const [i,a] of r.entries())for(const id of a.finger){
+      const point=a.points[id]
+      let squared=Infinity,signed=0
+      for(const triangle of r[1-i].faces){
+        triangle.closestPointToPoint(point,close)
+        const d=point.distanceToSquared(close)
+        if(d>=squared)continue
+        squared=d;signed=triangle.getNormal(norm).dot(delta.subVectors(point,close))
+      }
+      if(signed>=0||squared<=penetration**2||squared>.0036)continue
+      // Reject a nearest-triangle sign on an edge or at the open wrist.
+      const inside=rays.filter(ray=>{
+        ray.origin.copy(point)
+        let hits=0
+        for(const {a,b,c} of r[1-i].faces)if(ray.intersectTriangle(a,b,c,false,close))hits++
+        return hits%2
+      }).length
+      if(inside>=2)penetration=Math.max(penetration,Math.sqrt(squared))
+    }
+  }
+  for(const {b} of r)b.dispose()
+  t.diagnostic('max palm gap '+(palmGap*1000).toFixed(1)+' mm, finger penetration '+(penetration*1000).toFixed(1)+' mm')
+  assert.ok(frames>=7&&palmGap<=.005&&penetration<=.005)
 })
 test('the live dressed silhouettes keep adult proportions and a soft elbow at rest',async()=>{
   for(const name of ['Leo','Nia']){

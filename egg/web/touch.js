@@ -245,6 +245,10 @@ function pairContacts(s,n,p,b){
       if(a.shoulderContact)add(b,'right hand',k+'’s left shoulder')
       continue
     }
+    if(a.kind==='handshake'){
+      if(a.gripContact&&q.action.gripContact){add(b,'right hand',k+'’s right hand');a.contact=true}
+      continue
+    }
     const met=a.kind==='hug'?sides.every(side=>b.contacts.some(c=>c.part===side+' hand'&&c.other===k+'’s upper back')):
       distance(p.hand,q.hand)<=(a.kind==='fist bump'?.085:.037)
     if(met)a.contact=true

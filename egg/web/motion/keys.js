@@ -87,7 +87,7 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
   if(desk||keys){
     if(q){
       goal=keysGoal(rows,sign,f,scale,desk)
-      if(preview&&!mouse)goal=mix(goal,keysGoal([{...preview,down:0}],sign,f,scale,true),.86*preview.weight)
+      if(preview&&!mouse)goal=mix(goal,keysGoal([{...preview,down:0}],sign,f,scale,true),.86*preview.weight*(1-q.down))
     }else if(desk){
       const rest=across(home[1],f,0,.038*scale,-.101*scale)
       goal=preview?mix(rest,keysGoal([{...preview,down:0}],sign,f,scale,true),preview.weight):rest
@@ -236,7 +236,7 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
     for(let i=0;i<4;i++){
       const digit=digits[i+1],cap=home[i]
       if(m.pads[digit])continue
-      m.hover[digit]={x:cap.x+(i===3?.009:0),y:cap.y+.0015,z:cap.z+shift,weight:entry}
+      m.hover[digit]={x:cap.x+(i===3?.009:0),y:cap.y+.0055,z:cap.z+shift,weight:entry}
     }
     if(preview){
       const digit=digits[preview.finger-1],point=preview.point
@@ -248,6 +248,13 @@ function clear(h){
   if(h?.keyed==null)return
   delete h.pads;delete h.hover;delete h.keyed;delete h.axis;delete h.keyNormal
   delete h.fingers;delete h.stick;delete h.musicAim
+}
+export function releaseKeys(p){
+  const m=p.motor
+  if(!m)return
+  clear(m.left);clear(m.right)
+  delete m.instrument;delete m.pedal
+  if(p.gait)delete p.gait.keysPose
 }
 // Follow the played contact, with the eyes arriving ahead of the neck.
 // Leave authored head channels and a chosen gaze entirely in charge.

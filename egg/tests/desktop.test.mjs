@@ -87,11 +87,11 @@ test('desk seat uses the real station and releases both feet on standing',()=>{
   Object.assign(p,stations.computer[0]);snapPose(s,'Nia')
   enqueue(s,'Nia',[{op:'sit',target:'computer'},{op:'type',seconds:1}])
   tick(s,1);tick(s,.6);assert.equal(p.seated,'computer');assert.equal(p.seatContact.y,.465)
-  // Both palms rest just above the caps while the fingertips touch home.
+  // Both palms and the resting fingertip targets stay above the caps.
   for(const [side,hand,key] of [['right',p.hand,'k'],['left',p.left,'d']]){
     const cap=keyPosition(key),pad=p.motor[side].hover.middle
     assert.ok(hand.y-cap.y>.030&&hand.y-cap.y<.041)
-    assert.ok(Math.hypot(pad.x-cap.x,pad.y-cap.y,pad.z-cap.z)<.002)
+    assert.ok(Math.hypot(pad.x-cap.x,pad.z-cap.z)<.002&&pad.y>cap.y&&pad.y-cap.y<=.02)
   }
   assert.ok(p.feet.left.x<p.x)
   tick(s,1);enqueue(s,'Nia',[{op:'stand'}]);tick(s,1)

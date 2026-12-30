@@ -474,6 +474,7 @@ export function stepFeet(s,n,dt,correction,before){
   const boardRise=hand?unit((hand.y-p.y-(small?1.58:1.73)*(look?.size||1))/(.30*(look?.size||1)))*unit((forwardHand-.18)/.13):0
   if(g.floorBack)m.advance+=g.floorBack
   if(g.tipAdvance)m.advance=(m.advance||0)-g.tipAdvance
+  if(g.pianoAdvance)m.advance-=g.pianoAdvance
   const pose=posture(s,p,n,g,dt,speed,spin,boardRise)
   const bracing=p.action?.op==='push'&&(!p.action.recovery||p.action.pressure>.35)
   const stagger=bracing?1.45:(g.profile.weight||0)*(1-unit(speed/.8))
@@ -592,9 +593,12 @@ export function stepFeet(s,n,dt,correction,before){
   m.drop=g.compression+(floor?sittingDrop*unit(p.crouch/.62):0)-fold*.85+.008*pose.stance*pose.relax
   if(p.sitProgress&&!p.seatAnchor?.desk)m.lean+=.218*p.sitProgress
   if(p.seated==='computer'&&m.instrument==='desk')m.lean+=.057*(m.right?.keyed||0)
+  g.pianoAdvance=0
   if(m.stool){
     m.drop+=((small?.305:.274)-(p.crouch||0))*m.stool
     m.lean+=.084*m.stool+.13*Math.sin(Math.PI*m.stool)
+    // Start over the planted feet in front of the stool, then settle back.
+    if(m.instrument==='piano')m.advance+=g.pianoAdvance=.25-.18*m.stool
   }else if(m.instrument==='guitar'||m.instrument==='bass'){
     // Carry the chest forward with the hands as they rise to the guitar.
     m.lean+=.087*(m.instrument==='guitar'?Math.max(m.left?.keyed||0,m.right?.keyed||0):1)
@@ -722,9 +726,11 @@ export function stepFeet(s,n,dt,correction,before){
         }else Object.assign(foot,base)
       }
       if(m.stool){
-        const start=neutral(side),end=point(p,yaw,sign*.113,0,.319+sign*.022)
+        const start=m.instrument==='piano'?point(p,yaw,sign*.113,0,.31):neutral(side)
+        const end=point(p,yaw,sign*.113,0,.319+sign*.022)
         if(side==='right'&&finite(m.pedal)){
-          const target=point(m.pedal,yaw,0,0,-.154)
+          const target=m.instrument==='piano'?
+            point(m.pedal,yaw,small?-.017:-.030,0,small?-.116:-.131):point(m.pedal,yaw,0,0,-.154)
           if(gap(target,p)<.75){Object.assign(end,target);foot.yaw=yaw}
         }
         Object.assign(foot,{x:start.x+(end.x-start.x)*seat,z:start.z+(end.z-start.z)*seat,
@@ -759,7 +765,7 @@ export function stepFeet(s,n,dt,correction,before){
         }
       }
       p.feet[side]=sole(foot,deskSwing||hang||u>0&&u<1||recline||m.stool&&(seat<1||foot.y>p.y+.005)?0:1,1.1*recline,-.058)
-      const hip=point(p,yaw,sign*.103,.91-p.crouch-m.drop,0)
+      const hip=point(p,yaw,sign*.103,.91-p.crouch-m.drop,g.pianoAdvance)
       const f=(foot.x-hip.x)*Math.sin(yaw)-(foot.z-hip.z)*Math.cos(yaw)
       const y=hip.y-foot.y-.104,d=Math.max(.001,Math.hypot(y,f))
       const extra=Math.sqrt(Math.max(0,.403**2-d*d*.25))
