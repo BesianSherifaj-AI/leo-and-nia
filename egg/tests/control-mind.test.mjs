@@ -496,14 +496,15 @@ test('5. A private partner or duo order needs explicit permission to send openly
 })
 
 test('6. Task controls, edits and saved-move chat pass through in either privacy state',async()=>{
-  const p=await openDirector({minds:{Leo:{tasks:[{id:17,given:39,status:'waiting',text:'check the door'}],
+  const p=await openDirector({minds:{Leo:{tasks:[{id:16,status:'waiting',text:'check the path'},
+    {id:17,given:39,status:'waiting',text:'check the door'},{id:18,status:'waiting',text:'check the bench'}],
     book:[{text:'old note'}],movement:{mine:['spin']}},Nia:{}}})
   resident(p)
   for(const on of [false,true]){
     privacy(p,on)
     const start=p.sent.length
     press(button(p.$('panel').querySelector('.section-list'),'Orders'))
-    const row=field(p,'Do this now').closest('li')
+    const row=p.$('panel').querySelectorAll('li').find(q=>q.textContent.includes('check the door'))
     for(const name of ['Do this now','Earlier','Later','Remove'])press(row.querySelector('[aria-label="'+name+'"]'))
     // panels.js has no task edit button. Exercise that command at the same
     // guarded room boundary, plus the actual panel's notebook edit and chat.
@@ -521,6 +522,45 @@ test('6. Task controls, edits and saved-move chat pass through in either privacy
       ['book','Leo','edit',0,words],['resident','edit','Leo',{persona:words}]
     ])
   }
+})
+
+test('Orders explains the queue boundary and shows the same blocked status as Now',async()=>{
+  const blocked='blocked: The door is locked, trying another way',paused='paused: blocked: The door is locked'
+  const order={id:17,status:'active',text:'check the door',blocked},Leo={label:blocked,tasks:[
+    {id:16,status:'waiting',text:'hear the request',queue:'hearing'},order]}
+  const p=await openDirector({minds:{Leo,Nia:{}}})
+  resident(p)
+  const cross=field(p,'Later')
+  assert.ok(cross.disabled)
+  assert.match(cross.title,/separate queues/)
+  const row=()=>p.$('panel').querySelectorAll('li').find(q=>q.textContent.includes(order.text))
+  assert.ok(row().textContent.includes(blocked))
+  assert.ok(!row().textContent.includes('doing it now'))
+  const section=name=>press(button(p.$('panel').querySelector('.section-list'),name))
+  section('Now')
+  assert.ok(p.$('panel').textContent.includes(blocked))
+  Object.assign(order,{status:'paused',blocked:paused});Leo.label=paused
+  p.callbacks.change('host',{minds:{Leo,Nia:{}}})
+  await p.tick()
+  assert.ok(p.$('panel').textContent.includes(paused))
+  section('Orders')
+  assert.ok(row().textContent.includes(paused))
+  assert.ok(!row().querySelector('[aria-label="Do this now"]').disabled)
+  const back=row().querySelector('[aria-label="Earlier"]')
+  assert.ok(back.disabled)
+  assert.match(back.title,/separate queues/)
+})
+
+test('Orders shows a written source and a distinct color class for every source',async()=>{
+  const kinds=['owner','stream','resident','ai','unknown'],names=['You','Mika','Nia','Model A',null]
+  const p=await openDirector({minds:{Leo:{tasks:kinds.map((sourceKind,i)=>({
+    id:i,status:'waiting',text:'Order '+i,sourceKind,sourceName:names[i]
+  }))},Nia:{}}})
+  resident(p)
+  press(button(p.$('panel').querySelector('.section-list'),'Orders'))
+  const labels=p.$('panel').querySelectorAll('.order-source')
+  assert.deepEqual(Array.from(labels,q=>q.textContent),['Owner · You','Stream · Mika','Resident · Nia','AI · Model A','Unknown source'])
+  assert.deepEqual(Array.from(labels,q=>q.className),kinds.map(k=>'order-source '+k))
 })
 
 test('7. A kept Ask draft survives reopening and both microphones until explicit Send',async()=>{

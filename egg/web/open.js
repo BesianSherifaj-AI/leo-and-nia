@@ -358,7 +358,7 @@ function blend(p,from,to,f){
   const j=p.joints??={}
   for(const key of new Set([...Object.keys(from),...Object.keys(to)])){const v=(from[key]||0)+((to[key]||0)-(from[key]||0))*f;if(Math.abs(v)<.05)delete j[key];else j[key]=v}
 }
-const say=(s,n,what)=>{const m=s.minds[n];if(m)recordHearing(m,{at:round(s.time),what,from:{x:0,y:0,z:0}},8)}
+const recordWorldHearing=(s,n,what)=>{const m=s.minds[n];if(m)recordHearing(m,{at:round(s.time),what,from:{x:0,y:0,z:0}},8)}
 
 export function open(s,n,p,a,dt,end,k){
   if(a.op==='hair')return mirrorStep(s,n,p,a,dt,end,k,walk,face)
@@ -623,7 +623,7 @@ export function open(s,n,p,a,dt,end,k){
         return fail(a.to+(mate?' could not find clear space at handshake distance':' did not return the handshake'))
       if(!face(p,q,dt,k)&&!a.joined)return
       lookAt(p,{x:q.x,y:q.y+1.55,z:q.z},dt)
-      if(!a.asked){a.asked=true;if(m&&!mate){m.asks??=[];m.asks.push({from:n,kind:a.kind,at:s.time});say(s,a.to,n+' is offering you a '+a.kind)}}
+      if(!a.asked){a.asked=true;if(m&&!mate){m.asks??=[];m.asks.push({from:n,kind:a.kind,at:s.time});recordWorldHearing(s,a.to,n+' is offering you a '+a.kind)}}
       const ready=mate?.met!==undefined,mid=u=>({x:(p.x+q.x)/2,y:Math.min(p.y,q.y)+u,z:(p.z+q.z)/2})
       if(!a.joined){
         if(shake){
@@ -733,7 +733,7 @@ export function open(s,n,p,a,dt,end,k){
       const dy=wrap(angle(p,b)-p.yaw);p.yaw=wrap(p.yaw+clamp(dy,-dt*7,dt*7));p.crouch=.14;k.rest(p)
       p.hand=k.mix(p.hand,k.local(p,.42,1.1,.3),1);p.left=k.mix(p.left,k.local(p,-.42,1.1,.3),1)
       const fast=Math.hypot(b.vx||0,b.vz||0)
-      if(dist(p,b)<.75&&fast>1.2&&b.y<2.1){b.vx*=-.25;b.vz*=-.25;b.vy=Math.max(0,b.vy||0)*.3;a.saves=(a.saves||0)+1;say(s,n,'you blocked the ball');sound(s,'0,0,0','kick',4);Object.assign(s.grid.shots.at(-1),{x:b.x,y:b.y,z:b.z})}
+      if(dist(p,b)<.75&&fast>1.2&&b.y<2.1){b.vx*=-.25;b.vz*=-.25;b.vy=Math.max(0,b.vy||0)*.3;a.saves=(a.saves||0)+1;recordWorldHearing(s,n,'you blocked the ball');sound(s,'0,0,0','kick',4);Object.assign(s.grid.shots.at(-1),{x:b.x,y:b.y,z:b.z})}
       return
     }
     case 'toss':{
@@ -1216,7 +1216,7 @@ function drive(s,t,dt,k){
     const x=t.x+Math.sin(t.yaw)*t.v*dt,z=t.z-Math.cos(t.yaw)*t.v*dt,who=t.rider||Object.keys(s.people)[0]
     const nose={x:x+Math.sin(t.yaw)*t.big*.45*Math.sign(t.v),z:z-Math.cos(t.yaw)*t.big*.45*Math.sign(t.v)}
     const wall=zone(nose)!=='out'?'the Egg':k.blocked(s,who,nose.x,nose.z,t.lift>1.5?t.lift:0)
-    if(wall){t.bumped=s.time;t.v0=t.v;t.v*=-.2;const hit=s.people[wall];if(hit&&!hit.away)say(s,wall,t.name+' stopped right in front of you')}
+    if(wall){t.bumped=s.time;t.v0=t.v;t.v*=-.2;const hit=s.people[wall];if(hit&&!hit.away)recordWorldHearing(s,wall,t.name+' stopped right in front of you')}
     else{t.x=x;t.z=z;t.turned=(t.turned||0)+t.v*dt}
   }
   const up=fly&&t.on&&t.rider?1.9+.15*Math.sin(s.time*1.4):0;t.lift=(t.lift||0)+clamp(up-(t.lift||0),-dt*1.6,dt*1.2)
@@ -1235,7 +1235,7 @@ function football(s,dt){
     // The ball in the red goal is a point for blue.
     const side=x<0?'red':'blue';m[side==='red'?'blue':'red']++;m.goal={side,by:m.last?.by||null,at:s.time};b.vx*=.15;b.vz*=.3
     sound(s,'0,0,0','cheer',1);Object.assign(s.grid.shots.at(-1),{x:b.x,y:1,z:b.z})
-    for(const [n,q] of Object.entries(s.people))if(s.minds[n]&&dist(q,b)<26)say(s,n,'goal in the '+side+' goal'+(m.last?.by?' by '+m.last.by:''))
+    for(const [n,q] of Object.entries(s.people))if(s.minds[n]&&dist(q,b)<26)recordWorldHearing(s,n,'goal in the '+side+' goal'+(m.last?.by?' by '+m.last.by:''))
     m.news={side,by:m.last?.by||null,at:round(s.time)}
     return
   }

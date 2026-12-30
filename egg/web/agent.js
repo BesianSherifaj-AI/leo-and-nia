@@ -519,6 +519,7 @@ export function settle(a,r,s){
   }
   a.good=r?.ok?(a.good||0)+1:a.good||0
   a.lastFailed=!r?.ok
+  if(a.row||a.under)a.stepResult={ok:!!r?.ok,tool:op?.op||j.tool,to:op?.op==='go'&&typeof op.to==='string'?op.to:undefined,result:r?.result}
   if(r?.ok&&!watching.has(j.tool)){const t=orderOf(a);t.acted=(t.acted||0)+1}
   // The body has turned to it. Life lets the eyes settle there before the next question.
   if(j.look&&r?.ok)a.looked=j.look

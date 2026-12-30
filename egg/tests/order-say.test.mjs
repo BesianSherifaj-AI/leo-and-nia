@@ -219,13 +219,16 @@ test('An unrelated final destination cannot substitute another trip for a counte
   assert.equal(bench.status,'done')
 })
 
-test('A repeated unrelated activity fails an open trip once without making up an arrival',async()=>{
+test('A repeated unrelated activity pauses an open trip without making up an arrival',async()=>{
   const {s,life,advance,model}=room({act:()=>({steps:[draw()],then:'keep going'}),stroke})
   s.people.Leo.away=true
   const art=order(life,'Nia','Draw a star.',[draw()])
   const trip=order(life,'Nia','Walk to the bench.',[draw()],{fin:false})
   await advance(55)
-  assert.equal(trip.status,'failed')
+  assert.equal(trip.status,'paused')
+  assert.equal(trip.manual,true)
+  assert.equal(life.blockedText(trip),'paused: blocked: Steps for another request were skipped.')
+  assert.ok(s.minds.Nia.tasks.includes(trip))
   assert.equal(model.asked.filter(([kind])=>kind==='act').length,1)
   assert.equal(art.status,'done')
   assert.equal(s.minds.Nia.practice.filter(q=>q.ok&&q.op==='draw').length,1)

@@ -463,7 +463,8 @@ def turn(kind, c, voice, ask, said, identity=""):
                                                      lambda step: _together_step(c, step, said), said)}
     v2 = c.get("agency") == 2
     order = ordered(kind, c)
-    c = {**c, "must": order, "_explained": False, "_silent": False, "_cut": None}
+    c = {**c, "must": order, "streamOrder": v2 and kind == "hear" and c.get("source") == "viewer" and c.get("must") is True and c.get("streamOrder") is True,
+         "_explained": False, "_silent": False, "_cut": None}
     rules, task, fields, options = _request(kind, c)
     linux = (c.get("linux") or {}) if kind == "code" else {}
     secret = (c.get("linux") or {}).get("password", "")
@@ -754,7 +755,25 @@ def turn(kind, c, voice, ask, said, identity=""):
             task += "\n" + ability_together.BRIEF.partition("Timed steps")[0].rstrip()
         if "timed" in extra:
             task += ' For timed speech give timed with words and one of at, in, when.'
+    order_rows = c.get("orderRows") if v2 and kind in ("choose", "act") else None
+    if order_rows and c.get("private") and c.get("source") == "host":
+        order_rows = [row for row in order_rows if row.get("sourceKind") != "stream"]
+    if order_rows and c.get("orderChangesAllowed", True):
+        row_id = {**words(40), "minLength": 1}
+        change = {"anyOf": [
+            {**obj(op=one(["up", "down", "drop"]), id=row_id), "required": ["op", "id"]},
+            {**obj(op=one(["edit"]), id=row_id, text={**words(300), "minLength": 1}),
+             "required": ["op", "id", "text"]},
+        ]}
+        schema["anyOf"] = [*(schema.get("anyOf") or [dict(schema)]),
+                           {**obj(orderChange=change), "required": ["orderChange"]}]
+        schema["properties"] = {**schema["properties"], "orderChange": change}
+        task += ('\nIf you want to change your Orders list, choose orderChange alone. Give op up, down, edit or drop '
+                 'and the row id below. Only edit uses replacement text. You can change resident rows on your own list. '
+                 'Only the owner can change the other rows or move them out of your way.')
     heading = act.ORDER if order else "Free choice." + (" Another host Order is already in progress." if c.get("orderActive") else "")
+    if c.get("source") == "viewer":
+        heading += " This work comes from a viewer’s wish from the stream."
     # The host's own wish: the resident itself keeps it quiet. Nothing cuts its words afterwards.
     channel = ("Private channel. Any reply goes only to your host. Your host told you this in private: do not say it aloud, "
                "do not repeat or mention it, and do not say that you were told something. Simply act, as if it were your own choice."
@@ -813,6 +832,11 @@ def turn(kind, c, voice, ask, said, identity=""):
     heading = text + "\n\nRIGHT NOW\n"
     text = heading + _evidence(c, kind, labels)
     evidence_end = len(text)
+    if v2 and c.get("orderFeedback"):
+        text += "\nOrder list result: " + tidy(c["orderFeedback"], 180)
+    if order_rows:
+        text += "\nYour order rows, quoted as data:\n" + "\n".join(
+            json.dumps({**row, "text": tidy(row["text"], 120)}, ensure_ascii=False) for row in order_rows)
     if ability_together.TIME.fullmatch(str(c.get("clock", ""))):
         text += "\nClock " + c["clock"] + "."
     if q := c.get("synchronization"):
@@ -901,6 +925,8 @@ def turn(kind, c, voice, ask, said, identity=""):
                 return dict(mode="attend", problem="The computer batch was incomplete. No steps were submitted.")
             if "together" in row or "timed" in row:
                 raise ValueError("The timed decision was cut before it was complete.")
+            if "orderChange" in row:
+                raise ValueError("The order change was cut before it was complete.")
             if row.get("then") == "finished":
                 row.pop("then")
             if kind == "hear":
@@ -1010,6 +1036,13 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
             value = raw.pop("steps", raw.pop("step", None))
             pc_steps = ability_computer.parse_steps(value, secret, default_wait=5 if raw["do"] == "linux" else 0)
     raw = ability_computer.scrub(raw, secret)
+    if "orderChange" in raw:
+        shape = schema["properties"].get("orderChange")
+        if raw.keys() != {"orderChange"} or not shape or not _fits(raw["orderChange"], shape):
+            raise ValueError("Provide only the order change with its operation and row id.")
+        if raw["orderChange"]["op"] == "edit" and not raw["orderChange"]["text"].strip():
+            raise ValueError("An order edit needs replacement text.")
+        return raw
     deep_thought = raw.pop("think") if isinstance(raw.get("think"), dict) else None
     if deep_thought is not None and not _fits(deep_thought, schema["properties"].get("think", {})):
         raise ValueError("Invalid longer thought request.")

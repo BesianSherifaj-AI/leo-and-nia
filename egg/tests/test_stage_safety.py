@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from stagechat import StageChat
+from stagechat import REFUSAL, StageChat
 
 
 class StageSafetyTest(unittest.TestCase):
@@ -92,6 +92,74 @@ class StageSafetyTest(unittest.TestCase):
         self.stage.command({"op": "play", "id": row["id"]})
         delivery = self.public_feed()["delivery"]
         self.assertEqual((delivery["who"], delivery["text"], delivery["mode"]), ("both", wish, "order"))
+
+    def test_send_to_orders_uses_the_reviewed_row_and_waits_for_its_targets(self):
+        self.stage.handle("Ava", "!both act like a robot")
+        row, = self.stage.status()["queue"]
+        self.assertEqual(row["mode"], "ask")
+        command = {"op": "order", "id": row["id"]}
+        status = self.stage.command(command)
+        self.assertEqual(status["queue"], [])
+        self.assertTrue(status["current"]["pending"])
+        self.assertEqual(status["modes"]["free"], "ask")
+        self.assertIsNone(self.stage.feed({"model": True, "ready": ["Leo"]})["delivery"])
+        self.assertIsNone(self.stage.feed({"model": False, "ready": ["Leo", "Nia"]})["delivery"])
+        first = self.public_feed()
+        self.assertEqual(first["delivery"], {**row, "mode": "order"})
+        self.assertIsNone(first["current"])
+        self.assertEqual(self.public_feed()["delivery"], first["delivery"])
+        ack = self.stage.feed({"ack": row["id"]})
+        self.assertEqual(ack["current"], first["delivery"])
+        self.assertIsNone(ack["delivery"])
+        with self.assertRaisesRegex(ValueError, "no longer in the queue"):
+            self.stage.command(command)
+
+    def test_automatic_orders_are_off_by_default_and_use_stage_order_modes(self):
+        self.assertIs(self.stage.status().get("autoOrders"), False)
+        self.stage.command({"op": "set", "auto": True})
+        self.stage.command({"op": "mode", "kind": "wave", "mode": "order"})
+        self.stage.handle("Ava", "!leo wave")
+        self.assertIsNone(self.public_feed()["delivery"])
+        self.stage.command({"op": "set", "auto": False, "autoOrders": True})
+        result = self.public_feed()
+        self.assertEqual((result["delivery"]["who"], result["delivery"]["mode"]), ("Leo", "order"))
+        self.assertNotIn("autoOrders", result)
+        self.stage.feed({"ack": result["delivery"]["id"]})
+        self.stage.command({"op": "finish"})
+        self.stage.handle("River", "!nia spin")
+        self.assertIsNone(self.public_feed()["delivery"])
+        self.stage.command({"op": "set", "auto": True})
+        self.assertEqual(self.public_feed()["delivery"]["mode"], "ask")
+
+    def test_automatic_orders_respect_limits_ballots_and_delivery_interval(self):
+        now = 100
+        self.stage.clock = lambda: now
+        self.stage.command({"op": "set", "autoOrders": True, "limit": 1, "cooldown": 20})
+        self.stage.command({"op": "mode", "kind": "wave", "mode": "order"})
+        self.assertEqual(self.stage.handle("Ava", "!leo jump off the roof"), REFUSAL)
+        self.assertEqual(self.stage.handle("Ava", "!leo wave"), "Queued for the host.")
+        self.assertIn("wait", self.stage.handle("Ava", "!nia wave"))
+        now += 20
+        self.assertIn("slots", self.stage.handle("Ava", "!nia wave"))
+        self.stage.handle("River", "!nia wave")
+        rows = self.stage.command({"op": "poll"})["queue"]
+        with self.assertRaisesRegex(ValueError, "vote"):
+            self.stage.command({"op": "order", "id": rows[0]["id"]})
+        self.assertIsNone(self.public_feed()["delivery"])
+        self.stage.command({"op": "cancel"})
+        self.assertEqual(self.public_feed()["delivery"]["id"], rows[0]["id"])
+        self.stage.feed({"ack": rows[0]["id"]})
+        now += 29
+        self.assertIsNone(self.public_feed()["delivery"])
+        now += 1
+        self.assertEqual(self.public_feed()["delivery"]["id"], rows[1]["id"])
+
+    def test_automatic_orders_cannot_send_free_text_even_when_set_to_order(self):
+        self.stage.command({"op": "set", "autoOrders": True})
+        self.stage.command({"op": "mode", "kind": "free", "mode": "order"})
+        self.stage.handle("Ava", "!leo act like a robot")
+        self.assertIsNone(self.public_feed()["delivery"])
+        self.assertIn("Review", self.stage.status()["waiting"])
 
     def test_malformed_and_unrelated_inputs_do_not_enter_stage_queue(self):
         for text in (None, True, ["!leo wave"], {"text": "!leo wave"}, "hello", "!draw a cat", "!nia   "):

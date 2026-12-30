@@ -361,10 +361,10 @@ const policies={
     }
     if(a.on&&s.modelLibrary?.at(-1)?.name===a.title)return done
     if(a.on)return a.cheered?done:(a.cheered=true,{act:[{op:'emote',target:a.join?'clap':'cheer'}],say:a.join?null:'built'})
-    // Whoever started first brings the plan. The other waits and then helps.
-    if(!a.cells&&planner(s,n,a))return wait(.8)
+    // Both builders can approach while the first prepares the plan.
     if(!a.cells){
       if(dist(p,plot)>2.6)return act([{op:'approach',target:'rug'}])
+      if(planner(s,n,a))return wait(.8)
       return {need:'blueprint'}
     }
     for(const [who,b] of Object.entries(s.people))if(who!==n&&!b.away&&inPlot(b,.25))return wait(1.2)
@@ -1001,6 +1001,7 @@ function readback(s,n){
       return wait(.9) // a motor needs about half a second to reach its speed
     }
     if(a.job){if(a.readNote){a.log.push(a.readNote);delete a.readNote;delete a.readMore}settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
+    if(m.result&&(a.row||a.under))a.stepResult={ok:m.result.ok,tool:m.result.op,result:m.result.result}
     if(a.kind==='dance'&&a.mine&&a.then&&m.result?.ok===false)return {fail:m.result.result}
     if(m.result&&!m.result.ok){
       a.fails++;a.why=m.result.result

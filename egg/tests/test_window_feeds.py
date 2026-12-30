@@ -12,6 +12,27 @@ import runtime
 
 
 class WindowFeeds(unittest.TestCase):
+    def test_viewer_cannot_send_any_order_edit_to_the_worker(self):
+        relay = runtime.Runtime.__new__(runtime.Runtime)
+        relay.worker_key, relay.worker = "worker", Mock()
+        relay.room = SimpleNamespace(host_key="owner", stream_key="viewer")
+        relay.closed, relay.lock = threading.Event(), threading.RLock()
+        relay.windows = set()
+        mutations = ['["task","Leo","up","j1"]', '["task","Leo","down","j1"]',
+                     '["task","Leo","edit","j1","Rewritten"]', '["task","Leo","drop","j1"]']
+        def window(conn, host, feed, attach):
+            return Mock(host=host, box=Mock(), editor_client="director" if host and feed == "D" else None)
+
+        with patch.object(runtime, "Window", side_effect=window):
+            for key, expected in [("viewer", []), ("owner", mutations), ("D:owner", mutations)]:
+                relay.worker.send.reset_mock()
+                conn = Mock(recv=Mock(return_value=key))
+                conn.__iter__ = lambda _: iter(mutations)
+                relay.handle(conn)
+                cleanup = ['["closeEditorClient", "director"]'] if key == "D:owner" else []
+                self.assertEqual([call.args[0] for call in relay.worker.send.call_args_list],
+                                 ['["attach"]', *expected, *cleanup, '["detach"]'])
+
     def test_only_director_receives_private_packets(self):
         relay = runtime.Runtime.__new__(runtime.Runtime)
         relay.worker_key, relay.worker = "worker", None
