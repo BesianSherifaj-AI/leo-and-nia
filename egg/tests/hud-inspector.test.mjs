@@ -17,12 +17,15 @@ test('inspection, hover, freeze and keyboard reading keep both residents separat
   room.s.people = {Leo: {x: 1, y: 2, z: 3, held: 'cup', action: {op: 'reach'},
     hand: {x: 1, y: 2, z: 4}, elbows: {right: {x: 0, y: 1, z: 4}}, goals: {right: {x: 1, y: 3, z: 4}}},
     Nia: {x: 89, y: 92, z: 999, held: 'NIA_ONLY'}}
-  room.s.minds = {Leo: {...room.s.minds.Leo, mood: {energy: 42}, thinking: null, doing: {kind: 'make', title: thought}},
+  room.s.minds = {Leo: {...room.s.minds.Leo, mood: {energy: 42}, thinking: null, doing: {kind: 'build', title: thought}},
     Nia: {...room.s.minds.Nia, mood: {energy: 99}, thinking: 'NIA_REQUEST_KEY'}}
-  room.s.events = [{who: 'Leo', kind: 'garden', at: 16, text: thought}, {who: 'Nia', kind: 'score', at: 23}]
+  room.s.time = 30
+  room.s.events = [{who: 'Leo', residentId: 'leo', kind: 'garden', at: 16, text: thought},
+    {who: 'Nia', residentId: 'nia', kind: 'score', at: 23}]
   room.h.minds = {Leo: {...room.h.minds.Leo, thought, story: [{text: thought}], last: {ok: false, text: thought},
     tasks: [{state: 'doing', must: true, at: 10, text: thought}, {state: 'done', at: 99, secret: true, text: thought}]},
     Nia: {...room.h.minds.Nia, thought, last: {ok: true}}}
+  studio.callbacks.snapshot(room.s)
   frame()
   refresh(studio)
   reset()
@@ -36,8 +39,10 @@ test('inspection, hover, freeze and keyboard reading keep both residents separat
   const [achieved, targets] = rail.querySelector('svg').children
   assert.match(achieved.getAttribute('d'), /^M[\d,]+L[\d,]+/)
   assert.match(targets.getAttribute('d'), /^M[\d,]+L[\d,]+/)
-  has(rail, /RequestOrder · doing.*Motionreach.*OutcomeLast operation reported failure/)
-  has(rail, /Garden work recorded · 16 world s/)
+  has(rail, /RequestOrder · doing/)
+  has(rail, /Current operationreach/)
+  has(rail, /OutcomeLast operation reported failure/)
+  has(rail, /Garden work recorded.*produced 14 world s ago · at 16 world s/)
   has(rail, /Energy42 \/ 100/)
   has(rail, /Studio does not receive the eye frame.*Applied face rig channels are not measured/)
   lacks(rail, /NIA_ONLY|Z 999|Score recorded|doing now/i)
@@ -51,10 +56,12 @@ test('inspection, hover, freeze and keyboard reading keep both residents separat
   const freeze = reading.querySelector('button')
   freeze.click()
   assert.equal(freeze.getAttribute('aria-pressed'), 'true')
-  const note = reading.querySelectorAll('p').find(node => node.textContent === 'Display frozen. The world continues.')
+  const note = reading.querySelectorAll('p').find(node => node.textContent === 'Display readings are frozen.')
   assert.equal(note.hidden, false)
   const frozen = rail.textContent
   room.s.people = {...room.s.people, Leo: {...room.s.people.Leo, x: 15}}
+  room.s.minds = {...room.s.minds}
+  studio.callbacks.snapshot(room.s)
   frame(500)
   assert.equal(rail.textContent, frozen)
   assert.equal(room.s.people.Leo.x, 15)
@@ -118,45 +125,47 @@ test('exceptions in telemetry frame and host callbacks leave the Studio running'
   }
 })
 
-test('diagnostics shows measured draws, renderer and packet sources, stale state and missing values', async () => {
+test('diagnostics shows draw and renderer measurements, state changes, and missing values after disconnect', async () => {
   const studio = await loadStudio(prefs)
   const {$, room, frame, scene, clickBody, listeners} = studio
   const strip = $('observer-diagnostics'), rail = $('observer-inspector')
   room.s.paused = false
   room.h.worldSpeed = .75
   room.s.minds = {Leo: {...room.s.minds.Leo, thinking: null}, Nia: {...room.s.minds.Nia, thinking: 'opaque'}}
-  scene.picture.info = () => ({quality: 'Balanced', pictures: 12, render: {calls: 80, triangles: 300}})
+  scene.picture.info = () => ({quality: 'medium', pictures: 12, render: {calls: 80, triangles: 300}})
   control(strip, 'diagnostics-handle').click()
   clickBody('Leo')
   frame()
-  has(strip, /Newest state packet seen by Studionot measured/)
+  has(strip, /Last state change seen by Studionot measured/)
   room.s.people = {Leo: {x: 0, y: 1, z: 2}}
+  studio.callbacks.snapshot(room.s)
   refresh(studio)
   for (let i=0;i<10;i++) frame(20)
   frame(100)
   has(strip, /Frame intervals over up to 2 s.*ms.*app.js frame\(now\) after scene.render/)
   has(strip, /\d+(\.\d+)? draws\/s/)
   assert.match(strip.querySelector('path').getAttribute('d'), /^M.*L/)
-  has(strip, /Picture quality tierBalanced.*scene.picture.info\(\).quality/)
+  has(strip, /Picture quality tiermedium.*scene.picture.info\(\).quality/)
   has(strip, /Scene pass draw calls80.*scene.picture.info\(\).render.calls/)
   has(strip, /Allocated texturesnot measured.*scene.picture.info\(\).memory.textures/)
-  has(strip, /Model requests pendingNia.*room.s.minds\[n\].thinking/)
+  has(strip, /Resident processingNia.*room.s.minds\[n\].thinking/)
   has(strip, /Residents reporting \/ total1 \/ 2/)
   has(strip, /World speed0.75 ×.*room.h.worldSpeed/)
   has(strip, /PausedNo.*room.s.paused/)
   room.s.paused = true
   scene.drew = false
   room.live = false
+  studio.callbacks.state('waiting')
   document.hidden = true
   for (const run of listeners.visibilitychange) run({target: document})
   frame(3500)
   document.hidden = false
   frame(100)
-  has(rail, /observed body snapshot · stale.*offline/)
-  has(rail, /Energynot measured/)
+  has(rail, /Offline.*Select a resident to inspect/)
+  lacks(rail, /observed body snapshot/)
   has(strip, /Studio linkOffline.*room.live/)
-  has(strip, /Newest state packet seen by Studio.*since first seen · stale/)
-  has(strip, /PausedYes.*room.s.paused/)
+  has(strip, /Last state change seen by Studionot measured/)
+  has(strip, /Pausednot measured.*room.s.paused/)
   has(strip, /Frame intervals · not measured/)
   assert.equal(strip.querySelector('path').getAttribute('d'), '')
 })
@@ -166,7 +175,7 @@ test('counting page measures both update ceilings, unchanged DOM, and off-layer 
   const {room, frame, $, writes, scene, clickBody, master} = studio
   const rail = $('observer-inspector'), strip = $('observer-diagnostics')
   let rendererReads = 0, ownerReads = 0
-  scene.picture.info = () => {rendererReads++;return {quality:'Balanced'}}
+  scene.picture.info = () => {rendererReads++;return {quality:'medium'}}
   let energy = 0
   room.h.minds = {...room.h.minds, Leo:{...room.h.minds.Leo, mood:{get energy(){ownerReads++;return energy}}}}
   frame()

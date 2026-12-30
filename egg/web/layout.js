@@ -41,7 +41,7 @@ export function createRefreshGate(run,{interval=250,now=()=>performance.now(),sc
   return {request,dispose(){closed=true;pending=false;if(timer!==null)cancel(timer);timer=null}}
 }
 
-export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActivePanel=()=>null,onSide=()=>{}}){
+export function createLayout({prefs,keep=()=>{},scene,observerEvent,getPanel=()=>null,getActivePanel=()=>null,onSide=()=>{}}){
   const root=document.documentElement,body=document.body
   const value=initialLayout(prefs),defaults={crew:216,side:370}
   value.crewWidth=clamp(value.crewWidth,190,Math.max(190,innerWidth-360));value.sideWidth=clamp(value.sideWidth,300,Math.max(300,innerWidth-360))
@@ -134,7 +134,7 @@ export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActiv
     value[which+'Width']=draggedWidth(which,event.clientX,innerWidth,rtl,otherWidth)
     apply(false)
   }
-  const end=()=>{if(!drag)return;drag=null;store()}
+  const end=event=>{if(observerEvent?.(event))return;if(!drag)return;drag=null;store()}
   const makeHandle=which=>{
     const box=h('div.layout-edge.'+which,{role:'group','aria-label':which==='crew'?msg('Residents panel'):msg('Settings panel')})
     const toggle=button(icon('down'),()=>set(which,value[which]==='closed'?'normal':'closed'),'edge-action',{ 'data-layout-toggle':'',title:msg('Toggle panel')})
@@ -159,9 +159,10 @@ export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActiv
     awakeTimer=setTimeout(()=>body.classList.remove('layout-awake'),3000)
   }
   makeHandle('crew');makeHandle('side')
-  const onMove=event=>{if(drag)move(event);if(body.classList.contains('layout-empty')&&!hidden)wake()}
+  const onMove=event=>{if(observerEvent?.(event))return;if(drag)move(event);if(body.classList.contains('layout-empty')&&!hidden)wake()}
   const onResize=()=>apply(false)
   const onKeyDown=event=>{
+    if(observerEvent?.(event))return
     const target=event.target
     if(event.defaultPrevented||document.querySelector('dialog[open]')||target?.shadowRoot)return
     if(event.key==='Escape'&&!hidden&&(value.side==='full'||value.crew==='full')){event.preventDefault();back();return}

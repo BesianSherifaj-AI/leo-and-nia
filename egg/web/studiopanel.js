@@ -192,6 +192,7 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
   }
   $('find').prepend(glyph('find'));$('find').onclick=search
   addEventListener('keydown',e=>{
+    if(app.observerEvent?.(e))return
     if(!room.live||e.target.hasAttribute?.('data-pc-input')||document.querySelector('dialog[open]'))return
     if((e.ctrlKey||e.metaKey)&&e.code==='KeyK'){e.preventDefault();e.stopImmediatePropagation();search()}
     if(e.key==='?'&&!e.target.matches('textarea,input,select')){e.preventDefault();help()}

@@ -435,7 +435,7 @@ export function createLiveCapture({request,warm,caption,onSpeech,onWords,onQuiet
   }
 }
 
-export function bindLiveMic({key,room,box,button,preview,countdown,form,onDraft,onReview,route,prefs,save,refresh,caption,notify,
+export function bindLiveMic({key,room,box,button,preview,countdown,form,onDraft,onReview,route,prefs,save,refresh,caption,notify,observerEvent,
   names=()=>[],paused=()=>false,sound=()=>null,say=()=>{},show=()=>{},status=()=>{},makeRoom=createRoomCheck,
   locks=globalThis.navigator?.locks,now=()=>performance.now()}){
   let draft=createLiveMic({delayMs:prefs.liveMicDelay,route:route()})
@@ -778,8 +778,9 @@ export function bindLiveMic({key,room,box,button,preview,countdown,form,onDraft,
         capture.stop()
       },{signal})
       addEventListener('pageshow',sync,{signal})
-      document.addEventListener('pointerdown',capture.resume,{signal})
-      document.addEventListener('keydown',capture.resume,{signal})
+      const resumeCapture=e=>{if(observerEvent?.(e))return;capture.resume()}
+      document.addEventListener('pointerdown',resumeCapture,{signal})
+      document.addEventListener('keydown',resumeCapture,{signal})
       navigator.mediaDevices?.addEventListener?.('devicechange',()=>{
         clearTimeout(deviceTimer)
         deviceTimer=setTimeout(deviceChanged,500)

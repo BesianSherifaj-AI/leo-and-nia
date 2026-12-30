@@ -470,6 +470,33 @@ function scanComputedDispatch() {
 }
 scanComputedDispatch()
 const dynamicNotes = new Map(additions.flatMap(row => (row.dynamic ?? []).map(site => [site.site, site])))
+// A site stays the same site when only its line moved (a merge, a new line above it): notes are matched to the
+// discovered sites by file, subject and expression, in file order. A changed count is a real change and stays a failure.
+const siteParts = key => {
+  const match = /^(.+?):(\d+) (.*?)(?: \(column (\d+)\))?$/s.exec(key)
+  return match && {group: match[1] + ' ' + match[3], line: +match[2], column: +(match[4] ?? 0)}
+}
+const siteName = key => { const parts = siteParts(key); return parts ? parts.group : key }
+{
+  const groups = new Map(), moved = new Map()
+  const put = (key, side) => {
+    const parts = siteParts(key)
+    if (!parts) return
+    if (!groups.has(parts.group)) groups.set(parts.group, {found: [], noted: []})
+    groups.get(parts.group)[side].push({key, ...parts})
+  }
+  for (const key of dynamic.keys()) put(key, 'found')
+  for (const key of dynamicNotes.keys()) put(key, 'noted')
+  const inFile = (a, b) => a.line - b.line || a.column - b.column
+  for (const group of groups.values()) {
+    if (group.found.length !== group.noted.length) continue
+    group.found.sort(inFile); group.noted.sort(inFile)
+    group.noted.forEach((note, index) => { if (note.key !== group.found[index].key) moved.set(note.key, group.found[index].key) })
+  }
+  const aligned = [...dynamicNotes].map(([key, site]) => moved.has(key) ? [moved.get(key), {...site, site: moved.get(key)}] : [key, site])
+  dynamicNotes.clear()
+  for (const [key, site] of aligned) dynamicNotes.set(key, site)
+}
 function literalArray(path, expression) {
   const match = expression.exec(read(path))
   assert(match, 'Missing source domain ' + expression + ' at ' + path)
@@ -557,9 +584,9 @@ function report() {
     '## Routes', '', ...counts([...catalog.options, ...catalog.readouts], 'route'), '',
     '## Risk', '', ...counts([...catalog.options, ...catalog.commands, ...catalog.readouts], 'risk'), '',
     '## Consequential and destructive commands', '', ...highRisk.map(entry => '- `' + entry.id + '` — ' + entry.risk + ' — ' + entry.effect), '',
-    '## Dynamic dispatch domains', '', ...[...dynamic.keys()].sort(compare).flatMap(key => {
-      const site = dynamicNotes.get(key)
-      return site ? ['- `' + key + '` — ' + site.reason, '  - Values: ' + valuesAt(site)?.join(', ')] : []
+    '## Dynamic dispatch domains', '', ...[...dynamic.keys()].sort((a, b) => compare(siteName(a), siteName(b)) || compare(a, b)).flatMap(key => {
+      const site = dynamicNotes.get(key) // written without the line, so the file does not go stale when a line moves
+      return site ? ['- `' + siteName(key) + '` — ' + site.reason, '  - Values: ' + valuesAt(site)?.join(', ')] : []
     }), '',
     '## Unknown fields', '', ...unknownFields()].join('\n') + '\n'
 }

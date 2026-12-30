@@ -90,14 +90,15 @@ function directControls(app,root,who,armed,padState){
     const el=h('i',{title:localeMessage(part==='body'?'Drag to move, Shift-drag to turn':'Drag {part}',{part:words(part).toLowerCase()}),
       'data-part':part,'data-who':n,style:{'--who':app.tone(n)}})
     const m={el,who:n,part}
-    el.onpointerdown=e=>buttonDown(e,m)
+    el.onpointerdown=e=>{if(app.observerEvent?.(e))return;buttonDown(e,m)}
     el.onpointermove=e=>{
+      if(app.observerEvent?.(e))return
       if(drag?.id!==e.pointerId)return
       const dx=e.clientX-drag.x,dy=e.clientY-drag.y
       drag.offset=part==='body'?(drag.turn?{turn:dx/70}:{x:dx/70,z:dy/70}):stagePull(drag.basis,dx,dy,drag.turn)
     }
-    el.onpointercancel=el.onpointerup=el.onlostpointercapture=e=>{if(e.pointerId===drag?.id)end()}
-    el.oncontextmenu=e=>e.preventDefault()
+    el.onpointercancel=el.onpointerup=el.onlostpointercapture=e=>{if(app.observerEvent?.(e))return;if(e.pointerId===drag?.id)end()}
+    el.oncontextmenu=e=>{if(app.observerEvent?.(e))return;e.preventDefault()}
     layer.append(el);markers.push(m)
   }
   function place(m,width,height){
@@ -149,7 +150,7 @@ function directControls(app,root,who,armed,padState){
     signal=new AbortController()
     const on=(n,k,f)=>n.addEventListener(k,f,{capture:true,signal:signal.signal})
     on(window,'keydown',keydown)
-    on(window,'keyup',e=>{if(keys.delete(keyCode[e.code]))last=-Infinity})
+    on(window,'keyup',e=>{if(app.observerEvent?.(e))return;if(keys.delete(keyCode[e.code]))last=-Infinity})
     on(window,'blur',e=>{if(e.target===window)disable()})
     on(document,'visibilitychange',()=>{if(document.hidden)disable()})
     armed(true);world.parentElement.append(layer)
@@ -157,6 +158,7 @@ function directControls(app,root,who,armed,padState){
     world.focus({preventScroll:true});sample(performance.now())
   }
   function keydown(e){
+    if(app.observerEvent?.(e))return
     if(!armed()||!enabled()||typing(e.target)||e.ctrlKey||e.metaKey||e.altKey)return
     const act=keyCode[e.code]
     if(!act&&e.code!=='KeyF'&&e.code!=='Escape')return
