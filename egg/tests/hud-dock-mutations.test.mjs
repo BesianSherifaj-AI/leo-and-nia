@@ -1,36 +1,19 @@
 import assert from 'node:assert/strict'
-import {registerHooks} from 'node:module'
+import test from 'node:test'
+import {spawnSync} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
 
-// Each case makes the corresponding checked-in regression test fail.
-const cases = [
-  ['hud/search.js', ", 'risk'].some", '].some'],
-  ['hud/dock.js', "for (const type of events) region['on'+type] = stopEvent",
-    "setInterval(()=>{},1000);for (const type of events) region['on'+type] = stopEvent"],
-  ['hud/dock.js', "'contextmenu', ", ''],
-  ['hud/dock.js', 'commit(!current.value)', 'commit(current.value)'],
-  ['hud/index.js', 'ui.dock.fit(Boolean(dockBox))',
-    'if (stage.right-stage.left <= 500) dockBox = null; ui.dock.fit(Boolean(dockBox))'],
-  ['hud/controls.js', 'const code = validateSettingsPatch(scope, patch)', 'const code = null'],
-  ['powers.js', 'if(disabled(s,key))', "if(n!=='Leo' && disabled(s,key))"],
-  ['hud/controls.js', 'snapshot.ownerEpoch !== ack.ownerEpoch ||', ''],
-  ['hud/controls.js', "? 'unconfirmed' : 'refused', {code: ack.code}", "? 'unconfirmed' : 'confirmed', {code: ack.code}"],
-  ['hud/controls.js', 'invalidate(next = client) { disconnect(); client = next; subscribe(); changed?.() }', 'invalidate() {}']
-]
-const id = Number(process.env.DOCK_MUTATION)
-assert.ok(cases[id-1], 'Set DOCK_MUTATION to a case from 1 through 10')
-const [path, before, after] = cases[id-1]
-let mutated = false
-const hook = registerHooks({load(url, context, next) {
-  const result = next(url, context)
-  if (!url.endsWith('/egg/web/'+path)) return result
-  const source = String(result.source)
-  assert.equal(source.split(before).length, 2, 'Missing or ambiguous mutation site')
-  mutated = true
-  return {...result, source: source.replace(before, after)}
-}})
-try {
-  await import(new URL('../web/'+path, import.meta.url))
-  assert.ok(mutated, 'Mutation source was not loaded')
-  console.log('Installed dock mutation '+id+' in '+path)
-} finally { hook.deregister() }
-await import(id <= 5 ? './hud-dock.test.mjs' : './hud-dock-transaction.test.mjs')
+// Each numbered case of hud-dock-mutation-case.mjs breaks one line of the dock or of the settings controls
+// and then runs the checked-in dock tests. A case that still passes means those tests cannot see the fault.
+const harness = fileURLToPath(new URL('./hud-dock-mutation-case.mjs', import.meta.url))
+
+for (let id = 1; id <= 10; id++) test('dock mutation '+id+' is caught by the dock tests', () => {
+  const run = spawnSync(process.execPath, [harness], {
+    env: {...process.env, DOCK_MUTATION: String(id), NODE_TEST_CONTEXT: ''}, encoding: 'utf8', timeout: 120000
+  })
+  const output = String(run.stdout)+String(run.stderr)
+  assert.match(output, new RegExp('Installed dock mutation '+id+' in '), 'the mutation was not installed')
+  assert.notEqual(run.status, 0, 'the mutated code passed every dock test')
+  const failed = Number(/^\u2139 fail (\d+)$/m.exec(output)?.[1])
+  assert.ok(failed >= 1, 'no dock test failed for this mutation')
+})
