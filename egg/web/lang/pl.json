@@ -2090,5 +2090,16 @@
   "On the {surfaces}.": "Na powierzchni {surfaces}.",
   "Look at it goes to the {surface}.": "Zobacz przenoszenie rysunku na powierzchnię {surface}.",
   "Brush opacity": "Krycie pędzla",
-  "Layer": "Warstwa"
+  "Layer": "Warstwa",
+  "This step can no longer be undone.": "Nie można już cofnąć tego kroku.",
+  "This step can no longer be redone.": "Nie można już ponowić tego kroku.",
+  "Redo in World editor": "Ponów w edytorze świata",
+  "Leo and Nia can use \"natural\" or \"default\" for hair to restore their own colour.": "Leo i Nia mogą przywrócić swój pierwotny kolor włosów za pomocą \"natural\" lub \"default\".",
+  "hair natural": "Włosy w naturalnym kolorze",
+  "Your own hair keeps its shape. Only the dye colour shows.": "Twoje włosy zachowują swój kształt. Widać tylko kolor farby.",
+  "When switched on, residents can drink from it and water the garden if the fountain is nearby.": "Z włączonej fontanny mieszkańcy mogą czerpać wodę do picia i do podlewania pobliskiego ogrodu.",
+  "This ride is off.": "Ten pojazd jest wyłączony.",
+  "Natural colour": "Naturalny kolor",
+  "Apply hair saves the Roots setting. {name}'s hair uses the dye from root to tip.": "Zastosuj fryzurę zapisuje ustawienie Odrosty. Włosy postaci {name} zostaną zafarbowane od nasady po końcówki.",
+  "Not connected right now. Draft change was not added to undo history.": "Teraz brak połączenia. Zmiany szkicu nie dodano do historii cofania."
 }

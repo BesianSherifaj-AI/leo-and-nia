@@ -120,7 +120,7 @@ function hairEditor(c,room,who,live){
   const natural=h('input',{type:'checkbox','aria-label':msg('Natural roots')})
   const title=h('summary'),message=note(),cutNote=h('p.note',{role:'status',hidden:true})
   const rootNote=h('p.note',{role:'status',hidden:true})
-  const restore=who==='Leo'||who==='Nia'?button(msg('Natural colour'),()=>edit('hair',looks[who].hair),'quiet'):null
+  const restore=who==='Leo'||who==='Nia'?button(msg('Natural colour'),()=>edit('hair',looks[who].hair),'quiet',{'data-hair':'natural'}):null
   const apply=button(msg('Apply hair'),async()=>{
     try{
       const patch=hairPatch(who,live(),changes)

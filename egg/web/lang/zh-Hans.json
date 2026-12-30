@@ -2084,5 +2084,16 @@
   "On the {surfaces}.": "在{surfaces}上.",
   "Look at it goes to the {surface}.": "看看画是怎么移到{surface}上的.",
   "Brush opacity": "画笔不透明度",
-  "Layer": "图层"
+  "Layer": "图层",
+  "This step can no longer be undone.": "此步骤已无法撤销.",
+  "This step can no longer be redone.": "此步骤已无法重做.",
+  "Redo in World editor": "在世界编辑器中重做",
+  "Leo and Nia can use \"natural\" or \"default\" for hair to restore their own colour.": "Leo 和 Nia 可以用 \"natural\" 或 \"default\" 恢复原来的发色.",
+  "hair natural": "头发恢复自然色",
+  "Your own hair keeps its shape. Only the dye colour shows.": "你原有的发型保持不变. 只会显示染后的发色.",
+  "When switched on, residents can drink from it and water the garden if the fountain is nearby.": "开启喷泉后居民可以从中取水饮用并为附近的花园浇水.",
+  "This ride is off.": "这辆车未开启.",
+  "Natural colour": "自然发色",
+  "Apply hair saves the Roots setting. {name}'s hair uses the dye from root to tip.": "应用发型会保存根部设置. {name} 的头发会从发根到发梢染上所选颜色.",
+  "Not connected right now. Draft change was not added to undo history.": "当前未连接. 草稿的改动未加入撤销历史."
 }

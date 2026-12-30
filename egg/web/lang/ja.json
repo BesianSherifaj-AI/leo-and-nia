@@ -2084,5 +2084,16 @@
   "On the {surfaces}.": "{surfaces}に表示されます.",
   "Look at it goes to the {surface}.": "{surface}に移る様子を見てください.",
   "Brush opacity": "ブラシの不透明度",
-  "Layer": "レイヤー"
+  "Layer": "レイヤー",
+  "This step can no longer be undone.": "この操作はもう元に戻せません.",
+  "This step can no longer be redone.": "この操作はもうやり直せません.",
+  "Redo in World editor": "ワールドエディターでやり直す",
+  "Leo and Nia can use \"natural\" or \"default\" for hair to restore their own colour.": "LeoとNiaは髪色に\"natural\"か\"default\"を指定すると元の髪色に戻せます.",
+  "hair natural": "髪は元の色",
+  "Your own hair keeps its shape. Only the dye colour shows.": "元の髪型はそのままです. 染めた色だけが反映されます.",
+  "When switched on, residents can drink from it and water the garden if the fountain is nearby.": "噴水がオンなら住人はそこで水を飲めて庭が近くにあれば水やりもできます.",
+  "This ride is off.": "この車両はオフです.",
+  "Natural colour": "元の髪色",
+  "Apply hair saves the Roots setting. {name}'s hair uses the dye from root to tip.": "髪型を適用すると根の設定が保存されます. {name}の髪は根元から毛先まで染まります.",
+  "Not connected right now. Draft change was not added to undo history.": "現在接続されていません. 下書きの変更は元に戻す操作の履歴に追加されませんでした."
 }

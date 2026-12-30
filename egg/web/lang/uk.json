@@ -2090,5 +2090,16 @@
   "On the {surfaces}.": "На поверхні {surfaces}.",
   "Look at it goes to the {surface}.": "Подивіться на перенесення малюнка на поверхню {surface}.",
   "Brush opacity": "Непрозорість пензля",
-  "Layer": "Шар"
+  "Layer": "Шар",
+  "This step can no longer be undone.": "Цю дію вже не можна скасувати.",
+  "This step can no longer be redone.": "Цю дію вже не можна повторити.",
+  "Redo in World editor": "Повторити дію в редакторі світу",
+  "Leo and Nia can use \"natural\" or \"default\" for hair to restore their own colour.": "Leo та Nia можуть повернути свій початковий колір волосся за допомогою \"natural\" або \"default\".",
+  "hair natural": "Волосся природного кольору",
+  "Your own hair keeps its shape. Only the dye colour shows.": "Ваше волосся зберігає форму. Видно лише колір фарби.",
+  "When switched on, residents can drink from it and water the garden if the fountain is nearby.": "З увімкненого фонтана мешканці можуть пити воду й поливати сад поблизу.",
+  "This ride is off.": "Цей транспорт вимкнено.",
+  "Natural colour": "Природний колір",
+  "Apply hair saves the Roots setting. {name}'s hair uses the dye from root to tip.": "Кнопка Застосувати зачіску зберігає налаштування Коріння. Волосся персонажа {name} фарбується від коренів до кінчиків.",
+  "Not connected right now. Draft change was not added to undo history.": "Зараз немає з’єднання. Зміну чернетки не додано до історії скасувань."
 }

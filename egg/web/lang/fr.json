@@ -2088,5 +2088,16 @@
   "On the {surfaces}.": "Sur {surfaces}.",
   "Look at it goes to the {surface}.": "Regardez le dessin passer sur {surface}.",
   "Brush opacity": "Opacité du pinceau",
-  "Layer": "Couche"
+  "Layer": "Couche",
+  "This step can no longer be undone.": "Cette action ne peut plus être annulée.",
+  "This step can no longer be redone.": "Cette action ne peut plus être rétablie.",
+  "Redo in World editor": "Rétablir dans l’éditeur du monde",
+  "Leo and Nia can use \"natural\" or \"default\" for hair to restore their own colour.": "Leo et Nia peuvent utiliser \"natural\" ou \"default\" pour retrouver leur couleur de cheveux d’origine.",
+  "hair natural": "Cheveux de couleur naturelle",
+  "Your own hair keeps its shape. Only the dye colour shows.": "Vos cheveux gardent leur forme. Seule la teinte de la coloration apparaît.",
+  "When switched on, residents can drink from it and water the garden if the fountain is nearby.": "Avec la fontaine en marche les résidents peuvent y boire et arroser le jardin si elle est à proximité.",
+  "This ride is off.": "Ce véhicule est désactivé.",
+  "Natural colour": "Couleur naturelle",
+  "Apply hair saves the Roots setting. {name}'s hair uses the dye from root to tip.": "Appliquer la coiffure enregistre le réglage Racines. Les cheveux de {name} prennent la couleur de la teinture des racines aux pointes.",
+  "Not connected right now. Draft change was not added to undo history.": "Pas de connexion pour le moment. La modification du brouillon n’a pas été ajoutée à l’historique d’annulation."
 }

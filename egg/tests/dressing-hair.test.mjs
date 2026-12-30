@@ -47,7 +47,7 @@ for(const who of ['Leo','Nia','Mira'])test('Dressing room natural colour · '+wh
   const panel=dressingRoom({h:{cast},send:async(...a)=>{sent.push(a);Object.assign(cast[who].look,a[3].look);return {ok:true}}},who,false,false)
   try{
     const hair=panel.root.querySelector('details'),[dye]=hair.querySelectorAll('input')
-    const restore=[...hair.querySelectorAll('button')].find(b=>b.textContent==='Natural colour')
+    const restore=[...hair.querySelectorAll('button')].find(b=>b.getAttribute('data-hair')==='natural')
     if(who==='Mira'){assert.equal(restore,undefined);return}
     assert.ok(restore,'missing Natural colour button')
     const apply=hair.querySelector('button')

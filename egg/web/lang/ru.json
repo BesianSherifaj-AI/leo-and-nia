@@ -2090,5 +2090,16 @@
   "On the {surfaces}.": "На поверхности {surfaces}.",
   "Look at it goes to the {surface}.": "Проследите за переносом рисунка на поверхность {surface}.",
   "Brush opacity": "Непрозрачность кисти",
-  "Layer": "Слой"
+  "Layer": "Слой",
+  "This step can no longer be undone.": "Это действие больше нельзя отменить.",
+  "This step can no longer be redone.": "Это действие больше нельзя повторить.",
+  "Redo in World editor": "Повторить в редакторе мира",
+  "Leo and Nia can use \"natural\" or \"default\" for hair to restore their own colour.": "Leo и Nia могут вернуть свой исходный цвет волос с помощью \"natural\" или \"default\".",
+  "hair natural": "Естественный цвет волос",
+  "Your own hair keeps its shape. Only the dye colour shows.": "Ваша причёска сохраняет форму. Меняется только цвет волос.",
+  "When switched on, residents can drink from it and water the garden if the fountain is nearby.": "Из включённого фонтана жители могут пить и поливать сад поблизости.",
+  "This ride is off.": "Этот транспорт выключен.",
+  "Natural colour": "Естественный цвет",
+  "Apply hair saves the Roots setting. {name}'s hair uses the dye from root to tip.": "Кнопка Применить причёску сохраняет настройку Корни. Волосы персонажа {name} окрашиваются от корней до кончиков.",
+  "Not connected right now. Draft change was not added to undo history.": "Сейчас нет подключения. Изменение черновика не добавлено в историю отмены."
 }

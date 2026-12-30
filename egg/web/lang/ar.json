@@ -2094,5 +2094,16 @@
   "On the {surfaces}.": "على {surfaces}.",
   "Look at it goes to the {surface}.": "شاهد انتقال الرسم إلى {surface}.",
   "Brush opacity": "عتامة الفرشاة",
-  "Layer": "طبقة"
+  "Layer": "طبقة",
+  "This step can no longer be undone.": "لم يعد بالإمكان التراجع عن هذه الخطوة.",
+  "This step can no longer be redone.": "لم يعد بالإمكان إعادة هذه الخطوة.",
+  "Redo in World editor": "إعادة في محرر العالم",
+  "Leo and Nia can use \"natural\" or \"default\" for hair to restore their own colour.": "يمكن لـ Leo وNia استخدام \"natural\" أو \"default\" للشعر لاستعادة لونهما الأصلي.",
+  "hair natural": "الشعر بلونه الطبيعي",
+  "Your own hair keeps its shape. Only the dye colour shows.": "يحتفظ شعرك بتسريحته. لا يظهر سوى لون الصبغة.",
+  "When switched on, residents can drink from it and water the garden if the fountain is nearby.": "عند تشغيل النافورة يمكن للمقيمين الشرب منها وري الحديقة إذا كانت النافورة قريبة منها.",
+  "This ride is off.": "هذه المركبة متوقفة عن التشغيل.",
+  "Natural colour": "اللون الطبيعي",
+  "Apply hair saves the Roots setting. {name}'s hair uses the dye from root to tip.": "يحفظ زر تطبيق تسريحة الشعر إعداد الجذور. يأخذ شعر {name} لون الصبغة من الجذور حتى الأطراف.",
+  "Not connected right now. Draft change was not added to undo history.": "غير متصل الآن. لم يُضف تعديل المسودة إلى سجل التراجع."
 }

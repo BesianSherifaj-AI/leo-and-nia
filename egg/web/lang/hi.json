@@ -2086,5 +2086,16 @@
   "On the {surfaces}.": "{surfaces} पर.",
   "Look at it goes to the {surface}.": "चित्र को {surface} पर जाते हुए देखें.",
   "Brush opacity": "ब्रश की अपारदर्शिता",
-  "Layer": "परत"
+  "Layer": "परत",
+  "This step can no longer be undone.": "अब इस कदम को पूर्ववत नहीं किया जा सकता.",
+  "This step can no longer be redone.": "अब इस कदम को फिर से नहीं किया जा सकता.",
+  "Redo in World editor": "विश्व संपादक में फिर करें",
+  "Leo and Nia can use \"natural\" or \"default\" for hair to restore their own colour.": "Leo और Nia बालों का असली रंग वापस पाने के लिए \"natural\" या \"default\" का इस्तेमाल कर सकते हैं.",
+  "hair natural": "बालों का प्राकृतिक रंग",
+  "Your own hair keeps its shape. Only the dye colour shows.": "आपके अपने बालों का आकार वैसा ही रहता है. सिर्फ़ लगाया गया रंग दिखता है.",
+  "When switched on, residents can drink from it and water the garden if the fountain is nearby.": "फ़व्वारा चालू होने पर निवासी उससे पानी पी सकते हैं और पास के बगीचे में पानी दे सकते हैं.",
+  "This ride is off.": "यह वाहन बंद है.",
+  "Natural colour": "प्राकृतिक रंग",
+  "Apply hair saves the Roots setting. {name}'s hair uses the dye from root to tip.": "बाल लगाएँ बटन जड़ें सेटिंग सहेजता है. {name} के बाल जड़ों से सिरों तक रंग जाते हैं.",
+  "Not connected right now. Draft change was not added to undo history.": "अभी कनेक्ट नहीं है. मसौदे में किया गया बदलाव पूर्ववत करने के इतिहास में नहीं जोड़ा गया."
 }
