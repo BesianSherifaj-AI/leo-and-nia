@@ -76,28 +76,40 @@ export function createPanels(app){
   const chat={from:'all',view:'talk'}
   make.chat=({bind,segments,pick,chips})=>{
     const log=h('div.talk',{'aria-live':'polite'}),filter=h('select',{'aria-label':msg('Whose words to show')})
-    const spacer=height=>height?[h('div.virtual-space',{style:{height:height+'px'}})]:[]
-    let drawn='',names='',mine
+    const thinking=h('div.chat-thinking',{hidden:true}),latest=button('Jump to latest',()=>{pending=0;log.scrollTop=log.scrollHeight;updateLatest()},'chat-latest',{hidden:true})
+    let drawn='',names='',previous=null,pending=0
+    const nearBottom=()=>log.scrollHeight-log.scrollTop-log.clientHeight<=40
+    const updateLatest=()=>{if(nearBottom())pending=0;latest.hidden=nearBottom();text(latest,'Jump to latest'+(pending?' ('+pending+' new)':''))}
     const draw=()=>{
       const list=crew().join();if(names!==list){names=list;const keep=chat.from;filter.replaceChildren(h('option',{value:'all'},msg('Everybody')),...crew().map(n=>h('option',{value:n},n)));filter.value=chat.from=list.split(',').includes(keep)?keep:'all'}
-      let stickBottom=log.scrollHeight-log.scrollTop-log.clientHeight<90
-      if(chat.view==='talk'){
-        const rows=(H().chat||[]).filter(m=>chat.from==='all'||m.channel===chat.from||
-          m.channel==='Room'&&(m.from===chat.from||m.from==='You'&&(!m.to||String(m.to).split(', ').includes(chat.from))))
-        // Your own new message is always shown.
-        const last=rows.at(-1);if(last?.from==='You'&&last.id!==mine){mine=last.id;stickBottom=true}
-        const range=windowRange(rows.length,log.scrollTop,log.clientHeight,62,7,stickBottom),id='t'+Object.keys(s().minds||{}).join()+chat.from+rows.at(-1)?.id+rows.length+range.start+range.end
-        if(id===drawn)return;drawn=id
-        log.replaceChildren(...rows.length?[...spacer(range.before),...rows.slice(range.start,range.end).map(m=>{const secret=m.channel!=='Room';return h('p.'+(m.from==='You'?'You':'other')+(secret?'.private':''),{style:{'--who':tone(m.from)}},h('b',null,m.from==='You'?'You':m.from),(secret||m.to)&&h('small',null,secret?(m.from==='You'?'Private to '+m.channel:'Private'):'to '+m.to),m.text)}),...spacer(range.after)]
-          :[h('div.empty',null,msg('Nothing has been said yet. Type below the world, for example “Nia, walk around the table and wave” or “everyone, let’s play football”.'))])
-      }else{
-        const rows=(s().events||[]).filter(e=>chat.from==='all'||e.who===chat.from),range=windowRange(rows.length,log.scrollTop,log.clientHeight,48,7,stickBottom),id='e'+chat.from+rows.at(-1)?.id+rows.length+range.start+range.end
-        if(id===drawn)return;drawn=id
-        log.replaceChildren(...rows.length?[...spacer(range.before),...rows.slice(range.start,range.end).map(e=>h('p.other',{style:{'--who':tone(e.who)}},h('b',null,e.who),e.text)),...spacer(range.after)]:[h('div.empty',null,msg('Nothing has happened yet.'))])
+      const active=Object.keys(s().minds||{}).filter(n=>s().minds[n]?.thinking)
+      text(thinking,active.map(n=>n+' is thinking').join(' / '));thinking.hidden=!active.length
+      const rows=chat.view==='talk'?(H().chat||[]).filter(m=>chat.from==='all'||m.channel===chat.from||
+        m.channel==='Room'&&(m.from===chat.from||m.from==='You'&&(!m.to||String(m.to).split(', ').includes(chat.from))))
+        :(s().events||[]).filter(e=>chat.from==='all'||e.who===chat.from)
+      const scope=chat.view+'|'+chat.from,id=JSON.stringify([scope,rows]),same=previous?.scope===scope
+      if(id===drawn){updateLatest();return}
+      let stickBottom=nearBottom(),oldTop=log.scrollTop
+      const added=same?rows.filter(m=>!previous.ids.has(m.id)):[]
+      if(added.some(m=>chat.view==='talk'&&m.from==='You'))stickBottom=true
+      if(!same)pending=0;else if(!stickBottom)pending+=added.length
+      const top=log.getBoundingClientRect?.().top,anchor=top===undefined?null:[...log.children].find(n=>n.getBoundingClientRect().bottom>top)
+      const anchorId=anchor?.dataset.chatId,offset=anchor?anchor.getBoundingClientRect().top-top:0
+      drawn=id;previous={scope,ids:new Set(rows.map(m=>m.id))}
+      log.replaceChildren(...rows.length?rows.map((m,i)=>{
+        if(chat.view!=='talk')return h('p.other',{'data-chat-id':String(m.id??i),style:{'--who':tone(m.who)}},h('b',null,m.who),m.text)
+        const secret=m.channel!=='Room',date=m.date?new Date(m.date):null,valid=date&&!Number.isNaN(date.getTime())
+        const stamp=valid?h('time',{title:date.toLocaleString()+(m.clock?' - Egg clock '+m.clock:''),datetime:date.toISOString()},String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0')):null
+        return h('p.'+(m.from==='You'?'You':'other')+(secret?'.private':''),{'data-chat-id':String(m.id??i),style:{'--who':tone(m.from)}},stamp,h('b',null,m.from==='You'?'You':m.from),(secret||m.to)&&h('small',null,secret?(m.from==='You'?'Private to '+m.channel:'Private'):'to '+m.to),m.text)
+      }):[h('div.empty',null,chat.view==='talk'?msg('Nothing has been said yet. Type below the world, for example “Nia, walk around the table and wave” or “everyone, let’s play football”.'):msg('Nothing has happened yet.'))])
+      if(stickBottom){log.scrollTop=log.scrollHeight;pending=0}
+      else{
+        const kept=anchorId!==undefined?[...log.children].find(n=>n.dataset.chatId===anchorId):null
+        log.scrollTop=kept?log.scrollTop+kept.getBoundingClientRect().top-top-offset:oldTop
       }
-      if(stickBottom)log.scrollTop=Number.MAX_SAFE_INTEGER
+      updateLatest()
     }
-    log.onscroll=draw;bind(draw)
+    log.onscroll=updateLatest;bind(draw)
     filter.onchange=()=>{chat.from=filter.value;app.refresh()}
     const quick=['Stop','Follow me','Come here','Play football together','Dance together','Shake hands with each other','Point at each other','Build something outside','Draw something together','Do whatever you like']
     const manual=['Stop','Walk two steps forward','Turn right','Jump','Wave','Nod','Turn left','Turn around','Bow']
@@ -109,7 +121,7 @@ export function createPanels(app){
       assign(help,'hidden',!providers);assign(normal,'hidden',providers)
       if(providers)text(help,orderHelp(app.status()))
     })
-    return [h('h2',null,msg('Chat')),row(segments([['talk',msg('Said')],['events',msg('Done')]],()=>chat.view,v=>{chat.view=v;app.refresh()},msg('What to show')),filter),log,
+    return [h('h2',null,msg('Chat')),row(segments([['talk',msg('Said')],['events',msg('Done')]],()=>chat.view,v=>{chat.view=v;app.refresh()},msg('What to show')),filter),thinking,log,latest,
       group(msg('Quick orders'),builtIn,classic,help,normal)]
   }
 
