@@ -5,12 +5,18 @@ import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {musicCommand} from '../web/band.js'
 import {withDesk} from '../web/deskstations.js'
+import {readFileSync} from 'node:fs'
 const jpeg=k=>'data:image/jpeg;base64,'+Buffer.from(k).toString('base64')
 const decode=data=>Buffer.from(data.split(',')[1],'base64').toString()
 const flush=async()=>{for(let i=0;i<60;i++)await Promise.resolve()}
 const status=(generation,provider)=>({isolated:true,generation,provider,model:'same',
   ready:provider!=='manual',sees:provider!=='manual',remoteOnly:provider!=='local'})
 let boot=0
+test('worker scene uses the standard body factory and drawable-body readiness',()=>{
+  const scene=readFileSync(new URL('../web/scene.js',import.meta.url),'utf8')
+  assert.doesNotMatch(scene,/createBodies\(bodyScene,[^\n]*studioHeaders/)
+  assert.match(scene,/dressed:s=>[^\n]*bodies\.ready\(n\)\)/)
+})
 async function fixture(t,initial,run){
   const kernel=new URL('../web/worker.js?fixture='+(++boot),import.meta.url).href
   const stubs={

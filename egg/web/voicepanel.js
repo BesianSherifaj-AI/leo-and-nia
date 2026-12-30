@@ -2,15 +2,17 @@ import {h,text,group,note,button,field,fill,controls as uiControls,row} from './
 import {msg} from './lang.js'
 import {askVoices} from './voiceoffer.js'
 import {roughLanguages,voiceEngines,voiceLanguages,voiceRequest,voiceSample,voiceSelection} from './voicesettings.js'
+import {fixedFace} from './bodies.js'
 
-export function voiceAvailability(models){
+export function voiceAvailability(models,mouth=false){
   if(!models)return msg('Voice installation status is unavailable.')
   const missing=[!models.shqip&&'Kokoro Shqip',!models.zonos&&'ZONOS3-Mini',models.ctc===false&&'Omnilingual'].filter(Boolean).join(', ')
   if(!missing)return msg('Kokoro Shqip and ZONOS3-Mini are installed.')
   const values={missing,command:'py -3.11 -X utf8 egg/tts/fetch.py --install'}
-  return !models.shqip||!models.zonos?
-    msg('Missing or incomplete: {missing}. Run {command} and restart Egg. Egg tries older voices when a new voice is unavailable.',values):
-    msg('Missing or incomplete: {missing}. Run {command} and restart Egg. Mouth movement follows audio levels until word timing is installed.',values)
+  if(!models.shqip||!models.zonos)
+    return msg('Missing or incomplete: {missing}. Run {command} and restart Egg. Egg tries older voices when a new voice is unavailable.',values)
+  return mouth?msg('Missing or incomplete: {missing}. Run {command} and restart Egg. Mouth movement follows audio levels until word timing is installed.',values):
+    msg('Missing or incomplete: {missing}. Run {command} and restart Egg.',values)
 }
 
 export function voiceControls(c,app,cast,edit){
@@ -146,7 +148,8 @@ export function voicePanel(c,app){
     }
     for(const refresh of refreshers)refresh()
     const status=app.status()
-    text(availability,status?voiceAvailability(status.voiceModels):msg('Checking voice installation…'))
+    const mouth=!!(chosen&&room.s&&!fixedFace(room.s,chosen))
+    text(availability,status?voiceAvailability(status.voiceModels,mouth):msg('Checking voice installation…'))
     controls.hidden=who.disabled=!chosen
     if(!chosen)hear.disabled=true
     install.hidden=!status?.voiceSetup?.needed

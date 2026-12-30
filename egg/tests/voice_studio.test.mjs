@@ -58,7 +58,10 @@ test('speech sends each resident’s choices without rewriting text or tone',asy
   assert.match(String(voiceAvailability({shqip:false,zonos:true})),/Kokoro Shqip.*fetch\.py/)
   assert.match(String(voiceAvailability({shqip:true,zonos:false})),/ZONOS3-Mini.*fetch\.py/)
   assert.match(String(voiceAvailability({shqip:true,zonos:true})),/installed/)
-  assert.match(String(voiceAvailability({shqip:true,zonos:true,ctc:false})),/Omnilingual.*audio levels/)
+  const noTiming={shqip:true,zonos:true,ctc:false}
+  assert.match(String(voiceAvailability(noTiming,true)),/Omnilingual.*audio levels/)
+  assert.match(String(voiceAvailability(noTiming,false)),/Omnilingual.*fetch\.py/)
+  assert.doesNotMatch(String(voiceAvailability(noTiming,false)),/mouth movement/i)
 })
 
 test('resident speech retries first audio and continuation while the caption still exists',async()=>{
@@ -150,13 +153,13 @@ test('studio preview uses the visible settings and drops pending audio on reside
   globalThis.document={createElement:tag=>new Element(tag)}
   try{
     const state=createWorld(),refreshers=[],requests=[],edits=[]
-    let resolve
+    let resolve,models={shqip:true,zonos:false}
     const app={who:'Leo',prefs:{master:.5,voice:.8},voiceClipURL:id=>'/voice/'+id+'.wav',
-      room:{h:state,api:(k,v,signal)=>{
+      room:{s:state,h:state,api:(k,v,signal)=>{
         requests.push([k,v,signal])
         return new Promise(r=>{resolve=r})
       },send:(...v)=>edits.push(v)},
-      status:()=>({voiceModels:{shqip:true,zonos:false}}),
+      status:()=>({voiceModels:models}),
       refresh:()=>refreshers.forEach(f=>f())}
     const panel=voicePanel(controls(refreshers),app)
     app.refresh()
@@ -214,6 +217,12 @@ test('studio preview uses the visible settings and drops pending audio on reside
     assert.equal(repeats,6)
     assert.equal(hear.disabled,false)
     assert.match(panel.body.children[5].textContent,/took too long/)
+    models={shqip:true,zonos:true,ctc:false}
+    app.refresh()
+    assert.match(panel.body.children[6].textContent,/Omnilingual/)
+    assert.doesNotMatch(panel.body.children[6].textContent,/Mouth movement/)
+    state.show={...state.show,bodies:'simple'};app.refresh()
+    assert.match(panel.body.children[6].textContent,/Mouth movement/)
   }finally{
     if(prior)globalThis.document=prior
     else delete globalThis.document

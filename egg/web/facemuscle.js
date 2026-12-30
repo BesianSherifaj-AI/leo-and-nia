@@ -1,35 +1,36 @@
 // One motor unit per side. Gains are fractions of the fitted head targets,
 // not distances. The same motor can be recruited by a familiar cue or by name.
+import {msg} from './lang.js'
 const sides=['Left','Right']
 const unit=x=>Number.isFinite(x)?Math.min(1,Math.max(0,x)):0
-const muscle=(plain,source,speed,shapes,delay=.025)=>({
-  side:'both',plain,source,speed,release:speed*.58,shapes,delay
+const muscle=(label,source,speed,shapes,delay=.025)=>({
+  side:'both',plain:label.english,label,source,speed,release:speed*.58,shapes,delay
 })
 export const faceMuscles={
-  frontalisInner:muscle('lift inner brow',null,39,{browInnerUp:1},0),
-  frontalisOuter:muscle('lift outer brow','browOuterUp',35,{browOuterUp:1},.004),
-  corrugator:muscle('draw brow inward','browDown',37,{browDown:1},0),
-  procerus:muscle('crease nose bridge',null,32,{browDown:.52,browKnit:.44,noseWrinkle:.28},.006),
-  orbicularisOculiLid:muscle('shut eyelid','eyeBlink',105,{eyeBlink:1},0),
-  orbicularisOculiRing:muscle('squeeze eye ring','eyeCorner',43,{eyeCorner:1,cheekSquint:.28},.012),
-  levatorPalpebrae:muscle('lift eyelid','eyeWide',58,{eyeWide:1},.005),
-  nasalis:muscle('flare nostril','noseSneer',37,{noseSneer:1,nostril:1},.011),
-  levatorLabii:muscle('lift upper lip','mouthUpperUp',38,{mouthUpperUp:1,noseWrinkle:.16}),
-  zygomaticusMajor:muscle('lift smile corner','mouthSmile',22,{mouthSmile:1,cheekSquint:.18,mouthDimple:.12},.036),
-  zygomaticusMinor:muscle('lift cheek pad',null,34,{mouthUpperUp:.48,cheekSquint:.62,mouthSmile:.18}),
-  risorius:muscle('stretch corner','mouthStretch',34,{mouthStretch:1,mouthDimple:.24}),
-  orbicularisOrisPress:muscle('press lip','mouthPress',47,{mouthPress:1}),
-  orbicularisOrisPucker:muscle('pucker lip','mouthPucker',38,{mouthPucker:1,lipProtrude:1}),
-  orbicularisOrisTighten:muscle('tighten lip',null,41,{mouthCornerTighten:.94,mouthPress:.24}),
-  depressorAnguliOris:muscle('lower mouth corner','mouthFrown',21,{mouthFrown:1},.042),
-  depressorLabii:muscle('lower bottom lip','mouthLowerDown',38,{mouthLowerDown:1}),
-  mentalis:muscle('raise chin pad',null,32,{chinRaise:1,mouthShrugLower:.24}),
-  masseter:muscle('clench jaw',null,34,{jawClench:1,mouthPress:.21}),
-  temporalis:muscle('brace temple',null,28,{temple:1,jawClench:.66}),
-  platysma:muscle('tense neck',null,27,{neckTension:1,mouthLowerDown:.31,mouthFrown:.2}),
-  tongue:muscle('extend tongue','tongueOut',55,{tongueOut:1,tongueSide:1},.012),
+  frontalisInner:muscle(msg('lift inner brow'),null,39,{browInnerUp:1},0),
+  frontalisOuter:muscle(msg('lift outer brow'),'browOuterUp',35,{browOuterUp:1},.004),
+  corrugator:muscle(msg('draw brow inward'),'browDown',37,{browDown:1},0),
+  procerus:muscle(msg('crease nose bridge'),null,32,{browDown:.52,browKnit:.44,noseWrinkle:.28},.006),
+  orbicularisOculiLid:muscle(msg('shut eyelid'),'eyeBlink',105,{eyeBlink:1},0),
+  orbicularisOculiRing:muscle(msg('squeeze eye ring'),'eyeCorner',43,{eyeCorner:1,cheekSquint:.28},.012),
+  levatorPalpebrae:muscle(msg('lift eyelid'),'eyeWide',58,{eyeWide:1},.005),
+  nasalis:muscle(msg('flare nostril'),'noseSneer',37,{noseSneer:1,nostril:1},.011),
+  levatorLabii:muscle(msg('lift upper lip'),'mouthUpperUp',38,{mouthUpperUp:1,noseWrinkle:.16}),
+  zygomaticusMajor:muscle(msg('lift smile corner'),'mouthSmile',22,{mouthSmile:1,cheekSquint:.18,mouthDimple:.12},.036),
+  zygomaticusMinor:muscle(msg('lift cheek pad'),null,34,{mouthUpperUp:.48,cheekSquint:.62,mouthSmile:.18}),
+  risorius:muscle(msg('stretch corner'),'mouthStretch',34,{mouthStretch:1,mouthDimple:.24}),
+  orbicularisOrisPress:muscle(msg('press lip'),'mouthPress',47,{mouthPress:1}),
+  orbicularisOrisPucker:muscle(msg('pucker lip'),'mouthPucker',38,{mouthPucker:1,lipProtrude:1}),
+  orbicularisOrisTighten:muscle(msg('tighten lip'),null,41,{mouthCornerTighten:.94,mouthPress:.24}),
+  depressorAnguliOris:muscle(msg('lower mouth corner'),'mouthFrown',21,{mouthFrown:1},.042),
+  depressorLabii:muscle(msg('lower bottom lip'),'mouthLowerDown',38,{mouthLowerDown:1}),
+  mentalis:muscle(msg('raise chin pad'),null,32,{chinRaise:1,mouthShrugLower:.24}),
+  masseter:muscle(msg('clench jaw'),null,34,{jawClench:1,mouthPress:.21}),
+  temporalis:muscle(msg('brace temple'),null,28,{temple:1,jawClench:.66}),
+  platysma:muscle(msg('tense neck'),null,27,{neckTension:1,mouthLowerDown:.31,mouthFrown:.2}),
+  tongue:muscle(msg('extend tongue'),'tongueOut',55,{tongueOut:1,tongueSide:1},.012),
   // The pharyngeal lift is available on request only.
-  swallow:muscle('swallow',null,24,{throat:1},0)
+  swallow:muscle(msg('swallow'),null,24,{throat:1},0)
 }
 
 const central=new Set(['mouthPucker','tongueOut','mouthShrugLower'])

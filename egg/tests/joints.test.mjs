@@ -4,6 +4,7 @@ import {createWorld,upgrade,enqueue,tick,snapPose,jointLimits} from '../web/engi
 import {adultJoints,jointRange,jointTarget,linkDistance,limbDistance,driveAngle,createJointPass} from '../web/joints.js'
 import {movementRig} from './lab/movement-rig.mjs'
 import {runBench,table} from './lab/human-bench.mjs'
+import {createMotion} from '../web/motion.js'
 
 test('the physical table covers each articulated chain and all finger segments',async()=>{
   for(const name of ['Leo','Nia']){
@@ -20,7 +21,7 @@ test('the physical table covers each articulated chain and all finger segments',
       }
     }
   }
-  for(const [key,axis,lo,hi] of [['elbow','x',0,150],['wrist','x',-70,80],['wrist','y',-20,35],['forearm','y',-85,85],
+  for(const [key,axis,lo,hi] of [['elbow','x',0,150],['wrist','x',-70,70],['wrist','y',-20,35],['forearm','y',-85,85],
     ['hip','x',-20,125],['hip','y',-45,45],['knee','x',0,145],['ankle','x',-50,20],['ankle','z',-20,30]])
     assert.deepEqual(adultJoints[key][axis],[lo,hi])
 })
@@ -44,10 +45,10 @@ test('command limits, coupled arcs and actual two-link reach agree',()=>{
     const hip=side+'Hip',shoulder=side+'Shoulder'
     assert.equal(jointTarget({},hip,125),90)
     assert.equal(jointTarget({[side+'Knee']:55},hip,125),125)
-    assert.ok(jointTarget({[shoulder+'Out']:90},shoulder,-50)>jointTarget({},shoulder,-50))
+    assert.ok(jointTarget({[shoulder+'Out']:90},shoulder,-30)>jointTarget({},shoulder,-30))
     assert.equal(jointTarget({},hip,NaN),0)
   }
-  for(const [a,b,max] of [[.44,.41,145],[.30,.26,150]])for(let i=-50;i<=150;i++){
+  for(const [a,b,max] of [[.44,.41,adultJoints.knee.x[1]],[.30,.26,adultJoints.elbow.x[1]]])for(let i=-50;i<=150;i++){
     const d=limbDistance(i/100,a,b,max)
     assert.ok(d<=a+b&&d>=linkDistance(a,b,max))
     assert.ok(Math.acos(Math.min(1,(d*d-a*a-b*b)/(2*a*b)))*180/Math.PI<max+.0001)
@@ -83,6 +84,28 @@ test('a damaged frame cannot lengthen an anchor or poison the next frame',async(
   hand.quaternion.set(1,0,0,0)
   finish(0,'same')
   assert.ok(hand.quaternion.angleTo(before)<1e-6)
+})
+
+test('both residents replay saved angles in the original units',async()=>{
+  for(const name of ['Leo','Nia']){
+    const values={leftThumb:45,rightThumb:90,leftKnee:135,rightWrist:-70,rightShoulder:-45,torsoYaw:45}
+    const s=createWorld()
+    s.people[name].joints=values
+    s.moves.push({by:name,name:'original',keys:[{t:0,values:{...values}}]})
+    const copy=upgrade(JSON.parse(JSON.stringify(s))),p=copy.people[name]
+    snapPose(copy,name);tick(copy,1/60)
+    assert.equal(p.motor.left.curl.thumb,.5)
+    assert.deepEqual(Object.fromEntries(Object.keys(values).map(k=>[k,p.joints[k]])),{...values,rightThumb:50,torsoYaw:35})
+    assert.deepEqual(copy.moves[0].keys[0].values,values)
+    const body=await movementRig(name),motion=createMotion(body),thumb=body.bones.thumb_02_l
+    motion.update(p,{dt:1/60,s:copy,name})
+    const replay=thumb.quaternion.clone()
+    motion.update({...p,motor:{...p.motor,left:{...p.motor.left,curl:{...p.motor.left.curl,thumb:.5}}}},{dt:1/60,s:copy,name})
+    assert.ok(replay.angleTo(thumb.quaternion)<1e-6)
+    p.joints={leftElbow:145,leftWrist:65}
+    snapPose(copy,name)
+    assert.equal(p.joints.leftWrist,65)
+  }
 })
 
 test('actual worker and fitted rigs stay within bounds through every named action and move',async t=>{

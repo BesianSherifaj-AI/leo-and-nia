@@ -217,6 +217,8 @@ export function createMotion(body,{defer=false}={}){
     arms.contacts?.(p)
     limit(elapsed,info.s?.session,framePose||p,'digits')
     beaters(p);spoon(p)
+    // A Studio test changes only the displayed digits, after normal grip and contact solving.
+    if(p.jointPreview)arms.preview(p.jointPreview)
   }
   const origin=V(),hipQ=Q(),spineQ=Q(),prevQ=Q(),base=rest.pelvis.at
   const hipFrame=Q(),oldHip=Q(),direction=V()

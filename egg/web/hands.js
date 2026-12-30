@@ -3,7 +3,7 @@
 import {mass,h as halfHeight} from './item-spec.js'
 import {writingPose} from './motion/nib.js'
 import {recorded} from './gait.js'
-import {neighbours,capsuleHit,obstacles,intersects,guardTrunk} from './limits.js'
+import {neighbours,capsuleHit,obstacles,intersects,guardTrunk,jointCurl} from './limits.js'
 import {stirGrip} from './motion/stir.js'
 import {grasp} from './motion/grip.js'
 import {finishApproach} from './motion/approach.js'
@@ -520,8 +520,8 @@ export function solveHands(s,n,dt){
       }
       if(shove||salute)return relaxed[i]*(1-.87*Math.max(shove,salute))
       if(handle!=null)return .18+handle*(i===0?.58:.53)
-      const angle=j[side+d[0].toUpperCase()+d.slice(1)]??j[side+'Hand']
-      return angle==null?(relaxed[i]*(1-.33*(m.pose?.stance||0))+(i?.27:.17)*smooth((m.cycle?.elbow||0)/1.1))*(1-.88*support):clamp(angle/90,0,1)
+      return jointCurl(j,side,d[0].toUpperCase()+d.slice(1))??
+        (relaxed[i]*(1-.33*(m.pose?.stance||0))+(i?.27:.17)*smooth((m.cycle?.elbow||0)/1.1))*(1-.88*support)
     })
     // Only an actual device input flexes the thumb. Merely holding the
     // phone, reading its screen or thinking about a task produces no taps.

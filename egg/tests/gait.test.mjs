@@ -193,11 +193,11 @@ for(const name of ['Leo','Nia'])test(name+' marker follows the ink, fingers clos
   for(let i=0;i<150;i++){
     const count=s.lines.length
     tick(s,dt)
+    motion.update(p,{dt,name,s});rig.root.updateMatrixWorld(true)
     if(count===s.lines.length)continue
     const pen=s.items.pen,[,,u,v]=s.lines.at(-1)
     assert.ok(Math.hypot(pen.x-4*(u-.5),pen.y-2.65+2*v,pen.z+4.1)<.001)
     assert.ok(Math.hypot(p.hand.x-pen.x,p.hand.y-pen.y,p.hand.z-pen.z)<1e-6)
-    motion.update(p,{dt,name,s});rig.root.updateMatrixWorld(true)
     for(const digit of ['thumb','index','middle']){
       const tip=rig.bones[digit+'_03_r']
       const pad=new Vector3(0,tip.position.length()*.73,0).applyMatrix4(tip.matrixWorld)
