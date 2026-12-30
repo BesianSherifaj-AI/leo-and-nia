@@ -1,0 +1,175 @@
+{"family":"config","ordinal":1,"at":"ability_computer.py:152","token":"append","kind":"plain","name":null,"reason":"Adds an operation variant to the resident computer command schema."}
+{"family":"config","ordinal":2,"at":"ability_draw.py:14","token":"split","kind":"plain","name":null,"reason":"Converts space-separated schema choices into a string enumeration."}
+{"family":"dynamic","ordinal":1,"at":"act.py:644","token":"send(","kind":"plain","name":null,"reason":"Documents chip scripting calls, including sending values over chip radio."}
+{"family":"config","ordinal":3,"at":"act.py:908","token":"append","kind":"command","name":"Pass the football","reason":"Offers residents a pass action with a teammate target and kick power."}
+{"family":"dynamic","ordinal":2,"at":"audience.py:170","token":"send(","kind":"plain","name":null,"reason":"Writes a generated protocol reply to the audience chat socket."}
+{"family":"binding","ordinal":7,"at":"hands.py:76","token":"models","kind":"plain","name":null,"reason":"Omits model help while riding or when computer access is unavailable."}
+{"family":"binding","ordinal":8,"at":"hands.py:80","token":"plans","kind":"plain","name":null,"reason":"Omits plan help when the building site is unavailable."}
+{"family":"binding","ordinal":9,"at":"hands.py:82","token":"phone","kind":"plain","name":null,"reason":"Omits general phone help when phone context is already present."}
+{"family":"binding","ordinal":10,"at":"hands.py:84","token":"driving","kind":"plain","name":null,"reason":"Omits general driving help when vehicle context is already present."}
+{"family":"binding","ordinal":11,"at":"hands.py:86","token":"models","kind":"plain","name":null,"reason":"Avoids repeating model help already supplied by the computer menu."}
+{"family":"dynamic","ordinal":3,"at":"inference.py:248","token":"send(","kind":"plain","name":null,"reason":"Defines the helper that submits a local inference request."}
+{"family":"dynamic","ordinal":4,"at":"inference.py:260","token":"send(","kind":"plain","name":null,"reason":"Submits the prepared inference request and captures the answer."}
+{"family":"dynamic","ordinal":5,"at":"inference.py:267","token":"send(","kind":"plain","name":null,"reason":"Retries the request after removing the rejected reasoning parameter."}
+{"family":"config","ordinal":5,"at":"inference.py:868","token":"get","kind":"plain","name":null,"reason":"Detects a truncated answer before trying to recover usable structured output."}
+{"family":"config","ordinal":7,"at":"inference.py:916","token":"get","kind":"plain","name":null,"reason":"Detects a thought truncated at the output limit."}
+{"family":"config","ordinal":8,"at":"inference.py:918","token":"get","kind":"plain","name":null,"reason":"Extracts free-text content from the returned model message."}
+{"family":"config","ordinal":9,"at":"life.py:121","token":"get","kind":"option","name":"Imagination","reason":"Applies the saved world and resident imagination multipliers to inference temperature."}
+{"family":"config","ordinal":10,"at":"life.py:122","token":"setdefault","kind":"constant","name":null,"reason":"Defaults to a 448-token inference budget when the task supplies none."}
+{"family":"config","ordinal":11,"at":"listen_fetch.py:21","token":"json","kind":"constant","name":null,"reason":"Lists the fixed filenames required by the CT2 model installer."}
+{"family":"config","ordinal":12,"at":"listen_models.py:43","token":"intra_op_num_threads","kind":"constant","name":null,"reason":"Fixes the ONNX intra-operation thread count at four."}
+{"family":"config","ordinal":13,"at":"listen_models.py:44","token":"inter_op_num_threads","kind":"constant","name":null,"reason":"Fixes the ONNX inter-operation thread count at one."}
+{"family":"config","ordinal":14,"at":"listen_models.py:45","token":"add_session_config_entry","kind":"constant","name":null,"reason":"Disables intra-operation thread spinning through a hard-coded runtime flag."}
+{"family":"config","ordinal":15,"at":"listen_models.py:46","token":"add_session_config_entry","kind":"constant","name":null,"reason":"Disables inter-operation thread spinning through a hard-coded runtime flag."}
+{"family":"config","ordinal":16,"at":"listen_sources.py:16","token":"json","kind":"constant","name":null,"reason":"Pins the Rapsod configuration artifact\u0027s filename, size, and digest."}
+{"family":"config","ordinal":17,"at":"listen_sources.py:29","token":"json","kind":"constant","name":null,"reason":"Pins the small Whisper configuration artifact\u0027s filename, size, and digest."}
+{"family":"config","ordinal":18,"at":"listen_sources.py:39","token":"json","kind":"constant","name":null,"reason":"Pins the Turbo Whisper configuration artifact\u0027s filename, size, and digest."}
+{"family":"config","ordinal":19,"at":"listen_sources.py:53","token":"json","kind":"constant","name":null,"reason":"Pins a configuration artifact\u0027s filename, size, and digest in the installer manifest."}
+{"family":"config","ordinal":20,"at":"listen_sources.py:76","token":"json","kind":"constant","name":null,"reason":"Pins a configuration artifact\u0027s filename, size, and digest in the installer manifest."}
+{"family":"html","ordinal":1,"at":"manual.py:131","token":"button add","kind":"plain","name":null,"reason":"Shows an increment button in a sample webpage inside the resident manual."}
+{"family":"dynamic","ordinal":8,"at":"providers.py:1064","token":"send(","kind":"plain","name":null,"reason":"Serializes the inference result and sends it to the requesting connection."}
+{"family":"config","ordinal":21,"at":"providers.py:185","token":"get","kind":"plain","name":null,"reason":"Extracts the provider message for response validation."}
+{"family":"config","ordinal":22,"at":"providers.py:198","token":"get","kind":"plain","name":null,"reason":"Converts a truncated provider answer into a recoverable decision failure."}
+{"family":"config","ordinal":23,"at":"providers.py:200","token":"get","kind":"plain","name":null,"reason":"Rejects any remaining provider answer whose finish reason is anything other than stop."}
+{"family":"config","ordinal":24,"at":"providers.py:323","token":"append","kind":"plain","name":null,"reason":"Collects transformed alternatives for the provider\u0027s structured output schema."}
+{"family":"dynamic","ordinal":6,"at":"providers.py:520","token":"send(","kind":"plain","name":null,"reason":"Forwards a prepared inference request through the provider router."}
+{"family":"dynamic","ordinal":7,"at":"providers.py:924","token":"send(","kind":"plain","name":null,"reason":"Defines the router\u0027s inference request dispatch method."}
+{"family":"config","ordinal":34,"at":"providers.py:935","token":"profile","kind":"option","name":"Local model selection","reason":"Runs inference using the loaded model profile chosen in the Mind panel."}
+{"family":"config","ordinal":35,"at":"providers.py:957","token":"profile","kind":"plain","name":null,"reason":"Checks that the error envelope identifies the selected model instance."}
+{"family":"config","ordinal":36,"at":"providers.py:958","token":"vision","kind":"plain","name":null,"reason":"Confirms the returned vision capability matches the selected model\u0027s capability."}
+{"family":"binding","ordinal":12,"at":"resident.py:240","token":"feedback","kind":"plain","name":null,"reason":"Suppresses duplicate feedback when the latest completed result already contains it."}
+{"family":"binding","ordinal":13,"at":"resident.py:242","token":"subject","kind":"plain","name":null,"reason":"Skips redundant sender, viewer, or subject details in the prompt."}
+{"family":"config","ordinal":39,"at":"resident.py:496","token":"get","kind":"constant","name":null,"reason":"Raises the inference token floor to 2500 for ABC phrase generation."}
+{"family":"config","ordinal":40,"at":"resident.py:884","token":"setdefault","kind":"constant","name":null,"reason":"Sets the fallback resident inference budget to 240 tokens."}
+{"family":"binding","ordinal":14,"at":"resident_help.py:62","token":"python screen","kind":"plain","name":null,"reason":"Returns the Python screen section of the resident help text."}
+{"family":"binding","ordinal":15,"at":"resident_help.py:67","token":"workshop machine","kind":"plain","name":null,"reason":"Chooses the machine or solid-editor section of the workshop help sheet."}
+{"family":"binding","ordinal":16,"at":"resident_help.py:68","token":"workshop parts","kind":"plain","name":null,"reason":"Routes the workshop parts help topic to assembly documentation."}
+{"family":"binding","ordinal":17,"at":"resident_help.py:71","token":"wear","kind":"plain","name":null,"reason":"Builds wear help from the available action schemas."}
+{"family":"binding","ordinal":18,"at":"resident_help.py:75","token":"arena","kind":"plain","name":null,"reason":"Returns arena help with the arena menu for the current context."}
+{"family":"binding","ordinal":19,"at":"resident_help.py:82","token":"take","kind":"plain","name":null,"reason":"Explains why taking an item is unavailable when both hands are occupied."}
+{"family":"binding","ordinal":20,"at":"resident_help.py:89","token":"design","kind":"plain","name":null,"reason":"Chooses the design programming help appropriate to the current site context."}
+{"family":"binding","ordinal":21,"at":"resident_help.py:91","token":"chip","kind":"plain","name":null,"reason":"Routes the chip help topic to its programming documentation."}
+{"family":"binding","ordinal":22,"at":"resident_help.py:93","token":"power","kind":"plain","name":null,"reason":"Returns the power documentation for the matching help topic."}
+{"family":"binding","ordinal":23,"at":"resident_help.py:99","token":"workshop","kind":"plain","name":null,"reason":"Shows workshop help or an unavailable message based on context."}
+{"family":"dynamic","ordinal":9,"at":"runtime.py:129","token":"send(","kind":"plain","name":null,"reason":"Sends the next queued packet to the client connection."}
+{"family":"dynamic","ordinal":10,"at":"runtime.py:181","token":"send(","kind":"plain","name":null,"reason":"Forwards an available packet to the worker."}
+{"family":"dynamic","ordinal":11,"at":"runtime.py:236","token":"send(","kind":"plain","name":null,"reason":"Delivers pending packets to the newly connected client."}
+{"family":"dynamic","ordinal":12,"at":"runtime.py:295","token":"send(","kind":"plain","name":null,"reason":"Creates a callback that streams an initial thought sentence."}
+{"family":"dynamic","ordinal":13,"at":"runtime.py:300","token":"send(","kind":"plain","name":null,"reason":"Sends the completed thought or error packet."}
+{"family":"dynamic","ordinal":14,"at":"runtime.py:344","token":"send(","kind":"plain","name":null,"reason":"Forwards a window packet to the active worker."}
+{"family":"config","ordinal":41,"at":"streaming.py:154","token":"get","kind":"plain","name":null,"reason":"Extracts incremental content from a streamed model choice."}
+{"family":"config","ordinal":42,"at":"streaming.py:161","token":"get","kind":"plain","name":null,"reason":"Tracks the most recent finish reason in the model stream."}
+{"family":"binding","ordinal":24,"at":"streaming.py:68","token":"abc","kind":"plain","name":null,"reason":"Attempts to recover complete ABC bars from an unfinished JSON string."}
+{"family":"binding","ordinal":25,"at":"streaming.py:78","token":"abc","kind":"plain","name":null,"reason":"Counts complete bars in successfully decoded ABC content."}
+{"family":"config","ordinal":43,"at":"web/activities.js:144","token":"map","kind":"plain","name":null,"reason":"Selects the first unblocked activity spot from the candidate list."}
+{"family":"config","ordinal":44,"at":"web/agenda.js:669","token":"push","kind":"command","name":"Plant a seed","reason":"Lists planting actions for the first empty garden bed."}
+{"family":"config","ordinal":45,"at":"web/agenda.js:670","token":"push","kind":"command","name":"Harvest a bed","reason":"Lists the harvest action for a ripe garden bed."}
+{"family":"config","ordinal":46,"at":"web/agenda.js:671","token":"push","kind":"command","name":"Water a bed","reason":"Lists the watering action for an unripe garden bed."}
+{"family":"config","ordinal":47,"at":"web/agent.js:22","token":"js","kind":"plain","name":null,"reason":"Imports a hair help function for resident context."}
+{"family":"menu","ordinal":5,"at":"web/animalpanel.js:27","token":"Habitat","kind":"option","name":"Animal simulation","reason":"Starts the Habitat group containing the persistable animal simulation toggle."}
+{"family":"config","ordinal":48,"at":"web/app.js:304","token":"to","kind":"plain","name":null,"reason":"Uses the original recipient when marking a speech retry as misheard."}
+{"family":"config","ordinal":49,"at":"web/app.js:304","token":"unsure","kind":"plain","name":null,"reason":"Uses the per-utterance uncertainty flag to update live microphone activity."}
+{"family":"dynamic","ordinal":33,"at":"web/app.js:471","token":"send(","kind":"plain","name":null,"reason":"Creates a local room-send shorthand for world interaction handling."}
+{"family":"config","ordinal":50,"at":"web/app.js:641","token":"map","kind":"plain","name":null,"reason":"Builds a status fingerprint using poll vote totals and other display data."}
+{"family":"binding","ordinal":45,"at":"web/arenaKit.js:168","token":"wire","kind":"plain","name":null,"reason":"Uses the geometry group key to choose wireframe rendering."}
+{"family":"menu","ordinal":21,"at":"web/arenaPanel.js:96","token":"View and location","kind":"option","name":"Arena camera","reason":"Renders the arena camera toggle alongside the stream link and location controls."}
+{"family":"menu","ordinal":22,"at":"web/arenaPanel.js:97","token":"Audience","kind":"plain","name":null,"reason":"Displays audience cheers, vote totals, and chat instructions."}
+{"family":"config","ordinal":51,"at":"web/band.js:81","token":"tempo","kind":"option","name":"Performance tempo","reason":"Applies the requested tempo to the arranged score\u0027s bar metadata."}
+{"family":"config","ordinal":52,"at":"web/band.js:87","token":"bar","kind":"plain","name":null,"reason":"Slices the score at the start bar requested for this playback."}
+{"family":"menu","ordinal":23,"at":"web/benchpanel.js:176","token":"Workshop","kind":"command","name":"Start workshop design","reason":"Renders buttons that start a new solid or assembly design."}
+{"family":"menu","ordinal":30,"at":"web/blockstudio.js:147","token":"Design a block","kind":"option","name":"Block form, material, and colour","reason":"Renders editable properties that are saved with the block design."}
+{"family":"menu","ordinal":27,"at":"web/blockstudio.js:70","token":"Block library","kind":"option","name":"Block library family filter","reason":"Renders search and family controls that filter the displayed block library."}
+{"family":"config","ordinal":53,"at":"web/cast.js:7","token":"js","kind":"plain","name":null,"reason":"Imports hair style definitions and the saved-style accessor."}
+{"family":"binding","ordinal":48,"at":"web/circuits.js:432","token":"empty","kind":"plain","name":null,"reason":"Finds the empty-battery fault for removal when charging begins."}
+{"family":"binding","ordinal":49,"at":"web/circuits.js:471","token":"polarity","kind":"plain","name":null,"reason":"Finds the reversed-polarity fault so its displayed voltage can be updated."}
+{"family":"setting","ordinal":6,"at":"web/code-data.js:214","token":"value","kind":"plain","name":null,"reason":"Stores the Python enum member\u0027s assigned value."}
+{"family":"setting","ordinal":7,"at":"web/code-data.js:318","token":"numerator","kind":"plain","name":null,"reason":"Exposes the reduced fraction\u0027s numerator as a Python attribute."}
+{"family":"setting","ordinal":8,"at":"web/code-data.js:318","token":"denominator","kind":"plain","name":null,"reason":"Exposes the reduced fraction\u0027s denominator as a Python attribute."}
+{"family":"setting","ordinal":9,"at":"web/code-dates.js:31","token":"days","kind":"plain","name":null,"reason":"Exposes the computed whole days on a Python timedelta."}
+{"family":"setting","ordinal":11,"at":"web/code-dates.js:31","token":"microseconds","kind":"plain","name":null,"reason":"Exposes the computed residual microseconds on a Python timedelta."}
+{"family":"setting","ordinal":12,"at":"web/code-dates.js:57","token":"utc","kind":"plain","name":null,"reason":"Registers the zero-offset UTC object in the Python timezone class."}
+{"family":"binding","ordinal":50,"at":"web/code-dates.js:86","token":"eq","kind":"plain","name":null,"reason":"Implements datetime comparisons, including equality for mixed timezone awareness."}
+{"family":"setting","ordinal":13,"at":"web/code-dates.js:95","token":"a","kind":"plain","name":null,"reason":"Adds abbreviated weekday and month specifiers to Python date formatting."}
+{"family":"setting","ordinal":15,"at":"web/code-library.js:192","token":"reverse","kind":"plain","name":null,"reason":"Sets the internal sort direction when calculating largest or smallest heap items."}
+{"family":"config","ordinal":54,"at":"web/code-re.js:202","token":"floor","kind":"plain","name":null,"reason":"Checks the current regex backtracking index against the saved lower bound."}
+{"family":"config","ordinal":55,"at":"web/code-re.js:202","token":"j","kind":"plain","name":null,"reason":"Decrements the saved regex backtracking index while it remains above the lower bound."}
+{"family":"setting","ordinal":16,"at":"web/code-re.js:314","token":"group","kind":"plain","name":null,"reason":"Registers Python\u0027s capture-group accessor on a regex match."}
+{"family":"setting","ordinal":17,"at":"web/code-re.js:397","token":"error","kind":"plain","name":null,"reason":"Aliases the Python regex module\u0027s error type to ValueError."}
+{"family":"setting","ordinal":18,"at":"web/code-re.js:398","token":"re","kind":"plain","name":null,"reason":"Registers the regex module in the sandboxed Python interpreter."}
+{"family":"setting","ordinal":21,"at":"web/code.js:2320","token":"NotImplemented","kind":"plain","name":null,"reason":"Registers Python\u0027s NotImplemented sentinel in the interpreter."}
+{"family":"setting","ordinal":22,"at":"web/code.js:2473","token":"object","kind":"plain","name":null,"reason":"Registers the base object class as a Python builtin."}
+{"family":"setting","ordinal":23,"at":"web/code.js:2567","token":"maketrans","kind":"plain","name":null,"reason":"Registers the Python string translation-table constructor."}
+{"family":"setting","ordinal":24,"at":"web/code.js:2568","token":"translate","kind":"plain","name":null,"reason":"Registers Python string translation using a supplied table."}
+{"family":"setting","ordinal":25,"at":"web/code.js:2590","token":"encode","kind":"plain","name":null,"reason":"Registers Python string encoding with per-call arguments."}
+{"family":"setting","ordinal":26,"at":"web/code.js:2610","token":"decode","kind":"plain","name":null,"reason":"Registers Python bytes decoding with per-call arguments."}
+{"family":"setting","ordinal":27,"at":"web/code.js:2619","token":"hex","kind":"plain","name":null,"reason":"Registers conversion of Python bytes to hexadecimal text."}
+{"family":"setting","ordinal":28,"at":"web/code.js:2621","token":"append","kind":"plain","name":null,"reason":"Registers the Python bytearray append method."}
+{"family":"setting","ordinal":29,"at":"web/code.js:2622","token":"extend","kind":"plain","name":null,"reason":"Registers the Python bytearray extend method."}
+{"family":"setting","ordinal":30,"at":"web/code.js:2656","token":"closed","kind":"plain","name":null,"reason":"Initializes metadata for a newly opened Python file handle."}
+{"family":"setting","ordinal":33,"at":"web/code.js:2670","token":"closed","kind":"plain","name":null,"reason":"Flushes and marks the Python file handle closed."}
+{"family":"setting","ordinal":34,"at":"web/code.js:2704","token":"math","kind":"plain","name":null,"reason":"Registers the math namespace for Python imports."}
+{"family":"setting","ordinal":35,"at":"web/code.js:2704","token":"random","kind":"plain","name":null,"reason":"Registers the random namespace for Python imports."}
+{"family":"setting","ordinal":36,"at":"web/code.js:3170","token":"math","kind":"plain","name":null,"reason":"Exposes the math namespace in the calculator\u0027s evaluation environment."}
+{"family":"setting","ordinal":19,"at":"web/code.js:926","token":"__name__","kind":"plain","name":null,"reason":"Sets the Python interpreter\u0027s initial module name for the executing script."}
+{"family":"setting","ordinal":20,"at":"web/code.js:952","token":"time","kind":"plain","name":null,"reason":"Registers the Python time module with clock and sleep functions."}
+{"family":"binding","ordinal":52,"at":"web/computerview.js:147","token":"Dead","kind":"plain","name":null,"reason":"Ignores dead-key events before forwarding keyboard input to the computer."}
+{"family":"binding","ordinal":53,"at":"web/computerview.js:147","token":"Process","kind":"plain","name":null,"reason":"Ignores IME Process events before forwarding keyboard input to the computer."}
+{"family":"binding","ordinal":56,"at":"web/computerview.js:342","token":"number","kind":"plain","name":null,"reason":"Uses the returned exit-code type to choose a terminal status message."}
+{"family":"dynamic","ordinal":68,"at":"web/computerview.js:45","token":"send(","kind":"plain","name":null,"reason":"Drains queued computer input through the supplied sender."}
+{"family":"config","ordinal":56,"at":"web/computerview.js:79","token":"headers","kind":"plain","name":null,"reason":"Merges room authentication and per-request headers for computer API calls."}
+{"family":"menu","ordinal":61,"at":"web/control-app.js:493","token":"Camera on the game screen","kind":"option","name":"Game-screen camera mode","reason":"Renders a selector for Orbit, Director, Overhead, and Telescope camera modes."}
+{"family":"binding","ordinal":57,"at":"web/control-app.js:513","token":"step","kind":"plain","name":null,"reason":"Formats a rejected graphics request for the panel, including preset failures."}
+{"family":"config","ordinal":57,"at":"web/control-mind.js:8","token":"map","kind":"plain","name":null,"reason":"Creates a refresh fingerprint from model, audience, and poll status."}
+{"family":"dynamic","ordinal":81,"at":"web/control-talk.js:198","token":"send(","kind":"plain","name":null,"reason":"Defines a transport helper that attaches conversation intent and recording data."}
+{"family":"dynamic","ordinal":82,"at":"web/control-talk.js:202","token":"send(","kind":"plain","name":null,"reason":"Uses the room sender when the conversation has no composer."}
+{"family":"dynamic","ordinal":83,"at":"web/control-talk.js:203","token":"send(","kind":"plain","name":null,"reason":"Falls back to the older delivery transport when receipt-aware delivery is unavailable."}
+{"family":"dynamic","ordinal":84,"at":"web/controller.js:102","token":"send(","kind":"command","name":"Send chat message","reason":"Sends a player\u0027s submitted chat message before updating resident goals."}
+{"family":"binding","ordinal":71,"at":"web/crafted.js:103","token":"foam blaster","kind":"plain","name":null,"reason":"Selects the mesh-building branch for a crafted foam blaster."}
+{"family":"binding","ordinal":72,"at":"web/crafted.js:127","token":"plane","kind":"plain","name":null,"reason":"Selects the mesh-building branch for a crafted plane."}
+{"family":"binding","ordinal":73,"at":"web/crafted.js:140","token":"drone","kind":"plain","name":null,"reason":"Selects the mesh-building branch for a crafted drone."}
+{"family":"binding","ordinal":74,"at":"web/crafted.js:151","token":"windmill","kind":"plain","name":null,"reason":"Selects the mesh-building branch for a crafted windmill."}
+{"family":"binding","ordinal":75,"at":"web/crafted.js:174","token":"lantern","kind":"plain","name":null,"reason":"Selects the mesh-building branch for a crafted lantern."}
+{"family":"binding","ordinal":76,"at":"web/crafted.js:188","token":"party machine","kind":"plain","name":null,"reason":"Selects the mesh-building branch for a crafted party machine."}
+{"family":"binding","ordinal":77,"at":"web/crafted.js:199","token":"fountain","kind":"plain","name":null,"reason":"Selects the mesh-building branch for a crafted fountain."}
+{"family":"binding","ordinal":78,"at":"web/crafted.js:208","token":"meal","kind":"plain","name":null,"reason":"Selects the mesh-building branch for a crafted meal."}
+{"family":"binding","ordinal":70,"at":"web/crafted.js:84","token":"robot","kind":"plain","name":null,"reason":"Selects the mesh-building branch for a crafted robot."}
+{"family":"dynamic","ordinal":85,"at":"web/deepthink.js:120","token":"send(","kind":"plain","name":null,"reason":"Submits an active longer-thought job under its remaining deadline."}
+{"family":"dynamic","ordinal":86,"at":"web/deskdevices.js:16","token":"send(","kind":"command","name":"Send phone message","reason":"Delivers one validated phone message to the chosen recipient."}
+{"family":"dynamic","ordinal":87,"at":"web/deskpanel.js:12","token":"send(","kind":"plain","name":null,"reason":"Routes program packets to the addressed desk computer."}
+{"family":"dynamic","ordinal":88,"at":"web/deskpanel.js:15","token":"send(","kind":"command","name":"Import model parts","reason":"Transfers the requested design parts to the selected desk computer."}
+{"family":"dynamic","ordinal":89,"at":"web/deskpanel.js:17","token":"send(","kind":"plain","name":null,"reason":"Routes several desk application packet types with a computer identifier."}
+{"family":"dynamic","ordinal":90,"at":"web/deskpanel.js:18","token":"send(","kind":"plain","name":null,"reason":"Forwards other desk packets unchanged to the room sender."}
+{"family":"config","ordinal":65,"at":"web/engine.js:163","token":"practiceRoom","kind":"option","name":"Practice room mode","reason":"Initializes the practice world when enabled, including when reset reads the saved mode."}
+{"family":"dynamic","ordinal":91,"at":"web/engine.js:267","token":"send(","kind":"command","name":"Send chat message","reason":"Implements sending player chat and interrupting superseded resident requests."}
+{"family":"binding","ordinal":88,"at":"web/express.js:146","token":"laugh","kind":"plain","name":null,"reason":"Routes the laugh animation channel to the face state object."}
+{"family":"binding","ordinal":89,"at":"web/express.js:157","token":"lids","kind":"plain","name":null,"reason":"Includes finite eyelid values, even zero, when capturing a face preset."}
+{"family":"setting","ordinal":39,"at":"web/express.js:346","token":"breath","kind":"plain","name":null,"reason":"Re-enables automatic blinking and breathing when an expression turn is cleared."}
+{"family":"setting","ordinal":40,"at":"web/express.js:352","token":"laugh","kind":"plain","name":null,"reason":"Resets the laugh animation when an expression cue relaxes or replaces it."}
+{"family":"setting","ordinal":41,"at":"web/express.js:354","token":"steady","kind":"plain","name":null,"reason":"Clears steady posture and focus when the expression cue relaxes."}
+{"family":"setting","ordinal":44,"at":"web/express.js:362","token":"gaze","kind":"command","name":"Release gaze","reason":"Clears the resident\u0027s gaze target when the cue requests release."}
+{"family":"binding","ordinal":90,"at":"web/express.js:547","token":"eyeBlink","kind":"plain","name":null,"reason":"Reads measured eyelid closure when reporting blink movements."}
+{"family":"binding","ordinal":91,"at":"web/facemuscle.js:133","token":"jawOpen","kind":"constant","name":null,"reason":"Selects fixed easing rates for jaw, eye, and other secondary motion."}
+{"family":"config","ordinal":66,"at":"web/fieldstone.js:106","token":"chip","kind":"plain","name":null,"reason":"Uses the renderer\u0027s chip flag to choose a smaller fractured-rock mesh."}
+{"family":"config","ordinal":67,"at":"web/fingering.js:97","token":"find","kind":"plain","name":null,"reason":"Finds an available string position within the fingering stretch limit."}
+{"family":"binding","ordinal":92,"at":"web/garmentState.js:16","token":"full","kind":"plain","name":null,"reason":"Treats a full garment as occupying both top and bottom slots."}
+{"family":"config","ordinal":68,"at":"web/glassware.js:193","token":"power","kind":"dev","name":null,"reason":"Scales the glass-contact shader colour with power supplied by test and lab scenes."}
+{"family":"config","ordinal":69,"at":"web/glassware.js:225","token":"angle","kind":"dev","name":null,"reason":"Rotates the glass-contact effect using an angle supplied by lab scenes."}
+{"family":"menu","ordinal":86,"at":"web/graphicspanel.js:49","token":"What it costs now","kind":"plain","name":null,"reason":"Displays the graphics performance cost and live diagnostics card."}
+{"family":"config","ordinal":74,"at":"web/hair-mirror.js:3","token":"js","kind":"plain","name":null,"reason":"Imports helpers for planning and applying hair changes at the mirror."}
+{"family":"config","ordinal":75,"at":"web/hair.js:6","token":"js","kind":"plain","name":null,"reason":"Imports saved hairstyle lookups for later use by the hair renderer."}
+{"family":"setting","ordinal":47,"at":"web/head.js:703","token":"Whiskers","kind":"plain","name":null,"reason":"Registers the generated beard mesh material under Whiskers."}
+{"family":"config","ordinal":82,"at":"web/human.js:1209","token":"deferWear","kind":"plain","name":null,"reason":"Waits for clothing unless the caller is loading it in parallel."}
+{"family":"config","ordinal":83,"at":"web/human.js:1236","token":"prepare","kind":"plain","name":null,"reason":"Runs the caller\u0027s final scene preparation callback before returning the body."}
+{"family":"config","ordinal":76,"at":"web/human.js:877","token":"fineShadows","kind":"dev","name":null,"reason":"Reads a test override for fine strand shadows and otherwise uses the built-in default."}
+{"family":"config","ordinal":77,"at":"web/human.js:886","token":"createHead","kind":"dev","name":null,"reason":"Allows tests and lab fixtures to replace or omit the default head factory."}
+{"family":"config","ordinal":78,"at":"web/human.js:887","token":"createHair","kind":"dev","name":null,"reason":"Allows tests and lab fixtures to replace or omit the default hair factory."}
+{"family":"config","ordinal":79,"at":"web/human.js:888","token":"skinMaterial","kind":"dev","name":null,"reason":"Allows tests and lab fixtures to replace or omit the default skin material factory."}
+{"family":"config","ordinal":80,"at":"web/human.js:889","token":"skinMaterial","kind":"plain","name":null,"reason":"Loads the standard skin swatches unless a caller supplies a material override."}
+{"family":"config","ordinal":81,"at":"web/human.js:962","token":"skinMaterial","kind":"plain","name":null,"reason":"Loads standard skin surface maps when the body fits and uses default materials."}
+{"family":"binding","ordinal":102,"at":"web/instruments.js:24","token":"wave","kind":"option","name":"Synth waveform","reason":"Normalizes and validates the waveform chosen for a saved synth sound."}
+{"family":"binding","ordinal":103,"at":"web/instruments.js:30","token":"attack","kind":"option","name":"Synth attack","reason":"Applies the attack limit when validating settings for a saved synth sound."}
+{"family":"setting","ordinal":48,"at":"web/instrumentview.js:145","token":"pedal","kind":"plain","name":null,"reason":"Caches the last pedal state to avoid rebuilding its visual position every frame."}
+{"family":"binding","ordinal":104,"at":"web/lang.js:7","token":"ar","kind":"option","name":"Interface language","reason":"Builds entries for the saved language selector, marking Arabic as right-to-left."}
+{"family":"binding","ordinal":105,"at":"web/layout.js:74","token":"crew","kind":"plain","name":null,"reason":"Chooses the resident-panel handle\u0027s tooltip from its current open state."}
+{"family":"binding","ordinal":106,"at":"web/layout.js:85","token":"crew","kind":"plain","name":null,"reason":"Hides the layout handle when the opposite panel occupies the full window."}
+{"family":"config","ordinal":84,"at":"web/life.js:1259","token":"length","kind":"constant","name":null,"reason":"Fixes the audience poll at three randomly selected choices."}

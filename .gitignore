@@ -15,6 +15,9 @@
 !/tools/
 /tools/*
 !/tools/test-all/
+!/tools/hud/
+/tools/hud/*
+!/tools/hud/build-catalog.mjs
 
 # The live Egg. Its save, chats, backups and stream key stay in egg/data.
 /egg/*
