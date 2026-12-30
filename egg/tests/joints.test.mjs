@@ -20,8 +20,8 @@ test('the physical table covers each articulated chain and all finger segments',
       }
     }
   }
-  for(const [key,axis,lo,hi] of [['elbow','x',0,150],['wrist','x',-70,80],['wrist','y',-20,35],['forearm','y',-85,85],
-    ['hip','x',-20,125],['hip','y',-45,45],['knee','x',0,145],['ankle','x',-50,20],['ankle','z',-20,30]])
+  for(const [key,axis,lo,hi] of [['elbow','x',0,150],['wrist','x',-60,70],['wrist','y',-20,35],['forearm','y',-85,85],
+    ['hip','x',-20,125],['hip','y',-45,45],['knee','x',0,130],['ankle','x',-50,20],['ankle','z',-20,30]])
     assert.deepEqual(adultJoints[key][axis],[lo,hi])
 })
 
@@ -44,10 +44,10 @@ test('command limits, coupled arcs and actual two-link reach agree',()=>{
     const hip=side+'Hip',shoulder=side+'Shoulder'
     assert.equal(jointTarget({},hip,125),90)
     assert.equal(jointTarget({[side+'Knee']:55},hip,125),125)
-    assert.ok(jointTarget({[shoulder+'Out']:90},shoulder,-50)>jointTarget({},shoulder,-50))
+    assert.ok(jointTarget({[shoulder+'Out']:90},shoulder,-30)>jointTarget({},shoulder,-30))
     assert.equal(jointTarget({},hip,NaN),0)
   }
-  for(const [a,b,max] of [[.44,.41,145],[.30,.26,150]])for(let i=-50;i<=150;i++){
+  for(const [a,b,max] of [[.44,.41,adultJoints.knee.x[1]],[.30,.26,adultJoints.elbow.x[1]]])for(let i=-50;i<=150;i++){
     const d=limbDistance(i/100,a,b,max)
     assert.ok(d<=a+b&&d>=linkDistance(a,b,max))
     assert.ok(Math.acos(Math.min(1,(d*d-a*a-b*b)/(2*a*b)))*180/Math.PI<max+.0001)

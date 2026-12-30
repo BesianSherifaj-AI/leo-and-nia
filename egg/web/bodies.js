@@ -240,9 +240,11 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
       if(!o)return
       dress(o,avatar,!!(on&&o.body),!!(waiting||on&&!o.body)&&approved(name,o.look));if(!o.real)return
       const size=residentSize(o.body.who,o.look,avatar.size||1)
+      const preview=p.jointPreview||o.preview
+      o.preview=p.jointPreview
       // Stagger distant idle rigs. A step, working grip, new stance, sound
       // or camera cut always receives the current frame.
-      const idle=o.distant&&alive&&dt>0&&!p.action&&!p.held&&!p.heldLeft&&!mouth&&
+      const idle=o.distant&&alive&&dt>0&&!preview&&!p.action&&!p.held&&!p.heldLeft&&!mouth&&
         !p.motor?.left?.busy&&!p.motor?.right?.busy&&!p.motor?.drive&&
         p.x===o.x&&p.z===o.z&&p.y===o.y&&p.yaw===o.yaw&&size===o.size
       if(idle&&Math.floor(t*60+o.phase)%3&&o.elapsed+dt<.05){

@@ -2,7 +2,7 @@ import {msg} from './lang.js'
 import {h,text,button,group,note,row,field,icon} from './ui.js'
 import {portrait,focusOf} from './studiopanel.js'
 import {faceMuscles,createFaceMuscles} from './facemuscle.js'
-import {jointLimits} from './limits.js'
+import {jointLimits} from './joints.js'
 import {dressingRoom} from './wearpanel.js'
 import {fixedFace} from './bodies.js'
 
@@ -10,7 +10,13 @@ import {fixedFace} from './bodies.js'
 export function testPose(state,n,test){
   const p=state.people[n]
   if(!p||!test)return state
-  const person={...p,joints:{...p.joints,...test.joints},face:{...p.face,pulls:{...(p.face?.pulls||p.face?.v),...test.face}}}
+  const joints={...p.joints},jointPreview={}
+  for(const [key,angle] of Object.entries(test.joints||{})){
+    if(/^(left|right)(Hand|Thumb|Index|Middle|Ring|Pinky)$/.test(key))jointPreview[key]=angle
+    else joints[key]=angle
+  }
+  const person={...p,joints,face:{...p.face,pulls:{...(p.face?.pulls||p.face?.v),...test.face}}}
+  if(Object.keys(jointPreview).length)person.jointPreview=jointPreview
   return {...state,people:{...state.people,[n]:person}}
 }
 const sections={

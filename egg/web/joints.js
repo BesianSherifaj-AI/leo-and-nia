@@ -10,18 +10,19 @@ export const adultJoints=Object.freeze({
   thoracic:joint([-20,15],[-22,22],[-15,15],250,6000),
   upperSpine:joint([-20,15],[-24,24],[-16,16],250,6000),
   collarbone:joint([-15,30],[-25,25],[-10,15],500,14000),
-  shoulder:joint([-50,180],[-90,90],[-45,180],900,36000),
+  shoulder:joint(controls.leftShoulder,[-90,90],[-45,180],900,36000),
   elbow:joint([0,150],[0,0],[0,0],1200,48000),
   forearm:joint([0,0],[-85,85],[0,0],1200,48000),
-  wrist:joint([-70,80],[-20,35],[0,0],1000,42000),
+  wrist:joint(controls.leftWrist,[-20,35],[0,0],1000,42000),
   fingerMcp:joint([-25,90],[0,0],[-25,25],1600,64000),
   fingerPip:joint([0,110],[0,0],[0,0],1600,64000),
-  fingerDip:joint([-10,80],[0,0],[0,0],1600,64000),
-  thumbCmc:joint([-15,50],[-30,60],[-15,55],1600,64000),
-  thumbMcp:joint([-10,60],[0,0],[-10,10],1600,64000),
+  fingerDip:joint([0,45],[0,0],[0,0],1600,64000),
+  thumbCmc:joint(controls.leftThumb,[-30,60],[-15,55],1600,64000),
+  thumbMcp:joint([0,50],[0,0],[-10,10],1600,64000),
   thumbIp:joint([-15,80],[0,0],[0,0],1600,64000),
-  hip:joint([-20,125],[-45,45],[-30,45],600,24000),
-  knee:joint([0,145],[-25,25],[0,0],900,36000),
+  // The telescope stance needs the inward arc to keep the loaded soles planted.
+  hip:joint([-20,125],[-45,45],[-30,40],600,24000),
+  knee:joint(controls.leftKnee,[-25,25],[0,0],900,36000),
   ankle:joint([-50,20],[-15,15],[-20,30],850,35000),
   toe:joint([-40,70],[0,0],[-10,10],850,35000)
 })
@@ -29,7 +30,7 @@ export const adultJoints=Object.freeze({
 const rad=Math.PI/180
 const clamp=(x,a,b)=>Math.max(a,Math.min(x,b))
 const unit=x=>clamp(x,0,1)
-export const shoulderExtension=elevation=>50-30*unit(elevation/90)
+export const shoulderExtension=elevation=>-adultJoints.shoulder.x[0]-10*unit(elevation/90)
 export const hipFlexion=knee=>90+(adultJoints.hip.x[1]-90)*unit(knee/55)
 export const linkDistance=(a,b,flex)=>Math.sqrt(Math.max(0,a*a+b*b+2*a*b*Math.cos(flex*rad)))
 export function limbDistance(distance,upper,lower,maxFlex){
@@ -60,7 +61,7 @@ const axes={}
 for(const side of ['left','right']){
   for(const part of ['Shoulder','Elbow','Wrist','Hip','Knee','Ankle']){
     const spec=adultJoints[part.toLowerCase()]
-    axes[side+part]=part==='Shoulder'?[spec.x[0],175]:spec.x
+    axes[side+part]=spec.x
   }
 }
 export const jointLimits={...controls,...axes}
@@ -70,10 +71,7 @@ export function jointTarget(j,k,value){
   let [lo,hi]=axes[k]
   if(k.endsWith('Shoulder'))lo=-shoulderExtension(j[k+'Out']||0)
   else if(k.endsWith('Hip'))hi=hipFlexion(j[k.slice(0,-3)+'Knee']||0)
-  else if(k.endsWith('Wrist')){
-    const loss=12*unit(((j[k.slice(0,-5)+'Elbow']||0)-110)/35)
-    lo+=loss;hi-=loss
-  }
+  else if(k.endsWith('Wrist'))return controlTarget(j,k,value)
   return clamp(value,lo,hi)
 }
 export function driveAngle(rates,k,current,target,dt){

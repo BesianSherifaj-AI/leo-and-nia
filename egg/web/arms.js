@@ -2,7 +2,7 @@ import {shiftPalm} from './motion/targets.js'
 // The worker owns both palm centres. Solve the wrists behind those points, in world metres.
 import {phoneGrip} from './phonegrip.js'
 import {Vector3,Quaternion,Matrix4} from './vendor/three.module.min.js'
-import {segmentDistance2} from './limits.js'
+import {segmentDistance2,jointCurl} from './limits.js'
 import {gripFor} from './motion/grip.js'
 import {adultJoints,linkDistance,shoulderExtension} from './joints.js'
 
@@ -170,7 +170,7 @@ function fingers(body,key,sign,f,n,palm){
   }
   function gripStop(a,b,diameter){return Math.atan(a/diameter)+Math.atan(b/diameter)}
   const side=sign>0?'right':'left'
-  return (motor,j,held,handQ,centre,scale)=>{
+  return (motor,j,held,handQ,centre,scale,preview=false)=>{
     const grip=held&&!motor?.curl?gripFor(held):null
     const spread=clamp(motor?.spread??grip?.spread??.22)
     let contacts=0
@@ -178,10 +178,11 @@ function fingers(body,key,sign,f,n,palm){
     maxTurn=Infinity
     offset.set(0,0,0)
     for(const d of digits){
-      const angle=j?.[side+d.name]??j?.[side+'Hand']
+      const command=jointCurl(j,side,d.name)
+      if(preview&&command==null)continue
       const override=motor?.fingers?.[d.field]??motor?.fingers?.[d.index]
       const pad=motor?.pads?.[d.field]??motor?.nib?.pads?.[d.field]??motor?.hover?.[d.field]
-      const c=clamp(override??motor?.curl?.[d.field]??grip?.curl[d.index]??(angle==null?d.relaxed:angle/90))
+      const c=clamp(override??motor?.curl?.[d.field]??grip?.curl[d.index]??command??d.relaxed)
       // These local rotations travel with the wrist. World-space contacts
       // must solve every frame and invalidate the first free pose after lift.
       const contact=pad?0:motor?.contact||0
@@ -831,6 +832,7 @@ function makeArm(body,side,sign,leg){
     if(contactPalm.distanceToSquared(actualPalm)>.0004**2||Math.abs(contactQ.dot(handQ))<.999998)
       poseDigits(contactShape,p.joints,contactHeld,contactQ,contactPalm,contactScale.y)
   }
+  update.preview=j=>poseDigits(null,j,null,null,null,1,true)
   return update
 }
 
@@ -857,6 +859,10 @@ export function createArms(body,legs){
     contacts(p){
       right.contacts?.(p)
       left.contacts?.(p)
+    },
+    preview(j){
+      right.preview?.(j)
+      left.preview?.(j)
     }
   }
 }

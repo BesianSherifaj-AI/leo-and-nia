@@ -16,6 +16,7 @@ import {disposeLamps} from './lamps.js'
 import {formAt,frameOf} from './forms.js';
 import {clothingPreview} from './cutaway.js';
 import {createBodies,lifelike} from './bodies.js';
+import {jointCurl} from './limits.js';
 import {createCabinet} from './garmentCabinet.js';
 import {fitting} from './garmentState.js'
 import {gazeAngles} from './express.js';
@@ -408,12 +409,12 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       }
       return true;
     }
-    return (j,prefix,held)=>{
+    return (j,prefix,held,preview)=>{
       let changed=false;
       const natural=held?(held==='ball'||held==='apple'?38:66):12;
       for(let d=0;d<5;d++){
-        const curl=j[prefix+names[d]]??j[prefix+'Hand']??natural;
-        if(setFinger(d,clamp(curl,0,90)*RAD))changed=true;
+        const curl=jointCurl(preview,prefix,names[d])??jointCurl(j,prefix,names[d])??natural/90;
+        if(setFinger(d,curl*90*RAD))changed=true;
       }
       if(changed){pos.needsUpdate=true;geometry.computeVertexNormals();geometry.computeBoundingSphere()}
     };
@@ -667,7 +668,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
         cuff.position.copy(a).lerp(elbow,.9);cuff.quaternion.copy(upper.quaternion);
         palm.position.copy(b);palm.quaternion.setFromUnitVectors(Y,elbow.clone().sub(b).normalize());
         palm.rotateY(-side*radians(key+'Wrist'));
-        fingers(j,key,held);
+        fingers(j,key,held,p.jointPreview);
       }
     }
     return {root,tag,head,throat,shadow,update,torso,pelvis,links,sleeveSource,size,get exact(){return exact},drop(){scrap(root);scrap(tag);shadow.removeFromParent()}};
@@ -1148,7 +1149,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       v.push(p.x,p.y,p.z,p.yaw,p.pitch,p.crouch,p.walk,p.speaking,p.held,p.heldLeft,p.belt,p.pocket,
         p.hand?.x,p.hand?.y,p.hand?.z,p.left?.x,p.left?.y,p.left?.z,p.sitProgress,p.seated,
         p.action?.op,p.lower?.bend,JSON.stringify(p.seatContact),JSON.stringify(p.joints),JSON.stringify(p.feet),JSON.stringify(p.elbows),JSON.stringify(p.knees),
-        JSON.stringify(p.face),JSON.stringify(p.motor));
+        JSON.stringify(p.face),JSON.stringify(p.motor),JSON.stringify(p.jointPreview));
     }
     for(const p of Object.values(s.items))v.push(p.x,p.y,p.z);
     v.push(s.clothPanel?.rev)

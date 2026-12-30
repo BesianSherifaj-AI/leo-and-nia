@@ -10,14 +10,20 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),unit=x=>clamp(x,0,1)
 const channels={
   headYaw:[-75,75,235,1700],headPitch:[-50,50,200,1450],
   eyeYaw:[-28,28,500,9000],eyePitch:[-25,25,460,9000],
-  torsoYaw:[-48,48,205,3400],torsoPitch:[-45,25,160,1100]
+  torsoYaw:[-35,35,205,3400],torsoPitch:[-45,25,160,1100]
 }
 for(const side of ['left','right'])for(const [part,spec] of Object.entries({
-  Shoulder:[-60,175,245,1550],ShoulderOut:[0,155,245,1550],Elbow:[0,145,300,2150],
-  Wrist:[-80,80,290,2300],Hip:[-38,110,245,1600],Knee:[0,135,310,2300],Ankle:[-35,35,245,1800],
-  ...Object.fromEntries(['Hand','Thumb','Index','Middle','Ring','Pinky'].map(k=>[k,[0,90,420,4000]]))
+  Shoulder:[-30,170,245,1550],ShoulderOut:[0,155,245,1550],Elbow:[0,145,300,2150],
+  Wrist:[-60,70,290,2300],Hip:[-38,110,245,1600],Knee:[0,130,310,2300],Ankle:[-35,35,245,1800],
+  Thumb:[0,50,420,4000],
+  ...Object.fromEntries(['Hand','Index','Middle','Ring','Pinky'].map(k=>[k,[0,90,420,4000]]))
 }))channels[side+part]=spec
 export const jointLimits=Object.fromEntries(Object.entries(channels).map(([k,r])=>[k,r.slice(0,2)]))
+export function jointCurl(j,side,digit){
+  const key=side+digit,hand=side+'Hand'
+  if(j?.[key]!=null)return unit(j[key]/jointLimits[key][1])
+  if(j?.[hand]!=null)return unit(j[hand]/jointLimits[hand][1])
+}
 export const maxSpeed=k=>channels[k][2]
 export function minDuration(k,distance){
   const [,,v,a]=channels[k],d=Math.abs(distance)
@@ -46,14 +52,15 @@ export function jointTarget(j,k,value){
   let low=lo,high=hi
   if(k==='headPitch'||k==='torsoPitch'){
     const head=k==='headPitch',yaw=Math.abs(j[head?'headYaw':'torsoYaw']||0)
-    const r=1-(head?.36:.34)*unit(yaw/(head?75:48))**2
+    const r=1-(head?.36:.34)*unit(yaw/jointLimits[head?'headYaw':'torsoYaw'][1])**2
     low*=r;high*=r
   }else if(k.endsWith('ShoulderOut')){
-    const a=j[k.slice(0,-3)]||0
-    high*=Math.sqrt(Math.max(0,1-(a/(a<0?75:178))**2))
+    const key=k.slice(0,-3),a=j[key]||0,[back,forward]=jointLimits[key]
+    high*=Math.sqrt(Math.max(0,1-(a/(a<0?back-15:forward+3))**2))
   }else if(k.endsWith('Wrist')){
     const bend=j[k.slice(0,-5)+'Elbow']||0
-    high-=12*unit((bend-110)/35);low=-high
+    const loss=12*unit((bend-110)/35)
+    low+=loss;high-=loss
   }else if(k.endsWith('Hip')){
     const flex=unit((j[k.slice(0,-3)+'Knee']||0)/55)
     high-=17*(1-flex);low+=12*flex
