@@ -109,6 +109,7 @@ body.clean #hud,body.clean #tube{bottom:0}
 #panel button{max-width:100%;white-space:normal}
 #panel .two{grid-template-columns:repeat(2,minmax(0,1fr))}
 #panel .two>*{min-width:0}
+#panel .two.build-dimensions{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}#panel .build-dimensions .field>span{gap:8px}
 #panel .segments{flex-wrap:wrap}
 #panel[data-id=chat]{padding-bottom:10px}
 #panel .talk{padding-top:12px}
@@ -118,6 +119,8 @@ body.clean #hud,body.clean #tube{bottom:0}
 .quick[open] summary{color:var(--sun)}
 #panel .quick .group{border:0;padding-top:0}
 .catalog{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.catalog>button{height:136px;min-width:0;overflow-wrap:normal;word-break:normal}
+.catalog button span{min-width:0}
 .catalog button,.layout-grid button{display:flex;align-items:center;gap:10px;white-space:normal;text-align:left;padding:14px 10px;background:var(--card);border:1px solid var(--line)}
 .catalog svg,.layout-grid svg{color:var(--sun)}
 .catalog small{display:block;margin-top:4px;font-weight:400;color:var(--soft)}
@@ -347,8 +350,8 @@ html[dir=rtl] body.layout-crew-closed .layout-edge.crew,html[dir=rtl] body.layou
 html[dir=rtl] body.layout-crew-normal #crew{padding-right:0;padding-left:42px}
 html[dir=rtl] body.layout-crew-full #crew{padding-right:42px;padding-left:18px}
 
-#people .quick-cameras{display:flex;gap:3px;background:var(--card);border-radius:0 0 10px 10px;padding:0 7px 7px}
-#people .quick-cameras button{display:block;flex:1;width:auto;text-align:center;padding:6px 8px;color:#dee9ee;background:var(--lift);font-size:.96em}
+#people .quick-cameras{display:flex;flex-wrap:wrap;gap:3px;background:var(--card);border-radius:0 0 10px 10px;padding:0 7px 7px}
+#people .quick-cameras button{display:block;flex:1 0 auto;width:auto;text-align:center;padding:6px 8px;color:#dee9ee;background:var(--lift);font-size:.96em}
 #people .quick-cameras button[aria-pressed=true],#people .quick-cameras button:hover{background:#244d43;color:var(--sun)}
 #people li>button{border-radius:10px 10px 0 0}
 #people li{contain-intrinsic-size:auto 168px}
@@ -416,6 +419,8 @@ html[dir=rtl] #world{direction:ltr}
 html[dir=rtl] #crew,html[dir=rtl] #panel{direction:rtl;text-align:start}
 html[dir=rtl] #panel :is(code,pre,textarea.code){direction:ltr;text-align:left}
 #panel button{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;white-space:normal}
+#panel :is(.animal-roster,.vehicle-roster) button,#panel .stage-console button{white-space:nowrap;overflow-wrap:normal;word-break:normal}
+#panel .wear-grid button,#panel .catalog button{overflow-wrap:normal;word-break:normal}
 #stage #tools button{flex:1 1 auto;min-inline-size:0}
 #tools button span{overflow:hidden;text-overflow:ellipsis}
 .recorder-track{position:relative;height:22px;border-bottom:1px solid #48615a}
@@ -452,6 +457,8 @@ body.layout-empty #top{min-height:0;flex-wrap:nowrap}
 #people li>button{grid-template-columns:var(--portrait) minmax(0,1fr) auto}
 #people li>button .face{width:var(--portrait);height:var(--portrait)}
 #crew footer button,#people .quick-cameras button,#tabs button{min-width:0;white-space:normal;overflow-wrap:anywhere}
+#people .quick-cameras button{white-space:nowrap;overflow-wrap:normal}
+#people small{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:normal}
 #tabs button{height:auto;line-height:1.15}
 body.layout-empty:not(.clean) :is(#top,#command,#cams,#tools,#body,.layout-edge):focus-within{opacity:1;pointer-events:auto}
 @container(max-width:700px){

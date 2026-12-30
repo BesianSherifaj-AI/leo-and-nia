@@ -3,8 +3,11 @@
 .stage-console h2 button{font:600 12px/1.4 "Segoe UI",sans-serif;padding:6px 8px}
 .stage-console h2 .bare{gap:5px}
 .stage-console h2 svg{width:16px;height:16px}
-.stage-console .segments{display:flex}
-.stage-console .segments button{flex:1;justify-content:center;padding:5px 9px}
+.stage-console .segments{display:flex;flex-wrap:wrap}
+.stage-console .segments button{flex:1 0 auto;justify-content:center;padding:5px 9px;white-space:nowrap;overflow-wrap:normal}
+.stage-console h2,.stage-strip,.stage-cast{flex-wrap:wrap}
+.stage-console h2 button,.stage-strip>button,.stage-cast>button{flex:1 0 auto;white-space:nowrap;overflow-wrap:normal}
+.stage-mode-row{flex-wrap:wrap}.stage-mode-row .segments{flex:0 0 auto}
 .stage-console>.segments{position:sticky;top:0;z-index:1;margin-bottom:10px;box-shadow:0 -4px 0 4px var(--bg)}
 .stage-console>.segments button[aria-pressed=true]{background:var(--sun);color:#23190a}
 .stage-console .group{grid-template-columns:minmax(0,1fr)}
@@ -18,6 +21,7 @@
 .stage-strip>button.main[aria-pressed=true]{color:var(--ink);background:var(--bg);border-color:var(--sun)}
 .stage-cast>button{flex:1;text-align:left;padding:7px 9px;background:var(--bg);white-space:normal;overflow-wrap:anywhere}
 .stage-cast>button:last-child{flex:0 0 48px;text-align:center;padding-inline:4px}
+.stage-console .stage-cast>button,.stage-console .stage-strip>button{flex:1 0 auto;white-space:nowrap;overflow-wrap:normal}
 .stage-cast b{display:flex;align-items:center;gap:6px;font-size:13px}
 .stage-cast i{width:8px;height:8px;border-radius:50%;background:var(--who)}
 .stage-cast>button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--who);color:var(--ink);background:var(--bg)}
