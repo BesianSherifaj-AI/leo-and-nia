@@ -144,6 +144,17 @@ assert.ok(colours.every(Boolean),'colour layout exists before wildlife enters vi
 body.update(s.wildlife,s.time,new T.Vector3(0,2,0))
 assert.equal(scene.children.length,6)
 assert.equal(scene.children[0].count,s.wildlife.list.length+s.wildlife.food.filter(f=>f.available).length)
+const fish=s.wildlife.list.find(a=>a.kind==='fish'),fishIndex=s.wildlife.list.indexOf(fish),matrix=new T.Matrix4(),position=new T.Vector3(),scale=new T.Vector3(),quaternion=new T.Quaternion()
+const at=(mesh,index)=>{mesh.getMatrixAt(index,matrix);matrix.decompose(position,quaternion,scale);return {x:position.x,y:position.y,z:position.z,sx:scale.x,sy:scale.y,sz:scale.z}}
+const fishBody=at(scene.children[0],fishIndex),fishHead=at(scene.children[1],fishIndex),fishTail=at(scene.children[4],fishIndex),fishEyes=[at(scene.children[3],fishIndex*2),at(scene.children[3],fishIndex*2+1)]
+const alongFish=(p,a=fish)=>(p.x-a.x)*Math.sin(a.yaw||0)+(p.z-a.z)*Math.cos(a.yaw||0)
+assert.ok(alongFish(fishHead)>alongFish(fishBody)&&alongFish(fishBody)>alongFish(fishTail),'fish head, body and tail share a forward Z axis')
+assert.ok(fishBody.sz>fishBody.sx,'fish body is longer along its swimming direction')
+assert.ok(fishEyes.every(eye=>alongFish(eye)>alongFish(fishBody)),'both fish eyes sit at the front')
+const dogIndex=s.wildlife.list.findIndex(a=>a.kind==='dog'),dogBody=at(scene.children[0],dogIndex),dogHead=at(scene.children[1],dogIndex),dogTail=at(scene.children[4],dogIndex),dogScale=.58
+assert.deepEqual([dogBody.sx,dogBody.sy,dogBody.sz].map(v=>+v.toFixed(5)),[dogScale*1.5,dogScale*.72,dogScale*1.35].map(v=>+v.toFixed(5)),'dog body transforms remain unchanged')
+const dogAnimal=s.wildlife.list[dogIndex]
+assert.ok(Math.abs(alongFish(dogHead,dogAnimal)-.63*dogScale)<1e-5&&Math.abs(alongFish(dogTail,dogAnimal)+.79*dogScale)<1e-5,'dog head and tail offsets remain unchanged')
 body.update(s.wildlife,s.time,new T.Vector3(90,2,0))
 assert.equal(scene.children[0].count,0)
 const versions=colours.map(a=>a.version)
