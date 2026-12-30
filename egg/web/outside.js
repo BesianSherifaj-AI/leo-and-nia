@@ -24,12 +24,13 @@ import {createMadeView} from './imports-view.js'
 // blocks and every gadget. Display only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
 import {lamp as pointLamp} from './lamps.js'
-import {pitch,boardSpots,landmarks} from './places.js'
+import {pitch,landmarks} from './places.js'
 import {thingSize} from './things.js'
 import {placedInstances} from './placedInstances.js'
 import {createBlocks} from './blocks.js'
 import {createShapes} from './shapes3d.js'
 import {boardAt} from './boardview.js'
+import {gardenBoardFrame} from './board.js'
 export {boardAt}
 import {createLabels} from './labels.js'
 import {loadModel,pieces} from './glb.js'
@@ -112,8 +113,8 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
   parts.quarry=rocks
   const d=new T.Object3D()
   // ---------- The second board ----------
-  const spot=boardSpots.find(b=>b.id==='garden'),frame=group(site,spot.x,0,spot.z);frame.rotation.y=-spot.yaw
-  const inner=group(frame,0,0,4.1),garden=boardAt(make,inner,'garden')
+  const spot=gardenBoardFrame,frame=group(site,spot.x,0,spot.z);frame.rotation.y=spot.yaw
+  const inner=group(frame,0,0,spot.offset),garden=boardAt(make,inner,'garden')
   createDetails(site,inner,make);parts.garden=inner
 
   // ---------- Blocks and gadgets ----------

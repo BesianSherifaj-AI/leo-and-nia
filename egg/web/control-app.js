@@ -276,7 +276,7 @@ app={
   carry(what){app.arm({kind:'carry',what,back:app.tool.kind==='move'?'move':'select'})},
   look(id){if(id!=='Test')return ask('view',{name:id})},
   follow(name){return ask('follow',{who:state.following===name?null:name})},
-  goTo(x,z,far=11,y=0){return ask('goto',{x,z,far,y})},
+  goTo(x,z,far=11,y=0,angle){return ask('goto',{x,z,far,y,...(angle?{angle}:{})})},
   goToLandmark(x,z,far){return ask('landmark',{x,z,far})},
   frameBody(who){return ask('frame.body',{who})},
   clearBodyFrame(){return link.ask('frame.body',{who:null})},
@@ -600,7 +600,7 @@ function renderCards(){
       energy===null?'':msg('{label} {count}',{label:msg('Energy'),count:energy}),
       focus===null?'':msg('{label} {count}',{label:msg('Focus'),count:focus})
     ].filter(Boolean),mood={toString:()=>fields.join(' · ')}
-    const activity=mindState.doing?.title||mindState.label||msg('Free')
+    const activity=(mindState.doing?.kind==='draw'&&mindState.label)||mindState.doing?.title||mindState.label||msg('Free')
     text(card.label,name)
     text(card.doing,activity);localize(card.doing,activity,'title')
     localize(card.mood,mood);localize(card.mood,mood,'title')

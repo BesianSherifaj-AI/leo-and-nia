@@ -868,7 +868,10 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   // The server waits for the next number. A slow step is not a broken engine, a lost line is.
   let steps=1
   window.beat=old=>quitting?'closing':socket.readyState>1||socket.readyState===0&&performance.now()-connectedAt>8000?'lost':steps!==old&&steps
-  let publish=0
+  let publish=0,wasHidden=!!document.hidden
+  const visibility=()=>{wasHidden=!!document.hidden;lastTick=performance.now()}
+  document.addEventListener?.('visibilitychange',visibility)
+  socket.addEventListener?.('close',()=>document.removeEventListener?.('visibilitychange',visibility))
   const loop=setInterval(()=>{
     if(quitting||socket.readyState!==1)return
     const began=performance.now(),now=began,elapsed=Math.max(0,(now-lastTick)/1000),dt=Math.min(.25,elapsed)
@@ -877,12 +880,14 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       walk(dt,now)
       stepWorldPace(s,Math.min(elapsed,.25));speech.step(elapsed,dt);express(s,elapsed);follow(s,elapsed)
       // Faster time runs more engine steps. The residents think as fast as the model allows.
+      const before=s.time
       stage.advance(dt)
       refreshPrinterWindows(s)
-      life.step(elapsed);host.step()
+      const workSeconds=!document.hidden&&!wasHidden&&elapsed<=1&&s.time>before?dt:0
+      life.step(elapsed,workSeconds);host.step()
     }
     stage.poll(now)
-    lastTick=now;steps++
+    wasHidden=!!document.hidden;lastTick=now;steps++
     if(!paused)dirty=true
     if(dirty&&now-savedAt>15000)save()
     // Keep feeding the viewer watchdog while idle. Edits and new viewers

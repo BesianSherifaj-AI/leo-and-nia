@@ -83,6 +83,24 @@ class MoreChecks(unittest.TestCase):
                 self.assertNotIn("SECRET",str(out))
         self.assertEqual(json.loads(runtime.public_view("A",'{"snap":{"time":3}}'))["snap"]["time"],3)
 
+    def test_ink_packets_allow_geometry_and_drop_private_brushes(self):
+        import json
+        meta = dict(id=1, by="Nia", opacity=.4, layer="details", contactStep=True,
+                    shape=[[[1, 2], [3, 4]]], trace=[0, 1], brush="Secret lavender")
+        mark = [.2, .4, .7, .4, "#ffffff", .012, "marker", meta]
+        rows = dict(wall=[mark], garden=[mark])
+        piece = dict(id=2, lines=[mark])
+        packet = dict(sheets=rows, inks=rows, inkTail=rows, snap=dict(gallery=[piece], featured=piece, artShow=2))
+        reply = runtime.public_view("A", json.dumps(packet))
+        self.assertNotIn("Secret lavender", reply)
+        projected = json.loads(reply)
+        safe = [*mark[:-1], {k: v for k, v in meta.items() if k != "brush"}]
+        for key in ("sheets", "inks", "inkTail"):
+            for support in ("wall", "garden"):
+                self.assertEqual(projected[key][support], [safe])
+        self.assertEqual(projected["snap"]["gallery"][0]["lines"], [safe])
+        self.assertEqual(projected["snap"]["featured"]["lines"], [safe])
+
     def test_acknowledgement_only_reaches_sender(self):
         import threading
         from types import SimpleNamespace

@@ -17,6 +17,7 @@ import {restoreCloth,clothAction,clothGoal,stepCloth} from './cloth-panel.js'
 import {stepFeet,restoreFootContacts,navigationStep,prepareClimb} from './stride.js'
 import {canTryEdge,edgeLoad,tiltedHalf,shareOverlappingTake,takeSharedGrip,poseSharedGrip,releaseSharedGrip,restoreSharedGrips,stepCarry} from './motion/carry.js'
 import {solveHands,restPalm} from './hands.js'
+import {markWorkProgress} from './work-session.js'
 import {balance,resolvePairs,stepTouch,requestRise} from './touch.js'
 import * as moves from './moves.js'
 import {jumpStart,jumpResult} from './movementReport.js'
@@ -29,9 +30,10 @@ import {madeObstacle} from './imports.js'
 import {gravity,massFor,materialBounce,carryPace,liftFacts,heavyCarryOff,heavyCarryReason} from './weight.js'
 export {kindOf}
 import {build} from './creative.js'
-import {wipePath,drawPath,sampleDrawing,boardOffset} from './board.js'
+import {inkOpacity,layers,ownerInk} from './strokes.js'
+import {wipePath,drawPath,sampleDrawing,boardOffset,drawingSize,boardSegment,coversOwnerInk} from './board.js'
 import {markerHeight,markerReach} from './motion/nib.js'
-import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade as upgradeLife,lifeStep,inPlot} from './activities.js'
+import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade as upgradeLife,lifeStep,inPlot,beginDrawingInk,clearDrawing,mayWipeDrawing,protectedDrawingReason} from './activities.js'
 import {roomSolids,roomTops,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops,treeHidden,treeAt,arenaSite,nearbyTrees,tarn} from './places.js'
 import {padContact} from './arenaSport.js'
 import {arenaCommand,arenaObstacle,sportPose} from './arena.js'
@@ -56,6 +58,11 @@ import {wearArms,beginArms,stepArms,restoreArms,lowering,landing} from './heldar
 import {msg} from './lang.js' // L12 floor pickup
 export function upgrade(s){
   recoverSaved(s)
+  let serial=s.drawSerial||0
+  for(const page of [s,...Object.values(s.boards||{}),...(s.album||[]),...(s.gallery||[])])
+    for(const l of page.lines||[])if(Number.isSafeInteger(l[7]?.id))serial=Math.max(serial,l[7].id)
+  for(const p of Object.values(s.people||{}))if(Number.isSafeInteger(p.action?.paintId))serial=Math.max(serial,p.action.paintId)
+  s.drawSerial=serial
   restoreCloth(s)
   for(const p of Object.values(s.people||{})){
     if(p.sharedCube){p.sharedGrip={...p.sharedCube,id:'cube',both:true,r:width.cube,spread:depth.cube*.67};delete p.sharedCube}
@@ -338,16 +345,16 @@ export function reset(s,kind){
   const crew=Object.keys(s.minds).filter(n=>!fresh.minds[n]),home=housing(s)
   const again=()=>{for(const n of crew){const spot=home.free({x:0,z:12});s.people[n]=body(spot.x,spot.z,spot.yaw);snapPose(s,n)}}
   if(kind==='Everything'){
-    const cast=s.cast;Object.assign(s,fresh);s.cast=cast
+    const cast=s.cast;Object.assign(s,fresh);s.cast=cast;clearDrawing(s)
     for(const n of crew){s.minds[n]=home.mind();s.skills[n]={};s.drafts[n]='';s.hoops[n]={shots:0,made:0,run:0};s.game.score[n]=0}
     again();workshop.reset(s,kind);return
   }
   if(kind==='Environment'){
     for(const d of Object.values(s.phones||{}))Object.assign(d,{pocket:d.owner,on:false,torch:false,charge:false})
     s.calls=[];s.phoneRev++;s.mailRev=(s.mailRev||0)+1
-    for(const key of ['people','items','lines','paint','plot','game','sky','tune','clothPanel'])s[key]=fresh[key]
+    for(const key of ['people','items','paint','plot','game','sky','tune','clothPanel'])s[key]=fresh[key]
     again();s.boards=fresh.boards;s.soccer=fresh.soccer;for(const t of s.things){t.rider=null;if(!t.big)s.items[t.id]??={...pos(t.x,t.y+(t.half?.[1]??.12),t.z),...(t.half?{half:t.half,kg:t.kg}:{})}}
-    s.boardTitle=null;s.heavy++
+    clearDrawing(s);s.heavy++
     for(const n of Object.keys(s.minds)){let m=s.minds[n];m.map={};m.heard=[];m.rev++; for(const r of Object.values(m.requests))if(['waiting','active','thinking','executing'].includes(r.status))r.status='interrupted'}
     for(const m of Object.values(s.minds))delete m.fixation
     sense(s)
@@ -494,8 +501,10 @@ export function enqueue(s,name,actions){
       ...(handed?{hand}:{}),...(a.op==='take'&&target==='cube'&&a.hand===undefined?{both:true}:{}),
       ...(a.op==='take'&&a.partner!=null?{partner:a.partner}:{}),
       ...(a.op==='draw'&&a.strokes?.shape?{strokes:a.strokes}:{}),
+      ...(a.op==='draw'&&Number.isSafeInteger(a.sheetRun)?{sheetRun:a.sheetRun,keepSheet:!!a.keepSheet,kept:a.kept,keptBase:a.keptBase}:{}),
       amount:clamp(Number(a.amount)||0,-360,360),points:valid?a.points.map(t=>t.slice()):[],
       color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#2365b4',...(a.op==='draw'&&Number.isFinite(a.width)?{width:clamp(a.width,.002,.09)}:{}),
+      ...(a.op==='draw'?{opacity:inkOpacity(a.opacity),layer:layers.includes(a.layer)?a.layer:'main'}:{}),
       ...(a.board&&s.boards?.[a.board]?{board:a.board}:{}),...(a.style?{style:String(a.style).slice(0,10)}:{})})
   }
   if(batch[0]?.op==='arena'&&['quit','timeout'].includes(batch[0].command)&&s.arena?.match?.players.includes(name))halt(s,name)
@@ -503,16 +512,19 @@ export function enqueue(s,name,actions){
 }
 function finish(s,n,ok,why,keepQueue=false){
   const p=s.people[n],a=p.action,m=s.minds[n]
+  if(!ok&&a.op==='take'&&a.target&&!String(why).split(/[^\w-]+/).includes(a.target))why='Taking '+a.target+': '+why
   if(ok&&['draw','erase','wipe','spray','lay','write','cook','type','make'].includes(a.op)){
     const verb={draw:'drawn',erase:'erased',wipe:'wiped',spray:'sprayed',lay:'laid',write:'written',cook:'cooked',type:'typed',make:'made'}[a.op]
     why+=(why?'; ':'')+verb+' in '+Math.max(.1,a.realElapsed||0).toFixed(1)+' real s'
   }
   if(a.op==='move'&&a.state)why=moves.completeMove(s,n,p,a,why).text
+  if(a.savedDrawing)why=a.savedDrawing+why
   if(!ok&&['take','push','place'].includes(a.op))p.crouch=a.bend
   p.touch=why;leaveAction(s,n,p,a,ok)
   if(!ok&&!keepQueue)p.queue=[]
   // An override reports to the host, never to the resident's practice log.
   if(a.stage&&typeof a.stage==='object'){Object.assign(a.stage,{ok,why});return}
+  if(ok)markWorkProgress(s,n)
   // Whoever stands in the way feels that somebody wants to pass. Moving aside or not is up to them.
   const way=!ok&&/^Blocked by ([^.;,]+)/.exec(why||'')?.[1]
   if(way&&way!==n&&s.minds?.[way])feelIt(s,way,n+' wanted to get past you and could not. You stand in the way')
@@ -674,6 +686,75 @@ function trayPoint(s,n,goal){
   const z=-3.445
   for(const dx of [0,.16,-.16,.26,-.26,.34,-.34])if(!blocked(s,n,goal.x+dx,z,s.people[n].y))return {x:goal.x+dx,z}
   return {x:goal.x,z}
+}
+export function penTray(s,id,item){
+  if(kindOf(id)!=='pen'||!item||s.practiceRoom)return null
+  const tray=surfaces.tray
+  if(Math.abs(item.y-itemHeight(id,item)-tray.top)>.015)return null
+  if(surfaceForItem(id,item,s)==='tray')return boardSpots[0]
+  return boardSpots.slice(1).find(b=>{
+    const q=toBoard(b,item.x,item.z)
+    return Math.abs(q.x-tray.x)<=tray.rx&&Math.abs(q.z-tray.z)<=tray.rz
+  })
+}
+function penSpots(p,tray,item){
+  let spots
+  if(tray){
+    const {x}=toBoard(tray,item.x,item.z),front=tray.id==='wall'?-3.445:-3.48
+    spots=[0,-.22,.22,-.42,.42,-.62,.62].map(dx=>toWorld(tray,x+dx,front))
+  }else{
+    const yaw=angle(item,p),r=item.y-p.y<.52?.44:.54
+    spots=[0,-.45,.45,-.9,.9,-1.35,1.35].map(offset=>local({...item,yaw:yaw+offset},0,0,r))
+  }
+  return spots.filter(spot=>pickupReach({...spot,y:p.y},item).ok)
+    .sort((a,b)=>dist(a,item)-dist(b,item)||dist(p,a)-dist(p,b))
+}
+function clearPenRoute(a){delete a.path;delete a.walkFailure;a.replans=0;a.slid=0;a.paceNow=0}
+// Return true at a free stance, a reason after bounded attempts, or wait.
+function reachPen(s,n,p,a,tray,item,dt){
+  const access=a.penAccess??={tried:[],missed:[]}
+  if(access.item&&dist(access.item,item)>.035){
+    delete access.item;delete access.spot;access.blocker='';clearPenRoute(a)
+  }
+  access.item??={x:item.x,z:item.z}
+  if(access.wait){
+    a.t-=dt
+    access.wait.left-=dt/Math.max(.05,worldSpeed(s))
+    if(access.wait.left>0)return
+    delete access.wait;access.tried=[];access.blocker=''
+  }
+  const obstacle=spot=>blocked(s,n,spot.x,spot.z,p.y)
+  if(access.spot){
+    const stop=obstacle(access.spot),there=stop?false:steer(s,n,p,a,access.spot,.008,dt)
+    if(there===false){
+      access.blocker=stop||/^Blocked by (.+)/.exec(a.walkFailure||'')?.[1]
+      delete access.spot;clearPenRoute(a)
+    }else return there
+  }
+  // The first missed contact is the original stance. Count only further
+  // measured reaches against the three, not blocked routes to a stance.
+  if(access.missed.length<=3){
+    const candidates=penSpots(p,tray,item).filter(spot=>!access.missed.some(q=>dist(q,spot)<.06)&&!access.tried.some(q=>dist(q,spot)<.06))
+    const free=candidates.find(spot=>!obstacle(spot))
+    if(free){
+      access.tried.push(free);access.spot=free
+      p.touch='Trying a free stance for '+a.target
+      return
+    }
+    access.blocker=candidates.map(obstacle).find(who=>s.people[who])||access.blocker||candidates.map(obstacle).find(Boolean)
+  }
+  const who=access.blocker
+  if(tray&&s.minds[who]&&access.missed.length<=3&&!access.asked){
+    access.asked=true
+    const id=++s.serial
+    access.wait={id,left:6}
+    ;(s.minds[who].asks??=[]).push({from:n,at:s.time,trayWait:id,text:'Could you step aside so I can reach the pen tray?'})
+    p.touch='Waiting for '+who+' to clear access to '+a.target
+    return
+  }
+  const where=tray?' at the tray':''
+  if(who)return (a.penShortfall?a.penShortfall+' ':'')+(s.people[who]?'Blocked by ':'No clear path past ')+who+'; no clear path to '+a.target+where+'.'
+  return a.penShortfall||'No free standing spot within reach of '+a.target+where+'.'
 }
 function route(s,n,goal,near){
   const p=s.people[n],step=.16,span=181,offset=90
@@ -1102,11 +1183,17 @@ function completeGrip(p,a,end,why,point='hand'){
   if(p.elbows&&t<1)delete p.elbows[point==='left'?'left':'right']
   if(t===1)end(true,why)
 }
-function paintStroke(s,a,u,v){
+function paintStroke(s,n,a,u,v){
   u=Math.round(u*1e4)/1e4;v=Math.round(v*1e4)/1e4
   const from=a.prev||[u,v]
-  if(a.op!=='wipe')sheet(s,a).lines.push([...from,u,v,a.op==='erase'?'#ffffff':a.color,a.op==='erase'?.013:a.op==='spray'?.035:a.width||.006,...(a.style?[a.style]:[])])
-  a.prev=[u,v]
+  const page=sheet(s,a)
+  if(a.op!=='wipe'&&a.opacity!==0){
+    const line=boardSegment(from,[u,v],{color:a.op==='erase'?'#ffffff':a.color,width:a.op==='erase'?.013:a.op==='spray'?.035:a.width||.006,style:a.style,opacity:a.opacity===1?undefined:a.opacity,layer:a.layer==='main'?undefined:a.layer,by:n})
+    if(!mayWipeDrawing(s,n)&&coversOwnerInk(page.lines,line))return false
+    beginDrawingInk(s,n,a,page);page.lines.push(line)
+    if(a.op==='draw'||a.op==='spray')markWorkProgress(s,n)
+  }
+  a.prev=[u,v];return true
 }
 
 const libraryAction=a=>a.op==='move'&&['review','keep','teach','learn'].includes(a.cmd)
@@ -1117,7 +1204,7 @@ const walkHolds=new WeakMap(),onFoot=new Set(['station','walk','sidestep','go','
 export function setWalkHold(s,waiting){walkHolds.set(s,waiting)}
 function act(s,n,p,dt){
   const step=p.action||p.queue[0]
-  if(step&&s.minds[n]?.orders?.length&&onFoot.has(step.op)&&walkHolds.get(s)?.(n)){
+  if(step&&s.minds[n]?.orders?.length&&(onFoot.has(step.op)||step.penShortfall&&step.reachAt==null)&&walkHolds.get(s)?.(n)){
     p.walk=0
     if(step.paceNow)step.paceNow=0
     return
@@ -1423,10 +1510,16 @@ function act(s,n,p,dt){
       // Route to observed positions. Invalidate an old edge when the remembered
       // item moves. Never navigate to an unseen item's real coordinates.
       const surface=b?surfaceForItem(id,goal,s):null
+      const tray=op==='approach'&&b&&id!=='cube'&&penTray(s,id,goal)
       if(b&&a.edgeItem&&dist(a.edgeItem,goal)>.035){
         delete a.edge;delete a.path;delete a.edgeItem
       }
-      if(id==='board'||id==='tray'||surface==='tray'){
+      if(tray){
+        const there=reachPen(s,n,p,a,tray,goal,dt)
+        if(typeof there==='string')return fail(there)
+        if(!there)return
+        point=p;near=.014
+      }else if(id==='board'||id==='tray'||surface==='tray'){
         point=a.edge??=surface==='tray'?trayPoint(s,n,goal):{x:clamp(p.x,-1.82,1.82),z:-3.34}
         near=surface==='tray'?.015:.07
       }else if(id==='bench'||id==='table'){
@@ -1540,8 +1633,24 @@ function act(s,n,p,dt){
       if(result!==false)fail(result||assessment.text)
       return
     }
+    const tray=penTray(s,id,b)
+    if(a.penShortfall&&a.reachAt==null){
+      const there=reachPen(s,n,p,a,tray,b,dt)
+      if(typeof there==='string')return fail(there)
+      if(!there)return
+      a.origin={...p[point]};a.yaw=p.yaw;a.pitch=p.pitch;p.walk=0
+      a.reachAt=a.t;delete a.penAccess.spot
+    }
+    const retry=why=>{
+      if(kindOf(id)!=='pen'||dist(p,b)>1||p.seated||p.sitProgress||p.air||p.ride)return fail(why)
+      a.penShortfall=why
+      const access=a.penAccess??={tried:[],missed:[]}
+      access.missed.push({x:p.x,z:p.z})
+      delete a.reachAt;delete a.contactAt;delete a.gripProgress
+      clearPenRoute(a);p.crouch=a.bend;rest(p)
+    }
     const check=a.reach=pickupReach(p,b)
-    if(!check.ok)return fail('Outside pickup reach. '+pickupGap(check)+'. Horizontal distance '+check.distance.toFixed(3)+' m.')
+    if(!check.ok)return retry('Outside pickup reach for '+id+'. '+pickupGap(check)+'. Horizontal distance '+check.distance.toFixed(3)+' m.')
     const height=b.y-p.y,d=check.distance,near=.43+.18*clamp(height,0,.7)
     const crowded=height>=0&&height<.08&&d<near-.006&&!p.air&&!p.ride&&!p.ground
     if(a.reachAt==null){
@@ -1579,7 +1688,9 @@ function act(s,n,p,dt){
     a.gripProgress=ease5(clamp((t-.07)/.93,0,1))
     p.crouch=bend+(check.bend-bend)*ease(t)
     if(!p.face?.gaze)p.pitch=a.pitch+(clamp(Math.atan2(b.y-p.y-1.6+p.crouch,check.distance),-1.2,.85)-a.pitch)*ease5(clamp(t/.48,0,1))
-    const dyaw=wrap(angle(p,b)-a.yaw)
+    // At an alternate stance let the working shoulder lead toward the pen.
+    const lead=a.penShortfall?(a.hand==='left'?.4:-.4):0
+    const dyaw=wrap(angle(p,b)+lead-a.yaw)
     p.yaw=wrap(a.yaw+dyaw*ease(clamp(t/.72,0,1)))
     const solved=p[point]
     rest(p)
@@ -1592,8 +1703,10 @@ function act(s,n,p,dt){
       if(a.t<=a.contactAt)return
       const error=gap(solved,b)
       if(error>.015){
-        // L12 floor pickup
-        if(a.t-a.contactAt>=.24)return fail(label+' hand stopped '+(error*100).toFixed(1)+' cm from the grip point.')
+        if(a.t-a.contactAt>=.24){
+          const hand=p.motor?.[a.hand],reason=hand?.blocked?'hand blocked by '+hand.blocked:hand?.reachGap>0?'arm at full reach':'grip contact was not reached'
+          retry(label+' hand stopped '+(error*100).toFixed(1)+' cm short of '+id+': '+reason+'.')
+        }
         return
       }
       const speed=Math.hypot(b.vx||0,b.vz||0,b.vy||0)
@@ -1782,6 +1895,7 @@ function act(s,n,p,dt){
 function ink(s,n,p,a,dt,end){
   const {op,target:id}=a,fail=why=>end(false,why),page=sheet(s,a)
   const handDt=workDelta(s,n,dt),walkDt=Math.min(dt*1.3,handDt)
+  if(op==='draw'&&inkOpacity(a.strokes?.opacity??a.opacity)===0)return fail('The stroke has no visible pigment.')
   if(op==='draw'&&a.strokes)return drawPath(s,n,p,a,page,dt,end,{move,steer,mix,highGripStance},handDt)
   // Another artist at the same board gets a moment to step aside.
   const shift2=dx=>{
@@ -1795,12 +1909,13 @@ function ink(s,n,p,a,dt,end){
     if(Math.abs(dx)<.001||move(s,n,dx,0)){a.waited=0;return true}
     return s.people[p.touch.replace('Blocked by ','')]&&(a.waited=(a.waited||0)+dt)<7?null:false
   }
+  if(op==='wipe'&&!mayWipeDrawing(s,n)&&page.lines.some(ownerInk))return fail(protectedDrawingReason)
   if(op==='wipe'&&!a.reserved){
     if(id&&id!=='board')return fail('Wipe is for the board')
     if(p.z> -2.85||Math.abs(p.x)>2.75)return fail('Approach board first')
     const path=wipePath(page.lines)
     if(!path)return fail('Board has marks outside reach')
-    if(!path.length){page.lines=[];return end(true,'Board already clear')}
+    if(!path.length){clearDrawing(page);s.heavy++;return end(true,'Board already clear')}
     a.points=path
   }
   if(!a.points.length)return fail('Supply normalized stroke points')
@@ -1813,7 +1928,7 @@ function ink(s,n,p,a,dt,end){
     // Erasure is stored as white strokes. Keep a bounded reserve so the pen
     // cannot consume every available segment and strand the eraser.
     a.capacity=op==='erase'?6512:6000
-    if(op!=='wipe'&&page.lines.length+limit>a.capacity)return fail('Too little board space for this path. Use a shorter path or request a whole-board wipe.')
+    if(op!=='wipe'&&drawingSize(s,a,page)+limit>a.capacity)return fail('Too little board space for this path. Use a shorter path or request a whole-board wipe.')
     a.reserved=true
   }
   if(p.z> -2.85||Math.abs(p.x)>2.75)return fail('Approach board first')
@@ -1909,7 +2024,13 @@ function sampleInk(s,n,p,a,dt){
   const mark=a.inkTarget
   const stand=a.board&&a.board!=='wall'&&boardSpots.find(b=>b.id===a.board)
   const actual=stand?{...p.hand,...toBoard(stand,p.hand.x,p.hand.z)}:p.hand
-  if(a.strokes)return sampleDrawing(s,n,p,a,sheet(s,a),actual,dt,(ok,why)=>finish(s,n,ok,why))
+  if(a.strokes){
+    const page=sheet(s,a)
+    return sampleDrawing(s,n,p,a,page,actual,dt,(ok,why)=>finish(s,n,ok,why),line=>{
+      if(!mayWipeDrawing(s,n)&&coversOwnerInk(page.lines,line)){finish(s,n,false,protectedDrawingReason);return false}
+      beginDrawingInk(s,n,a,page)
+    })
+  }
   delete a.inkTarget
   const tip=a.tipLift||a.toolRise?pos(actual.x,actual.y+markerHeight(a.tipLift)+(a.toolRise||0),actual.z-markerReach(a.tipLift)+.15):actual
   const tolerance=a.op==='wipe'?.004:.00065
@@ -1933,8 +2054,10 @@ function sampleInk(s,n,p,a,dt){
   if(a.lostContact){a.lostContact=false;return}
   delete a.retryInkAt
   const page=sheet(s,a),[u,v]=a.inkUV
-  if(a.op!=='wipe'&&page.lines.length>=a.capacity)return end(false,'Board stroke storage full')
-  if(!a.prev||Math.hypot(4*(a.prev[0]-u),2*(a.prev[1]-v))>.00001)paintStroke(s,a,u,v)
+  if(a.op!=='wipe'){
+    if(drawingSize(s,a,page)>=a.capacity)return end(false,'Board stroke storage full')
+  }
+  if((!a.prev||Math.hypot(4*(a.prev[0]-u),2*(a.prev[1]-v))>.00001)&&!paintStroke(s,n,a,u,v))return end(false,protectedDrawingReason)
   if(!a.inkWaypoint){a.inkPiece=(a.inkPiece||0)+1;return}
   a.inkPiece=0
   delete a.inkLegStart
@@ -1942,7 +2065,7 @@ function sampleInk(s,n,p,a,dt){
   a.limit=Math.max(a.limit||0,a.t+24)
   if(a.index!==a.points.length)return
   const {op}=a
-  if(op==='wipe')page.lines=[]
+  if(op==='wipe'){clearDrawing(page);s.heavy++}
   end(true,op==='wipe'?'Board wiped by contact, 0 marks remain':'Board contact recorded, '+a.index+' points')
   noise(s,n,p,op+' on board',4)
 }

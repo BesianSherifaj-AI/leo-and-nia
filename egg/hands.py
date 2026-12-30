@@ -109,7 +109,8 @@ def request(kind, c):
         mate = tidy(c.get("mate"), 20)
         pair = (f" Shared board with {mate}. Your x 0–100 spans the {tidy(c.get('side'), 12)} half of the whole board." if mate else "")
         stroke = obj(part=words(26), color=one(list(INK)), brush=number(1, 20), tool=one(TOOLS), hand=one(HANDS), points=some(some(number(0, 100), 2, 2), 1, 9))
-        return (manual.DRAW + CARE if roomy(c) else DRAW), "Draw your own picture instead of copying an existing character. Up to 3 strokes, then look again. keep going offers another turn." + LOOK + _aim(c, "draw") + pair, dict(see=words(110), strokes=some(stroke, 0, 3), then=one(THEN), title=words(46)), dict(temperature=.6, tokens=460)
+        stroke["properties"]["opacity"] = {"type": "number", "minimum": 0, "maximum": 1}
+        return (manual.DRAW + CARE if roomy(c) else DRAW) + " Optional opacity 0–1 per stroke.", "Draw your own picture instead of copying an existing character. Up to 3 strokes, then look again. keep going offers another turn." + LOOK + _aim(c, "draw") + pair, dict(see=words(110), strokes=some(stroke, 0, 3), then=one(THEN), title=words(46)), dict(temperature=.6, tokens=460)
     if kind == "blocks":
         corner = some(number(0, 9), 3, 3)
         block = obj(part=words(26), color=one(BLOCKS), **{"from": corner, "to": corner})

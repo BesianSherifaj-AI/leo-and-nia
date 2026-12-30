@@ -167,6 +167,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   const eye=new T.PerspectiveCamera(70,512/360,.025,320);
   const resources=new Set(), mats=new Map();
   const keep=r=>{resources.add(r);return r};
+  const release=r=>{resources.delete(r);r.dispose()};
   const group=(parent,x=0,y=0,z=0)=>{
     const g=new T.Group(); g.position.set(x,y,z); parent.add(g); return g;
   };
@@ -301,7 +302,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   yield
 
   const {floor,podium,spans,fixtures,tray,bench,table,plants,skylight,white,board}=practiceOnly?
-    {spans:[],white:{image:document.createElement('canvas')},board:()=>{}}:buildHouse({scene,boardAt,weather,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand}});
+    {spans:[],white:{image:document.createElement('canvas')},board:()=>{}}:buildHouse({scene,boardAt,weather,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,release,rand}});
 
   // These areas are printed on the tabletop in creative mode. They have no
   // collision bodies and belong to the table in the visibility pass.
@@ -328,7 +329,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     g.updateMatrixWorld(true);g.traverse(o=>o.matrixAutoUpdate=false);
   }
   yield
-  const decor=practiceOnly?null:yield* buildDecor({gl,scene,quality:options.eyes?'low':options.quality,assetHeaders:options.assetHeaders,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}})
+  const decor=practiceOnly?null:yield* buildDecor({gl,scene,quality:options.eyes?'low':options.quality,assetHeaders:options.assetHeaders,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,release,rand,scrap}})
 
   const furnitureRoots=new Map([[table,'table'],[bench,'bench'],[tray,'tray']].filter(([root])=>root));
   for(const name of ['piano','computer','nia computer','kitchen','game'])if(decor?.parts[name])furnitureRoots.set(decor.parts[name],name);
@@ -1140,7 +1141,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   let follow=null;
   // The camera keeps one resident in the middle, or looks at a place.
   function track(name){follow=name||null}
-  function lookAt(x,z,far,y=0){follow=null;pan.set(clamp(x-.42,-panLimit,panLimit),clamp(y,-1.05,14),clamp(z-.15,-panLimit,panLimit));if(far)distance=clamp(far,.85,land.edge*2.5);invalidate()}
+  function lookAt(x,z,far,y=0,angle){follow=null;pan.set(clamp(x-.42,-panLimit,panLimit),clamp(y,angle?-1.15:-1.05,14),clamp(z-.15,-panLimit,panLimit));if(far)distance=clamp(far,.85,land.edge*2.5);if(angle){azimuth=angle.yaw;elevation=angle.pitch}invalidate()}
   function goToLandmark(x,z,far){
     if(!latest)return 'busy';
     lookAt(x,z,far);

@@ -19,7 +19,9 @@ export default {
   "H": {"error": "=The save failed, so the room stays open.|Not connected right now.|Message not sent. Check the text and recipient.|That did not work. See Director.", "note": "=Stop first.|Undo only covers changes made since the world was opened|There is nothing to redo.|Leo is standing there.|Nia is standing there.|You are standing there.|The building has changed since it was stamped.|That building already exists.|This area is locked.|That cell is occupied.|Ask recorded in chat only. Mind is offline. Connect a model and send again for a reply.|Activity unavailable while offline. Use a built-in order or Stage.|Planning is offline. Use a built-in order or Stage.|Chat only. No residents are here.|Chat only. The recipient and the address disagree. Check both before sending an order.|Chat only. Try “walk two steps forward”, “turn right” or “jump”. Ask needs a connected model.|Order could not start. Check the resident panel.|Message not sent. Check the text and recipient.|Sounded the horn.|Signalling left.|Signalling right.|Indicators off.|Dents repaired.|No boot fitted.|No wipers fitted.|lights on.|lights off.|wipers on.|wipers off.|boot on.|boot off.", "receipt": "uuid", "ok": true},
   "preferences":{"crewWidth":"number","sideWidth":"number","crewState":"=closed|normal|full","sideState":"=closed|normal|full","graphics":{"base":"=low|mid|high","detail":"number","auto":"boolean","shadows":"=off|low|medium|high","effects":"=low|medium|high","surfaces":"=low|medium|high","size":"=low|medium|high","world":"=simple|full"},"quality":"=low|mid|high","$":"tags master voice piano effects music panel crew side speech sayNow liveMicDelay guiRepair"},
   "signal":{"kind":"=note|error","at":true,"text":"=That did not work. See Director.|Open Director first."},
-  "ink": {"wall": "geometry", "garden": "geometry"},
+  "ink": {"wall": "inkValue", "garden": "inkValue"},
+  "inkValue":{"$":"id at by side part place paper width tool layer opacity color fill pattern","shape":[[["number"]]],"trace":["number"],"pressure":["number"],"contactStep":"boolean"},
+  "artwork":{"+":"geometry","lines":"inkValue"},
   "scene": {
     "$": "time locked boxOpen scenery paused artShow drawSpeed materialRev roadRev noteRev deskLoad basket built",
     "people": {"*": "person"}, "items": {"*": {"$":"x y z hidden"}}, "gear": {"*":"gear"},
@@ -31,7 +33,7 @@ export default {
       "enabled":true,"list":[{"$":"id kind name x y z yaw phase headYaw walk mode hunger sleep curiosity","learned":["=sit|down|stay|come|fetch|drop|paw|speak"],"trust":{"*":"number"}}],
       "food":[{"$":"id kind x y z available"}],"events":[{"$":"id kind animal x y z at food egg"}]
     },
-    "featured":"geometry","printPiece":"piece","preview":"geometry","materials":{"*":"geometry"},"materialSample":{"by":true,"recipe":"geometry"},
+    "featured":"artwork","printPiece":"piece","preview":"geometry","materials":{"*":"geometry"},"materialSample":{"by":true,"recipe":"geometry"},
     "phoneDisplays":{"*":{"$":"id color faceDown torch on battery charge silent time","buzz":"number","background":"=lagoon|dusk|sand",
       "app":"=Home|Guest|Lights|Games|Calculator|World|Map|Clock|Weather|Music|Radio|Timer|Alarm|Calendar|Torch|Silent|Case|Background|Settings|Charge","map":[{"$":"id x z"}]}},
     "types":{"*":{"$":"id name by version at parent form color material family dir solid weight hardness slick bouncy soft warm price use part glow litColor clear voxels ref","base":"surface","faces":{"*":"surface"},"sound":"geometry","rules":[{"$":"when seconds bounce","sound":"geometry"}],"assets":{"*":"geometry"}}},"blocks":{"*":"geometry"},"forms":["geometry"],"shots":["geometry"],"roads":["geometry"],"things":["thing"],
@@ -39,7 +41,7 @@ export default {
     "cast":{"*":{"look":"look"}},
     "paint":["geometry"],"minds":{"*":{"residentId":"uuid","thinking":true,
       "icon":"=·|✎|▦|▩|⚙|⚽|➜|❧|♪|✦|◍|⌗|❀|❝|✋|⌨|♨|☾|▣|✐|●|☁|☀|↕|☺|◌|–|◉",
-      "label":"=Free|Deciding what to do|On the way|Following|Walking in circles|Riding|Greeting|Kicking the ball|Moving|Looking|Drawing|Building|Building outside|Inventing|Playing football|Busy|Out for a walk|Making music|Dancing|Shooting hoops|Tic-tac-toe|Gardening|Talking|High five|At the computer|Cooking|At the telescope|In the gallery|Writing|Having a snack|Sleeping|Changing the lights|Stretching|Being themselves|Looking around|Doing nothing|Watching",
+      "label":"=Free|Deciding what to do|On the way|Following|Walking in circles|Riding|Greeting|Kicking the ball|Moving|Looking|Drawing|Getting a pen|Waiting for the board|Walking to the board|Thinking about the next stroke|Positioning the pen|Finishing the drawing|Building|Building outside|Inventing|Playing football|Busy|Out for a walk|Making music|Dancing|Shooting hoops|Tic-tac-toe|Gardening|Talking|High five|At the computer|Cooking|At the telescope|In the gallery|Writing|Having a snack|Sleeping|Changing the lights|Stretching|Being themselves|Looking around|Doing nothing|Watching",
       "doing":{"$":"kind progress at on make"}}},
     "flag":"geometry","events":[{"$":"id at who kind lot","text":{"?kind":{"thanks":true,"game":"=won|finished a round. It is a draw","garden":"gardenEvent"}},"ask":{"?kind":{"thanks":true}}}],"garden":["geometry"],"hoops":{"*":"geometry"},"game":{"@":"cells pair last","$":"turn over","score":{"*":"number"}},
     "soccer":{"$":"red blue lost","@":"last goal","teams":{"*":"=red|blue"}},
@@ -47,7 +49,7 @@ export default {
     "show":{"$":"title voice names bodies bubbles captions figures","goal":{"$":"label target mode now"},"production":{"$":"screen theme replay"}},
     "engine":{"ready":true,"label":"=Scripted demo, no AI|Their minds are asleep|Local|Vast|Manual|Connected"},"stage":{"$":"active backdrop light beat bpm marks camera speed","people":{"*":{"$":"on keep frozen"}}},
     "plot":"geometry","musicKeys":[{"$":"id at midi velocity instrument","source":"timestamp"}],"musicIndex":{"songs":[{"$":"title author version"}],"sounds":["geometry"],"rev":true},
-    "instruments":{"*":"geometry"},"musicLevels":{"*":true},"tune":{"$":"id title author key bpm meter length at by over studio device radio","@":"notes bars chords credits players instruments","levels":{"*":"number"}},"world":["geometry"],"gallery":["geometry"],
+    "instruments":{"*":"geometry"},"musicLevels":{"*":true},"tune":{"$":"id title author key bpm meter length at by over studio device radio","@":"notes bars chords credits players instruments","levels":{"*":"number"}},"world":["geometry"],"gallery":["artwork"],
     "notes2":[{"$":"id at by text x y z"}],"boardTitle":"artTitle","gardenTitle":"artTitle","felled":["geometry"],"makes":[{"$":"id name by at x y z w h d done undone open printed turn plan"}]
   },
   "piece":{"thing":"thing","@":"lines cells forms","$":"kind name ref span layers support unit large block count model","assets":{"*":"geometry"}},
