@@ -3,7 +3,7 @@ import {isMachine,checkAssembly} from './circuits.js'
 import {looks,member} from './cast.js'
 import {shapes,bindForms} from './forms.js'
 import {kinds,TOP} from './grid.js'
-import {layers} from './strokes.js'
+import {layers,inkOpacity} from './strokes.js'
 import {lots} from './places.js'
 
 const warned=new Set()
@@ -21,7 +21,9 @@ export function validInk(l){
   if(!Array.isArray(l)||l.length<6||!l.slice(0,4).every(Number.isFinite)||!Number.isFinite(l[5]))return false
   const m=l[7]
   if(!m?.shape)return typeof l[4]==='string'
-  return layers.includes(m.layer)&&vector(m.pressure,2)&&Number.isFinite(m.width)&&m.width>0&&
+  m.layer=layers.includes(m.layer)?m.layer:'main'
+  m.opacity=inkOpacity(m.opacity)
+  return vector(m.pressure,2)&&Number.isFinite(m.width)&&m.width>0&&
     Array.isArray(m.shape)&&m.shape.length&&m.shape.every(p=>Array.isArray(p)&&p.length&&p.every(q=>vector(q,2)))
 }
 export function validLook(o){

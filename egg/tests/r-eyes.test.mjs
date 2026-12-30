@@ -50,8 +50,8 @@ async function rig(t,{make,model={ready:true,sees:true},during,store,packet}={})
     if(source)return {url:'data:text/javascript,'+encodeURIComponent(source),shortCircuit:true}
     return next(specifier,context)
   }})
-  t.after(()=>{
-    close();hooks.deregister()
+  t.after(async()=>{
+    close();await new Promise(resolve=>setImmediate(resolve));hooks.deregister()
     for(const [key,desc] of Object.entries(saved))if(desc)Object.defineProperty(globalThis,key,desc);else delete globalThis[key]
   })
   await import(kernel+'?'+(++version))

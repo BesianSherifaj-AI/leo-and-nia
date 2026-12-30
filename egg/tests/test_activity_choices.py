@@ -50,6 +50,76 @@ class ActivityChoices(unittest.TestCase):
         self.assertEqual(express.read("[smile").express, express.read("[smile]").express)
         self.assertEqual(express.read("Hello [nod] there [right hand forward palm"), "Hello there")
 
+    def test_queue_changes_are_a_standalone_model_choice(self):
+        rows = [dict(id="j1", sourceKind="resident", sourceName="Nia", text="Water the rose", status="waiting")]
+        c = {**self.c, "orderRows": rows, "orderFeedback": "Only the owner can change it."}
+        result = dict(orderChange=dict(op="edit", id="j1", text="Water the tulip"))
+
+        def ask(system, prompt, schema, **options):
+            self.assertIn("Water the rose", prompt)
+            self.assertIn("Only the owner can change it.", prompt)
+            self.assertTrue(resident._fits(result, schema))
+            self.assertFalse(resident._fits(dict(result, say="I did it"), schema))
+            self.assertFalse(resident._fits(dict(orderChange=dict(op="edit", id="j1")), schema))
+            self.assertFalse(resident._fits(dict(orderChange=dict(op="clear", id="j1")), schema))
+            self.assertFalse(resident._fits(dict(orderChange=dict(op="drop", id="j1", actor="owner")), schema))
+            return result
+
+        for kind in ("choose", "act"):
+            self.assertEqual(resident.turn(kind, c, "", ask, express.read), result)
+
+    def test_private_owner_decision_excludes_viewer_queue_in_both_prompt_sections(self):
+        rows = [dict(id="j2", sourceKind="stream", sourceName="Owner", text="VIEWER-SENTINEL", status="paused"),
+                dict(id="j3", sourceKind="resident", sourceName="Nia", text="Water the rose", status="waiting")]
+        c = dict(self.c, source="host", must=True, private=True, task="Private task",
+                 queue=["Viewer Owner asked you: VIEWER-SENTINEL", "Nia asked you: Water the rose"], orderRows=rows)
+        calls = []
+
+        def ask(system, prompt, schema, **options):
+            calls.append(prompt)
+            return dict(orderChange=dict(op="down", id="j3"))
+
+        resident.turn("act", c, "", ask, express.read)
+        self.assertIn("Water the rose", calls[0])
+        self.assertNotIn("VIEWER-SENTINEL", calls[0])
+        self.assertNotIn("VIEWER-SENTINEL", act.scene(c))
+
+    def test_required_work_turn_omits_queue_change_from_schema(self):
+        c = dict(self.c, source="host", must=True, private=True, task="Private task", orderChangesAllowed=False,
+                 orderRows=[dict(id="j3", sourceKind="resident", text="Water the rose", status="waiting")])
+
+        def ask(system, prompt, schema, **options):
+            self.assertNotIn("orderChange", schema["properties"])
+            self.assertFalse(resident._fits(dict(orderChange=dict(op="up", id="j3")), schema))
+            return dict(steps=[dict(do="turn", degrees=20)], then="finished")
+
+        self.assertEqual(resident.turn("act", c, "", ask, express.read)["then"], "finished")
+
+    def test_partnership_consent_can_be_deferred_while_owner_work_is_open(self):
+        c = dict(self.c, source="peer", pair=True, text="Play together?", orderActive=True)
+
+        def ask(system, prompt, schema, **options):
+            for answer in ("yes, after this", "no"):
+                self.assertTrue(resident._fits(dict(answer=answer), schema))
+            self.assertFalse(resident._fits(dict(answer="yes, now"), schema))
+            return dict(answer="yes, after this")
+
+        self.assertEqual(resident.turn("asked", c, "", ask, express.read)["answer"], "yes, after this")
+
+    def test_viewer_order_uses_viewer_authority_and_cannot_stop_work(self):
+        c = dict(self.c, source="viewer", must=True, streamOrder=True, free=False, text="wave", doing="resting")
+        calls = []
+
+        def ask(system, prompt, schema, **options):
+            calls.append(prompt)
+            self.assertTrue(resident._fits(dict(kind="order", steps=[dict(do="turn", degrees=20)], finished=True), schema))
+            self.assertFalse(resident._fits(dict(kind="stop"), schema))
+            return dict(kind="order", steps=[dict(do="turn", degrees=20)], finished=True)
+
+        self.assertEqual(resident.turn("hear", c, "", ask, express.read)["kind"], "order")
+        self.assertIn("viewer’s wish from the stream", calls[0])
+        self.assertNotIn(act.ORDER, calls[0])
+
 
 if __name__ == "__main__":
     unittest.main()

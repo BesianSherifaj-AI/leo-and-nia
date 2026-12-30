@@ -35,7 +35,12 @@ for(const how of ['stop','lost'])test('an ordered game that never began is not d
   else r.life.order('Leo',{text:'Wait here',steps:[{do:'wait',seconds:1}],fin:true})
   await r.run(80)
   assert.equal(r.count('Nia','act'),1,'Nia is asked again')
-  assert.equal(r.s.minds.Nia.tasks[0].status,'failed')
+  const [row]=r.s.minds.Nia.tasks
+  assert.equal(row.status,'paused')
+  assert.equal(row.manual,true)
+  assert.match(r.life.blockedText(row),/^paused: blocked: /)
+  assert.ok(r.s.minds.Nia.tasks.every(q=>q.status!=='done'))
+  assert.ok(!r.s.minds.Nia.recent.some(q=>q.kind==='game'&&q.ok))
   assert.equal(r.s.minds.Nia.pair,undefined)
 })
 // L2
@@ -157,7 +162,7 @@ test('two different accepted invitations also both take place, by free choice',a
 })
 import {god} from '../web/god.js'
 for(const [channel,words] of [['Leo','Leo, stop!'],['Room','Leo, stop!'],['Leo','stop']])test('Stop immediately in '+channel+' for '+words,()=>{
-  const s={session:'a',serial:0,time:0,chat:[],minds:{Leo:{},Nia:{}},drafts:{},settings:{manner:'order'}}
+  const s={session:'a',serial:0,time:0,sky:{hour:10},chat:[],minds:{Leo:{},Nia:{}},drafts:{},settings:{manner:'order'}}
   const calls=[]
   god(s,{stop:n=>calls.push('stop '+n),hear:n=>calls.push('hear '+n),express(){}}).chat(channel,words,'Leo',true)
   assert.deepEqual(calls,['stop Leo'])

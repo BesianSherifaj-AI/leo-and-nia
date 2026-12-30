@@ -24,6 +24,8 @@ import {HELP} from './chips.js'
 import {foods} from './senses.js'
 import {animalPanel} from './animalpanel.js'
 import {paintBoard,paintPiece,savePNG} from './ink.js'
+import {boardSegment,boardView} from './board.js'
+import {layers} from './strokes.js'
 import {recorderPanel} from './recorderpanel.js'
 import {panelPages} from './panel-pages.js'
 
@@ -74,30 +76,114 @@ export function createPanels(app){
 
   // ---------- Talking ----------
   const chat={from:'all',view:'talk'}
-  make.chat=({bind,segments,pick,chips})=>{
+  make.chat=({bind,onOpen,onClose,segments,pick,chips})=>{
     const log=h('div.talk',{'aria-live':'polite'}),filter=h('select',{'aria-label':msg('Whose words to show')})
-    const spacer=height=>height?[h('div.virtual-space',{style:{height:height+'px'}})]:[]
-    let drawn='',names='',mine
+    const thinking=h('div.chat-thinking',{hidden:true}),latest=button(msg('Jump to latest'),()=>{pending=0;scrollTo(log.scrollHeight);updateLatest()},'chat-latest',{hidden:true})
+    const earlier=button(msg('Show earlier messages'),async()=>{
+      if(earlier.disabled)return
+      const requested=historyScope,host=H(),connection=room.connection
+      earlier.disabled=true
+      const answer=await room.earlierChat()
+      earlier.disabled=false
+      if(requested!==ownerScope()||host!==H()||connection!==room.connection)return
+      if(!answer||answer.session!==H().session){app.toast(msg('Earlier messages could not be loaded.'));return}
+      archive=answer.rows;inputKey=''
+      if(!savedScroll)draw()
+    },'chat-earlier',{hidden:true})
+    const empty=[],viewport={top:0,following:true}
+    let names='',previous=null,pending=0,labelCount=0,activeKey='',inputKey='',drawn='',historyScope='',archive=null
+    let historyHost,scopeVersion=0,savedScroll
+    const ownerScope=(people=crew().join())=>[H().session,people].join('|')
+    const edgeKey=rows=>[rows.length,rows[0]?.id,rows.at(-1)?.id,rows.at(-1)?.text?.length].join('|')
+    const nearBottom=(top=log.scrollTop)=>log.scrollHeight-top-log.clientHeight<=40
+    const scrollTo=top=>{
+      const target=Math.max(0,Math.min(top,log.scrollHeight-log.clientHeight))
+      if(Math.abs(target-log.scrollTop)>=1)log.scrollTop=target
+    }
+    // Tab selection changes the panel's layout before its close callback runs.
+    onClose(()=>{savedScroll={...viewport}})
+    onOpen(()=>{
+      if(!savedScroll)return
+      scrollTo(savedScroll.following?log.scrollHeight:savedScroll.top)
+      savedScroll=null
+    })
+    const updateLatest=()=>{
+      viewport.top=log.scrollTop
+      const bottom=viewport.following=nearBottom(viewport.top)
+      if(bottom)pending=0
+      assign(latest,'hidden',bottom)
+      if(labelCount!==pending){
+        labelCount=pending;text(latest,pending?msg('Jump to latest ({count} new)',{count:pending}):msg('Jump to latest'))
+      }
+    }
+    const renderRow=(m,i)=>{
+      if(chat.view!=='talk')return h('p.other',{'data-chat-id':String(m.id??i),style:{'--who':tone(m.who)}},h('b',null,m.who),m.text)
+      const secret=m.channel!=='Room',date=m.date?new Date(m.date):null,valid=date&&!Number.isNaN(date.getTime()),clock=m.displayClock??m.clock
+      const stamp=valid?h('time',{title:clock?msg('{date} - Egg clock {clock}',{date:date.toLocaleString(),clock}):date.toLocaleString(),datetime:date.toISOString()},String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0')):null
+      return h('p.'+(m.from==='You'?'You':'other')+(secret?'.private':''),{'data-chat-id':String(m.id??i),style:{'--who':tone(m.from)}},stamp,h('b',null,m.from==='You'?'You':m.from),(secret||m.to)&&h('small',null,secret?(m.from==='You'?'Private to '+m.channel:'Private'):'to '+m.to),m.text)
+    }
     const draw=()=>{
       const list=crew().join();if(names!==list){names=list;const keep=chat.from;filter.replaceChildren(h('option',{value:'all'},msg('Everybody')),...crew().map(n=>h('option',{value:n},n)));filter.value=chat.from=list.split(',').includes(keep)?keep:'all'}
-      let stickBottom=log.scrollHeight-log.scrollTop-log.clientHeight<90
-      if(chat.view==='talk'){
-        const rows=(H().chat||[]).filter(m=>chat.from==='all'||m.channel===chat.from||
-          m.channel==='Room'&&(m.from===chat.from||m.from==='You'&&(!m.to||String(m.to).split(', ').includes(chat.from))))
-        // Your own new message is always shown.
-        const last=rows.at(-1);if(last?.from==='You'&&last.id!==mine){mine=last.id;stickBottom=true}
-        const range=windowRange(rows.length,log.scrollTop,log.clientHeight,62,7,stickBottom),id='t'+Object.keys(s().minds||{}).join()+chat.from+rows.at(-1)?.id+rows.length+range.start+range.end
-        if(id===drawn)return;drawn=id
-        log.replaceChildren(...rows.length?[...spacer(range.before),...rows.slice(range.start,range.end).map(m=>{const secret=m.channel!=='Room';return h('p.'+(m.from==='You'?'You':'other')+(secret?'.private':''),{style:{'--who':tone(m.from)}},h('b',null,m.from==='You'?'You':m.from),(secret||m.to)&&h('small',null,secret?(m.from==='You'?'Private to '+m.channel:'Private'):'to '+m.to),m.text)}),...spacer(range.after)]
-          :[h('div.empty',null,msg('Nothing has been said yet. Type below the world, for example “Nia, walk around the table and wave” or “everyone, let’s play football”.'))])
-      }else{
-        const rows=(s().events||[]).filter(e=>chat.from==='all'||e.who===chat.from),range=windowRange(rows.length,log.scrollTop,log.clientHeight,48,7,stickBottom),id='e'+chat.from+rows.at(-1)?.id+rows.length+range.start+range.end
-        if(id===drawn)return;drawn=id
-        log.replaceChildren(...rows.length?[...spacer(range.before),...rows.slice(range.start,range.end).map(e=>h('p.other',{style:{'--who':tone(e.who)}},h('b',null,e.who),e.text)),...spacer(range.after)]:[h('div.empty',null,msg('Nothing has happened yet.'))])
+      const owner=ownerScope(list)
+      if(historyScope!==owner||historyHost!==H()){historyScope=owner;historyHost=H();archive=null;scopeVersion++}
+      const active=Object.keys(s().minds||{}).filter(n=>s().minds[n]?.thinking)
+      const talk=chat.view==='talk',scope=scopeVersion+'|'+chat.view+'|'+chat.from
+      const source=(talk?H().chat:s().events)||empty
+      const nextInput=scope+'|'+edgeKey(source),nextActive=active.join(),thinkingChanged=nextActive!==activeKey
+      if(thinkingChanged){
+        activeKey=nextActive;thinking.hidden=!active.length
+        text(thinking,active.length>1?msg('{names} are thinking',{names:active.join(', ')}):active.length?msg('{name} is thinking',{name:active[0]}):'')
       }
-      if(stickBottom)log.scrollTop=Number.MAX_SAFE_INTEGER
+      if(inputKey===nextInput){updateLatest();return}
+      let stickBottom=nearBottom()
+      inputKey=nextInput
+      if(talk&&archive){
+        if(!source.length)archive=null
+        else if(!archive.some(m=>m.id===source.at(-1).id)){
+          const overlap=archive.findIndex(m=>m.id===source[0].id)
+          archive=overlap<0?null:archive.slice(0,overlap).concat(source).slice(-900)
+        }
+      }
+      assign(earlier,'hidden',!talk||!room.earlierChat||source.length<260||!!archive)
+      const all=talk&&archive||source
+      const rows=chat.from==='all'?all:talk?all.filter(m=>m.channel===chat.from||
+        m.channel==='Room'&&(m.from===chat.from||m.from==='You'&&(!m.to||String(m.to).split(', ').includes(chat.from))))
+        :all.filter(e=>e.who===chat.from)
+      const id=scope+'|'+edgeKey(rows),same=previous?.scope===scope
+      if(id===drawn){if(stickBottom)scrollTo(log.scrollHeight);updateLatest();return}
+      const old=same?previous.rows:empty,oldLast=old.length?rows.findIndex(m=>m.id===old.at(-1).id):-1
+      const oldIds=oldLast<0&&same?new Set(old.map(m=>m.id)):null
+      const added=oldLast>=0?rows.slice(oldLast+1):oldIds?rows.filter(m=>!oldIds.has(m.id)):empty
+      if(talk&&added.some(m=>m.from==='You'))stickBottom=true
+      if(!same||stickBottom)pending=0;else pending+=added.length
+      const drop=old.length&&rows.length?old.findIndex(m=>m.id===rows[0].id):-1
+      const kept=drop<0?0:old.length-drop
+      const patch=kept>0&&rows.length>=kept&&old.slice(drop).every((m,i)=>m.id===rows[i].id&&m.text===rows[i].text)
+      const oldTop=log.scrollTop,bounds=same&&!stickBottom&&log.getBoundingClientRect?.()
+      let anchor,offset
+      if(bounds&&bounds.bottom>bounds.top){
+        const ids=new Set(rows.map((m,i)=>String(m.id??i)))
+        for(const node of log.children){
+          const rect=node.getBoundingClientRect()
+          if(rect.top>=bounds.bottom)break
+          if(rect.bottom>bounds.top&&ids.has(node.dataset.chatId)){
+            anchor=node;offset=rect.top-bounds.top;break
+          }
+        }
+      }
+      if(patch){
+        for(let i=0;i<drop;i++)log.firstChild.remove()
+        log.append(...rows.slice(kept).map((m,i)=>renderRow(m,kept+i)))
+      }else log.replaceChildren(...rows.length?rows.map(renderRow):[h('div.empty',null,talk?msg('Nothing has been said yet. Type below the world, for example “Nia, walk around the table and wave” or “everyone, let’s play football”.'):msg('Nothing has happened yet.'))])
+      drawn=id;previous={scope,rows:rows.slice()}
+      if(stickBottom)scrollTo(log.scrollHeight)
+      else{
+        const node=patch?anchor:anchor&&[...log.children].find(n=>n.dataset.chatId===anchor.dataset.chatId)
+        scrollTo(node?log.scrollTop+node.getBoundingClientRect().top-log.getBoundingClientRect().top-offset:bounds&&drop>0?0:oldTop)
+      }
+      updateLatest()
     }
-    log.onscroll=draw;bind(draw)
+    log.onscroll=updateLatest;bind(draw)
     filter.onchange=()=>{chat.from=filter.value;app.refresh()}
     const quick=['Stop','Follow me','Come here','Play football together','Dance together','Shake hands with each other','Point at each other','Build something outside','Draw something together','Do whatever you like']
     const manual=['Stop','Walk two steps forward','Turn right','Jump','Wave','Nod','Turn left','Turn around','Bow']
@@ -109,7 +195,7 @@ export function createPanels(app){
       assign(help,'hidden',!providers);assign(normal,'hidden',providers)
       if(providers)text(help,orderHelp(app.status()))
     })
-    return [h('h2',null,msg('Chat')),row(segments([['talk',msg('Said')],['events',msg('Done')]],()=>chat.view,v=>{chat.view=v;app.refresh()},msg('What to show')),filter),log,
+    return [h('h2',null,msg('Chat')),row(segments([['talk',msg('Said')],['events',msg('Done')]],()=>chat.view,v=>{chat.view=v;app.refresh()},msg('What to show')),filter),thinking,earlier,log,latest,
       group(msg('Quick orders'),builtIn,classic,help,normal)]
   }
 
@@ -118,24 +204,41 @@ export function createPanels(app){
     const n=app.who
     if(!n||!H().minds?.[n])return overview(c)
     const m=()=>H().minds?.[n]||{mood:{},tasks:[],book:[]},cast=()=>H().cast?.[n]||{look:{},voice:{}},edit=o=>send('resident','edit',n,o),pub=()=>s().minds?.[n]||{}
-    const title=h('input',{value:n,maxLength:16,'aria-label':msg('Name')}),now=h('div'),last=h('small'),hands=h('p.note')
+    const right=h('span'),left=h('span'),handNote=h('span')
+    const title=h('input',{value:n,maxLength:16,'aria-label':msg('Name')}),now=h('div'),last=h('small'),hands=h('p.note',null,right,' · ',left,handNote)
     title.onchange=()=>{const v=title.value.trim();if(v&&v!==n){app.renamed(n,v);send('resident','rename',n,v)}}
     title.onkeydown=e=>{if(e.key==='Enter')title.blur()}
     c.bind(()=>{
       const d=pub().doing,q=m();text(now,(q.thinking?'Thinking… ':'')+(q.label||pub().label||'')+(d?.title?': '+d.title:'')+(d?.thought?'. “'+d.thought+'”':''))
       text(last,q.error?'Last problem: '+q.error:q.last?.text?(q.last.ok?'Last result: ':'Did not work: ')+q.last.text:'');last.hidden=!last.textContent
-      const p=s().people[n],hand=(side,id)=>id?nameOf(id):p?.motor?.[side]?.busy?'busy':'free'
-      text(hands,'Right hand '+hand('right',q.held)+' · Left hand '+hand('left',q.heldLeft||(p?.brace==='left'&&q.held))+(q.hands?'. '+q.hands:''))
+      const p=s().people[n],l=q.heldLeft||(p?.brace==='left'&&q.held),r=q.held,a=q.handActivity
+      text(right,r?msg('Right hand is holding {item}',{item:nameOf(r)}):a?.right==='working'?msg('Right hand is working'):
+        a?.right==='posed'?msg('Right hand is posed'):msg('Right hand is free'))
+      text(left,l?msg('Left hand is holding {item}',{item:nameOf(l)}):a?.left==='working'?msg('Left hand is working'):
+        a?.left==='posed'?msg('Left hand is posed'):msg('Left hand is free'))
+      text(handNote,q.hands?' · '+q.hands:'')
     })
     // Orders and plans.
     const job=h('input',{placeholder:msg('Add to the list, for example: water the garden'),maxLength:300,'aria-label':msg('New task')}),add=h('form.row',null,job,h('button',null,msg('Add')))
     add.onsubmit=e=>{e.preventDefault();if(job.value.trim())return submitOrder(job,'task',n,'add',null,job.value.trim())}
     const open=t=>['waiting','active','paused'].includes(t.status)
+    const sourceLabels={owner:'Owner',stream:'Stream',resident:'Resident',ai:'AI'}
+    const orderSource=t=>{
+      const kind=Object.hasOwn(sourceLabels,t.sourceKind)?t.sourceKind:'unknown'
+      return h('span.order-source.'+kind,null,kind==='unknown'?'Unknown source':sourceLabels[kind]+(t.sourceName?' · '+t.sourceName:''))
+    }
+    const orderArrow=(t,peer,dir,label)=>{
+      const reason=!peer?'End of the list.':peer.queue!==t.queue?'Orders still being heard and task rows move in separate queues.':''
+      const b=small(dir,()=>send('task',n,dir,t.id),label)
+      if(reason)b.title=label+': '+reason
+      b.disabled=!!reason;return b
+    }
     const tasks=c.list(()=>{
       const rows=m().tasks;if(!rows.length)return h('li.empty',null,msg('Nothing on the list. They choose for themselves.'))
-      return [...rows.filter(open),...rows.filter(t=>!open(t)).slice(-4)].map(t=>h('li'+(t.status==='active'?'.now':open(t)?'':'.done'),null,
-        h('div',null,t.text,h('small',null,[t.from==='You'?'your order':t.from?'asked by '+t.from:'own plan',({waiting:'waiting',thinking:'being thought about',doing:'doing it now',done:'done',said:'done, by their own word',failed:'not done',paused:'paused',stopped:'stopped'})[t.state]||(t.status==='active'?'doing it now':t.status),t.result,t.woke?'woke '+n+' for it':''].filter(Boolean).join(', '))),
-        open(t)&&t.status!=='active'&&[small('play',()=>send('task',n,'now',t.id,t.given),'Do this now'),small('up',()=>send('task',n,'up',t.id),'Earlier'),small('down',()=>send('task',n,'down',t.id),'Later')],small('close',()=>send('task',n,'drop',t.id,t.given),t.status==='active'?'Stop and remove':'Remove')))
+      const current=rows.filter(open)
+      return [...current,...rows.filter(t=>!open(t)).slice(-4)].map((t,i)=>h('li'+(t.status==='active'?'.now':open(t)?'':'.done'),{'data-order-id':t.id},
+        h('div',null,t.text,h('small',null,orderSource(t),' · ',[t.choice?'own choice':'',t.blocked||(({waiting:'waiting',thinking:'being thought about',doing:'doing it now',done:'done',said:'done, by their own word',failed:'not done',paused:'paused',stopped:'stopped'})[t.state]||(t.status==='active'?'doing it now':t.status)),t.blocked?'':t.result,t.woke?'woke '+n+' for it':''].filter(Boolean).join(', '))),
+        open(t)&&t.status!=='active'&&[small('play',()=>send('task',n,'now',t.id,t.given),'Do this now'),orderArrow(t,current[i-1],'up','Earlier'),orderArrow(t,current[i+1],'down','Later')],small('close',()=>send('task',n,'drop',t.id,t.given),t.status==='active'?'Stop and remove':'Remove')))
     },()=>JSON.stringify(m().tasks))
     // A direct start of one activity.
     const what=h('select',{'aria-label':msg('Activity')},Object.entries(catalog).filter(([k])=>k!=='task').map(([k,v])=>h('option',{value:k},v.label))),idea=h('input',{placeholder:msg('Idea (optional)'),maxLength:160,'aria-label':msg('Idea')}),mate=h('select',{'aria-label':msg('With')})
@@ -155,7 +258,7 @@ export function createPanels(app){
     const fresh=h('input',{placeholder:msg('Write something into the notebook'),maxLength:300,'aria-label':msg('New note')}),pen=h('form.row',null,fresh,h('button',null,msg('Add')))
     pen.onsubmit=e=>{e.preventDefault();if(fresh.value.trim())send('book',n,'add',null,fresh.value.trim());fresh.value=''}
     const used=h('span');c.bind(()=>text(used,m().book.reduce((a,r)=>a+r.text.length,0)+' of '+(S().book||2400)+' characters'))
-    const book=c.list(()=>m().book.length?m().book.map((r,i)=>{const line=h('input',{value:r.text,maxLength:300,'aria-label':'Note '+(i+1)});line.onchange=()=>send('book',n,'edit',i,line.value);return h('li',null,h('div',null,line),small('close',()=>send('book',n,'drop',i),'Remove'))}):h('li.empty',null,msg('Empty. They write here when something is worth remembering.')),()=>JSON.stringify(m().book))
+    const book=c.list(()=>m().book.length?m().book.map((r,i)=>{const line=h('input',{value:r.text,maxLength:300,'aria-label':'Note '+(i+1)}),read=h('div.notebook-read',null,r.text);read.hidden=true;line.onfocus=()=>{read.hidden=false;read.textContent=line.value};line.oninput=()=>{read.textContent=line.value};line.onchange=()=>send('book',n,'edit',i,line.value);return h('li',null,h('div',null,line,read),small('close',()=>send('book',n,'drop',i),'Remove'))}):h('li.empty',null,msg('Empty. They write here when something is worth remembering.')),()=>JSON.stringify(m().book))
     const hold=h('select',{'aria-label':msg('Object')},things_.map(id=>h('option',{value:id},nameOf(id)))),say=h('input',{placeholder:msg('They say exactly this out loud'),maxLength:240,'aria-label':msg('Words to say')}),speak=h('form.row',null,say,h('button',null,msg('Host override · Say it')))
     speak.onsubmit=e=>{e.preventDefault();if(say.value.trim())send('resident','say',n,say.value);say.value=''}
     const status=app.status(),voices=[['','Automatic voice'],...(status?.voices||[]).map(v=>[v,v.replace(/^Microsoft /,'')])]
@@ -167,7 +270,21 @@ export function createPanels(app){
       group(msg('Orders and plans'),tasks,add,note(msg('They finish your orders from top to bottom and rest or choose freely afterwards.'))),
       group(msg('Host override · Start an activity'),go),
       group(msg('Own moves'),moves),
-      group(msg('Inner life'),c.line(msg('Feels'),()=>m().feeling,v=>edit({feeling:v}),{maxLength:60,placeholder:msg('In their own words')}),c.line(msg('Wants'),()=>m().goal,v=>edit({goal:v}),{maxLength:160,placeholder:msg('A goal they set themselves')}),(()=>{const t=h('p.note');c.bind(()=>{text(t,m().thought?'Last thought: “'+m().thought+'”':'');t.hidden=!m().thought});return t})()),
+      group(msg('Inner life'),c.line(msg('Feels'),()=>m().feeling,v=>edit({feeling:v}),{maxLength:60,placeholder:msg('In their own words')}),c.line(msg('Wants'),()=>m().goal,v=>edit({goal:v}),{maxLength:160,placeholder:msg('A goal they set themselves')}),
+        (()=>{const t=h('p.note');c.bind(()=>{
+          const q=m(),count=Math.max(0,Math.floor((Date.now()-q.thoughtAt)/1000))
+          const state={waiting:msg('Waiting for a turn at the model'),thinking:msg('Thinking now'),idle:msg('Idle')}[q.modelState]||msg('Model state unknown')
+          const age=q.thoughtAt?(count===1?msg('updated {count} second ago',{count}):msg('updated {count} seconds ago',{count})):msg('time unknown')
+          text(t,q.thought?msg('Last thought ({age}): {thought} \u00b7 {state}',{age,thought:q.thought,state}):state)
+        });return t})(),(()=>{const t=h('p.note');c.bind(()=>{
+          const q=m().perception,count=Math.max(0,Math.floor((Date.now()-q?.at)/1000))
+          const age=Number.isFinite(q?.at)?(count===1?msg('{count} second ago',{count}):msg('{count} seconds ago',{count})):msg('time unknown')
+          const sense={saw:msg('saw'),heard:msg('heard'),noticed:msg('noticed')}[q?.kind]||msg('noticed')
+          text(t,q?.text?msg('{sense} {age}: {text}',{sense,age,text:q.text}):msg('Latest perception: none recorded'))
+        });return t})(),(()=>{const t=h('p.note');c.bind(()=>{
+          const a=m().action||{},unknown=msg('not decided yet')
+          text(t,msg('Now: {now} \u00b7 Next: {next}',{now:a.now||unknown,next:a.next||unknown}))
+        });return t})()),
       group(msg('Body'),h('div.two',null,mood('energy','Energy'),mood('focus','Focus'),c.slider(msg('Food'),{min:0,max:100,get:()=>m().food,set:v=>edit({food:v}),show:v=>Math.round(v)})),(()=>{const t=h('p.note');c.bind(()=>text(t,'Skin '+(m().warm??21)+' °C'+(m().wet>4?', '+m().wet+'% wet':', dry')+'. Bag: '+(Object.entries(m().bag||{}).filter(([,k])=>k>0).map(([k,v])=>v+' '+k).join(', ')||'empty')+'.'));return t})()),
       group(['Life so far',(()=>{const t=h('span');c.bind(()=>text(t,(m().pages||0)+' lines'));return t})()],c.list(()=>[m().past&&h('p.past',null,m().past),...(m().story||[]).map(l=>h('p',null,l))],()=>(m().pages||0)+(m().story||[]).at(-1),'div.story'),note(msg('Everything they remember when they decide. When it gets too long, they write the oldest pages down in their own words.'))),
       group(msg('Character'),c.line(msg('Personality'),()=>cast().persona,v=>edit({persona:v}),{rows:3,maxLength:400}),c.line(msg('Private guidance, only {name} reads it',{name:n}),()=>m().guidance,v=>edit({guidance:v}),{rows:2,maxLength:800,placeholder:msg('For example: you secretly want to build the tallest tower')}),
@@ -204,7 +321,7 @@ export function createPanels(app){
     const f=app.form,armed=()=>app.arm({kind:'form'}),size=(k,label)=>c.slider(label,{min:.1,max:12,step:.1,get:()=>f[k],set:v=>{f[k]=v;armed()},show:v=>v.toFixed(1)+' m'}),turn=(k,label)=>c.slider(label,{min:-180,max:180,step:5,get:()=>f[k],set:v=>{f[k]=v;armed()},show:v=>v+'°'})
     const free=group(msg('Free shapes'),note(msg('Any size, any angle. Everybody can stand on them, bump into them and climb them.')),row(c.pick('',Object.keys(shapes).map(k=>[k,cap(k)]),()=>f.shape,v=>{f.shape=v;armed()}),c.pick('',materials.map(k=>[k,cap(k)]),()=>f.mat,v=>{f.mat=v;armed()})),
       h('div.chips',null,Object.entries(colours).map(([k,v])=>{const b=button('',()=>{f.color=k;armed();app.refresh()},'',{title:cap(k),style:{background:v,width:'22px',height:'22px',padding:'0'}});c.bind(()=>{b.style.outline=f.color===k?'2px solid var(--ink)':'';if(b.style.outlineOffset!=='2px')b.style.outlineOffset='2px'});return b})),
-      h('div.two',null,size('w','Width'),size('h','Height'),size('d','Depth'),turn('turn','Turn'),turn('tilt','Tilt'),turn('roll','Roll')),row(button(msg('Place it'),armed,'main'),sure(msg('Clear all shapes'),()=>send('form','clear'))))
+      h('div.two.build-dimensions',null,size('w','Width'),size('h','Height'),size('d','Depth'),turn('turn','Turn'),turn('tilt','Tilt'),turn('roll','Roll')),row(button(msg('Place it'),armed,'main'),sure(msg('Clear all shapes'),()=>send('form','clear'))))
     const works=group(msg('Flying printer'),(()=>{const t=h('p.note'),bar=h('div.share',null,h('u'));c.bind(()=>{const q=s().printer;text(t,q?'Builds “'+q.name+'” for '+(q.by==='You'?'you':q.by)+', '+q.done+' of '+q.total+(q.more?', '+q.more+' more waiting':''):'Waits for a design from the computer.');assign(bar,'hidden',!q);if(q){const width=100*q.done/q.total+'%';if(bar.firstChild.style.width!==width)bar.firstChild.style.width=width}});return h('div',null,t,bar)})(),
       c.slider(msg('Speed'),{min:.2,max:12,step:.2,get:()=>S().printer,set:v=>set('printer',v),show:v=>v.toFixed(1)+'×'}),c.toggle(msg('Blocks have to be gathered first'),()=>S().gather,v=>set('gather',v),msg('Like survival mode. They dig, carry and store what they build with')))
     let arenaEditor
@@ -223,7 +340,7 @@ export function createPanels(app){
     ready.querySelector('h3').dataset.panelId='ready-machines'
     return [h('h2',null,msg('Build')),button(msg('Arena in world editor'),editArena),free,works,
       group(null,about,facing,row(c.segments([['one',msg('One block')],['box',msg('Box')]],()=>t.shape,v=>{t.shape=v;app.arm({kind:app.tool.kind==='dig'?'dig':'build'})},msg('Shape')),(()=>{const n=h('input',{type:'number',min:1,max:30,value:t.high,title:msg('Height of a box in blocks'),'aria-label':msg('Height of a box')});n.oninput=()=>{t.high=Math.max(1,Math.min(30,Number(n.value)||1))};n.style.maxWidth='70px';c.bind(()=>{n.hidden=t.shape!=='box'});return n})()),extra,
-        note(msg('Click to place, right-click to take away, R turns the block. Step into the world to build on foot.')),row(button(msg('Undo'),()=>send('block','undo')),sure(msg('Clear all blocks'),()=>send('block','clear')))),
+        note(msg('Click to place, right-click to take away, R turns the block. Step into the world to build on foot.')),row(button(msg('Undo'),()=>send('block','undo')),button(msg('Redo'),()=>send('block','redo')),sure(msg('Clear all blocks'),()=>send('block','clear')))),
       ...studioBlocks(c,app,dataFor),ready,group(['Buildings',count],builds)]
   }
 
@@ -246,7 +363,7 @@ export function createPanels(app){
   // ---------- Sky, land and places ----------
   make.world=c=>{
     const sky=()=>s().sky||{},stay={on:true}
-    const jump=(name,l)=>button(cap(name),()=>app.goTo(l.x,l.z,name==='pitch'?24:12))
+    const jump=(name,l)=>button(cap(name),()=>app.goToLandmark(l.x,l.z,name==='pitch'?24:12))
     const valley=c.list(()=>(s().world||[]).length?[...s().world].reverse().map(w=>h('li',null,h('div',null,w.name,h('small',null,'by '+w.by+(w.ask?', for '+w.ask:''))),small('eye',()=>app.goTo(lots[w.lot].x,lots[w.lot].z,14),'Show'))):h('li.empty',null,msg('Models from the building table move here when they are finished.')),()=>(s().world||[]).map(w=>w.id).join())
     return [h('h2',null,msg('World')),
       group(msg('Door of the Egg'),h('p.note',null,(()=>{const t=h('span');c.bind(()=>text(t,s().locked?'Locked. Nobody can go in or out.':'Open. They come and go as they like.'));return t})()),row(button(msg('Call everybody in and lock'),()=>send('lock',true,true)),button(msg('Lock now'),()=>send('lock',true)),button(msg('Open'),()=>send('lock',false)))),
@@ -257,25 +374,51 @@ export function createPanels(app){
         c.toggle(msg('Never show the town on the stream'),()=>S().hidePlace!==false,v=>set('hidePlace',v),msg('They know it, but say “here” instead')),(()=>{const t=h('p.note');c.bind(()=>text(t,H().sky||''));return t})(),c.toggle(msg('Lines of the constellations'),()=>S().figures,v=>set('figures',v),msg('Drawn between the real stars at night'))),
       group(msg('Weather'),c.chips(weathers.map(w=>[w,cap(w)]),()=>sky().weather,w=>send('sky',{weather:w,stay:stay.on})),c.toggle(msg('Keep it until I change it'),()=>stay.on,v=>{stay.on=v})),
       group(msg('Lights in the Egg'),c.chips(moods.map(w=>[w,cap(w)]),()=>sky().lights,w=>send('sky',{lights:w}))),
-      group(msg('Go to'),h('div.chips',null,button(msg('The Egg'),()=>app.goTo(0,0,11.4)),Object.entries(landmarks).filter(([k])=>!['door','terrace'].includes(k)).map(([k,l])=>jump(k,l)),(()=>{const b=button(msg('Arena'),()=>{const a=s().arenaSite;if(a)app.goTo(a.x,a.z,12)});c.bind(()=>{b.hidden=!s().arenaSite});return b})(),jump('garden board',{x:-6.2,z:11.4}))),
+      group(msg('Go to'),h('div.chips',null,button(msg('The Egg'),()=>app.goToLandmark(0,0,11.4)),Object.entries(landmarks).filter(([k])=>!['door','terrace'].includes(k)).map(([k,l])=>jump(k,l)),(()=>{const b=button(msg('Arena'),()=>{const a=s().arenaSite;if(a)app.goToLandmark(a.x,a.z,12)});c.bind(()=>{b.hidden=!s().arenaSite});return b})(),jump('garden board',{x:-6.2,z:11.4}))),
       group(msg('Flag'),note(msg('Put a flag anywhere and say things like “everyone, meet at the flag” or “build a house at the flag”.')),row(button(msg('Put up the flag'),()=>app.arm({kind:'flag'})),button(msg('Take it away'),()=>send('flag',null),'quiet'))),
       group(msg('Land'),c.toggle(msg('Show the landscape'),()=>s().scenery!==false,v=>send('scenery',v)),row(button(msg('Let all trees grow back'),()=>send('sky',{trees:'back'})))),
       group(msg('The valley'),valley)]
   }
 
   // ---------- Boards and drawings ----------
-  const board={id:'wall',color:'#2b2f36',width:.012,style:'marker',drawing:null,sent:0}
+  const board={id:'wall',color:'#2b2f36',width:.012,style:'marker',opacity:1,layer:'main'}
   make.boards=c=>{
-    const paper=h('canvas.paper'),ctx=paper.getContext('2d'),who=h('p.note');let seen='',mine=[]
+    const paper=h('canvas.paper'),who=h('p.note'),picker=h('select')
+    const chooser=h('label.board-surface',null,h('span',null,msg('Drawing surface')),picker)
+    const surfaceText={board:()=>board.id==='garden'?msg('Garden board'):msg('Big board'),easel:()=>msg('Easel'),table:()=>msg('Table'),floor:()=>msg('Floor'),tablet:()=>msg('Pen tablet')}
+    const layerText={background:msg('Background'),main:msg('Main'),details:msg('Details'),guide:msg('Guide')}
+    const empty=[]
+    let seen=null,drawing=null,mine=[],lastSend=0,cached,selected
+    function view(){
+      const rows=lines(),last=rows.at(-1)
+      if(cached?.id===board.id&&cached.rows===rows&&cached.length===rows.length&&cached.last===last&&cached.selected===selected)return cached.view
+      const previous=cached?.id===board.id&&cached.rows===rows&&cached.length===rows.length&&cached.last===last?cached.view:undefined
+      const view=boardView(rows,board.id,selected,previous)
+      if(!previous){
+        picker.replaceChildren(...(view.groups.size>1?[...new Set(['board',...view.groups.keys()])]:[...view.groups.keys()]).map(k=>h('option',{value:k},surfaceText[k]())))
+        chooser.hidden=view.groups.size<2
+      }
+      picker.value=view.place
+      cached={id:board.id,rows,length:rows.length,last,selected,view};return view
+    }
+    picker.onchange=()=>{selected=picker.value;draw();app.refresh()}
     const size=()=>{const w=Math.max(300,paper.clientWidth*2),tall=Math.round(w/2);if(paper.width!==w||paper.height!==tall){paper.width=w;paper.height=tall;seen=''}}
-    const lines=()=>s().sheets?.[board.id]||[]
-    const draw=()=>{size();const all=lines(),id=board.id+all.length+'/'+all.at(-1)+mine.length;if(id===seen)return;seen=id;ctx.fillStyle='#fff';ctx.fillRect(0,0,paper.width,paper.height);paintBoard(paper,[...all,...mine])}
-    c.bind(()=>{if(mine.length&&!board.drawing&&performance.now()-board.sent>900)mine=[];draw();const t=board.id==='garden'?s().gardenTitle:s().boardTitle;text(who,t?.title?'“'+t.title+'” by '+(t.by||'somebody'):lines().length?'A drawing in progress.':'This board is empty.')})
+    const lines=()=>s().sheets?.[board.id]||empty
+    const draw=()=>{size();const v=view(),all=v.groups.size>1?v.rows:lines(),preview=drawing?.brush.id===board.id?mine:[];if(seen?.view===v&&seen.tail===preview.at(-1))return;seen={view:v,tail:preview.at(-1)};paintBoard(paper,[...all,...preview])}
+    c.bind(()=>{
+      draw()
+      const rows=lines(),t=board.id==='garden'?s().gardenTitle:s().boardTitle
+      const {labels,place}=view(),slide=board.id==='wall'&&(s().desk?.ui?.slide||s().pcs?.nia?.desk?.ui?.slide)
+      text(who,(t?.title?'“'+t.title+'” by '+(t.by||'somebody'):rows.length?'A drawing in progress.':'This board is empty.')+
+        (labels.length?' '+msg('On the {surfaces}.',{surfaces:labels.join(' and the ')}):'')+(labels.length>1?' '+msg('Look at it goes to the {surface}.',{surface:String(surfaceText[place]())}):'')+
+        (slide&&place==='board'?' The Big board is showing slides.':'')+(s().artShow?' The stream is showing an album piece.':''))
+    })
     const at=e=>{const b=paper.getBoundingClientRect();return [Math.round(Math.max(0,Math.min(1,(e.clientX-b.left)/b.width))*1000)/1000,Math.round(Math.max(0,Math.min(1,(e.clientY-b.top)/b.height))*1000)/1000]}
-    const flush=()=>{const p=board.drawing;if(!p||p.length<2)return;send('board','ink',board.id,p,{color:board.color,width:board.width,style:board.style});board.drawing=[p.at(-1)];board.sent=performance.now()}
-    paper.onpointerdown=e=>{paper.setPointerCapture(e.pointerId);const p=at(e);board.drawing=[p,[p[0]+.001,p[1]]]}
-    paper.onpointermove=e=>{if(!board.drawing)return;for(const q of e.getCoalescedEvents?.().length?e.getCoalescedEvents():[e]){const p=at(q),l=board.drawing.at(-1);if(Math.hypot(p[0]-l[0],p[1]-l[1])<.003)continue;mine.push([...l,...p,board.color,board.width,...(board.style==='marker'?[]:[board.style])]);board.drawing.push(p)}draw();if(board.drawing.length>40||performance.now()-board.sent>140)flush()}
-    paper.onpointerup=paper.onpointercancel=()=>{if(board.drawing?.length===2)mine.push([...board.drawing[0],...board.drawing[1],board.color,board.width]);flush();board.drawing=null}
+    const flush=()=>{const p=drawing?.points;if(!p||p.length<2)return;drawing.points=[p.at(-1)];drawing.sent=true;mine=[];lastSend=performance.now();send('board','ink',drawing.brush.id,p,drawing.brush)}
+    paper.onpointerdown=e=>{if(drawing)return;if(view().groups.size>1){selected='board';draw()}paper.setPointerCapture(e.pointerId);drawing={id:e.pointerId,brush:{...board},points:[at(e)]};lastSend=performance.now()}
+    paper.onpointermove=e=>{if(drawing?.id!==e.pointerId||drawing.brush.id!==board.id)return;for(const q of e.getCoalescedEvents?.().length?e.getCoalescedEvents():[e]){const p=at(q),l=drawing.points.at(-1);if(Math.hypot(p[0]-l[0],p[1]-l[1])<.003)continue;mine.push(boardSegment(l,p,drawing.brush));drawing.points.push(p);if(drawing.points.length>40)flush()}draw();if(performance.now()-lastSend>140)flush()}
+    paper.onpointerup=paper.onpointercancel=e=>{if(drawing?.id!==e.pointerId)return;if(!drawing.sent&&drawing.points.length===1&&e.type!=='pointercancel'){const [[x,y]]=drawing.points;drawing.points.push([x===1?.999:x+.001,y])}flush();drawing=null}
+    c.onClose(()=>{flush();drawing=null;mine=[]})
     const save=(rows,name)=>{if(!rows.wide)return savePNG(rows.lines,name);const k=h('canvas',{width:4096,height:2048});if(rows.wide){const q=k.getContext('2d');q.fillStyle='#fff';q.fillRect(0,0,k.width,k.height);paintBoard(k,rows.lines)}else paintPiece(k,rows.lines);const a=h('a',{href:k.toDataURL('image/png'),download:name.replace(/[^\p{L}\p{N} -]/gu,'')+'.png'});a.click()}
     const album=h('div.album');album.style.maxHeight='68vh';album.style.overflow='auto';let albumDrawn=''
     const drawAlbum=()=>{
@@ -289,10 +432,14 @@ export function createPanels(app){
     album.onscroll=drawAlbum;c.bind(drawAlbum)
     const colors=['#2b2f36','#c8402f','#e8862e','#f0c02e','#4c9a4f','#1f8a86','#2f74c9','#7e58b5','#e58fb0','#7c5335']
     const inks=h('div.chips',null,colors.map(k=>{const b=button('',()=>{board.color=k;app.refresh()},'',{title:k,style:{background:k,width:'24px',height:'24px',padding:'0'}});c.bind(()=>{b.style.outline=board.color===k?'2px solid var(--ink)':'';if(b.style.outlineOffset!=='2px')b.style.outlineOffset='2px'});return b}),c.color(msg('Own'),()=>board.color,v=>{board.color=v;app.refresh()}))
-    return [h('h2',null,msg('Boards')),c.segments([['wall',msg('Big board')],['garden',msg('Garden board')]],()=>board.id,v=>{board.id=v;mine=[];app.refresh()},msg('Board')),
-      group(null,paper,who,inks,c.segments([['marker',msg('Marker')],['chalk',msg('Chalk')],['spray',msg('Spray')],['neon',msg('Neon')],['eraser',msg('Eraser')]],()=>board.style,v=>{board.style=v},msg('Brush')),
-        c.slider(msg('Brush size'),{min:.002,max:.08,step:.002,get:()=>board.width,set:v=>{board.width=v},show:v=>Math.round(v*500)}),
-        h('div.chips',null,button(msg('Look at it'),()=>board.id==='wall'?app.goTo(0,-3.6,4,.9):app.goTo(-6.2,11.4,6,.6)),button(msg('Keep in the album'),()=>send('board','keep',board.id)),button(msg('Save as PNG'),()=>save({lines:lines(),wide:true},'Board')),sure(msg('Wipe'),()=>send('board','wipe',board.id)))),
+    const opacity=h('input',{type:'range',min:0,max:100,step:1,value:Math.round(board.opacity*100)}),percent=h('b',null,opacity.value+'%')
+    opacity.oninput=()=>{board.opacity=Number(opacity.value)/100;text(percent,opacity.value+'%')}
+    return [h('h2',null,msg('Boards')),c.segments([['wall',msg('Big board')],['garden',msg('Garden board')]],()=>board.id,v=>{flush();drawing=null;selected=undefined;board.id=v;app.refresh()},msg('Board')),
+      group(null,paper,who,chooser,inks,c.segments([['marker',msg('Marker')],['chalk',msg('Chalk')],['spray',msg('Spray')],['neon',msg('Neon')],['eraser',msg('Eraser')]],()=>board.style,v=>{board.style=v},msg('Brush')),
+        h('div.board-brush-sliders',null,c.slider(msg('Brush size'),{min:.002,max:.08,step:.002,get:()=>board.width,set:v=>{board.width=v},show:v=>Math.round(v*500)}),
+          h('label.field.range',null,h('span',null,msg('Brush opacity'),percent),opacity)),
+        h('div',null,h('span',null,msg('Layer')),c.segments(layers.map(k=>[k,layerText[k]]),()=>board.layer,v=>{board.layer=v},msg('Layer'))),
+        h('div.chips',null,button(msg('Look at it'),()=>app.goTo(...view().camera)),button(msg('Keep in the album'),()=>send('board','keep',board.id)),button(msg('Save as PNG'),()=>save({lines:lines(),wide:true},'Board')),sure(msg('Wipe'),()=>send('board','wipe',board.id)))),
       c.slider(msg('Drawing speed'),{min:.25,max:3,step:.25,get:()=>s().drawSpeed||1,set:v=>send('board','speed',board.id,v),show:v=>v+'\u00d7'}),
       group(msg('Album'),button(msg('Back to live room'),()=>send('board','feature',board.id,0)),album)]
   }

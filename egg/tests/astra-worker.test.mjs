@@ -5,8 +5,85 @@
 // MUTATION: egg/web/worker.js, line 282, old: if(e.conflict){conflict=true;paused=true;life.clearEyes()}, new: if(e.conflict){life.clearEyes()}
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {registerHooks} from 'node:module'
+import {createWorld} from '../web/engine.js'
 
-import {worker} from './fixtures/astra-worker.mjs'
+// Send real host commands to worker.js. Only the browser, transport, storage
+// and rendering boundaries are fixtures. No model answers are required.
+let serial=0
+async function worker(t,{legacy=false,saveReply,stageFeed}={}){
+  const url=new URL('../web/worker.js?astra='+(++serial),import.meta.url).href
+  const stubs={
+    './scene.js':'export const createSceneAsync=()=>new Promise(()=>{})',
+    './physics.js':'export const initPhysics=async()=>{}'
+  }
+  const hooks=registerHooks({resolve(name,context,next){
+    const stub=context.parentURL===url&&stubs[name]
+    return stub?{url:'data:text/javascript,'+encodeURIComponent(stub),shortCircuit:true}:next(name,context)
+  }})
+  const packets=[],requests=[],saves=[]
+  const record={revision:17}
+  if(legacy){
+    record.state=JSON.parse(JSON.stringify(createWorld()))
+    delete record.state.arenaSite
+  }
+  let socket,frame,now=0
+  const globals={
+    window:{},document:{getElementById:()=>new EventTarget(),createElement:()=>({})},
+    performance:{now:()=>now},
+    setInterval(fn,ms){if(ms===15)frame=fn;return 1},clearInterval(){},
+    setTimeout(){return 1},clearTimeout(){},
+    WebSocket:class{
+      readyState=1
+      constructor(){socket=this}
+      send(packet){packets.push(packet)}
+    },
+    async fetch(path,options){
+      requests.push(path)
+      if(path==='/api/save'){
+        saves.push(JSON.parse(options.body))
+        if(saveReply)return saveReply(saves.at(-1),saves.length)
+        return {ok:false,json:async()=>({error:'Revision conflict',conflict:true})}
+      }
+      if(path==='/api/stagefeed'&&stageFeed)return {ok:true,json:async()=>stageFeed(JSON.parse(options.body))}
+      const status={isolated:true,provider:'local',ready:true,sees:false,generation:7,room:16384}
+      return {ok:true,json:async()=>path==='/api/load'?record:path==='/api/status'?status:{}}
+    }
+  }
+  const old=new Map()
+  t.after(async()=>{
+    if(socket){socket.readyState=3;socket.onclose?.()}
+    await new Promise(resolve=>setImmediate(resolve))
+    hooks.deregister()
+    for(const [key,descriptor] of old){
+      if(descriptor)Object.defineProperty(globalThis,key,descriptor)
+      else delete globalThis[key]
+    }
+  })
+  for(const [key,value] of Object.entries(globals)){
+    old.set(key,Object.getOwnPropertyDescriptor(globalThis,key))
+    Object.defineProperty(globalThis,key,{value,configurable:true,writable:true})
+  }
+  await import(url)
+  async function boot(options){
+    await window.boot('','',options)
+    const {s}=window.egg
+    Object.assign(s.settings,{auto:false,manner:'order',voice:false})
+    for(const m of Object.values(s.minds))m.initiative=false
+    return s
+  }
+  async function send(...args){
+    await socket.onmessage({data:JSON.stringify(args)})
+    await new Promise(setImmediate)
+  }
+  async function tick(){
+    now+=20
+    frame()
+    await new Promise(setImmediate)
+  }
+  const questions=()=>packets.filter(p=>p.startsWith('T')).map(p=>JSON.parse(p.slice(1)))
+  return {boot,send,tick,questions,packets,requests,saves,connected:()=>!!socket}
+}
 
 test('a private Order waits through pause and reaches the selected mind once on resume',async t=>{
   const r=await worker(t),s=await r.boot()
@@ -165,4 +242,61 @@ test('reconnecting restores private speech and diagnostics only to the host',asy
   assert.match(host,/PRIVATE_DIAGNOSTIC/)
   for(const channel of ['A','S','P'])assert.ok(after.some(p=>p[0]===channel),channel)
   assert.doesNotMatch(after.filter(p=>/^[ASPH]/.test(p)).join(''),/PRIVATE_TRANSCRIPT|PRIVATE_DIAGNOSTIC|"heard":/)
+})
+
+test('the blocked order, its source and Now agree in the host packet and never enter public packets',async t=>{
+  const r=await worker(t),s=await r.boot()
+  const text='PRIVATE_ORDER_TARGET',reason='PRIVATE_BLOCK_REASON'
+  s.minds.Nia.tasks.push({id:68,from:'You',sourceKind:'owner',sourceName:'You',must:true,secret:true,status:'paused',manual:true,text,block:{reason}})
+  s.minds.Nia.blockedOrder={id:68,results:s.minds.Nia.results||0}
+  s.minds.Nia.orders.push({id:'w69',seq:69,given:69,text:'Quoted request',wish:'Wave from the stage',channel:'Room',
+    must:true,viewer:'Mika',sourceKind:'stream',sourceName:'Mika',state:'waiting',due:s.time+90})
+  await r.send('attach');await r.tick()
+  const host=r.packets.filter(p=>p[0]==='D').map(p=>JSON.parse(p.slice(1)).host).findLast(h=>h?.minds)
+  const q=host.minds.Nia
+  assert.equal(q.tasks.find(row=>row.id===68).text,text)
+  assert.deepEqual(q.tasks.map(row=>[row.id,row.sourceKind,row.sourceName]),[['w69','stream','Mika'],[68,'owner','You']])
+  assert.equal(q.tasks.find(row=>row.id===68).blocked,'paused: blocked: '+reason)
+  assert.equal(q.label,'paused: blocked: '+reason)
+  s.minds.Nia.result={ok:false,result:reason}
+  await r.send('chat','Nia','Turn 20 degrees','Nia')
+  await r.send('attach');await r.tick();await r.tick()
+  const latest=r.packets.filter(p=>p[0]==='D').map(p=>JSON.parse(p.slice(1)).host).findLast(h=>h?.minds).minds.Nia
+  assert.equal(latest.label,'Listening to you')
+  assert.equal(latest.last,null)
+  assert.equal(latest.tasks.find(row=>row.id===68).blocked,'paused: blocked: '+reason)
+  for(const channel of ['A','S','P'])assert.ok(r.packets.some(p=>p[0]===channel),channel)
+  assert.doesNotMatch(r.packets.filter(p=>/^[ASPH]/.test(p)).join(''),/PRIVATE_ORDER_TARGET|PRIVATE_BLOCK_REASON|"sourceKind"|"sourceName"/)
+})
+
+test('Stage delivery enters Orders once as stream and private owner orders stay out of Stage and stream data',async t=>{
+  const row={id:'stage-1',who:'Leo',mode:'order',user:'River',kind:'wave',text:'wave'}
+  const privateText='PRIVATE_OWNER_ORDER_NEXT_TO_STAGE'
+  const r=await worker(t,{stageFeed:data=>{
+    assert.deepEqual(Object.keys(data).sort(),['ack','model','ready'].filter(k=>k!=='ack'||data.ack!==undefined))
+    assert.doesNotMatch(JSON.stringify(data),new RegExp(privateText))
+    return {enabled:true,delivery:row,current:data.ack===row.id?row:null}
+  }})
+  const s=await r.boot()
+  await r.send('attach')
+  await r.send('chat','Nia',privateText,'Nia')
+  await r.send('stage','bring',{who:'Leo'})
+  await r.tick();await r.tick()
+  assert.equal(s.stageReceipt,row.id)
+  assert.deepEqual(s.minds.Leo.orders.map(q=>[q.wish,q.sourceKind,q.sourceName,q.secret]),
+    [['wave','stream','River',false]])
+  await r.send('attach');await r.tick()
+  const snapshots=kind=>r.packets.filter(p=>p[0]===kind).map(p=>JSON.parse(p.slice(1)))
+  const orders=snapshots('D').map(p=>p.host?.minds).findLast(Boolean)
+  assert.deepEqual(orders.Leo.tasks.map(q=>[q.text,q.sourceKind,q.sourceName,q.from]),[['wave','stream','River','Viewer River']])
+  assert.ok(orders.Nia.tasks.some(q=>q.text===privateText&&q.sourceKind==='owner'))
+  const minds=snapshots('D').map(p=>p.privateScene?.minds).findLast(Boolean)
+  assert.equal(minds.Leo.host,false)
+  assert.equal(minds.Leo.label,'Listening to the stream')
+  assert.equal(minds.Nia.host,true)
+  const stage=snapshots('D').map(p=>p.privateScene?.stage?.chat).findLast(Boolean)
+  assert.deepEqual(stage.current,row)
+  assert.doesNotMatch(JSON.stringify(stage),new RegExp(privateText))
+  assert.ok(snapshots('A').some(p=>p.snap?.stage?.active))
+  assert.doesNotMatch(r.packets.filter(p=>/^[ASPH]/.test(p)).join(''),new RegExp(privateText))
 })

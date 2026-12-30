@@ -250,16 +250,48 @@ test('C2f order work continues while the next order waits, then its retry preced
 })
 
 for(const [place,said] of [['board','whiteboard'],['tablet','tablet'],['floor','floor'],['table','table'],['easel','easel']])
-  test('B21 a REAL drawing on the '+said+' ends as done',async t=>{
+  test('B21 drawing on the '+said+(place==='floor'?' stays paused after three contact failures':' ends as done'),async t=>{
     const r=room(k=>k==='hear'?plan([{do:'start',activity:'draw'}],{finished:true}):k==='stroke'?{after:1,value:{place,strokes:[{d:'rect 15 15 120 70',fill:'#ff0000',color:'#000000'}],then:'finished'}}:k==='act'?{after:1,value:{steps:[],then:'finished'}}:null,{auto:false})
     r.s.people.Leo.away=true
     r.life.hear('Nia','Room','Draw something simple on the '+said+'.')
     const rows=new Set()
-    await r.run(240,()=>{for(const l of r.s.lines)if(l[7])rows.add(l[7].place);return ['done','failed','stopped'].includes(r.s.minds.Nia.tasks[0]?.status)})
+    await r.run(240,()=>{for(const l of r.s.lines)if(l[7])rows.add(l[7].place);return ['done','paused','failed','stopped'].includes(r.s.minds.Nia.tasks[0]?.status)})
+    const row=r.s.minds.Nia.tasks[0]
     t.diagnostic('ink really lies on: '+[...rows]+' | list: '+st(r,'Nia'))
-    assert.ok(rows.has(place),'drawn where asked');assert.equal(r.s.minds.Nia.tasks[0].status,'done')
+    assert.ok(rows.has(place),'drawn where asked')
+    if(place==='floor'){
+      assert.equal(row.status,'paused');assert.equal(row.block.tries,3);assert.match(row.block.reason,/short of this drawing point/)
+    }else assert.equal(row.status,'done')
   })
 
+for(const recover of [false,true])test(recover?'floor drawing completes after Play and a reachable stroke':'floor drawing completes with a reachable stroke',async()=>{
+  const draw={do:'start',activity:'draw'}
+  let blocked=recover
+  const r=room((k,c)=>k==='hear'?plan([draw],{finished:true}):k==='stroke'?{after:1,value:{place:'floor',
+    strokes:[{d:blocked?'rect 15 15 120 70':'line 72 87 78 87',...(blocked?{fill:'#ff0000'}:{}),color:'#000000'}],then:'finished'}}:
+    k==='step'?{after:1,value:{next:c.options[0]}}:
+    k==='act'?{after:1,value:{steps:[draw],then:'finished'}}:null,{auto:false})
+  r.s.people.Leo.away=true
+  r.life.hear('Nia','Room','Draw something on the floor.')
+  const m=r.s.minds.Nia
+  let reached=false
+  const floor=()=>[...r.s.lines,...r.s.gallery.flatMap(g=>g.lines||[])].some(l=>l[7]?.place==='floor')
+  const settled=()=>{reached||=floor();return ['paused','done'].includes(m.tasks[0]?.status)}
+  await r.run(240,settled)
+  const row=r.s.minds.Nia.tasks[0]
+  if(recover){
+    assert.equal(row.status,'paused')
+    assert.equal(row.block.tries,3)
+    const resumed=r.s.time
+    reached=false
+    blocked=false
+    r.life.task('Nia','now',row.id,row.given)
+    await r.run(240,settled)
+    assert.ok(m.practice.some(q=>q.at>resumed&&q.op==='draw'&&q.ok),'a fresh floor stroke reached the surface after Play')
+  }
+  assert.ok(reached)
+  assert.equal(row.status,'done',st(r,'Nia').join('/'))
+})
 // The desk, eating and the piano need work turns this stand-in cannot answer, so they are not here.
 for(const [text,steps] of [['Walk to the bench.',[{do:'go',to:'bench'}]],['Go to the garden.',[{do:'go',to:'garden'}]],['Go to the piano.',[{do:'go',to:'piano'}]],['Go to Leo.',[{do:'go',to:'Leo'}]],['Go to the table.',[{do:'go',to:'table'}]],['Go to the pond.',[{do:'go',to:'pond'}]],
   ['Come here to me.',[{do:'go',to:'You'}]],['Come here.',[{do:'follow',who:'You',seconds:3}]],['Sit down on the bench.',[{do:'sit'}]],

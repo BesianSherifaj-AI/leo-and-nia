@@ -1,23 +1,36 @@
 import * as T from './vendor/three.module.min.js'
-import {pond,trees,treeMask} from './places.js'
+import {pond,tarn,trees,treeMask} from './places.js'
 import {Batch,rock,seed,tau} from './fieldstone.js'
 
 const {sin,cos}=Math
 const segments=152
+const angleStep=tau/segments
 export const shore=a=>pond.r+.131*sin(3*a)+.109*sin(7*a-.3)+.06*sin(13*a+.3)+.047*cos(23*a)+.027*sin(47*a)
+export const pondShelfLimit=pond.r-.15,pondFloorRadius=pond.r-.64
+const shelf=a=>Math.min(shore(a)-.08,pondShelfLimit)
+const lip=Array.from({length:segments},(_,i)=>{
+  const a=i*angleStep,d=shelf(a)-.02
+  return new T.Vector2(d*cos(a),d*sin(a))
+})
 
-function reeds(b,x,z,h,cattail){
+export function pondOpening(){
+  // Overlap the shallow bank ring so the terrain and basin meet all around the pond.
+  return new T.Path(lip.map(p=>new T.Vector2(pond.x+p.x,-pond.z-p.y)))
+}
+
+function reeds(b,x,z,h,cattail,ground){
   const {rand:r}=b
   const leaf=[[.132,.211,.038],[.198,.289,.077],[.237,.264,.051],[.157,.193,.023],[.295,.239,.07]]
   for(let i=0;i<13;i++){
     const a=r()*tau,u=cos(a),v=sin(a),width=.009+.013*r()
     const bend=.15+.51*r(),l=h*(.43+.53*r()),c=leaf[i%5]
     let last
+    const roots=[-1,1].map(side=>ground?ground(x+.048*u+side*width*.73*v,z+.048*v-side*width*.73*u)+.006:0)
     for(let j=0;j<=5;j++){
       const f=j/5,d=.048+f*f*bend*l,y=l*f*(1-.78*bend*f*f)
       const blade=width*(1-f**3)*(.73+.46*f),row=[]
-      for(const side of [-1,1]){
-        row.push(b.point(x+d*u+side*blade*v,y-.016,z+d*v-side*blade*u,
+      for(const [k,side] of [-1,1].entries()){
+        row.push(b.point(x+d*u+side*blade*v,y-.016+roots[k]*(1-f),z+d*v-side*blade*u,
           c,(.42+.8*f)*(1+side*.14),0,0,0,-.01-.93*y*y))
       }
       if(last)b.bridge(last,row)
@@ -32,7 +45,8 @@ function reeds(b,x,z,h,cattail){
     const row=[]
     for(let j=0;j<=7;j++){
       const a=j*tau/7
-      row.push(b.point(x+cos(a)*w+lean*y*y,y,z+sin(a)*w+.042*y,c,1,0,0,0,-.01-.72*y*y))
+      const X=x+cos(a)*w+lean*y*y,Z=z+sin(a)*w+.042*y
+      row.push(b.point(X,ground&&y===-.02?ground(X,Z)-.01:y,Z,c,1,0,0,0,-.01-.72*y*y))
     }
     if(last)b.bridge(last,row)
     last=row
@@ -73,42 +87,82 @@ function lily(b,x,z,w,flower){
   }
 }
 
-export function pondBank(){
+// Sample the actual strip triangles in the angular sector under a prop.
+function basinGround(b,rows,center){
+  const pos=b.pos
+  function height(i,j,k,x,z){
+    i*=3;j*=3;k*=3
+    const ux=pos[j]-pos[i],uz=pos[j+2]-pos[i+2],vx=pos[k]-pos[i],vz=pos[k+2]-pos[i+2]
+    const dx=x-pos[i],dz=z-pos[i+2],area=ux*vz-uz*vx
+    const u=(dx*vz-dz*vx)/area,v=(ux*dz-uz*dx)/area
+    if(u>=-1e-8&&v>=-1e-8&&u+v<=1+1e-8)return pos[i+1]+u*(pos[j+1]-pos[i+1])+v*(pos[k+1]-pos[i+1])
+  }
+  return (x,z)=>{
+    const i=Math.floor(((Math.atan2(z,x)+tau)%tau)/angleStep),a=lip[i],c=lip[(i+1)%segments]
+    const turf=(c.x-a.x)*(z-a.y)-(c.y-a.y)*(x-a.x)<0?-.018:-Infinity
+    for(let row=1;row<rows.length;row++){
+      const outer=rows[row-1],inner=rows[row]
+      const y=height(outer[i],inner[i],outer[i+1],x,z)??height(outer[i+1],inner[i],inner[i+1],x,z)
+      if(y!==undefined)return Math.max(y,turf)
+    }
+    const last=rows.at(-1)
+    return Math.max(height(last[i],center,last[i+1],x,z)??-.018,turf)
+  }
+}
+
+function buildBank(flat,plain=false){
   const b=new Batch(7438),r=b.rand
-  let last
+  const rows=[]
   for(const [gap,y,colour] of [[.48,-.057,[.19,.159,.072]],[.28,-.016,[.18,.143,.076]],
     [.19,.034,[.146,.106,.053]],[.06,.028,[.082,.054,.026]],[-.08,-.002,[.069,.047,.019]],
-    [-.38,-.008,[.213,.166,.078]],[-.89,-.008,[.124,.133,.054]],[-1.51,-.011,[.082,.091,.041]]]){
+    [-.38,flat?-.008:-.54,[.213,.166,.078]],[-.89,flat?-.008:-.57,[.124,.133,.054]],[-1.51,flat?-.011:-.59,[.082,.091,.041]]]){
     const row=[]
     for(let i=0;i<=segments;i++){
-      const a=i*tau/segments,d=shore(a)+gap
+      const a=i%segments*tau/segments,d=flat?shore(a)+gap:gap===-.38?pondFloorRadius:gap===-.08?shelf(a):shore(a)+gap
       row.push(b.point(d*cos(a),y+(gap>0?.026:.003)*sin(a*29)+.005*cos(a*61),d*sin(a),
-        colour,.65+.61*r(),3,0,0,-2))
+        colour,plain?1:.65+.61*r(),3,0,0,-2))
     }
-    if(last)b.bridge(last,row)
-    last=row
+    if(rows.length)b.bridge(rows.at(-1),row)
+    rows.push(row)
+  }
+  let center
+  if(!flat){
+    const last=rows.at(-1)
+    center=b.point(0,-.61,0,[.082,.091,.041],1,3,0,0,-2)
+    for(let i=0;i<segments;i++)b.indices.push(last[i],center,last[i+1])
+  }
+  if(plain)return b.finish()
+  const ground=flat?null:basinGround(b,rows,center)
+  function shoreRock(x,y,z,w,h,d,a,colour,options){
+    const start=b.pos.length
+    rock(b,x,ground?ground(x,z)+h*.65:y,z,w,h,d,a,colour,options)
+    if(ground){
+      for(let i=start;i<start+(options?.chip?5:9)*3;i+=3){
+        b.pos[i+1]=Math.min(b.pos[i+1],ground(b.pos[i],b.pos[i+2])-.006)
+      }
+    }
   }
   // Discontinuous skerries separated by bare mud and sedge.
   for(const center of [.17,.91,1.52,2.44,3.32,3.67,4.81,5.57]){
     for(let i=0;i<7;i++){
       const a=center+(r()-.5)*.47,d=shore(a)+r()*.6-.36,q=(.105+r()*.241)*(1-i*.081)
-      rock(b,d*cos(a),.022,d*sin(a),q,q*(.32+.41*r()),q*.73,a+1.06,
+      shoreRock(d*cos(a),.022,d*sin(a),q,q*(.32+.41*r()),q*.73,a+1.06,
         i%2?[.59,.65,.71]:[.82,.88,.93])
     }
   }
   for(let j=0;j<384;j++){
     const a=tau*r(),d=shore(a)+r()*.78-.39,q=.013+.066*r()**3
-    rock(b,d*cos(a),.002,d*sin(a),q*1.24,q*.64,q,a,[.55,.59,.59],{chip:true})
+    shoreRock(d*cos(a),.002,d*sin(a),q*1.24,q*.64,q,a,[.55,.59,.59],{chip:true})
   }
   for(const [center,count] of [[.53,6],[1.91,4],[2.92,8],[3.93,11],[4.42,10],[5.29,7],[6,3]]){
     for(let j=0;j<count;j++){
       const a=center+(r()-.5)*.52,d=shore(a)+r()*.49-.36
-      reeds(b,d*cos(a),d*sin(a),.6+.45*r(),j%3!==0)
+      reeds(b,d*cos(a),d*sin(a),.6+.45*r(),j%3!==0,ground)
     }
   }
   for(let i=0;i<116;i++){
     const a=tau*r(),d=shore(a)+r()*.239+.09
-    reeds(b,d*cos(a),d*sin(a),.123+.25*r(),false)
+    reeds(b,d*cos(a),d*sin(a),.123+.25*r(),false,ground)
   }
   for(const [a,d,n] of [[.42,2.87,9],[1.91,2.53,10],[3.46,2.97,9],[4.66,1.81,6],[5.11,2.95,7]]){
     for(let j=0;j<n;j++){
@@ -118,6 +172,8 @@ export function pondBank(){
   }
   return b.finish()
 }
+export const pondBank=()=>buildBank(false)
+export const tarnBank=()=>buildBank(true)
 
 // One small angular silhouette of the real grove instead of a second camera.
 // A felled tree must also disappear from the water.
@@ -162,7 +218,7 @@ export function waterGeometry(){
 export function createPond(site,make,finish){
   const {mesh,keep,texture,group}=make
   const rim=group(site,pond.x,0,pond.z)
-  finish.batch('pond',rim,finish.mat,pondBank)
+  finish.batch('pond',rim,finish.mat,pondBank,keep(buildBank(false,true)))
   const grove=texture(768,144,(...a)=>silhouettes(...a))
   grove.wrapS=T.RepeatWrapping
   const r=seed(883),data=Uint8Array.from({length:128*128*4},()=>r()*256)
@@ -174,14 +230,14 @@ export function createPond(site,make,finish){
   const force={value:1}
   mat.onBeforeCompile=s=>{
     Object.assign(s.uniforms,{waveTime:finish.time,waves:{value:waves},force})
-    s.vertexShader='varying vec3 lake;\n'+s.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\n lake=vec3(position.xz,uv.x);')
-    s.fragmentShader='varying vec3 lake; uniform sampler2D waves; uniform float waveTime,force;\n'+s.fragmentShader
+    s.vertexShader='varying vec4 lake;\n'+s.vertexShader.replace('#include <begin_vertex>',
+      `#include <begin_vertex>\n lake=vec4(position.xz,uv.x,step(distance(modelMatrix[3].xz,vec2(${pond.x.toFixed(3)},${pond.z.toFixed(3)})),.1));`)
+    s.fragmentShader='varying vec4 lake; uniform sampler2D waves; uniform float waveTime,force;\n'+s.fragmentShader
       .replace('#include <map_fragment>',`
         vec2 p=lake.xy;
         float deep=smoothstep(.03,1.51,lake.z);
         diffuseColor.rgb=mix(vec3(.066,.125,.053),vec3(.014,.047,.028),deep);
-        diffuseColor.a=mix(.116,.974,smoothstep(.01,1.22,lake.z));
+        diffuseColor.a=mix(.116,mix(.974,.66,lake.w),smoothstep(.01,1.22,lake.z));
       `)
       .replace('#include <normal_fragment_maps>',`
         vec2 advection=vec2(-.022,.008)*waveTime;
@@ -215,4 +271,15 @@ export function createPond(site,make,finish){
       silhouettes(grove.image.getContext('2d'),grove.image.width,grove.image.height,new Set(treeMask(s)));grove.needsUpdate=true
     }
   }}
+}
+
+export function createTarn(site,{group},finish,water){
+  // Share ripples with the pond; keep the original flat bank over the uncut ground.
+  const inlet=group(site,tarn.x,0,tarn.z)
+  inlet.rotation.y=1.87
+  inlet.scale.set(tarn.r/pond.r,.92,tarn.r/pond.r)
+  inlet.add(new T.Mesh(water.geometry,water.material))
+  const bank=finish.batch('tarn',inlet,finish.mat,tarnBank)
+  bank.castShadow=false;bank.receiveShadow=true
+  return inlet
 }

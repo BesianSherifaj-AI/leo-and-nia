@@ -1,4 +1,5 @@
 import {keepOut,relative,spec,seatX,seatZ,seatPose,seatHands,vehicleTool} from './vehicle.js'
+import {recordHearing} from './mind-details.js'
 import {roadTool,firstRoads} from './roads.js'
 import {ponds,trees,treeHidden} from './places.js'
 import {plan,straight,zone} from './nav.js'
@@ -97,7 +98,7 @@ export function controls(s,t,c){
   if(c==='honk'){
     t.horn=s.time
     for(const [n,m] of Object.entries(s.minds||{}))if(dist(s.people[n],t)<23){
-      m.heard.push({at:s.time,what:t.name+' horn',from:{x:t.x,y:1,z:t.z}});m.heard=m.heard.slice(-8)
+      recordHearing(m,{at:s.time,what:t.name+' horn',from:{x:t.x,y:1,z:t.z}},8)
     }
     return 'Sounded the horn.'
   }

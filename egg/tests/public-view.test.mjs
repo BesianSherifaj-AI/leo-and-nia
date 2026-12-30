@@ -4,6 +4,7 @@ import {publicView} from '../web/public-view.js'
 import {connect} from '../web/remote.js'
 import {realWorker} from './screen-rig.mjs'
 import {personSnapshot} from '../web/snapshot.js'
+import {fittedScene} from './fitted-scene.mjs'
 import {muscleNames} from '../web/muscles.js'
 
 test('Stage receives numeric muscle effort without command text or private fields',()=>{
@@ -16,6 +17,24 @@ test('Stage receives numeric muscle effort without command text or private field
   for(const secret of ['PRIVATE',{name:'PRIVATE'},['PRIVATE'],true,Infinity]){
     assert.deepEqual(send({action:{op:'muscle',muscle:secret,muscleIndex:secret,muscleLevel:secret,level:secret}}),{op:'muscle'})
   }
+})
+
+test('fitted contact geometry survives both public projections with bounded numbers and fixed finger names',()=>{
+  const secret='PRIVATE',axis={x:1,y:0,z:0,weight:.8},pad={x:-5,y:.79,z:1,weight:1}
+  const motor={left:{keyed:1,seatedKeys:true,axis,keyNormal:{x:0,y:-1,z:0},pads:{index:pad},hover:{thumb:pad}},
+    right:{gripAxis:axis,musicAim:{x:1,y:0,z:0}}}
+  const p={x:0,y:0,z:0,yaw:0,motor:structuredClone(motor),handActivity:{left:secret}}
+  Object.assign(p.motor.left,{text:secret,keyNormal:{x:secret,y:-1,z:0},axis:{...axis,x:8},
+    pads:{index:{...pad,x:1e9,weight:2,pressWeight:.9,name:secret},secret:pad},
+    hover:{thumb:{...pad,private:secret},pinky:{...pad,y:Infinity}}})
+  Object.assign(p.motor.right.gripAxis,{text:secret,pitch:secret})
+  p.motor.right.seatedKeys=secret
+  const packet=fittedScene({Leo:p})
+  const out=publicView('A',{snap:{people:packet}}).snap.people.Leo
+  assert.deepEqual(out.motor,{left:{keyed:1,seatedKeys:true,axis:{y:0,z:0},keyNormal:{y:-1,z:0},
+    pads:{index:{y:.79,z:1,pressWeight:.9}},hover:{thumb:pad,pinky:{x:-5,z:1,weight:1}}},
+    right:motor.right})
+  assert.ok(!JSON.stringify(out).includes(secret))
 })
 
 const ink=[0,1,2,3,'#ffeedd',.2,'ink',{layer:'main',pressure:[.2,.5],tool:'ink',fill:'blue',pattern:'plain',paper:'wall',place:'easel',trace:[1,2,3,4]}]

@@ -1,7 +1,7 @@
-import {msg as localeMessage} from './lang.js'
+import {localize,msg as localeMessage} from './lang.js'
 // The studio only operates the controls. The worker owns every pose and the
 // server owns the moderation queue, even across studio reconnects.
-import {$,h,text,button,group,row,note,cap,small,sure,icon} from './ui.js'
+import {$,h,text,button as uiButton,group,row,note,cap,small,sure,icon} from './ui.js'
 import {stageMoves} from './stage.js'
 import {jointLimits} from './engine.js'
 
@@ -9,6 +9,10 @@ const cast=['Leo','Nia'],names=who=>who==='both'?cast:[who]
 const words=v=>cap(v.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[-_]/g,' '))
 const limit=n=>Math.min(1,Math.max(-1,n))
 const options=rows=>rows.map(([v,t])=>h('option',{value:v},t))
+const caption=(label,title)=>h('span.stage-label',{title},label)
+const button=(label,run,cls,props)=>Array.isArray(label)?uiButton(label,run,cls,props):
+  uiButton(caption(label,props?.title?label:undefined),run,cls,{title:label,'data-en-label':label.english,...props})
+const segments=(c,rows,...args)=>c.segments(rows.map(([v,label])=>[v,caption(label),{title:label,'data-en-label':label.english}]),...args)
 const box=(...nodes)=>h('div.stage-strip',null,nodes)
 const keyCode={KeyA:'left',KeyD:'right',KeyW:'up',KeyS:'down',KeyQ:'ccw',KeyE:'cw'}
 const typing=e=>e?.isContentEditable||/^(INPUT|SELECT|TEXTAREA)$/.test(e?.tagName)
@@ -266,7 +270,7 @@ function scenery(c,app,stage,set){
   const looks=backdrops.map(([id,label])=>button(label,()=>set({backdrop:id}),'',{value:id}))
   c.bind(()=>{for(const b of looks)b.setAttribute('aria-pressed',b.value===stage().backdrop)})
   return [
-    group(localeMessage('Stream camera'),c.segments([['full',localeMessage('Full body')],['close',localeMessage('Close-up')],['orbit',localeMessage('Slow orbit')]],
+    group(localeMessage('Stream camera'),segments(c,[['full',localeMessage('Full body')],['close',localeMessage('Close-up')],['orbit',localeMessage('Slow orbit')]],
       ()=>stage().camera,v=>{set({camera:v});app.look('Stage')},'Stage camera'),
       row(link,copy),note(localeMessage('Use this OBS Browser source at 1920 × 1080 or 1080 × 1920. The camera follows your choice.'))),
     group(localeMessage('Backdrop'),h('div.stage-looks',{role:'group','aria-label':localeMessage('Backdrop')},looks),
@@ -295,7 +299,7 @@ function audience(c,app){
   }
   const enabled=()=>!!read().enabled,current=()=>read().current,poll=()=>read().poll,queue=()=>read().queue||[]
   const notice=note(),headline=h('div.stage-current'),counter=h('span'),stats=note()
-  const finish=button(localeMessage('Finish'),()=>command('finish',{id:current()?.id})),clear=sure(localeMessage('Clear queue'),()=>command('clear'))
+  const finish=button(localeMessage('Finish'),()=>command('finish',{id:current()?.id})),clear=sure(localeMessage('Clear queue'),()=>command('clear'),undefined,'stage-label')
   const vote=button(localeMessage('Broadcast vote'),()=>command('poll',{ids:queue().slice(0,3).map(q=>q.id)}),'main'),close=button(localeMessage('Pick winner'),()=>command('close'))
   const cancel=button(localeMessage('Cancel vote'),()=>command('cancel'),'quiet'),remaining=h('span')
   const summary=q=>localeMessage('{who} · {user} · {mode}',{who:cap(q.who),user:q.user,mode:localeMessage(q.mode==='order'?'Order':'Ask')})
@@ -309,7 +313,8 @@ function audience(c,app){
       const action=(icon,op,title,off=false)=>{
         const b=small(icon,()=>command(op,op==='play'?{id:q.id,mode:q.mode}:{id:q.id}),title);b.disabled=off;return b
       }
-      return h('li.stage-request',null,h('div',null,q.text,h('small',null,summary(q))),
+      return h('li.stage-request',null,h('div',null,q.text,h('small',null,summary(q)),!locked.has(q.id)&&
+        button(localeMessage('Send to Orders'),()=>command('order',{id:q.id}),'',{disabled:!enabled()||!!current()})),
         locked.has(q.id)?h('small',null,localeMessage('In vote')):row(
           action('play','play',localeMessage('Play this wish'),!enabled()||!!current()),
           action('up','up',localeMessage('Earlier'),!i||locked.has(rows[i-1]?.id)),
@@ -350,11 +355,13 @@ function audience(c,app){
     else app.toast(localeMessage('Choose a whole number from {min} to {max}.',{min,max}))
   },{type:'number',min,max,step:1})
   const modes=['wave','spin','dance','bow','clap','free'].map(kind=>
-    row(h('span.grow',null,kind==='free'?localeMessage('Free text'):cap(kind)),c.segments([['ask',localeMessage('Ask')],['order',localeMessage('Order')]],
+    h('div.row.stage-mode-row',null,h('span.grow',null,kind==='free'?localeMessage('Free text'):cap(kind)),c.segments([['ask',localeMessage('Ask')],['order',localeMessage('Order')]],
       ()=>read().modes?.[kind],mode=>command('mode',{kind,mode}),localeMessage('{kind} requests',{kind:cap(kind)}))))
   return [
     group(['Viewer requests',counter],c.toggle(localeMessage('Accept stage commands'),enabled,enabled=>command('set',{enabled}),
       localeMessage('Twitch, YouTube and local tests share this queue. Turning it off pauses the queue and ends the current card.')),
+      c.toggle(localeMessage('Viewer orders go to Orders by themselves'),()=>read().autoOrders,autoOrders=>command('set',{autoOrders}),
+        localeMessage('Short commands set to Order use the same queue and limits. Review free text before sending it.')),
       notice,headline,box(finish,clear),waiting),
     group(['Audience vote',remaining],choices,box(vote,close,cancel),
       note(localeMessage('Review the first two or three wishes. Opening a vote puts them on stream, including free text. Viewers type 1, 2 or 3. The winner goes first.'))),
@@ -362,7 +369,7 @@ function audience(c,app){
       note(localeMessage('Try !leo wave, !nia spin, !both dance or !leo act like a robot. A test can appear on stream.'))),
     group(localeMessage('Who decides?'),note(localeMessage('Ask lets them choose. Order requires the act. They invent their own performance for free text.')),modes,
       c.toggle(localeMessage('Auto-play short commands'),()=>read().auto,auto=>command('set',{auto}),
-        localeMessage('One at a time, 30 seconds apart. Free text always waits for Play.'))),
+        localeMessage('For commands set to Ask. One at a time, 30 seconds apart. Free text always waits for review.'))),
     group(localeMessage('Limits'),h('div.two',null,number('cooldown',localeMessage('Cooldown (s)'),0,300),number('limit',localeMessage('Per viewer'),1,5)),number('seconds',localeMessage('Vote duration (s)'),10,120),stats)
   ]
 }
@@ -377,25 +384,26 @@ export function stagePanel(c,app){
   const arm=button(localeMessage('Enable controls'),()=>direct.enable(),'main')
   const direct=directControls(app,root,()=>draft.who,v=>{
     if(v!==undefined){
-      active=v;arm.setAttribute('aria-pressed',v);text(arm,localeMessage(v?'Stop controls':'Enable controls'))
+      active=v;arm.setAttribute('aria-pressed',v);const label=v?localeMessage('Stop controls'):localeMessage('Enable controls');text(arm.firstChild,label);localize(arm,label,'title')
     }
     return active
   },padState)
   c.onClose?.(()=>{if(active)direct.disable()})
   const select=n=>{if(draft.who!==n)direct.disable();draft.who=n;app.refresh()}
   const bring=who=>{direct.disable();select(who);command('bring');app.look('Stage')}
-  const preview=button([icon('eye'),localeMessage('Preview')],()=>{direct.disable();app.look(app.view==='Stage'?'Orbit':'Stage')},'bare',
+  const preview=button([icon('eye'),caption(localeMessage('Preview'),localeMessage('Preview'))],()=>{direct.disable();app.look(app.view==='Stage'?'Orbit':'Stage')},'bare',
     {title:localeMessage('Toggle between the Stage camera and the free studio view')})
   const start=button(localeMessage('Open stage'),()=>{set({active:true});app.look('Stage')},'main')
-  const close=sure(localeMessage('Close stage'),()=>{direct.disable();set({active:false});if(app.view==='Stage')app.look('Orbit')},localeMessage('Release both?'))
+  const close=sure(localeMessage('Close stage'),()=>{direct.disable();set({active:false});if(app.view==='Stage')app.look('Orbit')},localeMessage('Release both?'),'stage-label')
   const heading=h('h2',null,localeMessage('Stage'),h('span.grow'),preview,start,close)
   const cards=cast.map(n=>{
-    const state=h('small'),b=button([h('b',null,h('i'),n),state],()=>select(n),'',{value:n,style:{'--who':app.tone(n)}})
+    const state=h('small.stage-label'),b=button([h('b',null,h('i'),n),state],()=>select(n),'',{value:n,style:{'--who':app.tone(n)}})
     c.bind(()=>{
       const p=person(n)
       b.disabled=!room.s.people?.[n];b.setAttribute('aria-pressed',draft.who==='both'||draft.who===n)
       const what=p.frozen?localeMessage('Frozen'):p.pull?words(p.pull):p.mirror?localeMessage('Mirrors {name}',{name:p.mirror}):p.move||(!p.on?localeMessage('Off stage'):localeMessage('On stage'))
-      text(state,p.keep?localeMessage('{status} · Kept',{status:what}):what)
+      const status=p.keep?localeMessage('{status} · Kept',{status:what}):what
+      text(state,status);localize(state,status,'title')
     })
     return b
   })
@@ -418,7 +426,7 @@ export function stagePanel(c,app){
   const mirrorGroup=group(localeMessage('Mirror a partner'),
     box(button(localeMessage('Leo follows Nia'),()=>mirror('Leo')),button(localeMessage('Nia follows Leo'),()=>mirror('Nia'))),
     note(localeMessage('Unfreeze stops mirroring. Residents can still think and speak while you control their bodies.')))
-  const speed=group(localeMessage('Slow motion'),c.segments([[1,localeMessage('Normal')],[.5,localeMessage('½ speed')],[.25,localeMessage('¼ speed')]],
+  const speed=group(localeMessage('Slow motion'),segments(c,[[1,localeMessage('Normal')],[.5,localeMessage('½ speed')],[.25,localeMessage('¼ speed')]],
     ()=>stage().speed,v=>set({speed:v}),localeMessage('Stage speed')),note(localeMessage('Slows the whole world and the beat while the stage is open. Voices and thoughts keep their own pace.')))
   const panes={
     direct:h('div',null,control,mirrorGroup,speed),
@@ -432,7 +440,7 @@ export function stagePanel(c,app){
     for(const [key,node] of Object.entries(panes))node.hidden=id!==key
     targets.hidden=id!=='direct'&&id!=='moves'
   }
-  const tabs=c.segments([['direct',localeMessage('Direct')],['moves',localeMessage('Moves')],['set',localeMessage('Set')],['chat',localeMessage('Viewers')]],()=>draft.tab,show,localeMessage('Stage controls'))
+  const tabs=segments(c,[['direct',localeMessage('Direct')],['moves',localeMessage('Moves')],['set',localeMessage('Set')],['chat',localeMessage('Viewers')]],()=>draft.tab,show,localeMessage('Stage controls'))
   c.bind(()=>{
     const on=!!stage().active,selected=names(draft.who).map(person)
     start.hidden=on;close.hidden=!on

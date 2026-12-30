@@ -57,6 +57,33 @@ test('what residents say aloud is shown, and only while they say it',async t=>{
   await page.world({time:13});page.draw();page.draw();assert.ok(!page.visible().includes('Hello there'))
 })
 
+test('the automatic edge speech bubble is separate from public captions',async t=>{
+  const page=await open(t),{edgeSpeech,fitSpeech}=page.sceneOptions
+  assert.equal(fitSpeech(),false)
+  page.press('cams','Films by itself');assert.equal(fitSpeech(),true)
+  const caption={who:'Nia',text:'A long public line. '.repeat(13).trim(),at:10,until:12}
+  await page.world({paused:true,caption,show:{bubbles:true,captions:false}});page.draw()
+  const node=page.$('edgeSpeech'),label='Nia: '+caption.text
+  edgeSpeech(label)
+  assert.equal(node.textContent,label);assert.equal(node.hidden,false);assert.equal(page.$('caption').hidden,true)
+  await page.world({paused:true,caption,show:{bubbles:false,captions:true}});page.draw()
+  edgeSpeech('')
+  assert.equal(node.hidden,true);assert.equal(page.$('caption').textContent,label)
+  globalThis.egg.app.look('Stage');assert.equal(fitSpeech(),true)
+  page.press('cams','Free');assert.equal(fitSpeech(),false)
+})
+
+test('automatic speech clears the real header height, or zero when the buttons are hidden',async t=>{
+  const page=await open(t),{speechTop,edgeSpeech}=page.sceneOptions
+  page.$('world').getBoundingClientRect=()=>({top:5})
+  page.$('top').getBoundingClientRect=()=>({bottom:65})
+  assert.equal(speechTop(),60)
+  edgeSpeech('Leo: Hello');assert.equal(page.$('notes').style['--speech-top'],'72px')
+  page.key('KeyH');assert.equal(speechTop(),0)
+  edgeSpeech('Leo: Hello');assert.equal(page.$('notes').style['--speech-top'],'12px')
+  page.key('KeyH');assert.equal(speechTop(),60)
+})
+
 test('the title is always exactly The Egg',async t=>{
   t.after(()=>setLanguage('en',{save:false}))
   const page=await open(t),same=()=>{assert.equal(page.document.title,'The Egg');assert.equal(page.document.titleWrites,0)}
@@ -153,9 +180,34 @@ test('the Director moves the camera, tags, volume and quality, and only known pr
   assert.deepEqual(await ask(page,other,'view',{name:'Nia'}),{ok:true,why:''});assert.equal(globalThis.egg.app.view,'Nia');assert.deepEqual(await ask(page,other,'view',{name:'Arena'}),{ok:false,why:'nostage'})
   await ask(page,other,'follow',{who:'Leo'});assert.equal(page.scene.following,'Leo');await ask(page,other,'follow',{who:null});assert.equal(page.scene.following,null)
   await ask(page,other,'goto',{x:5,z:6,far:7,y:0});assert.deepEqual(page.log.scene.filter(c=>c[0]==='lookAt').at(-1),['lookAt',5,6,7,0])
+  page.scene.goToLandmark=(...args)=>{page.log.scene.push(['goToLandmark',...args]);return 'blocked'}
+  assert.deepEqual(await ask(page,other,'landmark',{x:20,z:-11,far:12}),{ok:true,why:'blocked'})
+  assert.deepEqual(page.log.scene.find(c=>c[0]==='goToLandmark'),['goToLandmark',20,-11,12])
+  assert.equal(globalThis.egg.app.view,'Orbit');assert.ok(!page.visible().includes('No clear angle found'))
+  page.scene.frameBody=who=>{page.log.scene.push(['frameBody',who]);return who==='Leo'?true:'blocked'}
+  for(const who of ['Leo','Nia']){
+    assert.deepEqual(await ask(page,other,'frame.body',{who}),{ok:true,why:who==='Leo'?'':'blocked'})
+    assert.deepEqual(page.log.scene.filter(c=>c[0]==='frameBody').at(-1),['frameBody',who])
+    assert.equal(globalThis.egg.app.view,'Test')
+  }
+  page.draw(250)
+  assert.equal(page.log.scene.findLast(c=>c[0]==='render')?.[2],'Live')
+  assert.deepEqual(await ask(page,other,'frame.body',{who:null}),{ok:true,why:''})
+  assert.equal(globalThis.egg.app.view,'Orbit')
+  await ask(page,other,'view',{name:'Top'})
+  await ask(page,other,'frame.body',{who:null});assert.equal(globalThis.egg.app.view,'Top')
   await ask(page,other,'volume',{key:'voice',value:.5});await ask(page,other,'tags',{on:false});await ask(page,other,'picture',{key:'quality',value:'high'})
   assert.deepEqual(JSON.parse(localStorage.getItem('egg')),{quality:'high',master:.3,liveMicDelay:4000,voice:.5,tags:false})
   other.link.tell('select',{who:'Nia'});await flush();assert.ok(page.$('card').hidden);assert.ok(!page.log.scene.some(c=>c[0]==='select'&&c[1]==='Nia'));page.key('KeyF');assert.equal(page.scene.following,'Nia');other.link.close()
+})
+
+test('a Director board camera jump carries the surface angle to the New screen',async t=>{
+  const page=await open(t),other=director(page),angle={yaw:Math.PI/2,pitch:.95}
+  await flush()
+  assert.deepEqual(await ask(page,other,'goto',{x:-5.72,z:-1.61,far:.95,y:-.346,angle}),{ok:true,why:''})
+  assert.deepEqual(page.log.scene.filter(c=>c[0]==='lookAt').at(-1),['lookAt',-5.72,-1.61,.95,-.346,angle])
+  assert.deepEqual(await ask(page,other,'goto',{x:0,z:0,far:1,y:0,angle:{...angle,note:plant}}),{ok:false,why:'bad'})
+  other.link.close()
 })
 
 test('no message turns the Stage into the old screen; only his own Go back does',async t=>{
@@ -234,8 +286,8 @@ test('a private monitor never asks for or draws its hidden frame',async t=>{
 
 test('the line has only its fixed names and handlers',()=>{
   const link=read('screen-link.js'),app=read('screen-app.js'),dirs=link.match(/const dirs=\{([^}]+)\}/)[1].match(/(?:'[^']+'|[\w.]+):/g).map(x=>x.slice(0,-1).replace(/^'|'$/g,'')),handlers=app.match(/const handlers=\{([\s\S]*?)\n\}/)[1].match(/^  ([\w.'-]+)(?=\s*[:(])/gm).map(x=>x.trim().replace(/:.*$/,'').replace(/^'|'$/g,''))
-  assert.deepEqual(dirs,['hello','bye','bye.newer','brush','view','view.reset','follow','goto','arm','disarm','picture','tags','volume','clean','select','did','state','open','talk'])
-  assert.deepEqual(handlers,['hello','select','brush','view','view.reset','follow','goto','arm','disarm','picture','tags','volume','clean'])
+  assert.deepEqual(dirs,['hello','bye','bye.newer','brush','view','view.reset','follow','goto','landmark','frame.body','arm','disarm','picture','tags','volume','clean','select','did','state','open','talk'])
+  assert.deepEqual(handlers,['hello','select','brush','view','view.reset','follow','goto','landmark','frame.body','arm','disarm','picture','tags','volume','clean'])
   assert.equal([...app.matchAll(/\bgoBack\b/g)].length,2)
 })
 
@@ -274,4 +326,70 @@ test('only the gate knows the server, the key and the network',()=>{
   const app=read('screen-app.js'),imports=[...app.matchAll(/from '\.\/([\w/.-]+)'/g)].map(m=>m[1]);for(const f of ['app','panels','hud','mic','phonepanel','studiopanel','inspectorpanel','materialpanel','stagepanel','live','voiceoffer'])assert.ok(!imports.includes(f+'.js'),f)
   for(const f of imports.filter(f=>f!=='vehiclehost.js'&&!f.startsWith('vendor/')))assert.doesNotMatch(read(f),/getUserMedia|showModal|showOpenFilePicker/,f);assert.doesNotMatch(app,/new Audio\b|AudioContext|speechSynthesis|document\.title/)
   assert.doesNotMatch(read('screen.html'),/<(input|textarea|form|dialog|iframe)\b|contenteditable/i)
+})
+
+test('Step in camera choice stays local and keeps walking and looking',async t=>{
+  const page=await open(t);await onFoot(page)
+  assert.deepEqual(page.buttons('body'),['Put down','Use what I hold','Take what is offered','Sit','Stand up','Get off','Jump','Leave','First person (N)'])
+  assert.equal(page.document.pointerLockElement,page.canvas)
+  const before=page.log.sent.length;page.key('KeyN');page.draw()
+  assert.ok(page.buttons('body').includes('Third person (N)'))
+  assert.deepEqual(page.log.scene.filter(c=>c[0]==='stepCamera').at(-1),['stepCamera',true])
+  assert.equal(localStorage.getItem('egg-step-camera-screen'),'true')
+  assert.equal(localStorage.getItem('egg-step-camera-studio'),null)
+  assert.equal(page.document.pointerLockElement,page.canvas)
+  page.key('KeyW');assert.ok(page.log.sent.slice(before).some(c=>c[0]==='keys'&&c[1].includes('KeyW')))
+  page.key('KeyW',{type:'keyup'});page.key('KeyN');page.draw()
+  assert.ok(page.buttons('body').includes('First person (N)'))
+  assert.deepEqual(page.log.scene.filter(c=>c[0]==='stepCamera').at(-1),['stepCamera',false])
+})
+
+test('Step in reloads only the New screen choice while paused',async t=>{
+  const page=await open(t,{state:{...world(),paused:true},stored:{egg:JSON.stringify({thirdPerson:false}),'egg-step-camera-studio':'false','egg-step-camera-screen':'true'}})
+  await onFoot(page);page.draw()
+  assert.ok(page.buttons('body').includes('Third person (N)'))
+  page.scene.stepBlocked=true;page.draw()
+  assert.ok(page.buttons('body').includes('First person (N)'))
+  assert.equal(localStorage.getItem('egg-step-camera-screen'),'true')
+  page.scene.stepBlocked=false;page.draw()
+  page.press('body','Third person (N)');page.draw()
+  assert.ok(page.buttons('body').includes('First person (N)'))
+  assert.equal(localStorage.getItem('egg-step-camera-studio'),'false')
+  assert.equal(page.document.pointerLockElement,page.canvas)
+})
+
+test('Step in explains sitting and flashes once for a walk press',async t=>{
+  const page=await open(t);await onFoot(page)
+  const person=(extra)=>({...world().people,You:{x:2,y:0,z:2,yaw:0,pitch:0,away:false,...extra}})
+  const status=()=>page.$('seat-status'),stand=()=>page.$('body').children.find(b=>b.dataset.enLabel==='Stand up')
+  await page.world({people:person({action:{op:'sit'}})});await page.wait(200)
+  assert.equal(status().hidden,true,'approaching the bench is not sitting yet')
+  await page.world({people:person({action:{op:'sit'},sitProgress:.2})});await page.wait(200)
+  assert.equal(status().textContent,'Sitting down')
+  await page.world({people:person({seated:'bench',sitProgress:1})});await page.wait(200)
+  assert.equal(status().textContent,'Seated: Stand up to walk');assert.equal(status().hidden,false)
+  const commands=page.commands(()=>page.key('KeyW'));assert.ok(commands.some(c=>c[0]==='keys'));assert.ok(!commands.some(c=>c[0]==='body'))
+  assert.ok(status().classList.contains('seat-flash'));assert.ok(stand().classList.contains('seat-flash'))
+  await page.wait(350);page.key('KeyW',{repeat:true});await page.wait(301)
+  assert.ok(!status().classList.contains('seat-flash'));assert.ok(!stand().classList.contains('seat-flash'))
+  page.key('KeyW',{type:'keyup'})
+  await page.world({people:person({seated:'bench',sitProgress:1,action:{op:'stand'}})});await page.wait(200)
+  assert.equal(status().textContent,'Seated: Stand up to walk','the hips are still supported while the stand waits')
+  await page.world({people:person({sitProgress:.8,action:{op:'stand'}})});await page.wait(200)
+  assert.equal(status().textContent,'Standing up')
+  await page.world({people:person({sitProgress:0})});await page.wait(200);assert.equal(status().hidden,true)
+  await page.world({people:person({seated:'bench',sitProgress:1})});await page.wait(200);await onFoot(page,false);assert.equal(status().hidden,true)
+})
+
+test('F8: the caption follows the measured Step in bar top when the seat row appears or the bar wraps',async t=>{
+  const page=await open(t);await onFoot(page)
+  const stage=page.$('stage'),bar=page.$('body')
+  stage.getBoundingClientRect=()=>({bottom:500})
+  for(const top of [380,351,312]){
+    bar.getBoundingClientRect=()=>({top,height:80})
+    page.resize(bar)
+    assert.equal(stage.style['--step-caption-bottom'],(508-top)+'px')
+  }
+  bar.getBoundingClientRect=()=>({top:0,height:0});page.resize(bar)
+  assert.equal(stage.style['--step-caption-bottom'],'')
 })

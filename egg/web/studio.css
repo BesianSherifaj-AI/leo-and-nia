@@ -24,6 +24,7 @@ button[aria-pressed=true]:hover:not(:disabled),.segments button[aria-pressed=tru
 #join{padding:4px 11px;color:var(--sun)}
 #people{gap:8px;grid-template-columns:minmax(0,1fr);min-height:76px}
 #people li,.rows li,.talk p,.models button,.story p,.palette button,.album>*{content-visibility:auto;contain-intrinsic-size:auto 42px}
+.talk p{content-visibility:visible}
 #people li{contain-intrinsic-size:auto 100px}
 #people button{grid-template-columns:46px minmax(0,1fr) auto;gap:2px 10px;padding:12px 10px;background:var(--card);border-radius:10px}
 #people b{font-size:1.06em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -89,6 +90,11 @@ body.clean #world{height:100%;border-radius:0}
 body.clean #dock{bottom:12px}
 body.clean #hud,body.clean #tube{bottom:0}
 #side{grid-template-columns:var(--panel) var(--rail);padding:0}
+#side:has(#directing:not([hidden])){grid-template-rows:auto minmax(0,1fr)}
+#side #directing{grid-column:1;grid-row:1;padding:12px;display:grid;gap:8px}
+#side:has(#directing:not([hidden])) #tabs{grid-column:2;grid-row:1/3}
+#side:has(#directing:not([hidden])) #panel{grid-column:1;grid-row:2}
+#side.directing-only #panel{display:none}
 #side.shut{grid-template-columns:0 var(--rail)}
 #panel{padding:16px var(--pad) 18px 0;overflow-x:hidden;min-width:0}
 #panel h2{margin:0 0 14px;font-size:1.35em}
@@ -109,6 +115,7 @@ body.clean #hud,body.clean #tube{bottom:0}
 #panel button{max-width:100%;white-space:normal}
 #panel .two{grid-template-columns:repeat(2,minmax(0,1fr))}
 #panel .two>*{min-width:0}
+#panel .two.build-dimensions{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(100px,calc(50% - 5px))),1fr))}#panel .build-dimensions .field>span{gap:8px}
 #panel .segments{flex-wrap:wrap}
 #panel[data-id=chat]{padding-bottom:10px}
 #panel .talk{padding-top:12px}
@@ -117,10 +124,13 @@ body.clean #hud,body.clean #tube{bottom:0}
 .quick summary{padding:12px 14px;font-weight:600;cursor:pointer}
 .quick[open] summary{color:var(--sun)}
 #panel .quick .group{border:0;padding-top:0}
-.catalog{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.catalog{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}
+.catalog button span{min-width:0}
 .catalog button,.layout-grid button{display:flex;align-items:center;gap:10px;white-space:normal;text-align:left;padding:14px 10px;background:var(--card);border:1px solid var(--line)}
+.catalog>button{height:84px;min-width:0;gap:6px;padding:6px 7px;line-height:1.2;overflow-wrap:normal;word-break:normal}
+.catalog>button :is(b,small){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;hyphens:auto;overflow:hidden;text-overflow:ellipsis}
 .catalog svg,.layout-grid svg{color:var(--sun)}
-.catalog small{display:block;margin-top:4px;font-weight:400;color:var(--soft)}
+.catalog small{margin-top:3px;font-weight:400;color:var(--soft)}
 .studio-box{width:min(510px,90vw);padding:20px;border:1px solid var(--line);max-height:90vh}
 .studio-box[open],.saved-layouts{display:grid;gap:12px}
 .studio-box .group{margin:0;padding:0;gap:4px}
@@ -213,10 +223,22 @@ body.layout-empty:has(#saveWarning:not([hidden])) #stage{position:relative;inset
 
 /* A fixed tool shelf keeps the whole camera frame available for inspection. */
 :root{--tray:108px}
+#stage{--dock-gap:8px}
 #stage #world{height:calc(100% - var(--tray))}
 #stage #tube,#stage #hud{bottom:var(--tray)}
 #stage #cross{top:calc(50% - var(--tray)/2)}
-#stage #dock{bottom:var(--bar);left:0;right:0}
+#stage #dock{bottom:var(--bar);left:0;right:0;gap:var(--dock-gap)}
+#stage #body:not([hidden]){width:max-content;max-width:100%;max-height:40cqh;overflow:auto;scrollbar-width:thin;flex:none;border-width:1px}
+#stage #body button{min-height:32px;padding:0 10px;font-size:13px;line-height:1.15}
+#stage #body #seat-status{grid-column:1/-1;font-size:13px}
+@container(max-width:759px){
+  #stage:not(:has(>.stage-grips)) #body:not([hidden]){display:grid;width:100%;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}
+  #stage #body button{min-height:min(32px,10cqh);padding:0 2px;font-size:11px}
+}
+@container(max-width:299px){
+  #stage #body:not([hidden]){grid-template-columns:repeat(3,minmax(0,1fr));padding:3px}
+  #stage #body button{min-height:min(26px,9cqh);font-size:10px}
+}
 #stage #tools{width:100%;background:var(--card);border:0;box-shadow:none;padding:4px;border-radius:9px}
 #stage #tools button{justify-content:center;flex:1 0 auto}
 #stage #tools button:hover{background:var(--lift)}
@@ -267,7 +289,7 @@ body.clean #stage #cross{top:50%}
   #command #to{grid-row:1;grid-column:3;width:100%}
   #secret{grid-row:1;grid-column:4;justify-self:end}
   #say-wrap,#mic,#live-mic,#send{grid-row:2}
-  #stage #world{height:calc(100% - 144px)}
+  :root:not([data-gui="2"]) #stage>:is(#world,#hud,#tube,#cross){--tray:144px}
   #stage #dock{bottom:96px}
 }
 
@@ -287,6 +309,8 @@ body.clean #stage #cross{top:50%}
 /* Panel widths are set by layout.js and stay independent of the window size. */
 :root{--layout-crew:232px;--layout-side:440px}
 body{grid-template-columns:var(--layout-crew) minmax(0,1fr) var(--layout-side)}
+body.clean{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);grid-template-areas:"stage"}
+body.clean #stage{grid-area:stage}
 #crew{width:100%;position:relative}
 #side{width:100%;grid-template-columns:minmax(0,1fr) var(--rail);padding-bottom:0}
 #crew[hidden],#side[hidden]{display:none!important}
@@ -303,6 +327,7 @@ body.layout-crew-full #stage,body.layout-crew-full #side{display:none}
 body.layout-crew-full #people{grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:8px}
 body.layout-side-full #side{position:fixed;z-index:5;inset:48px 0 0;width:auto;padding:0;background:var(--bg);grid-template-columns:minmax(0,1fr) var(--rail)}
 body.layout-side-full #crew,body.layout-side-full #stage{display:none}
+body.clean.layout-crew-full #stage,body.clean.layout-side-full #stage{display:block}
 body.layout-side-full #panel{padding:16px 22px 24px;min-width:0}
 #panel.settings-full{display:grid;grid-template-columns:190px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:12px;padding:12px 18px 20px;overflow:auto;align-content:start}
 #panel.settings-full>.settings-head{grid-column:1/-1;position:sticky;top:-12px;z-index:2;display:grid;gap:8px;padding:12px 0;background:var(--bg)}
@@ -319,9 +344,15 @@ body.layout-side-full #panel{padding:16px 22px 24px;min-width:0}
 @media(min-width:2200px){#panel.settings-full .settings-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 body.layout-empty{grid-template-rows:0 minmax(0,1fr);grid-template-columns:0 minmax(0,1fr) 0}
 body.layout-empty #stage{grid-area:2/2/3/3;position:fixed;z-index:0;inset:0;margin:0;border-radius:0}
-body.layout-empty #world{height:100%}
+body.layout-empty #stage #world{height:100%}
+body.layout-empty #stage #cross{top:50%}
 body.layout-empty #top{position:fixed;z-index:4;inset:0 0 auto;height:48px;opacity:0;pointer-events:none;background:#101820eF;transition:opacity .2s}
 body.layout-empty #cams,body.layout-empty #tools,body.layout-empty #body,body.layout-empty #command,.layout-empty .layout-edge{opacity:0;pointer-events:none;transition:opacity .2s}
+body.layout-empty:not(.layout-awake):not(.clean) #stage #body:not([hidden]){opacity:1;pointer-events:none;background:transparent;border-color:transparent;box-shadow:none}
+body.layout-empty:not(.layout-awake):not(.clean) #stage #body>button:not(.seat-flash){opacity:0;pointer-events:none}
+body.layout-empty:not(.clean) #body>button{transition:opacity .2s,background-color .14s,color .14s}
+body.layout-empty:not(.layout-awake):not(.clean) #stage #body:has(>button:focus-visible){pointer-events:auto;background:#101b2a}
+body.layout-empty:not(.layout-awake):not(.clean) #stage #body:has(>button:focus-visible)>button{opacity:1;pointer-events:auto}
 body.layout-empty.layout-awake:not(.clean) #top,body.layout-empty.layout-awake:not(.clean) #cams,body.layout-empty.layout-awake:not(.clean) #tools,body.layout-empty.layout-awake:not(.clean) #body,body.layout-empty.layout-awake:not(.clean) #command,body.layout-empty.layout-awake:not(.clean) .layout-edge{opacity:1;pointer-events:auto}
 body.layout-empty.layout-awake:not(.clean) #cams{top:58px}
 body.layout-empty.layout-awake:not(.clean) #tools{margin-bottom:4px}
@@ -347,8 +378,8 @@ html[dir=rtl] body.layout-crew-closed .layout-edge.crew,html[dir=rtl] body.layou
 html[dir=rtl] body.layout-crew-normal #crew{padding-right:0;padding-left:42px}
 html[dir=rtl] body.layout-crew-full #crew{padding-right:42px;padding-left:18px}
 
-#people .quick-cameras{display:flex;gap:3px;background:var(--card);border-radius:0 0 10px 10px;padding:0 7px 7px}
-#people .quick-cameras button{display:block;flex:1;width:auto;text-align:center;padding:6px 8px;color:#dee9ee;background:var(--lift);font-size:.96em}
+#people .quick-cameras{display:flex;flex-wrap:wrap;gap:3px;background:var(--card);border-radius:0 0 10px 10px;padding:0 7px 7px}
+#people .quick-cameras button{display:block;flex:1 0 auto;width:auto;text-align:center;padding:6px 8px;color:#dee9ee;background:var(--lift);font-size:.96em}
 #people .quick-cameras button[aria-pressed=true],#people .quick-cameras button:hover{background:#244d43;color:var(--sun)}
 #people li>button{border-radius:10px 10px 0 0}
 #people li{contain-intrinsic-size:auto 168px}
@@ -416,6 +447,8 @@ html[dir=rtl] #world{direction:ltr}
 html[dir=rtl] #crew,html[dir=rtl] #panel{direction:rtl;text-align:start}
 html[dir=rtl] #panel :is(code,pre,textarea.code){direction:ltr;text-align:left}
 #panel button{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;white-space:normal}
+#panel :is(.animal-roster,.vehicle-roster) button{white-space:nowrap;overflow-wrap:normal;word-break:normal}
+#panel .wear-grid button,#panel .catalog button{overflow-wrap:normal;word-break:normal}
 #stage #tools button{flex:1 1 auto;min-inline-size:0}
 #tools button span{overflow:hidden;text-overflow:ellipsis}
 .recorder-track{position:relative;height:22px;border-bottom:1px solid #48615a}
@@ -452,6 +485,8 @@ body.layout-empty #top{min-height:0;flex-wrap:nowrap}
 #people li>button{grid-template-columns:var(--portrait) minmax(0,1fr) auto}
 #people li>button .face{width:var(--portrait);height:var(--portrait)}
 #crew footer button,#people .quick-cameras button,#tabs button{min-width:0;white-space:normal;overflow-wrap:anywhere}
+#people .quick-cameras button{white-space:nowrap;overflow-wrap:normal}
+#crew #people .resident-status{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;block-size:2lh;white-space:normal;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
 #tabs button{height:auto;line-height:1.15}
 body.layout-empty:not(.clean) :is(#top,#command,#cams,#tools,#body,.layout-edge):focus-within{opacity:1;pointer-events:auto}
 @container(max-width:700px){
@@ -770,9 +805,35 @@ body.clean #stage #dock{margin-bottom:0}
 #command #connect-mind:hover{background:#23535b}
 @container(max-width:700px){
   #stage:has(#ask-guide:not([hidden])) > :is(#world,#hud,#tube,#cross){--tray:calc(144px + var(--ask-space))}
-  body:not(.clean):not(.layout-empty) #stage:has(#ask-guide:not([hidden])) #world{height:calc(100% - var(--tray))}
 }
 @container(max-width:415px){
   #stage:has(#ask-guide:not([hidden])) > :is(#command,#dock,#world,#hud,#tube,#cross){--ask-space:54px}
   #ask-guide{font-size:12px}
+}
+
+/* The Step in dock follows the actual composer rows, including wrapped controls. */
+:root:not([data-gui="2"]) body:not(.clean,.layout-crew-full,.layout-side-full) #stage:has(#body:not([hidden])){
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;align-content:end
+}
+:root:not([data-gui="2"]) body:not(.clean) #stage:has(#body:not([hidden]))>#dock{position:relative;inset:auto;grid-row:2}
+:root:not([data-gui="2"]) body:not(.clean) #stage:has(#body:not([hidden]))>#command{position:relative;inset:auto;grid-row:3}
+:root:not([data-gui="2"]) body.layout-empty.layout-awake:not(.clean) #stage:has(#body:not([hidden]))>#command{bottom:auto;margin-block-end:12px}
+:root:not([data-gui="2"]) body.layout-crew-closed #stage{--step-grip-start:42px}
+:root:not([data-gui="2"]) body.layout-side-closed #stage{--step-grip-end:42px}
+:root:not([data-gui="2"]) body:not(.clean) #stage #body:not([hidden]){
+  margin-inline:var(--step-grip-start,0px) var(--step-grip-end,0px);
+  max-width:calc(100% - var(--step-grip-start,0px) - var(--step-grip-end,0px))
+}
+@media(max-width:980px){
+  :root:not([data-gui="2"]) body.layout-crew-normal:not(.clean):has(#body:not([hidden])) .layout-edge.crew{inset-inline:97px auto}
+  :root:not([data-gui="2"]) body.layout-side-normal:not(.clean):has(#body:not([hidden])) .layout-edge.side{inset-inline:auto 2px}
+  :root:not([data-gui="2"]) body.layout-side-normal:not(.clean) #stage{--step-grip-end:42px}
+  :root:not([data-gui="2"]) body.layout-side-normal:not(.clean):has(#body:not([hidden])) #side{
+    bottom:min(calc(var(--tray) + var(--ask-space,0px) + var(--step-panel-gap,228px)),calc(100dvh - 112px));min-height:0;overflow:auto
+  }
+  :root:not([data-gui="2"]) body.layout-side-normal:has(#ask-guide:not([hidden])) #side{--ask-space:54px}
+}
+@media(max-width:620px){
+  :root:not([data-gui="2"]) body:not(.clean,.layout-empty):has(#body:not([hidden])) #top{max-height:104px}
+  :root:not([data-gui="2"]) body.layout-side-normal #side{--step-panel-gap:262px}
 }

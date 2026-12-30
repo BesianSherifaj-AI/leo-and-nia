@@ -103,13 +103,14 @@
   const toggle = layer => $('#observer-options [aria-controls="observer-'+layer+'"]')
   const handle = layer => $('#observer-'+layer+' [aria-controls="observer-'+layer+'-readings"]')
 
-  async function options(on, act = click) {
+  async function options(on, act = click, press = key) {
     if (on && !visible(picker()) && visible(edge())) {
       act(edge())
       await until(() => visible(picker()), 'HUD layer picker does not fit this viewport', 1500)
     }
     if (expanded(picker()) === on) return
-    act(picker())
+    if (!on && !visible(picker())) press($('#observer-options').querySelector('button'), 'Escape')
+    else act(picker())
     await until(() => on ? visible($('#observer-options')) : !visible($('#observer-options')), 'HUD layer menu does not fit this viewport', 1500)
   }
   async function setLayers(desired) {
@@ -119,11 +120,10 @@
     finally { await options(false) }
   }
   async function select(name, act = click) {
-    let button = all('#observer-identity [data-resident]').find(b => name ? b.textContent.trim() === name : b.dataset.resident === '')
-    if (!visible(button) && visible(edge()) && !expanded(edge())) {
-      act(edge())
-      await until(() => visible(button), 'HUD roster unavailable', 1500)
-    }
+    const id = name ? window.egg.room.s.minds[name]?.residentId : ''
+    const buttonFor = () => all('#observer-identity [data-resident]').find(button => button.dataset.resident === id)
+    if (!visible(buttonFor()) && visible(edge()) && !expanded(edge())) act(edge())
+    const button = await until(() => visible(buttonFor()) && buttonFor(), 'HUD roster unavailable', 1500)
     act(button)
     if (!pressed(button)) throw Error('Roster selection not confirmed: '+name)
   }
@@ -277,7 +277,7 @@
       changes = []
       if (route === 'dock') {
         if (!pressed(toggle('dock'))) {
-          await options(true, act); act(toggle('dock')); await options(false, act)
+          await options(true, act, press); act(toggle('dock')); await options(false, act, press)
         }
         act($('.dock-handle'))
         const search = await until(() => visible($('.dock-search')) && $('.dock-results') && $('.dock-search'), 'Dock catalogue unavailable')
@@ -287,11 +287,12 @@
         press(search, 'ArrowDown')
         expectedFocus = $('.dock-results')
         if (document.activeElement !== expectedFocus) focusLosses++
-        await until(() => $('.dock-detail h3')?.textContent.trim() === 'Time' &&
+        await until(() => $('.dock-detail h3')?.textContent.trim() === 'World speed' &&
           $('.dock-editor input[type=number]'), 'world.speed result unavailable (English labels required)')
       }
       for (const value of [3,1]) {
         const from = messages.length
+        let previewWrites = null, confirmationPresses = 0
         try { if (route === 'dock') {
           const editor = await until(() => {
             const node = $('.dock-editor input[type=number]')
@@ -301,7 +302,14 @@
           if (document.activeElement !== editor) focusLosses++
           const before = $('.dock-detail .dock-status')?.textContent
           input(editor, String(value)); steps++
+          const active = worldSpeed()
           press(editor, 'Enter')
+          const prompt = $('.dock-detail .dock-arm')
+          previewWrites = messages.slice(from).filter(type => type === 'settings.apply' || type === 'setting').length
+          if (!visible(prompt) || !prompt.textContent.includes('Press Apply again to confirm.') ||
+              previewWrites || worldSpeed() !== active) throw Error('Speed preview did not wait for separate confirmation')
+          press(editor, 'Enter')
+          confirmationPresses++
           await until(() => $('.dock-detail .dock-status')?.textContent !== before &&
             /confirmed by world readback/i.test($('.dock-detail .dock-status')?.textContent) &&
             Number(editor.value) === value && worldSpeed() === value, 'Dock confirmation/readback unavailable (English labels required)', 7500)
@@ -309,7 +317,8 @@
           act($('#pace button[value="'+value+'"]'))
           await until(() => worldSpeed() === value && pressed($('#pace button[value="'+value+'"]')), 'Top-bar world readback unavailable')
         }
-        } finally { changes.push({requested:value, readback:worldSpeed(), messages:countByType(messages.slice(from))}) }
+        } finally { changes.push({requested:value, readback:worldSpeed(), previewWrites, confirmationPresses,
+          messages:countByType(messages.slice(from))}) }
       }
       expectedFocus = null
       if (route === 'dock') press($('.dock-editor input'), 'Escape')
@@ -326,7 +335,7 @@
             act(toggle(layer)); if (!pressed(toggle(layer))) throw Error('Layer did not open: '+layer)
             act(toggle(layer)); if (pressed(toggle(layer))) throw Error('Layer did not close: '+layer)
           }
-          await options(false, act)
+          await options(false, act, press)
           return true
         })
         await task('c.hide', async () => {
@@ -368,18 +377,23 @@
         const desired = {diagnostics:['diagnostics'], inspector:['diagnostics','inspector'], close:[], both:['diagnostics','inspector']}[action]
         await setLayers(['labels',...desired])
         await sleep(100)
-        if (desired.includes('inspector')) {
-          await select('Leo')
-          if (visible(handle('inspector')) && !expanded(handle('inspector'))) click(handle('inspector'))
+        record.opened = {}
+        for (const layer of desired) {
+          // At ten seconds the desktop inspector joins the diagnostics already open.
+          if (layer === 'inspector') await select('Leo')
+          const control = handle(layer)
+          if (visible(control) && !expanded(control)) click(control)
+          record.opened[layer] = await until(() => visible($('#observer-'+layer+'-readings')) &&
+            {at:clock()-start}, 'Requested '+layer+' readings did not fit', 1000)
         }
-        if (action === 'diagnostics' || action === 'both') {
-          if (visible(handle('diagnostics')) && !expanded(handle('diagnostics'))) click(handle('diagnostics'))
-        }
-        await sleep(100)
         record.panels = Object.fromEntries(['diagnostics','inspector'].map(layer => [layer, {
           enabled: pressed(toggle(layer)), visible: visible($('#observer-'+layer)),
           readingsVisible: visible($('#observer-'+layer+'-readings'))}]))
-        if (desired.some(layer => !record.panels[layer].readingsVisible)) record.error = 'Requested readings did not fit or could not stay open together'
+        if (desired.length === 2 && desired.some(layer => !record.panels[layer].readingsVisible)) {
+          const viewport = rect($('#observer'))
+          if (viewport.width > 860 && viewport.height > 405) record.error = 'Requested readings could not stay open together'
+          else record.limit = 'Compact layout displays one readings sheet at a time'
+        }
       } catch (error) { record.error = error.message }
       record.completedMs = clock()-start
     }
@@ -434,9 +448,10 @@
         notes.push('Fresh Orbit camera reset before and after.'+(cameraActive ? ' The eye phase uses the scene’s full picture and sends no peek packet.' : ''))
         if (!cameraActive) page.camera = {mode:'default Orbit'}
       }
-      scene.render = function (state, chosen, dt, observe) {
-        const result = render.call(this, state, eye || chosen, dt,
-          pictureScenario ? record => observe ? observe(record) : record() : observe)
+      scene.render = function (state, chosen, dt, onFoot, observe) {
+        // The fifth argument records a beauty-pass ticket for projection in both variants.
+        const result = render.call(this, state, eye || chosen, dt, onFoot,
+          pictureScenario && !observe ? record => record() : observe)
         if (result && measuring && !document.hidden && clock() <= cap) {
           samples.draws.push([clock(), segment])
           needsSample = true
@@ -570,6 +585,7 @@
           observerNodes: root.querySelectorAll('*').length, retainedListeners: null, heapStartBytes: samples.heapStart, heapEndBytes: samples.heapEnd})
         metrics.panelScheduleErrors = samples.panelSchedule.filter(row => row.error).length
         if (metrics.panelScheduleErrors) notes.push('One or more scheduled layer actions failed. See panelSchedule for timing and errors.')
+        if (samples.panelSchedule.some(row => row.limit)) notes.push('Compact load samples have individually opened readings. Simultaneous readings were unavailable.')
         if (frame.p95 === null || draw.p95 === null) notes.push('HUD hook times unavailable for hooks that did not run. The hidden HUD has no frame hooks.')
         if (samples.heapStart === null || samples.heapEnd === null) notes.push('JavaScript heap unavailable: Chromium memory counters were not exposed.')
         notes.push('Retained listeners unavailable: page APIs cannot enumerate listeners. Hook times are separate 600-sample histories in main-thread milliseconds.')
@@ -585,6 +601,10 @@
             [id+'WriteCountErrors']: zero ? null : (2-(task.result?.length ?? 0))+(task.result?.filter(change =>
               ((change.messages['settings.apply'] || 0)+(change.messages.setting || 0)) !== 1).length ?? 0),
             [id+'ConfirmedChanges']: Array.isArray(task.result) ? task.result.filter(change => change.readback === change.requested).length : null})
+          if (task.id === 'd.speed' && variant === 'B') {
+            metrics.dPreviewWrites = task.result?.reduce((sum,change) => sum+(change.previewWrites ?? 0),0) ?? null
+            metrics.dConfirmationPresses = task.result?.reduce((sum,change) => sum+change.confirmationPresses,0) ?? null
+          }
           if (task.error) notes.push(`${task.id}: ${task.error}. No benchmark retry. Current speed ${room.h.settings?.speed ?? 'unavailable'}.`)
           if (!zero && task.result?.some(change => ((change.messages['settings.apply'] || 0)+(change.messages.setting || 0)) !== 1)) notes.push(`${task.id}: setting write count differed from one per change.`)
         }

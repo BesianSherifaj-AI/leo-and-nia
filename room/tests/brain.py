@@ -1,6 +1,7 @@
 """Standalone local adapter checks. Never contact an inference server."""
 from base64 import b64encode
 from io import BytesIO
+import json
 from pathlib import Path
 import sys
 from unittest.mock import patch
@@ -45,12 +46,27 @@ eye = BytesIO()
 Image.new('RGB',(16,24)).save(eye,'JPEG')
 state = {"mode":"room","message":"Turn right!", "senses":{"visible":visible},
          "image":"data:image/jpeg;base64,"+b64encode(eye.getvalue()).decode()}
-for name,model in [("Leo","sim-resident-1"),("Nia","sim-resident-2")]:
+for name,other_model in [("Leo","evolution-nia"),("Nia","evolution-leo")]:
     state["name"] = name
-    with patch.object(ai,"_infer",return_value='{"action":{"type":"wait"},"reply":"No."}') as call:
+    with patch.dict("os.environ",{"SIM_MODEL":""}), \
+            patch.object(ai,"available_models",return_value={}) as discover, \
+            patch.object(ai,"_infer",return_value='{"action":{"type":"wait"},"reply":"No."}') as call:
         result = ai.think(state)
-        assert call.call_args.args[0] == model
+        assert call.call_args.args[0] == "egg-awareness"
+        assert f"You are {name}" in call.call_args.args[1]
         assert result["action"] == {"type":"wait"} and result["reply"] == "No."
+        assert call.call_count == 1
+        discover.assert_not_called()
+        call.reset_mock()
+        for field in ("thinking","vision"):
+            try:
+                ai.think(dict(state,profile={field:other_model}))
+            except RuntimeError as e:
+                assert str(e)=="Dedicated model belongs to another resident", (name,field,e)
+            else:
+                raise AssertionError(f"{name} accepted {other_model} for {field}")
+            discover.assert_not_called()
+            call.assert_not_called()
 reject(ValueError, ai.think, dict(state,name="unknown"))
 reject(ValueError, ai.think, dict(state,image="bad"))
 reject(ValueError, ai.think, dict(state,senses={"visible":[]}))
@@ -65,16 +81,20 @@ for skill in ("draw_circle","erase_ink"):
     assert ai._unpack('{"action":{"type":"draw_circle"}}',{},skill)["action"] is None
 print("Board invitation consent and missing decision checks passed")
 
-# Understanding is independent from accepting. No object coordinates are sent.
+# A private utterance uses the resident's motor menu. Only a lab invitation uses accept/decline.
 for who in ('Leo','Nia'):
     trained=dict(state,name=who,mode='private',message='Fetch the pen.',
                  senses={'visible':{},'skill':{'exchange':True,'board':'draw_circle' if who=='Leo' else 'erase_ink'}})
-    for answer,expected in [('accept',{'type':'pickup','target':'pen'}),('decline',{'type':'wait'})]:
-        with patch.object(ai,'delivery_request',return_value=False),patch.object(ai,'pickup_request',return_value='pen'),patch.object(ai,'_infer',return_value='{"decision":"'+answer+'"}'):
+    for answer,expected in [('pickup pen',{'type':'pickup','target':'pen'}),('wait',{'type':'wait'})]:
+        with patch.object(ai,'_infer',return_value=json.dumps({'action':answer})) as call:
             assert ai.think(trained)['action']==expected
-    with patch.object(ai,'_infer',return_value='{"action":{"type":"pickup","target":"pen"}}'):
+            assert 'pickup pen' in call.call_args.kwargs['schema']['properties']['action']['enum']
+            frame=json.loads(call.call_args.args[2])
+            assert frame['newSpeech']=='Fetch the pen.' and frame['current']['visible']=={}
+    with patch.object(ai,'_infer',return_value='{"action":"pickup pen"}') as call:
         busy={**trained,'senses':{**trained['senses'],'right':{'grip':True,'holding':'eraser'}}}
-        assert not ai.think(busy)['action']
+        assert ai.think(busy)['action'] is None
+        assert 'pickup pen' not in call.call_args.kwargs['schema']['properties']['action']['enum']
 for item in ['apple','pen','eraser','ball','spray']:
     assert ai.action({'type':'pickup','target':item},{})['target']==item
 reject(ValueError,ai.action,{'type':'pickup','target':'board'},{})

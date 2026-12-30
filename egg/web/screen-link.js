@@ -1,15 +1,15 @@
 import {shapes,colours,materials} from './forms.js'
 
 export const CHANNEL='egg-screen',LOCKS={stage:'egg-stage',director:'egg-control'}
-export const WHY=['','nobody','nothing','nostage','busy','bad','closed','detail']
+export const WHY=['','nobody','nothing','nostage','busy','bad','closed','detail','blocked']
 export const SECTIONS=['','person','mind','chat','talk','world','build','things','boards','stream','settings','messages','more']
 
 const idPattern=/^[a-z0-9]{8}-\d+$/
 const viewNames=['Orbit','Live','Top','Scope','Stage','Arena']
-const askTypes=['view','view.reset','follow','goto','arm','disarm','picture','tags','volume','clean']
-const dirs={hello:'both',bye:'both','bye.newer':'director',brush:'both',view:'director', 'view.reset':'director',follow:'director',goto:'director',arm:'director',disarm:'director',picture:'director',tags:'director',volume:'director',clean:'director',select:'director',did:'stage',state:'stage',open:'stage',talk:'stage'}
+const askTypes=['view','view.reset','follow','goto','landmark','frame.body','arm','disarm','picture','tags','volume','clean']
+const dirs={hello:'both',bye:'both','bye.newer':'director',brush:'both',view:'director', 'view.reset':'director',follow:'director',goto:'director',landmark:'director','frame.body':'director',arm:'director',disarm:'director',picture:'director',tags:'director',volume:'director',clean:'director',select:'director',did:'stage',state:'stage',open:'stage',talk:'stage'}
 const empty=new Set(['bye','bye.newer','view.reset','disarm'])
-const keys={hello:['ask'],brush:['brush','form'],view:['name'],follow:['who'],goto:['x','z','far','y'],arm:['tool'],picture:['key','value'],tags:['on'],volume:['key','value'],clean:['on'],select:['who'],did:['of','ok','why'],state:['who','view','following','tool','focus','far','inside','picture','volumes','sound','tags','hidden','brush','form'],open:['section','who'],talk:['on']}
+const keys={hello:['ask'],brush:['brush','form'],view:['name'],follow:['who'],goto:['x','z','far','y'],landmark:['x','z','far'],'frame.body':['who'],arm:['tool'],picture:['key','value'],tags:['on'],volume:['key','value'],clean:['on'],select:['who'],did:['of','ok','why'],state:['who','view','following','tool','focus','far','inside','picture','volumes','sound','tags','hidden','brush','form'],open:['section','who'],talk:['on']}
 const plain=o=>o!==null&&typeof o==='object'&&!Array.isArray(o)&&(Object.getPrototypeOf(o)===Object.prototype||Object.getPrototypeOf(o)===null)
 const exact=(o,names)=>plain(o)&&Reflect.ownKeys(o).length===names.length&&names.every(k=>Object.hasOwn(o,k))
 const num=n=>typeof n==='number'&&Number.isFinite(n)
@@ -43,7 +43,7 @@ function validator(message,known){
   if(message.v!==1||!['stage','director'].includes(message.from)||typeof message.id!=='string'||!idPattern.test(message.id)||typeof type!=='string'||!Object.hasOwn(dirs,type)||!plain(data))return 'bad'
   const direction=dirs[type]
   if(direction!=='both'&&direction!==message.from)return 'bad'
-  const names=empty.has(type)?[]:keys[type]
+  const names=empty.has(type)?[]:type==='goto'&&Object.hasOwn(data,'angle')?[...keys.goto,'angle']:keys[type]
   if(!names||!exact(data,names))return 'bad'
   const checkTool=t=>{
     if(!exact(t,['kind','name','who','what','back'])||!word(t.kind,['select','move','build','dig','use','form','flag','stamp','spawn','send','carry']))return 'bad'
@@ -61,8 +61,13 @@ function validator(message,known){
     case 'hello': case 'tags': case 'clean': case 'talk': return bool(data.ask??data.on)?'':'bad'
     case 'brush': return checkBrush(data.brush)||checkForm(data.form)
     case 'view': return word(data.name,viewNames)?'':who(data.name)
-    case 'follow': case 'select': return who(data.who)
-    case 'goto': return ['x','z','far','y'].every(k=>num(data[k]))?'':'bad'
+    case 'follow': case 'select': case 'frame.body': return who(data.who)
+    case 'goto': {
+      const a=data.angle
+      const angle=!Object.hasOwn(data,'angle')||exact(a,['yaw','pitch'])&&num(a.yaw)&&num(a.pitch)&&Math.abs(a.yaw)<=Math.PI&&a.pitch>=0&&a.pitch<Math.PI/2
+      return angle&&keys.goto.every(k=>num(data[k]))?'':'bad'
+    }
+    case 'landmark': return ['x','z','far'].every(k=>num(data[k]))?'':'bad'
     case 'arm': return checkTool(data.tool)
     case 'picture': return (data.key==='quality'?quality(data.value):validSwitch(data.key,data.value))?'':'bad'
     case 'volume': return word(data.key,['master','voice','piano','effects','music'])&&num(data.value)&&data.value>=0&&data.value<=1?'':'bad'
@@ -70,7 +75,7 @@ function validator(message,known){
     case 'state': {
       const a=who(data.who)||who(data.following)
       if(a)return a
-      if(!(word(data.view,[...viewNames,'Walk'])||typeof data.view==='string'&&isKnown('who',data.view)))return 'nobody'
+      if(!(word(data.view,[...viewNames,'Walk','Test'])||typeof data.view==='string'&&isKnown('who',data.view)))return 'nobody'
       if(checkTool(data.tool)||!exact(data.focus,['x','y','z'])||!['x','y','z'].every(k=>num(data.focus[k]))||!num(data.far)||![data.inside,data.sound,data.tags,data.hidden].every(bool)||checkPicture(data.picture)||checkVolumes(data.volumes))return 'bad'
       return checkBrush(data.brush)||checkForm(data.form)
     }
@@ -108,7 +113,7 @@ export function createLink(side,{known,on={},peer=()=>{},Channel=BroadcastChanne
       let result='nothing'
       if(typeof on[m.type]!=='function')result='bad'
       else try{const r=await on[m.type](m.data);result=r===true?'':word(r,WHY)&&r? r:'nothing'}catch{result='nothing'}
-      answer(m.id,result==='',result);return
+      answer(m.id,result===''||result==='blocked',result);return
     }
     try{on[m.type]?.(m.data)}catch{console.warn(m.type)}
   }

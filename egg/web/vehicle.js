@@ -1,4 +1,5 @@
 import {arenaSpace} from './arenaSite.js'
+import {recordHearing} from './mind-details.js'
 import {land,ponds,trees,treeHidden,onArena,bigExtent} from './places.js'
 import {partSpec} from './circuits.js'
 import {solidAt} from './grid.js'
@@ -139,13 +140,13 @@ export function vulnerable(s,t,m,ahead,dir,pose=t,h=0){
 }
 // Keep the original gadget steering and flight model. Ground rides still yield to living things.
 export function legacySpeed(s,t){
-  const want=t.goalSpeed||0
+  const want=t.on===false?0:t.goalSpeed||0
   if(!t.rider||t.lift>1.5||!t.does.includes('drive'))return want
   const dir=Math.sign(t.v||want||1),m={width:t.big*.72,length:t.big}
   const name=vulnerable(s,t,m,t.v*t.v/12+.24,dir)
   if(name&&name!==t.warning){
     const mind=s.minds?.[t.rider]
-    if(mind){mind.heard.push({at:s.time,what:t.name+' braking for '+name+'.',from:{x:t.x,y:.8,z:t.z}});mind.heard=mind.heard.slice(-8)}
+    if(mind)recordHearing(mind,{at:s.time,what:t.name+' braking for '+name+'.',from:{x:t.x,y:.8,z:t.z}},8)
   }
   t.warning=name||''
   if(name&&vulnerable(s,t,m,.12,dir))t.v=0
@@ -194,7 +195,7 @@ export function driveStep(s,t,h){
   const m=spec(t),v=t.v,dir=Math.sign(v||t.goalSpeed||1),water=m.kind==='boat'
   const grip=(m.grip??(onRoad(s,t.x,t.z)?.96:.7))*(s.sky?.weather==='rain'?.73:s.sky?.weather==='snow'?.45:1)
   const brake=water?2.1:Math.min(8.8,grip*9.81),decel=Math.max(.1,brake)
-  let want=t.rider&&s.time-(t.driven??-1)<.25&&!t.boarding?clamp(t.goalSpeed||0,-Math.min(4,m.top),m.top):0
+  let want=!t.driveOff&&t.rider&&s.time-(t.driven??-1)<.25&&!t.boarding?clamp(t.goalSpeed||0,-Math.min(4,m.top),m.top):0
   const look=v*v/(2*decel)+Math.abs(v)*h+.68
   let avoid=vulnerable(s,t,m,look,dir,t,h)
   // Sweep the braking arc too. A pedestrian at a bend can be outside the straight corridor.
@@ -240,7 +241,7 @@ export function driveStep(s,t,h){
     const what=t.name+' braking for '+avoid+'.'
     for(const n of [t.rider,t.passenger,avoid]){
       const mind=s.minds?.[n]
-      if(mind){mind.heard.push({what,at:s.time,from:{x:t.x,y:.8,z:t.z}});mind.heard=mind.heard.slice(-8)}
+      if(mind)recordHearing(mind,{what,at:s.time,from:{x:t.x,y:.8,z:t.z}},8)
     }
   }
   t.warning=avoid||''

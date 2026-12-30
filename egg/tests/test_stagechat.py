@@ -36,6 +36,21 @@ class StageTest(unittest.TestCase):
         self.assertEqual(self.audience.handle(user, text, **kw), "Queued for the host.")
         return self.stage.status()["queue"][-1]["id"]
 
+    def test_hold_preserves_stage_wishes_for_manual_choice(self):
+        self.cmd("set", auto=True)
+        old = self.add("Alice", "!leo wave")
+        self.assertTrue(self.feed()["automatic"])
+        self.assertIsNone(self.stage.feed({"hold": True, "ready": ["Leo"], "model": True})["delivery"])
+        new = self.add("Ben", "!leo spin")
+        self.assertIsNone(self.feed()["delivery"])
+        self.assertEqual([r["id"] for r in self.stage.status()["queue"]], [old, new])
+        self.cmd("drop", id=new)
+        self.cmd("play", id=old)
+        manual = self.feed()
+        self.assertEqual(manual["delivery"]["id"], old)
+        self.assertNotIn("automatic", manual)
+        self.assertFalse(self.stage.status()["queue"])
+
     def test_loopback_bridge_reconnect_two_hundred_viewers_and_studio(self):
         with ThreadingHTTPServer(("127.0.0.1", 0), server.Handler) as room:
             room.stage, room.audience = self.stage, self.audience
@@ -103,6 +118,12 @@ class StageTest(unittest.TestCase):
         self.assertEqual(request("host", "stagefeed", {}), 403)
         self.assertEqual(request("worker", "stagefeed", {}), 200)
         self.assertEqual(request("host", "stage", {"op": "set", "enabled": True}), 200)
+        wish = self.add("Sam", "!leo wave")
+        for role in ("stream", "worker"):
+            self.assertEqual(request(role, "stage", {"op": "set", "autoOrders": True}), 403)
+            self.assertEqual(request(role, "stage", {"op": "order", "id": wish}), 403)
+        self.assertIs(self.stage.status()["autoOrders"], False)
+        self.assertEqual(request("host", "stage", {"op": "order", "id": wish}), 200)
         self.assertTrue(self.stage.status()["enabled"])
         self.assertTrue(all(v == "ask" for v in self.stage.status()["modes"].values()))
 
@@ -177,7 +198,7 @@ class StageTest(unittest.TestCase):
         self.assertEqual(self.feed()["delivery"]["mode"], "ask")
         self.feed(spin)
         self.cmd("finish")
-        self.cmd("set", auto=True)
+        self.cmd("set", auto=True, autoOrders=True)
         third = self.add("May", "!leo wave")
         self.assertEqual(self.feed()["delivery"]["mode"], "order")
         self.feed(third)
@@ -286,7 +307,8 @@ class StageTest(unittest.TestCase):
         before = self.stage.status()
         for op, fields in (("mode", {"kind": "free", "mode": "host"}), ("mode", {"kind": "missing", "mode": "ask"}),
                            ("set", {"auto": True, "cooldown": 301}), ("set", {"limit": 0}), ("set", {"enabled": "false"}),
-                           ("set", {"seconds": 1}), ("set", {"limit": True}), ("close", {}), ("unknown", {})):
+                           ("set", {"seconds": 1}), ("set", {"limit": True}), ("set", {"autoOrders": 1}),
+                           ("close", {}), ("unknown", {})):
             with self.assertRaises(ValueError):
                 self.cmd(op, **fields)
         self.assertEqual(before, self.stage.status())

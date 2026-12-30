@@ -3,7 +3,7 @@
 import {drawTurn} from './own.js'
 import {musicTurn,musicCommand} from './band.js'
 import {parseABC} from './notes.js'
-import {compile,pathsFor,written} from './strokes.js'
+import {brushStroke,compile,pathsFor,saveBrush,written} from './strokes.js'
 
 export function workStream(s,n,a,kind,boardFor){
   const marks=[]
@@ -11,13 +11,14 @@ export function workStream(s,n,a,kind,boardFor){
   const pointCount=op=>pathsFor(op.strokes).paths.reduce((k,path)=>k+path.length,0)
   function fits(t){
     // Streaming must share one editor budget across all packets.
-    const ops=compile([t],{by:n})
+    const ops=compile([brushStroke(t,s.minds[n].sketchbook?.brushes||[])],{by:n})
     const cost=ops.reduce((sum,o)=>sum+pointCount(o),0)
     return copies+ops.length<=48&&points+cost<=4500
   }
   let score,original,playing
   function music(row,voices){
     if(!['play','studio'].includes(row.action)||!row.abc)return false
+    if(a.secret)row={...row,private:true}
     if(score&&(score.action!==row.action||!row.abc.startsWith(score.abc)))return false
     try{
       const part=parseABC(row.abc,{instrument:row.instrument||'piano'})
@@ -67,10 +68,16 @@ export function workStream(s,n,a,kind,boardFor){
     },
     finish(row){
       if(marks.length){
-        if(!marks.every((m,i)=>m===JSON.stringify(row.strokes?.[i])))throw Error('Drawing changed after the first mark.')
+        if(!marks.every((m,i)=>row.strokes?.[i]&&m===JSON.stringify(written(row.strokes[i]))))throw Error('Drawing changed after the first mark.')
         if(row.strokes.length>marks.length){
-          // Enforce the full quota even for marks received only at completion.
-          compile(row.strokes,{by:n})
+          // Enforce the full quota, resolving new brushes in reply order.
+          let brushes=s.minds[n].sketchbook?.brushes||[]
+          const strokes=[]
+          for(const t of row.strokes){
+            if(t.d==='save brush')brushes=saveBrush(brushes,t)
+            else strokes.push(brushStroke(t,brushes))
+          }
+          compile(strokes,{by:n})
         }
         row.strokes=row.strokes.slice(marks.length)
       }

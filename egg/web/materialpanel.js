@@ -9,12 +9,12 @@ import {sampleBlock} from './material-blocks.js'
 import {kinds} from './grid.js'
 import {clearMessage,localize,msg,translateMarkup} from './lang.js'
 
-function preview(canvas,{gl,light}){
+export function preview(canvas,{gl,light,preparePreview,renderPreview=gl.render.bind(gl)},report=()=>{}){
   const scene=new T.Scene(),owned=[],keep=o=>(owned.push(o),o)
   const target=keep(new T.WebGLRenderTarget(canvas.width,canvas.height,{samples:gl.transmissionResolutionScale===.28?0:4}))
   target.texture.colorSpace=T.SRGBColorSpace
   const context=canvas.getContext('2d'),frame=context.createImageData(canvas.width,canvas.height)
-  const pixels=new Uint8Array(frame.data.length),stride=canvas.width*4
+  const pixels=new Uint8Array(frame.data.length),background=new Uint8Array(pixels.length),stride=canvas.width*4
   const camera=new T.PerspectiveCamera(31,canvas.width/canvas.height,.01,2)
   camera.position.set(.27,.232,.392);camera.lookAt(0,.062,0)
   const pair=samplePair(scene,keep)
@@ -25,18 +25,44 @@ function preview(canvas,{gl,light}){
   scene.add(key,new T.HemisphereLight(0xe3efff,0xb49876,.68))
   const ground=new T.Mesh(keep(new T.PlaneGeometry(2,2)),keep(new T.MeshStandardMaterial({color:0x343a37})))
   ground.rotation.x=-Math.PI/2;ground.position.y=-.0001;scene.add(ground)
-  let mat
-  return {draw(d){
-    mat?.dispose();mat=material(d,{preview:true,indoor:true})
-    pair.set(mat);scene.environment=light.scene?.environment??null;scene.environmentIntensity=.58
+  let version=0,running=false,pending,closed=false
+  function read(into){
     const old=gl.getRenderTarget(),was=gl.autoClear
     try{
-      gl.autoClear=true;gl.setRenderTarget(target);gl.render(scene,camera)
-      gl.readRenderTargetPixels(target,0,0,canvas.width,canvas.height,pixels)
-      for(let y=0;y<canvas.height;y++)frame.data.set(pixels.subarray(y*stride,(y+1)*stride),(canvas.height-1-y)*stride)
-      context.putImageData(frame,0,0)
+      gl.autoClear=true;gl.setRenderTarget(target);renderPreview(scene,camera)
+      gl.readRenderTargetPixels(target,0,0,canvas.width,canvas.height,into)
     }finally{gl.setRenderTarget(old);gl.autoClear=was}
-  },dispose(){mat?.dispose();for(const object of owned)object.dispose()}}
+  }
+  function release(){for(const object of owned)object.dispose()}
+  async function run(){
+    running=true
+    while(pending){
+      const {d,at,done}=pending;pending=null
+      let mat
+      try{
+        mat=material(d,{preview:true,indoor:true});pair.set(mat)
+        scene.environment=light.scene?.environment??null;scene.environmentIntensity=.58
+        await preparePreview(scene,camera,target)
+        if(at!==version)continue
+        pair.ball.visible=pair.plate.visible=false
+        try{read(background)}finally{pair.ball.visible=pair.plate.visible=true}
+        read(pixels)
+        let changed=false
+        for(let i=0;i<pixels.length;i+=4)if(pixels[i]!==background[i]||pixels[i+1]!==background[i+1]||pixels[i+2]!==background[i+2]){changed=true;break}
+        if(!changed){report('Material preview not drawn. Only the background was rendered.');continue}
+        for(let y=0;y<canvas.height;y++)frame.data.set(pixels.subarray(y*stride,(y+1)*stride),(canvas.height-1-y)*stride)
+        context.putImageData(frame,0,0);report('Preview only')
+      }catch(e){if(at===version)report('Material preview not drawn. '+e.message)}
+      finally{mat?.dispose();done()}
+    }
+    running=false
+    if(closed)release()
+  }
+  function cancel(){version++;pending?.done();pending=null}
+  return {draw(d){
+    cancel();report('Preparing material preview…')
+    return new Promise(done=>{pending={d,at:version,done};if(!running)void run()})
+  },cancel,dispose(){cancel();closed=true;if(!running)release()}}
 }
 
 export function materialPanel(app,id='oak'){
@@ -95,7 +121,7 @@ export function materialPanel(app,id='oak'){
   document.body.append(dialog)
   const $=sel=>dialog.querySelector(sel),field=k=>$('[name="'+k+'"]')
   const option=(k,id,name=id)=>field(k).add(new Option(name,id))
-  const view=preview($('canvas'),app.scene.picture)
+  const view=preview($('canvas'),app.scene.picture,status=>localize($('output[role]'),msg(confirmed&&status==='Preview only'?'Saved to the shared library':status)))
   for(const key of [...Object.keys(s.materials||{}),...catalogueIds]){
     const d=lookup(key,s)
     if(d)option('base',key,d.name+' · '+(d.by||d.group))
@@ -160,7 +186,7 @@ export function materialPanel(app,id='oak'){
     load()
   }
   function draw(){
-    frame=0;draft=null
+    frame=0;draft=null;view.cancel()
     try{
       const spec={base:field('base').value,color:field('color').value,pattern:field('pattern').value,ink:field('ink').value}
       for(const k in sliders){
@@ -174,7 +200,6 @@ export function materialPanel(app,id='oak'){
       paintGrid(d.drawing);view.draw(d)
       draft=spec
       $('[data-details]').textContent=describe(d)
-    localize($('output[role]'),confirmed?msg('Saved to the shared library'):msg('Preview only'))
     }catch(e){clearMessage($('output[role]'));$('output[role]').textContent=e.message}
     $('[data-save]').disabled=!draft||!field('name').value.trim()
     $('[data-sample]').disabled=!draft

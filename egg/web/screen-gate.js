@@ -1,3 +1,4 @@
+import {blockHistoryNotice} from './block-history.js'
 import {publicView} from './public-view.js'
 import {connect} from './remote.js'
 import {watchViewer} from './recorder.js'
@@ -6,6 +7,7 @@ const same=['time','people','items','sky','locked','printer','pot','scope','boxO
 const mutable=['blocks','news','forms','formRev','shots','sheets','lines']
 const catalog={draw:'Drawing',build:'Building',site:'Building outside',invent:'Inventing',football:'Playing football',task:'Busy',outside:'Out for a walk',music:'Making music',dance:'Dancing',hoops:'Shooting hoops',game:'Tic-tac-toe',garden:'Gardening',talk:'Talking',highfive:'High five',computer:'At the computer',cook:'Cooking',stargaze:'At the telescope',gallery:'In the gallery',write:'Writing',snack:'Having a snack',nap:'Sleeping',lights:'Changing the lights',stretch:'Stretching',emote:'Being themselves',wander:'Looking around',rest:'Doing nothing',watch:'Watching'}
 const bodyWords={go:'On the way',follow:'Following',circle:'Walking in circles',ride:'Riding',greet:'Greeting',kick:'Kicking the ball',body:'Moving',face:'Looking'}
+const drawPhases=new Set(['Getting a pen','Waiting for the board','Walking to the board','Thinking about the next stroke','Positioning the pen','Drawing','Finishing the drawing'])
 const own=(o,k)=>Object.hasOwn(o||{},k)
 const point=v=>v&&typeof v==='object'&&Number.isFinite(v.x)&&Number.isFinite(v.z)&&(!own(v,'y')||Number.isFinite(v.y))
 const short=v=>typeof v==='string'&&v.length<=80
@@ -45,11 +47,13 @@ export function createFilter(){
     if(typeof text==='string'&&text&&text!==count.text)count={text,count:count.count+1}
     thoughts.set(n,count)
     const op=people?.[n]?.action?.op
-    let plain=d?catalog[kind]:bodyWords[op]||(['idle','rest',undefined].includes(op)?'Free':'Busy')
+    const plain=d?(kind==='draw'&&drawPhases.has(m.label)?m.label:catalog[kind]):bodyWords[op]||(['idle','rest',undefined].includes(op)?'Free':'Busy')
     return [n,{doing:d?{kind,progress:d.progress??null}:null,thinking:!!m.thinking,thought:count.count,plain}]
   }))}
   function host(h={}){const hud=h.hud?{n:h.hud.n,clock:h.hud.clock,smell:smell(h.hud.smell),touch:smell(h.hud.touch),near:(h.hud.near||[]).map(q=>{const v={name:q.name,d:q.d,x:q.x,y:q.y,z:q.z};if(['person','thing','building'].includes(q.kind))v.kind=q.kind;return v})}:null
-    return {inside:!!h.inside,settings:{speed:Number.isFinite(h.settings?.speed)?h.settings.speed:1},worldSpeed:h.worldSpeed,speechSlow:!!h.speechSlow,saved:h.saved==='Save failed'?false:true,hud}
+    const seatPose=h.seatPose
+    return {inside:!!h.inside,settings:{speed:Number.isFinite(h.settings?.speed)?h.settings.speed:1},worldSpeed:h.worldSpeed,speechSlow:!!h.speechSlow,saved:h.saved==='Save failed'?false:true,hud,
+      seatPose:seatPose&&(seatPose.op==='sit'||seatPose.op==='stand')&&Number.isFinite(seatPose.at)?{op:seatPose.op,at:seatPose.at}:null}
   }
   // Only what moves comes fresh for each picture.
   function view(raw,s){return {...state(s||raw||{}),time:raw?.time,caption:raw?.caption,people:raw?.people,items:raw?.items,gear:raw?.gear}}
@@ -73,7 +77,7 @@ function valid(kind,a,tool){
   if(kind==='peek')return a.length===1&&(a[0]===null||word(a[0]))
   if(kind==='body')return word(a[0])&&(a[1]===undefined||word(a[1]))&&(a[2]===undefined||word(a[2]))
   if(kind==='car')return word(a[0])
-  if(kind==='block')return ['place','fill','dig','press','tune','undo'].includes(a[0])&&a.slice(1).every(x=>x===null||typeof x==='number'||word(x)||Array.isArray(x)&&x.every(y=>typeof y==='number'||y===null||word(y)))
+  if(kind==='block')return ['place','fill','dig','press','tune','undo','redo'].includes(a[0])&&a.slice(1).every(x=>x===null||typeof x==='number'||word(x)||Array.isArray(x)&&x.every(y=>typeof y==='number'||y===null||word(y)))
   if(kind==='thing')return ['drop','move','use','keep','spawn'].includes(a[0])&&a.slice(1).every(x=>x===undefined||typeof x==='boolean'||word(x)||pos(x))
   if(kind==='form')return a[0]==='drop'&&word(a[1])||a[0]==='add'&&a[1]&&typeof a[1]==='object'&&['shape','w','h','d','turn','tilt','roll','color','mat','x','y','z'].every(k=>!own(a[1],k)||typeof a[1][k]==='string'||Number.isFinite(a[1][k]))
   if(kind==='item')return word(a[0])&&(a[1]==='home'||pos(a[1]))
@@ -126,7 +130,7 @@ export function createGate({link,tool=()=>null,shown,redraw,on={},connectTo=conn
       if(quitSent){if(text===quitFailure){quitSent=false;call('quitFailed')}}
       else if(mine())call('failed')
     },
-    note(text){keep('note',text);if(text==='Stop first.'&&lastKind==='car'&&mine())call('stopFirst')},
+    note(text){keep('note',text);if(lastKind==='block'&&mine()&&blockHistoryNotice(text))call('blockResult',text);else if(text==='Stop first.'&&lastKind==='car'&&mine())call('stopFirst')},
     closed(){setWord('closed');call('closed')},
     state:setWord
   })

@@ -298,7 +298,13 @@ def scene(c):
                          ("wishes", "Wishes of viewers", 4), ("queue", "Waiting for you", 6), ("heard", "You just heard", 5), ("said", "Last words in the room", 8)):
         if c.get("attention") and key not in ("wishes", "queue", "news"):
             continue
-        rows = _rows(c, key, n, 300)
+        if c.get("private") and c.get("source") == "host" and key == "wishes":
+            continue
+        data = c
+        if c.get("private") and c.get("source") == "host" and key == "queue":
+            data = {**c, key: [row for row in c.get(key) or []
+                               if not (isinstance(row, str) and row.startswith("Viewer ") and " asked you: " in row)]}
+        rows = _rows(data, key, n, 300)
         if rows:
             out.append(head + ":\n" + rows)
     if c.get("book"):
@@ -723,8 +729,10 @@ def request(kind, c):
     if kind == "hear":
         # Without work in progress a stop would end nothing. It would only be words that sound like an action.
         busy = bool(c.get("doing") or c.get("orderActive"))
-        kinds = ["order", "cannot", "talk", *(["stop"] if busy else [])] if order else ["yes", "no", "talk"]
+        stream = c.get("streamOrder")
+        kinds = ["order", "cannot", "talk", *(["stop"] if order and busy else [])] if order or stream else ["yes", "no", "talk"]
         text = (("kind order acts. kind cannot explains a real obstacle. " if order else
+                 "For this viewer’s wish from the stream, kind order acts if you choose. kind cannot declines or explains an obstacle. " if stream else
                  "This is an Ask. kind yes acts with steps if you choose, no refuses. ") +
                 "kind talk is conversation. Optional reply precedes steps. A say step speaks later. "
                 "task names the work. Starts immediately unless outer when is after. Omit timing for immediate steps. "
@@ -776,7 +784,7 @@ def request(kind, c):
         return "", text + phone + ability_phone.screen(c), fields, dict(temperature=.95)
     if kind == "asked":
         answers = ["yes, now", "no"]
-        if not (c.get("greeting") or c.get("offer") or c.get("pair") or c.get("talk")):
+        if not (c.get("greeting") or c.get("offer") or c.get("talk")) and (not c.get("pair") or c.get("orderActive")):
             answers.insert(1, "yes, after this")
         if c.get("orderActive"):
             answers.remove("yes, now")
@@ -922,8 +930,8 @@ def checked(kind, c, r, said):
                 r["kind"] = "order" if c.get("must") else "yes"
             if r.get("steps") and r.get("kind") not in ("yes", "order"):
                 raise ValueError("The kind " + str(r.get("kind")) + " does no work, but steps were given too. Use one of them.")
-            if r.get("kind") == "order" and not c.get("must"):
-                raise ValueError("Only a host Order can authorize work.")
+            if r.get("kind") == "order" and not (c.get("must") or c.get("streamOrder")):
+                raise ValueError("Use yes to accept an Ask.")
             if "task" in r:
                 r["task"] = tidy(r["task"], 260)
             if "remember" in r:

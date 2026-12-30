@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {createWorld,enqueue,snapPose,tick} from '../web/engine.js'
+import {createWorld,enqueue,halt,snapPose,tick} from '../web/engine.js'
 import {movementRig} from './lab/movement-rig.mjs'
 import {createMotion} from '../web/motion.js'
 import {readFileSync} from 'node:fs'
@@ -8,6 +8,8 @@ import {bodyPose,residentSize} from '../web/bodies.js'
 import {Matrix4,Vector3} from '../web/vendor/three.module.min.js'
 import {segmentDistance2} from '../web/limits.js'
 import {hugContact,resolvePartners} from '../web/motion/partner.js'
+import {god} from '../web/god.js'
+import {handActivity,restPalm} from '../web/hands.js'
 
 const names=['Leo','Nia'],dt=1/60
 function pair(kind,d,pats,owner=0){
@@ -126,7 +128,7 @@ for(const [kind,d,sizes=[1,1],height] of [['handshake',.86],['high five',.86],['
       rigs[i].root.scale.setScalar(sizes[i])
     }
     const scale=sizes[0]+sizes[1]
-    let frames=0,error=0,armGap=Infinity,headGap=Infinity,torsoGap=Infinity
+    let frames=0,error=0,armGap=Infinity,armSample,headGap=Infinity,torsoGap=Infinity
     let minBend=180,maxBend=0
     for(let j=0;j<225;j++){
       tick(s,dt)
@@ -147,7 +149,10 @@ for(const [kind,d,sizes=[1,1],height] of [['handshake',.86],['high five',.86],['
       if(people.every(p=>!p.action))break
       if(!people.every(p=>p.action))continue
       const [a,b]=rigs.map(limbs)
-      for(const u of a)for(const v of b)armGap=Math.min(armGap,Math.sqrt(segmentDistance2(u[0],u[1],v[0],v[1]))-u[2]-v[2])
+      for(const [i,u] of a.entries())for(const [k,v] of b.entries()){
+        const gap=Math.sqrt(segmentDistance2(u[0],u[1],v[0],v[1]))-u[2]-v[2]
+        if(gap<armGap){armGap=gap;armSample=[j,i,k]}
+      }
       headGap=Math.min(headGap,at(rigs[0],'head').distanceTo(at(rigs[1],'head'))-.111*scale)
       const [lo,hi]=['pelvis','spine_03'].map(k=>rigs.map(r=>at(r,k)))
       torsoGap=Math.min(torsoGap,Math.sqrt(segmentDistance2(lo[0],hi[0],lo[1],hi[1]))-.137*scale)
@@ -184,6 +189,8 @@ for(const [kind,d,sizes=[1,1],height] of [['handshake',.86],['high five',.86],['
         }
       }else if(kind==='shoulder touch'){
         if(people.every(p=>p.action.shoulderContact))frames++
+      }else if(kind==='handshake'){
+        if(people.every(p=>p.action.gripContact))frames++
       }else if(Math.abs(hands[0].distanceTo(hands[1])-.032)<.008)frames++
     }
     t.diagnostic('contact frames '+frames+', max palm error '+(error*1000).toFixed(2)+' mm, min arm clearance '+(armGap*1000).toFixed(2)+' mm, head '+(headGap*1000).toFixed(2)+' mm, torso '+(torsoGap*1000).toFixed(2)+' mm')
@@ -195,7 +202,7 @@ for(const [kind,d,sizes=[1,1],height] of [['handshake',.86],['high five',.86],['
     }
     if(kind==='shoulder touch')assert.ok(frames>=24)
     assert.ok(names.every(n=>!s.people[n].action))
-    assert.ok(armGap>=0&&headGap>=0&&torsoGap>=0,JSON.stringify({armGap,headGap,torsoGap}))
+    assert.ok(armGap>=0&&headGap>=0&&torsoGap>=0,JSON.stringify({armGap,armSample,headGap,torsoGap}))
     for(const n of names)assert.ok(s.minds[n].result.ok)
   })
 }
@@ -213,6 +220,92 @@ test('withdrawing or occupying either hand cancels the shared constraint immedia
     if(kind==='hug')assert.ok(!hugContact(q,p.hand)&&!hugContact(p,q.left))
     if(kind==='shoulder touch')assert.equal(p.action.shoulderContact,false)
   }
+})
+
+test('a joined handshake releases both sides on stop or displacement',()=>{
+  for(const how of ['stop','displacement','bring']){
+    const s=pair('handshake',.86),{Leo:p,Nia:q}=s.people
+    for(let i=0;i<48;i++)tick(s,dt)
+    assert.ok(p.action?.contact&&q.action?.contact)
+    if(how==='stop'){
+      enqueue(s,'Leo',[{op:'go',to:{x:p.x,z:p.z}}]);halt(s,'Nia')
+      assert.equal(p.queue[0]?.op,'go')
+    }
+    if(how==='displacement'){q.x+=2;tick(s,dt)}
+    if(how==='bring'){
+      god(s,{}).teleport('Nia',p)
+      assert.ok(Math.hypot(p.x-q.x,p.z-q.z)>=.62)
+    }
+    assert.equal(p.action,null)
+    assert.equal(q.action,null)
+    assert.ok(!p.motor.right.gripAxis&&!q.motor.right.gripAxis)
+    for(let i=0;i<45;i++)tick(s,dt)
+    for(const body of [p,q]){
+      assert.ok(body.hand.y<.92&&body.left.y<.92)
+      assert.equal(body.motor.right.busy,false)
+      assert.equal(body.motor.left.busy,false)
+    }
+  }
+})
+
+test('interrupted handshake releases its elbow hints before music and a failed walk',()=>{
+  const s=pair('handshake',.86),{Leo:p,Nia:q}=s.people
+  s.people.You.away=true;s.open=true;s.locked=false
+  for(const [name,to] of [['Leo','Nia'],['Nia','Leo']])enqueue(s,name,[{op:'greet',kind:'handshake',to}])
+  for(let i=0;i<290;i++)tick(s,dt)
+  for(const name of names)assert.equal(s.minds[name].practice.filter(r=>r.op==='greet'&&r.ok).length,2)
+  for(const [name,to] of [['Leo','Nia'],['Nia','Leo']])enqueue(s,name,[{op:'greet',kind:'handshake',to}])
+  for(let i=0;i<55;i++)tick(s,dt)
+  assert.ok(p.elbows?.right&&q.elbows?.right)
+  halt(s,'Nia')
+  for(const body of [p,q]){
+    assert.equal(body.motor.right.gripAxis,undefined)
+    assert.equal(body.elbows?.right,undefined,'interruption must release the paired elbow immediately')
+  }
+  enqueue(s,'Leo',[{op:'station',target:'piano'},{op:'perform',notes:[[0,60,.6,.6],[0,69,.6,.6]]}])
+  let music=false
+  for(let i=0;i<900&&(p.action||p.queue.length);i++){
+    tick(s,dt);music||=handActivity(p,'right')==='working'&&p.motor.instrument==='piano'
+    assert.equal(p.motor.right.gripAxis,undefined)
+  }
+  assert.ok(music)
+  enqueue(s,'Leo',[{op:'go',to:{x:0,z:8},near:.15}])
+  for(let i=0;i<1000&&(p.action||p.queue.length);i++)tick(s,dt)
+  assert.ok(p.z>7.5,s.minds.Leo.result?.result)
+  s.locked=true
+  enqueue(s,'Leo',[{op:'go',to:{x:0,z:5},near:.15}])
+  for(let i=0;i<480;i++)tick(s,dt)
+  assert.match(s.minds.Leo.result.result,/locked/i)
+  for(let i=0;i<60;i++){
+    for(let j=0;j<Math.round(1/dt);j++)tick(s,dt)
+    for(const body of [p,q]){
+      assert.ok(['right','left'].every(side=>handActivity(body,side)==='free'))
+      for(const [side,sign,hand] of [['right',1,body.hand],['left',-1,body.left]]){
+        const rest=restPalm(body,sign)
+        assert.ok(Math.hypot(hand.x-rest.x,hand.y-rest.y,hand.z-rest.z)<.06,JSON.stringify({i,side,hand,rest}))
+      }
+    }
+  }
+})
+
+test('a locked door keeps a pending handshake from posing either resident before or after Bring',()=>{
+  const s=pair('handshake',.86),{Leo:p,Nia:q}=s.people
+  Object.assign(s,{open:true,locked:true})
+  Object.assign(p,{x:0,z:8,yaw:0});snapPose(s,'Leo')
+  Object.assign(q,{x:0,z:5,yaw:Math.PI});snapPose(s,'Nia')
+  for(let i=0;i<45;i++)tick(s,dt)
+  assert.match(s.minds.Leo.result.result,/locked/i)
+  god(s,{}).teleport('Leo',q)
+  enqueue(s,'Leo',[{op:'greet',kind:'handshake',to:'Nia'}])
+  for(let i=0;i<65;i++)tick(s,dt)
+  assert.ok(Math.hypot(p.x-q.x,p.z-q.z)>=.62)
+  for(const body of [p,q]){
+    assert.ok(!body.action?.gripContact&&body.hand.y<.92&&body.left.y<.92)
+    assert.ok(['right','left'].every(side=>handActivity(body,side)==='free'))
+  }
+  enqueue(s,'Nia',[{op:'greet',kind:'handshake',to:'Leo'}])
+  for(let i=0;i<260;i++)tick(s,dt)
+  for(const name of names)assert.equal(s.minds[name].result?.ok,true)
 })
 
 test('either partner can end a hug while all four palms are resting',()=>{

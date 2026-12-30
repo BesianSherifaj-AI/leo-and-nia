@@ -59,6 +59,10 @@ import {unsupportedLook,statureOf,statureRange} from './integrated-rig.js'
 
 const women=new Set(['bun','long','bob','curly'])
 export const bodyOf=(name,look)=>look.body==='man'?'leo':look.body==='woman'?'nia':name==='Leo'?'leo':name==='Nia'?'nia':women.has(look.style)?'nia':'leo'
+const usesIntegratedRig=(name,look)=>name.toLowerCase()===bodyOf(name,look)
+export const lifelike=s=>!s.practiceRoom&&(s.show?.bodies??s.settings?.bodies??'real')!=='simple'
+// Both approved integrated rigs and their Studio outfits have fixed facial geometry.
+export const fixedFace=(s,name)=>lifelike(s)&&usesIntegratedRig(name,s.cast?.[name]?.look||looks[name]||looks.You)
 // Everything a hand, foot or knee reaches is a point in the world. A smaller or taller person reaches it
 // exactly while touching something, and otherwise moves like their own size.
 export function bodyPose(p,k){
@@ -127,6 +131,7 @@ export function canShow(name,look={}){
   if(!approved(name,look))unsupported.unshift('body '+look.body)
   return {integrated:true,ok:!unsupported.length,unsupported}
 }
+export const bodyDetail=(range,many,stepBody)=>stepBody?'near':many>8||range>8?'far':many>4||range>3.6?'mid':'near'
 export function createBodies(scene,{quality='high',prepare,parallelWear=false,studioHeaders}={}){
   const all=new Map()
   function drop(name){
@@ -164,7 +169,7 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
       o.body.setLook(look)
       return o.pending=Promise.resolve()
     }
-    o.pending=loadHuman(who,look,{quality,deferWear:parallelWear,integrated:name.toLowerCase()===who}).then(async body=>{
+    o.pending=loadHuman(who,look,{quality,deferWear:parallelWear,integrated:usesIntegratedRig(name,look)}).then(async body=>{
       if(o.gone||o.ticket!==ticket)return body.dispose()
       if(o.look!==look)body.setLook(o.look)
       try{
@@ -193,7 +198,7 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
             const run=async()=>{
               const [m,{studioPrepare}]=await Promise.all([import('./__ln_preview.mjs'),import('./__ln_polish5.mjs')])
               if(ctl.signal.aborted||o.gone||o.ticket!==ticket)return
-              await m.attach(body,studioPrepare(prepare,spec),spec,ctl.signal,headers)
+              await m.attach(body,studioPrepare(prepare,spec,body.hairDye),spec,ctl.signal,headers)
             }
             await Promise.race([run(),new Promise(resolve=>{timer=setTimeout(()=>{ctl.abort();resolve()},360000)})])
           }catch{ctl.abort();console.warn('Using the standard rig for '+name)}finally{
@@ -221,7 +226,7 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
     o.real=real;o.on=avatar;o.hidden=hidden;avatar.root.traverse(m=>m.layers.set(real||hidden?1:0));o.body&&(o.body.root.visible=real)
   }
   return {wear,drop,report,canShow,
-    ready:name=>!!all.get(name)?.real,
+    ready:(name,complete=false)=>!!all.get(name)?.real&&(!complete||!all.get(name).detail),
     drawnRoot(name, fallback){
       const o=all.get(name)
       return o?.real ? o.body.root : o?.hidden ? null : fallback
@@ -239,6 +244,11 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
       eye_l.getWorldPosition(at)
       return at.lerp(eye_r.getWorldPosition(at.clone()),.5)
     },
+    shotPoints(name){
+      const o=all.get(name);if(!o?.real)return null
+      const points=['head','spine_03','pelvis','hand_l','hand_r'].map(k=>o.body.bones[k])
+      return points.every(Boolean)?points.map(b=>b.getWorldPosition(b.position.clone())):null
+    },
     update(name,p,avatar,{on,waiting,t,dt,alive,s,mouth}){
       let o=all.get(name)
       // The scene asks for a body some frames after it draws the resident.
@@ -246,9 +256,11 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
       if(!o)return
       dress(o,avatar,!!(on&&o.body),!!(waiting||on&&!o.body)&&approved(name,o.look));if(!o.real)return
       const size=residentSize(o.body.who,o.look,avatar.size||1)
+      const preview=p.jointPreview||o.preview
+      o.preview=p.jointPreview
       // Stagger distant idle rigs. A step, working grip, new stance, sound
       // or camera cut always receives the current frame.
-      const idle=o.distant&&alive&&dt>0&&!p.action&&!p.held&&!p.heldLeft&&!mouth&&
+      const idle=o.distant&&alive&&dt>0&&!preview&&!p.action&&!p.held&&!p.heldLeft&&!mouth&&
         !p.motor?.left?.busy&&!p.motor?.right?.busy&&!p.motor?.drive&&
         p.x===o.x&&p.z===o.z&&p.y===o.y&&p.yaw===o.yaw&&size===o.size
       if(idle&&Math.floor(t*60+o.phase)%3&&o.elapsed+dt<.05){
@@ -280,12 +292,12 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
       o.soft.update(auxiliary,q,info);o.body.update(auxiliary,q,info)
     },
     // After the camera is placed: who is in the picture, how much detail, and never one's own head in front of one's eyes.
-    view(name,avatar,camera,{head,many}){
+    view(name,avatar,camera,{head,many,stepBody}){
       const o=all.get(name);if(!o?.real)return
-      o.body.root.visible=avatar.root.visible;o.body.setHead?.(head)
+      o.body.root.visible=avatar.root.visible;o.body.setHead?.(head,camera)
       const range=camera.position.distanceTo(o.body.root.position)
       o.distant=many>8&&range>6.5
-      o.body.setDetail(many>8||range>8?'far':many>4||range>3.6?'mid':'near')
+      o.body.setDetail(bodyDetail(range,many,stepBody))
     },
     hide(name){const o=all.get(name);if(o?.body)o.body.root.visible=false},
     dispose(){for(const n of [...all.keys()])drop(n)}}

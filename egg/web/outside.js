@@ -1,7 +1,7 @@
 import {drawingError} from './recovery.js'
 import {landscape} from './landscape.js'
 import {boundaries} from './boundaries.js'
-import {createPond} from './pondview.js'
+import {createPond,createTarn} from './pondview.js'
 import {quarryGeometry} from './quarry.js'
 import {createHearth} from './hearth.js'
 import {surface} from './fieldstone.js'
@@ -24,12 +24,13 @@ import {createMadeView} from './imports-view.js'
 // blocks and every gadget. Display only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
 import {lamp as pointLamp} from './lamps.js'
-import {pitch,boardSpots,landmarks,tarn,pond} from './places.js'
+import {pitch,landmarks} from './places.js'
 import {thingSize} from './things.js'
 import {placedInstances} from './placedInstances.js'
 import {createBlocks} from './blocks.js'
 import {createShapes} from './shapes3d.js'
 import {boardAt} from './boardview.js'
+import {gardenBoardFrame} from './board.js'
 export {boardAt}
 import {createLabels} from './labels.js'
 import {loadModel,pieces} from './glb.js'
@@ -100,16 +101,7 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
   const terrain=landscape(make),finish={...surface(keep),batch:terrain.batch}
   const bank=createPond(site,make,finish),water=bank.water
   parts.pond=bank.rim
-  // Share the bank geometry and ripples. The new inlet has a different aspect and shore.
-  const inlet=group(site,tarn.x,0,tarn.z)
-  inlet.rotation.y=1.87
-  inlet.scale.set(tarn.r/pond.r,.92,tarn.r/pond.r)
-  parts.tarn=inlet
-  const farWater=new T.Mesh(water.geometry,water.material)
-  inlet.add(farWater)
-  const bankMesh=bank.rim.children.find(m=>m!==water)
-  const farBank=new T.Mesh(bankMesh.geometry,bankMesh.material)
-  farBank.receiveShadow=true;inlet.add(farBank)
+  parts.tarn=createTarn(site,make,finish,water)
 
   // ---------- Fire ----------
   const hearth=createHearth(site,make,finish)
@@ -121,8 +113,8 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
   parts.quarry=rocks
   const d=new T.Object3D()
   // ---------- The second board ----------
-  const spot=boardSpots.find(b=>b.id==='garden'),frame=group(site,spot.x,0,spot.z);frame.rotation.y=-spot.yaw
-  const inner=group(frame,0,0,4.1),garden=boardAt(make,inner,'garden')
+  const spot=gardenBoardFrame,frame=group(site,spot.x,0,spot.z);frame.rotation.y=spot.yaw
+  const inner=group(frame,0,0,spot.offset),garden=boardAt(make,inner,'garden')
   createDetails(site,inner,make);parts.garden=inner
 
   // ---------- Blocks and gadgets ----------
@@ -332,7 +324,6 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
     pole.visible=!!s.flag;if(s.flag){pole.position.set(s.flag.x,0,s.flag.z);flutter(time)}
     roads.draw(s,dark)
     blocks.animate(s,dt,time,camera);shapes.animate(s);labels.animate(s);print(s,dt,time);if(!s.printer)printer.userData.on=false;gadgets(s,dt,time,camera);flying(s,dt,time,dark,camera);drawScore(s.soccer);garden.paint(s.sheets?.garden||[])
-    farBank.geometry=bankMesh.geometry
     bank.update(s);guides(s)
     play(s,dt,time,dark,camera)
     finish.time.value=time;hearth.update(time,dark)

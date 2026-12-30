@@ -25,6 +25,27 @@ function setup(reply=()=>({kind:'no'}),state=createWorld()){
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve))
 
+test('a hold blocks an automatic delivery already in flight, while manual Play still works',async()=>{
+  const f=setup(),{s,stage,calls,requests}=f
+  stage.command('keep',{who:'both'})
+  let resolve
+  f.answer=()=>new Promise(done=>{resolve=done})
+  const flight=stage.poll(1)
+  s.settings.approve=true;stage.holdRequests()
+  s.settings.approve=false;stage.holdRequests()
+  resolve({delivery:row,automatic:true})
+  await flight;await settle()
+  assert.equal(calls.length,0)
+  assert.equal(s.stageReceipt,undefined)
+  f.answer=()=>({delivery:row})
+  await stage.poll(1000);await settle()
+  assert.equal(requests.at(-1).hold,true)
+  assert.equal(s.stageReceipt,row.id)
+  assert.equal(calls.length,2)
+  await stage.poll(2000)
+  assert.equal(requests.at(-1).hold,undefined)
+})
+
 test('Ask goes only to minds on stage. Refusal, missing model and reconnect cause no automatic move',async()=>{
   const f=setup(),{s,stage,calls,requests}=f
   await stage.poll(1);assert.equal(requests.length,0)
@@ -70,7 +91,7 @@ test('host-selected Order bypasses global Ask only for its intended recipient an
   assert.equal(s.minds.Nia.pending[0].viewer,'River')
   life.step(.02);await settle()
   assert.equal(calls.length,2)
-  for(const c of calls)assert.deepEqual([c.name,c.must,c.free,c.source],['Nia',true,false,'host'])
+  for(const c of calls)assert.deepEqual([c.name,c.must,c.free,c.source],['Nia',true,false,'viewer'])
   assert.equal(s.minds.Nia.tasks.at(-1).status,'failed')
   assert.equal(s.minds.Leo.tasks.length,0)
   assert.equal(s.settings.manner,'ask')
@@ -82,7 +103,7 @@ test('a consenting resident supplies the plan and the viewer is credited',async(
   f.answer=()=>({delivery:{...row,who:'Leo'}})
   await f.stage.poll(1);await settle()
   const task=f.s.minds.Leo.tasks.at(-1)
-  assert.deepEqual([task.from,task.text,task.must],['Viewer River',row.text,false])
+  assert.deepEqual([task.from,task.text,task.must,task.choice],['Viewer River',row.text,false,true])
   assert.equal(f.s.minds.Leo.doing.jobs[0].do,'jump')
 })
 

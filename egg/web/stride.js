@@ -8,6 +8,7 @@ import {topAt} from './forms.js'
 import {startApproach} from './motion/approach.js'
 import {carryLimitKg} from './weight.js'
 import {adultJoints,hipFlexion,linkDistance} from './joints.js'
+import {pianoReady,pianoStool,placement,worldPoint} from './fingering.js'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),unit=x=>clamp(x,0,1)
 const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x)),smooth=t=>t*t*(3-2*t)
@@ -474,6 +475,8 @@ export function stepFeet(s,n,dt,correction,before){
   const boardRise=hand?unit((hand.y-p.y-(small?1.58:1.73)*(look?.size||1))/(.30*(look?.size||1)))*unit((forwardHand-.18)/.13):0
   if(g.floorBack)m.advance+=g.floorBack
   if(g.tipAdvance)m.advance=(m.advance||0)-g.tipAdvance
+  if(g.pianoAdvance)m.advance-=g.pianoAdvance
+  if(g.pianoShift)m.shift-=g.pianoShift
   const pose=posture(s,p,n,g,dt,speed,spin,boardRise)
   const bracing=p.action?.op==='push'&&(!p.action.recovery||p.action.pressure>.35)
   const stagger=bracing?1.45:(g.profile.weight||0)*(1-unit(speed/.8))
@@ -507,6 +510,8 @@ export function stepFeet(s,n,dt,correction,before){
   const sit=working&&!p.sitProgress&&!p.ground&&!p.ride&&!p.air&&!p.fall&&speed<.3
   g.settle=unit((g.settle||0)+(sit?1:-1)*dt/.43)
   m.stool=p.sitProgress||p.ground||p.fall?0:ease5(g.settle)
+  if(m.instrument==='piano')g.piano=placement(s,'piano',n)
+  else if(!m.stool)delete g.piano
   const run=unit((speed-1.9)/1.2),seat=p.sitProgress||m.stool
   const cycle=m.cycle??={arm:0,bank:0,elbow:0,nod:0,twist:0}
   let sample=null
@@ -592,9 +597,17 @@ export function stepFeet(s,n,dt,correction,before){
   m.drop=g.compression+(floor?sittingDrop*unit(p.crouch/.62):0)-fold*.85+.008*pose.stance*pose.relax
   if(p.sitProgress&&!p.seatAnchor?.desk)m.lean+=.218*p.sitProgress
   if(p.seated==='computer'&&m.instrument==='desk')m.lean+=.057*(m.right?.keyed||0)
+  g.pianoAdvance=g.pianoShift=0
   if(m.stool){
     m.drop+=((small?.305:.274)-(p.crouch||0))*m.stool
     m.lean+=.084*m.stool+.13*Math.sin(Math.PI*m.stool)
+    // Move the hips from the standing place to the cushion in the instrument frame.
+    if(g.piano){
+      const hips=worldPoint([0,0,pianoStool.stand+(pianoStool.depth-.09-pianoStool.stand)*m.stool],g.piano)
+      const x=hips.x-p.x,z=hips.z-p.z,c=Math.cos(p.yaw),sn=Math.sin(p.yaw)
+      m.advance+=g.pianoAdvance=x*sn-z*c
+      m.shift+=g.pianoShift=x*c+z*sn
+    }
   }else if(m.instrument==='guitar'||m.instrument==='bass'){
     // Carry the chest forward with the hands as they rise to the guitar.
     m.lean+=.087*(m.instrument==='guitar'?Math.max(m.left?.keyed||0,m.right?.keyed||0):1)
@@ -722,10 +735,13 @@ export function stepFeet(s,n,dt,correction,before){
         }else Object.assign(foot,base)
       }
       if(m.stool){
-        const start=neutral(side),end=point(p,yaw,sign*.113,0,.319+sign*.022)
+        const start=g.piano?worldPoint([sign*.113,0,pianoStool.stand],g.piano):neutral(side)
+        const end=g.piano?worldPoint([sign*.113,0,.351-sign*.022],g.piano):point(p,yaw,sign*.113,0,.319+sign*.022)
+        if(g.piano)foot.yaw=-g.piano[3]
         if(side==='right'&&finite(m.pedal)){
-          const target=point(m.pedal,yaw,0,0,-.154)
-          if(gap(target,p)<.75){Object.assign(end,target);foot.yaw=yaw}
+          const target=g.piano?
+            point(m.pedal,-g.piano[3],small?-.017:-.030,0,small?-.116:-.131):point(m.pedal,yaw,0,0,-.154)
+          if(gap(target,p)<.75){Object.assign(end,target);foot.yaw=g.piano?-g.piano[3]:yaw}
         }
         Object.assign(foot,{x:start.x+(end.x-start.x)*seat,z:start.z+(end.z-start.z)*seat,
           y:start.y+(end.y-start.y)*seat+.045*Math.sin(Math.PI*seat)})
@@ -759,7 +775,7 @@ export function stepFeet(s,n,dt,correction,before){
         }
       }
       p.feet[side]=sole(foot,deskSwing||hang||u>0&&u<1||recline||m.stool&&(seat<1||foot.y>p.y+.005)?0:1,1.1*recline,-.058)
-      const hip=point(p,yaw,sign*.103,.91-p.crouch-m.drop,0)
+      const hip=point(p,yaw,sign*.103+g.pianoShift,.91-p.crouch-m.drop,g.pianoAdvance)
       const f=(foot.x-hip.x)*Math.sin(yaw)-(foot.z-hip.z)*Math.cos(yaw)
       const y=hip.y-foot.y-.104,d=Math.max(.001,Math.hypot(y,f))
       const extra=Math.sqrt(Math.max(0,.403**2-d*d*.25))

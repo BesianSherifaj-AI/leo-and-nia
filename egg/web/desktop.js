@@ -114,7 +114,7 @@ export function createDesktop(canvas){
     const id=d.app,t=s.time||0,m=s.monitor,typing=d.doc?.typing
     app=programs.get(id)
     const q=s.screen,now=clock(s),load=activity(s)
-    const part=typing?Math.min(typing.text.length,Math.floor((t-d.at)*typing.rate)):0
+    const part=typing?Math.max(0,Math.min(typing.text.length,Math.floor((t-d.at)*typing.rate))):0
     const anim=app.fps&&id==='music'&&(d.doc?.playing||s.tune&&!s.tune.over)?Math.floor(t*Math.min(app.fps,30)):0
     const ink=id==='paint'&&(s.sheets?.wall||s.lines)
     if(ink&&(doc?.lines!==ink||ink.at(-1)!==lastStroke)){dirty=true;lastStroke=ink.at(-1)}

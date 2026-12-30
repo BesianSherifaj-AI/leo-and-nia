@@ -4,7 +4,7 @@ import {localize,msg,refreshLanguage,t} from './lang.js'
 import * as T from './vendor/three.module.min.js'
 import {h,button,group,row,field,cap,controls,note,text} from './ui.js'
 import {garments,wear,previewGarment} from './wardrobe.js'
-import {bodyOf} from './bodies.js'
+import {bodyOf,canShow} from './bodies.js'
 import {hairStyles,hairColours} from './hair-choice.js'
 const labels={top:msg('Tops'),bottom:msg('Bottoms'),full:msg('One-piece & sets'),outer:msg('Outerwear'),shoes:msg('Shoes'),socks:msg('Socks'),
   head:msg('Headwear'),neck:msg('Scarves'),eyes:msg('Eyewear'),hands:msg('Gloves'),wrist:msg('Watches'),waist:msg('Belts'),bag:msg('Bags')}
@@ -117,7 +117,7 @@ function hairEditor(c,room,who,live){
   const style=select('Hair style',hairStyles.map(k=>[k,cuts[k]]))
   const dye=h('input',{type:'color','aria-label':msg('Hair colour')}),roots=h('input',{type:'color','aria-label':msg('Root colour')})
   const natural=h('input',{type:'checkbox','aria-label':msg('Natural roots')})
-  const title=h('summary'),message=note()
+  const title=h('summary'),message=note(),cutNote=h('p.note',{role:'status',hidden:true})
   const apply=button(msg('Apply hair'),async()=>{
     try{
       const patch=hairPatch(who,live(),changes)
@@ -129,11 +129,14 @@ function hairEditor(c,room,who,live){
   let changes={},previous
   function sync(){
     const look=live(),draft={...look,...changes}
-    const key=[draft.style,draft.hair,draft.roots,Object.keys(changes).length].join('|')
+    const key=[draft.body,draft.style,draft.hair,draft.roots,Object.keys(changes).length].join('|')
     if(key===previous)return
     previous=key
     text(title,msg('Hair · {style}',{style:cuts[draft.style||'short']||cap(draft.style)}))
     style.value=draft.style||'short'
+    const fixed=bodyOf(who,draft)===who.toLowerCase()&&canShow(who,{style:style.value}).unsupported.includes('style '+style.value)
+    cutNote.hidden=!fixed
+    text(cutNote,fixed?msg("{name}'s own hair keeps its shape. The colour applies.",{name:who}):'')
     dye.value=draft.hair||hairColours.brown
     roots.value=draft.roots||dye.value
     natural.checked=!draft.roots
@@ -150,7 +153,7 @@ function hairEditor(c,room,who,live){
   natural.onchange=()=>edit('roots',natural.checked?null:roots.value)
   c.bind(sync);sync()
   return h('details.quick',null,title,h('div',{style:{display:'grid',gap:'8px',padding:'0 10px 10px'}},
-    row(style,h('label.swatch',null,dye,msg('Dye')),h('label.swatch',null,roots,msg('Roots'))),
+    row(style,h('label.swatch',null,dye,msg('Dye')),h('label.swatch',null,roots,msg('Roots'))),cutNote,
     h('label.row',null,natural,msg('Natural roots')),row(apply,button(msg('Reset hair'),()=>{changes={};sync();text(message,'')},'quiet')),message))
 }
 
@@ -161,7 +164,7 @@ export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resi
   const drawings=()=>room.h?.album||room.s?.gallery||[]
   const rack=select('Garment type',[['',msg('All pieces')],...Object.entries(labels).filter(([k])=>all.some(g=>slot(g)===k))])
   const search=h('input',{type:'search',placeholder:msg('Find a piece'),'aria-label':msg('Find a piece')})
-  const grid=h('div',{style:{display:'grid',gap:'6px','grid-template-columns':'repeat(2,minmax(0,1fr))',
+  const grid=h('div.wear-grid',{style:{display:'grid',gap:'6px',
     'max-height':'clamp(250px,38vh,360px)','overflow-y':'auto','align-content':'start','padding':'3px'}})
   const chips=h('div.chips',{'aria-label':msg('Outfit draft')})
   const edit=h('div',{style:{display:'grid','grid-template-columns':'minmax(0,1fr)',gap:'8px'}}),status=h('p.note',{role:'status'})
@@ -201,7 +204,7 @@ export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resi
   }
   for(const g of all){
     const b=button('',()=>choose(g),'',{title:msg('{name} · {fabric}',{name:g.name,fabric:g.fabric}),'data-garment-id':g.id,style:{display:'grid',gap:'4px',padding:'4px','grid-template-columns':'minmax(0,1fr)',
-      'align-content':'start','white-space':'normal','font-size':'12px','line-height':'1.25','overflow-wrap':'anywhere'}})
+      'align-content':'start','white-space':'normal','font-size':'12px','line-height':'1.25','overflow-wrap':'normal'}})
     b.append(tile(),g.name)
     b.dataset.id=g.id
     cards.set(g.id,b);grid.append(b)
@@ -320,7 +323,7 @@ export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resi
     else if(!changed){changed=true;touch()}
   })
   read();filter()
-  const root=group([msg('{name} · Dressing room',{name:who}),count],hairEditor(c,room,who,live),row(rack,search),grid,chips,edit,row(save,reset),status)
+  const root=group([msg('{name} · Dressing room',{name:who}),count],hairEditor(c,room,who,live),h('div.row.wear-filters',null,rack,search),grid,chips,edit,row(save,reset),status)
   root.setActive=on=>{
     if(closed||on===active)return
     active=on

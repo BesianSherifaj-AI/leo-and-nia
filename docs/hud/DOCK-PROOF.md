@@ -1,12 +1,12 @@
 # Searchable control dock offline proof
 
-47 world options applied and restored with 94 matching authoritative readbacks. 24 Studio adapters changed and restored their original control state, including 1 staged option. 432 option records are read-only. 57 of 480 commands have a mapped Studio control.
+47 world options applied and restored with 94 matching authoritative readbacks. 24 Studio adapters changed and restored their original control state, including 1 staged option. 434 option records are read-only. 57 of 480 commands have a mapped Studio control.
 
-Independent behavioral verdicts for world options — 22 yes, 22 partly, 3 no. The transaction columns come from this run. The final column preserves the reviewer's separate behavioral probes and verdicts so the lead can repeat the three failed game probes when the engine repairs arrive.
+Independent behavioral verdicts for world options — 25 yes, 22 partly, 0 no. The transaction columns come from this run. The final column includes the repeated carry, running and approval probes from the merged game alongside the reviewer's other verdicts.
 
 | Option | Old | New | Applied tick | Readback | Restored readback | Restore tick | Risk class | Behaviour proven and probe |
 | --- | --- | --- | ---: | --- | --- | ---: | --- | --- |
-| `"settings.approve"` | `false` | `true` | `2` | `true` | `false` | `3` | consequential | no — life.js:1187–1189 — A viewer request changed from `waiting` to `held`. Viewer weather still changed immediately. |
+| `"settings.approve"` | `false` | `true` | `2` | `true` | `false` | `3` | consequential | yes — life-requests.test.mjs and stage-room.test.mjs · Two weather requests and one ordinary request stayed held after switching off. Allowing snow produced one weather event and a 240 world-second duration. The held arena vote went from zero votes to one after Allow. A Stage wish already in flight produced zero resident calls automatically and two after Play. |
 | `"settings.auto"` | `false` | `true` | `4` | `true` | `false` | `5` | consequential | partly — life.js:1346 — A suitable idle demo resident went from no action to starting a drawing activity with initiative enabled. Existing activity was not cancelled. |
 | `"settings.bodies"` | `"real"` | `"simple"` | `6` | `"simple"` | `"real"` | `7` | consequential | partly — worker.js:415, scene.js:839 — The show packet changed body style from `real` to `simple`. |
 | `"settings.book"` | `2400` | `300` | `8` | `300` | `2400` | `9` | consequential | partly — life.js:2679–2684 — A 500-character oversized notebook changed from no condensation scheduled to a scheduled condensation deadline near 60.02 seconds. Successful condensation replaces pages. |
@@ -32,12 +32,12 @@ Independent behavioral verdicts for world options — 22 yes, 22 partly, 3 no. T
 | `"settings.motion.width"` | `208` | `128` | `48` | `128` | `208` | `49` | consequential | yes — eye-memory.js:126,136 — Generated two-image sheet width changed from 418 to 258 pixels. The owner also accepts widths absent from the dock choices. |
 | `"settings.names"` | `true` | `false` | `50` | `false` | `true` | `51` | consequential | partly — worker.js:415, scene.js:1225 — The projected name-tag switch changed from true to false. |
 | `"settings.poll"` | `0` | `60` | `52` | `60` | `0` | `53` | consequential | yes — life.js:1280 — After 301 simulated seconds, the automatic poll was closed with the setting disabled and open with the configured interval. |
-| `"settings.powers.carry"` | `true` | `false` | `54` | `false` | `true` | `55` | consequential | no — powers.js:149, weight.js:145,163, engine.js:1407 — Leo and You could both lift the 26 kg test load in either state. Disabling the power removed the charge. |
+| `"settings.powers.carry"` | `true` | `false` | `54` | `false` | `true` | `55` | consequential | yes — powers.js and powers.test.mjs · Leo and You both lifted 26 kg with Heavy carrying on and neither lifted it with the power off. Leo’s one-second energy reading was 49.85 on and 50.25 off from 50. A held load was set down safely in both actor tests. |
 | `"settings.powers.fly"` | `true` | `false` | `56` | `false` | `true` | `57` | consequential | yes — open.js:263 — Queued flight produced airborne movement for both actor identities when enabled and no flight when disabled. |
 | `"settings.powers.highJump"` | `true` | `false` | `58` | `false` | `true` | `59` | consequential | yes — engine.js:1248 — Both actors' measured vertical velocities changed from 6.222 to 0 when disabled. |
 | `"settings.powers.jump"` | `true` | `false` | `60` | `false` | `true` | `61` | consequential | yes — engine.js:1248 — Both actors changed from vertical velocity 3.322 to 0. The separate Step in jump command also respected the switch. |
 | `"settings.powers.read"` | `true` | `false` | `62` | `false` | `true` | `63` | consequential | partly — linuxdesktop.js:228, worker.js:262 — The desktop reading handler dispatched one mocked API call when permitted and zero when disabled, for both actor identities. |
-| `"settings.powers.run"` | `true` | `false` | `64` | `false` | `true` | `65` | consequential | no — open.js:370, worker.js:588 — Queued running slowed for both actors. Shift+W movement stayed at 0.46 m per 100 ms in both states. |
+| `"settings.powers.run"` | `true` | `false` | `64` | `false` | `true` | `65` | consequential | yes — worker.js and powers.test.mjs · The same Shift+W input in Step in moved You 0.46 m in 100 ms with Running on and 0.21 m off, the walking distance. |
 | `"settings.powers.search"` | `true` | `false` | `66` | `false` | `true` | `67` | consequential | partly — linuxdesktop.js:228, worker.js:262 — The search handler dispatched one mocked API call when permitted and zero when disabled, for both actor identities. |
 | `"settings.powers.teleport"` | `true` | `false` | `68` | `false` | `true` | `69` | consequential | partly — open.js:240, worker.js:752 — The queued teleport covered 4 m with the power enabled and 0 m disabled for both actors. The separate privileged owner teleport route still moved You. |
 | `"settings.powers.thought"` | `true` | `false` | `70` | `false` | `true` | `71` | consequential | partly — deepthink.js:111 — The longer-thought handler dispatched one mocked request when permitted and zero when disabled for both actor identities. |
@@ -340,6 +340,8 @@ Studio setters ran against the offline Studio fixture. Device boundaries used st
 | `"prefs.recipient"` | window | This control has no standalone Studio setter that the dock can call safely. |
 | `"prefs.screen"` | window | This control has no standalone Studio setter that the dock can call safely. |
 | `"prefs.sideWidth"` | window | The Studio owns panel widths through the resize grip. |
+| `"prefs.stepCameraScreen"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"prefs.stepCameraStudio"` | window | This control has no standalone Studio setter that the dock can call safely. |
 | `"prefs.voiceInstallOffer"` | window | This control has no standalone Studio setter that the dock can call safely. |
 | `"prefs.who"` | window | This control has no standalone Studio setter that the dock can call safely. |
 | `"preview.eyePitch"` | window | Use the original tool, where the active selection, preview or draft determines what this edits. |

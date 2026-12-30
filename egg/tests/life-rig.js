@@ -18,7 +18,10 @@ export const mind=answers=>{const asked=[];return {asked,brain:async(kind,c)=>{a
 
 // Separate entry points let each long simulation run in its own process.
 export function autopilot(seed){
-  test('Autopilot stays busy and fills the world, seed '+seed,async()=>{
+  test('Autopilot stays busy and fills the world, seed '+seed,async t=>{
+    // Demo choices can use ambient randomness as well as the rig's random stream.
+    let ambient=seed
+    t.mock.method(Math,'random',()=>((ambient=(Math.imul(ambient,1664525)+1013904223)>>>0)/4294967296))
     const {s,run}=rig({seed}),still={Leo:0,Nia:0},kinds=new Set();let longest=0
     await run(2400,()=>{for(const n of ['Leo','Nia']){
       const p=s.people[n];still[n]=p.action||p.queue.length?0:still[n]+.05;longest=Math.max(longest,still[n])
@@ -28,6 +31,7 @@ export function autopilot(seed){
     assert.ok(longest<30,'idle for '+longest.toFixed(1)+' s')
     assert.ok(kinds.size>=9,[...kinds].join())
     assert.ok(s.world.length>=1&&s.gallery.length>=1)
-    assert.ok(JSON.stringify(s).length<600_000)
+    const length=JSON.stringify(s).length
+    assert.ok(length<600_000,'world snapshot has '+length+' characters')
   })
 }

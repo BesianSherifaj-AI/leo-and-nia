@@ -49,7 +49,7 @@ const chosen = s => s.hud().querySelectorAll('[data-resident]').find(n=>n.getAtt
 const source = file => readFileSync(new URL('../web/'+file,import.meta.url),'utf8')
 const leoHit={kind:'resident', name:'Leo', body:true, point:{x:1,y:1,z:1}}
 
-test('1 Studio selection matches e04ddc8; roster stays local',async()=>{
+test('1 Studio selection matches day0/pre2; roster stays local',async()=>{
   const results=[]
   for(const baseline of [true,false]){
     const s=await loadStudio(baseline?{}:on,baseline)
@@ -388,7 +388,7 @@ test('9 Studio camera, eye, toolbar and tour rectangles are reserved at all requ
 
 test('14 actual pointer cancel, lost capture and drag never reach Studio selection',async()=>{
   const s=await loadStudio(on)
-  const p=pointer(source('scene.js'),leoHit,s.picked)
+  const p=pointer(source('scene.js'),leoHit,s.picked,s.sceneOptions)
   s.reset()
   for(const event of ['pointercancel','lostpointercapture']){
     p.fire('pointerdown');p.fire(event);p.fire('pointerup')

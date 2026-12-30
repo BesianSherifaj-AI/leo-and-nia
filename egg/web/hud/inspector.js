@@ -148,7 +148,7 @@ export function createInspector(region, redraw, owned = action => action, disclo
     redraw()
   }), '', {'aria-pressed': 'false'})
   const readout = h('div.observer-spine', null, frozenNote,
-    h('section', null, h('h3', null, msg('Eye')),
+    h('section.observer-eye', null, h('h3', null, msg('Eye')),
       h('p', null, msg('Studio does not receive the eye frame sent to the model.'))),
     h('section', null, h('h3', null, msg('Events')), groups[4], groups[0],
       h('h4', null, msg('Current activity')), groups[1]),

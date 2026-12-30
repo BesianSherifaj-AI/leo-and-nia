@@ -5,7 +5,7 @@
   --gold:#ffda91;
   --ink-stage:#10182e;
 }
-.on-stage #ui>:not(.stage-cast,#caption){display:none}
+.on-stage #ui>:not(.stage-cast,#caption,#edgeSpeech){display:none}
 .stage-cast{
   position:absolute;inset:0;
   color:#fff9ed;

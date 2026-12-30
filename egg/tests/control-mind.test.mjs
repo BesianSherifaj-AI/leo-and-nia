@@ -16,6 +16,16 @@ afterEach(()=>{
   assert.deepEqual(refused.splice(0),[],'Stage rejected Director traffic')
 })
 
+test('the open side panel leaves the step-in buttons free',()=>{
+  const css=read('../web/gui-repair.css'),studio=read('../web/studio.css')
+  assert.match(css,/body\.layout-side-normal:not\(:has\(#stage>\.stage-grips\)\):has\(#body:not\(\[hidden\]\)\) #side\{margin-block-end:calc\(var\(--tray\) \+ min\(112px,22dvh\) \+ 8px\)\}/)
+  assert.match(css,/#crew\{max-height:min\(214px,22dvh\)\}/)
+  assert.match(studio,/#stage #body:not\(\[hidden\]\)\{[^}]*max-height:40cqh;overflow:auto/)
+  assert.match(css,/--tray:calc\(var\(--cmd\) \+ var\(--shelf\) \+ var\(--ask-space\)\)/)
+  assert.match(css,/body #stage #dock\{[^}]*bottom:calc\(var\(--cmd\) \+ var\(--ask-space\)\)/)
+  assert.match(css,/body\{--cmd:136px\}/)
+})
+
 function screen(page,stageOpen=true,answers){
   return {
     createLink(side,{known,on,peer}){
@@ -496,14 +506,15 @@ test('5. A private partner or duo order needs explicit permission to send openly
 })
 
 test('6. Task controls, edits and saved-move chat pass through in either privacy state',async()=>{
-  const p=await openDirector({minds:{Leo:{tasks:[{id:17,given:39,status:'waiting',text:'check the door'}],
+  const p=await openDirector({minds:{Leo:{tasks:[{id:16,status:'waiting',text:'check the path'},
+    {id:17,given:39,status:'waiting',text:'check the door'},{id:18,status:'waiting',text:'check the bench'}],
     book:[{text:'old note'}],movement:{mine:['spin']}},Nia:{}}})
   resident(p)
   for(const on of [false,true]){
     privacy(p,on)
     const start=p.sent.length
     press(button(p.$('panel').querySelector('.section-list'),'Orders'))
-    const row=field(p,'Do this now').closest('li')
+    const row=p.$('panel').querySelectorAll('li').find(q=>q.dataset.orderId==='17')
     for(const name of ['Do this now','Earlier','Later','Remove'])press(row.querySelector('[aria-label="'+name+'"]'))
     // panels.js has no task edit button. Exercise that command at the same
     // guarded room boundary, plus the actual panel's notebook edit and chat.
@@ -521,6 +532,45 @@ test('6. Task controls, edits and saved-move chat pass through in either privacy
       ['book','Leo','edit',0,words],['resident','edit','Leo',{persona:words}]
     ])
   }
+})
+
+test('Orders explains the queue boundary and shows the same blocked status as Now',async()=>{
+  const blocked='blocked: The door is locked, trying another way',paused='paused: blocked: The door is locked'
+  const order={id:17,status:'active',text:'check the door',blocked},Leo={label:blocked,tasks:[
+    {id:16,status:'waiting',text:'hear the request',queue:'hearing'},order]}
+  const p=await openDirector({minds:{Leo,Nia:{}}})
+  resident(p)
+  const cross=field(p,'Later')
+  assert.ok(cross.disabled)
+  assert.match(cross.title,/separate queues/)
+  const row=()=>p.$('panel').querySelectorAll('li').find(q=>q.dataset.orderId===String(order.id))
+  assert.ok(row().textContent.includes(blocked))
+  assert.ok(!row().textContent.includes('doing it now'))
+  const section=name=>press(button(p.$('panel').querySelector('.section-list'),name))
+  section('Now')
+  assert.ok(p.$('panel').textContent.includes(blocked))
+  Object.assign(order,{status:'paused',blocked:paused});Leo.label=paused
+  p.callbacks.change('host',{minds:{Leo,Nia:{}}})
+  await p.tick()
+  assert.ok(p.$('panel').textContent.includes(paused))
+  section('Orders')
+  assert.ok(row().textContent.includes(paused))
+  assert.ok(!row().querySelector('[aria-label="Do this now"]').disabled)
+  const back=row().querySelector('[aria-label="Earlier"]')
+  assert.ok(back.disabled)
+  assert.match(back.title,/separate queues/)
+})
+
+test('Orders shows a written source and a distinct color class for every source',async()=>{
+  const kinds=['owner','stream','resident','ai','unknown'],names=['You','Mika','Nia','Model A',null]
+  const p=await openDirector({minds:{Leo:{tasks:kinds.map((sourceKind,i)=>({
+    id:i,status:'waiting',text:'Order '+i,sourceKind,sourceName:names[i]
+  }))},Nia:{}}})
+  resident(p)
+  press(button(p.$('panel').querySelector('.section-list'),'Orders'))
+  const labels=p.$('panel').querySelectorAll('.order-source')
+  assert.deepEqual(Array.from(labels,q=>q.textContent),['Owner · You','Stream · Mika','Resident · Nia','AI · Model A','Unknown source'])
+  assert.deepEqual(Array.from(labels,q=>q.className),kinds.map(k=>'order-source '+k))
 })
 
 test('7. A kept Ask draft survives reopening and both microphones until explicit Send',async()=>{
@@ -673,6 +723,25 @@ test('10. Closed Stage rejects camera and tool requests but every panel and room
   await message(p,'walk outside','Leo')
   assert.deepEqual(p.sent.at(-1),['chat','Room','walk outside','Leo','order'])
   assert.deepEqual(unreachable,[],'Listed panels missing from both tabs and All tools')
+})
+
+test('Director landmark and body buttons send camera requests and keep blocked-shot feedback local',async()=>{
+  const blocked={ok:true,why:'blocked'},p=await openDirector({answers:{landmark:blocked,'frame.body':blocked}}),panel=p.$('panel')
+  tab(p,'world')
+  press(button(panel,'Quarry'))
+  await p.tick()
+  assert.deepEqual(p.wire.at(-1).message.data,{x:20,z:-11,far:12})
+  assert.equal(p.wire.at(-1).message.type,'landmark')
+  assert.match(panel.textContent,/No clear angle found/)
+  tab(p,'person')
+  press(button(panel,'Body'))
+  press(button(panel,'Frame body'))
+  await p.tick()
+  assert.equal(p.wire.at(-1).message.type,'frame.body')
+  assert.deepEqual(p.wire.at(-1).message.data,{who:'Leo'})
+  assert.match(panel.textContent,/No clear angle found/)
+  press(button(panel,'Now'))
+  assert.deepEqual(p.wire.at(-1).message.data,{who:null})
 })
 
 test('11. Typed text stays off the Stage link across panel edits, sends and tool changes',async()=>{
@@ -1679,4 +1748,112 @@ test('Director opens Graphics from Settings and sends picture choices through th
   await p.tick()
   assert.deepEqual(p.wire.findLast(w=>w.message.type==='picture')?.message.data,{key:'detail',value:3})
   tab(p,'settings')
+})
+
+test('Notebook focus reveals the complete note without sending an edit',async()=>{
+  const words='A long notebook entry '.repeat(10),p=await openDirector({minds:{Leo:{book:[{text:words}]},Nia:{}}})
+  resident(p)
+  press(button(p.$('panel').querySelector('.section-list'),'Memory'))
+  const input=field(p,'Note 1'),read=input.parentNode.querySelector('.notebook-read'),before=p.sent.length
+  assert.equal(read.hidden,true)
+  input.onfocus()
+  assert.equal(read.hidden,false);assert.equal(read.textContent,words);assert.equal(p.sent.length,before)
+})
+
+test('World directing group exposes camera controls for each resident',async()=>{
+  const p=await openDirector()
+  press(button(p.$('tabs'),'World'))
+  const panel=p.$('panel'),group=panel.querySelector('[data-directing]')
+  assert.ok(group)
+  const camera=panel.querySelector('h3[data-en-label="Camera on the game screen"]').parentElement
+  for(const name of ['Leo','Nia']){assert.ok(button(group,name+'’s eyes'));assert.ok(button(group,'Follow '+name))}
+  const start=p.wire.length
+  for(const name of ['Leo','Nia']){press(button(group,name+'’s eyes'));press(button(group,'Follow '+name))}
+  for(const name of ['Orbit','Director','Overhead','Telescope','Reset'])press(button(camera,name))
+  assert.deepEqual(p.wire.slice(start).map(x=>[x.message.type,x.message.data]),[
+    ['view',{name:'Leo'}],['follow',{who:'Leo'}],['view',{name:'Nia'}],['follow',{who:'Nia'}],
+    ['view',{name:'Orbit'}],['view',{name:'Live'}],['view',{name:'Top'}],['view',{name:'Scope'}],['view.reset',{}]
+  ])
+})
+
+test('Mind distinguishes old thoughts and private model status',async()=>{
+  const p=await openDirector()
+  resident(p,'Leo','Mind')
+  Object.assign(p.room.h.minds.Leo,{thought:'An old thought',thoughtAt:Date.now()-3000,modelState:'waiting'})
+  p.callbacks.change('host',{minds:p.room.h.minds})
+  await p.tick()
+  const inner=p.$('panel').querySelectorAll('.group').find(g=>says(g.querySelector('h3'),'Inner life'))
+  assert.match(inner.textContent,/updated \d+ seconds ago/)
+  assert.match(inner.textContent,/waiting for a turn/i)
+  p.room.h.minds.Leo.modelState='thinking'
+  p.callbacks.change('host',{minds:p.room.h.minds})
+  await p.tick()
+  assert.match(inner.textContent,/thinking now/i)
+  assert.ok(!JSON.stringify(p.wire).includes('An old thought'))
+})
+
+test('Mind uses singular and plural thought and perception ages',async()=>{
+  const p=await openDirector()
+  resident(p,'Leo','Mind')
+  const m=p.room.h.minds.Leo,at=Date.now()
+  Object.assign(m,{thought:'Checking the time',thoughtAt:at-1100,modelState:'idle',perception:{kind:'heard',text:'a bell',at:at-2100}})
+  p.callbacks.change('host',{minds:p.room.h.minds})
+  await p.tick()
+  const inner=p.$('panel').querySelectorAll('.group').find(g=>says(g.querySelector('h3'),'Inner life'))
+  assert.match(inner.textContent,/Last thought \(updated 1 second ago\): Checking the time/)
+  assert.match(inner.textContent,/heard 2 seconds ago: a bell/)
+})
+
+test('Mind shows private perception and defined next action',async()=>{
+  const p=await openDirector()
+  resident(p,'Nia','Mind')
+  Object.assign(p.room.h.minds.Nia,{perception:{kind:'saw',text:'a private blue cup',at:Date.now()-12000},action:{now:'walking',next:'look at desk'}})
+  p.callbacks.change('host',{minds:p.room.h.minds})
+  await p.tick()
+  const inner=p.$('panel').querySelectorAll('.group').find(g=>says(g.querySelector('h3'),'Inner life'))
+  assert.ok(Array.from(inner.querySelectorAll('p'),line=>line.textContent).includes('Now: walking \u00b7 Next: look at desk'))
+  assert.match(inner.textContent,/saw \d+ seconds ago: a private blue cup/i)
+  assert.ok(!JSON.stringify(p.wire).includes('a private blue cup'))
+})
+
+test('World directing buttons follow additions, removals and renames while World is open',async()=>{
+  const p=await openDirector()
+  press(button(p.$('tabs'),'World'))
+  const group=p.$('panel').querySelector('[data-directing]')
+  const roster=async names=>{
+    p.callbacks.change('world',p.room.s)
+    await p.tick()
+    const labels=root=>root.querySelectorAll('button').map(b=>b.textContent)
+    const expected=names.flatMap(name=>[name+'’s eyes','Follow '+name])
+    assert.ok(expected.every(label=>labels(p.$('cards')).includes(label)))
+    assert.deepEqual(labels(group),expected)
+    assert.equal(p.$('panel').querySelector('[data-directing]'),group)
+  }
+  for(const field of [p.room.s.minds,p.room.h.minds,p.room.s.people])field.Sam={...field.Leo,residentId:'id3'}
+  await roster(['Leo','Nia','Sam'])
+  for(const field of [p.room.s.minds,p.room.h.minds,p.room.s.people]){
+    field.Ada=field.Nia
+    delete field.Nia
+    delete field.Leo
+  }
+  await roster(['Sam','Ada'])
+  const start=p.wire.length
+  press(button(group,'Follow Ada'));press(button(group,'Sam’s eyes'))
+  assert.deepEqual(p.wire.slice(start).map(x=>[x.message.type,x.message.data]),[['follow',{who:'Ada'}],['view',{name:'Sam'}]])
+})
+
+test('World keeps the existing Director camera controls in one group',async()=>{
+  const p=await openDirector()
+  press(button(p.$('tabs'),'World'))
+  const labels=p.$('panel').querySelectorAll('button').map(b=>b.textContent)
+  for(const label of ['Orbit','Director','Overhead','Telescope','Reset'])assert.equal(labels.filter(value=>value===label).length,1,label)
+  assert.ok(!labels.includes('Live'))
+})
+
+test('the PRIVATE Director clock uses the sun even at 16:44',async()=>{
+  const p=await openDirector()
+  p.room.s.sky={hour:16+44.25/60,sun:{alt:-4}}
+  p.callbacks.change('world',p.room.s)
+  await p.tick()
+  assert.match(p.$('clock').textContent,/Night.*16:44/)
 })

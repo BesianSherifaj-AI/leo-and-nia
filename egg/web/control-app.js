@@ -1,3 +1,4 @@
+import {isDay} from './sky-phase.js'
 import {createLink,holdWindow,watched} from './screen-link.js'
 import {connect} from './remote.js'
 import {graphicsPanel} from './graphicspanel.js'
@@ -171,14 +172,15 @@ function placeNow(){
 // the line to the Stage
 async function ask(type,data={}){
   const answer=await link.ask(type,data)
-  if(answer?.ok)return answer
+  if(answer?.ok&&!answer.why)return answer
   const sentences={
     closed:'The game screen is not open',
     nobody:'That resident has left.',
     nothing:'It is not there any more.',
     nostage:'Open the stage first.',
     busy:'The world is still loading.',
-    bad:'That did not work.'
+    bad:'That did not work.',
+    blocked:'No clear angle found. Using the usual view.'
   }
   const sentence=sentences[answer?.why]
   if(sentence){
@@ -274,7 +276,10 @@ app={
   carry(what){app.arm({kind:'carry',what,back:app.tool.kind==='move'?'move':'select'})},
   look(id){if(id!=='Test')return ask('view',{name:id})},
   follow(name){return ask('follow',{who:state.following===name?null:name})},
-  goTo(x,z,far=11,y=0){return ask('goto',{x,z,far,y})},
+  goTo(x,z,far=11,y=0,angle){return ask('goto',{x,z,far,y,...(angle?{angle}:{})})},
+  goToLandmark(x,z,far){return ask('landmark',{x,z,far})},
+  frameBody(who){return ask('frame.body',{who})},
+  clearBodyFrame(){return link.ask('frame.body',{who:null})},
   bring(name){
     const person=room.s.people?.You
     const at=room.h.inside&&person?
@@ -490,6 +495,10 @@ panels.make.more=c=>[
 ]
 panels.make.world=c=>{
   const parts=worldPanel(c)
+  const names=()=>Object.keys(room.s.minds||{})
+  const residents=c.list(()=>names().flatMap(name=>[button(msg('{name}’s eyes',{name}),()=>app.look(name)),button(msg('Follow {name}',{name}),()=>app.follow(name))]),()=>JSON.stringify(names()),'div.chips')
+  const directing=group(msg('Directing'),residents)
+  directing.setAttribute('data-directing','')
   const camera=group(msg('Camera on the game screen'),
     c.segments([
       ['Orbit',msg('Orbit')],['Live',msg('Director')],
@@ -498,7 +507,7 @@ panels.make.world=c=>{
     button(msg('Reset'),()=>ask('view.reset',{})),
     c.toggle(msg('Hide the buttons on the game screen'),
       ()=>!!state.hidden,on=>ask('clean',{on})))
-  return [parts[0],camera,...parts.slice(1)]
+  return [directing,parts[0],camera,...parts.slice(1)]
 }
 panels.make.graphics=c=>{
   const root=h('div')
@@ -568,7 +577,7 @@ function renderCards(){
     let card=cards.get(name)
     if(!card){
       const pick=button('',()=>select(name),'resident-pick')
-      const face=portrait(name),label=h('b'),doing=h('span'),mood=h('small'),tasks=h('small')
+      const face=portrait(name),label=h('b'),doing=h('span.resident-status'),mood=h('small.resident-status'),tasks=h('small')
       pick.append(face,label,doing,mood,tasks)
       const stop=button(msg('Stop {name}',{name}),()=>room.send('stop',name))
       const free=button(msg('Set {name} free',{name}),()=>room.send('free',name))
@@ -587,13 +596,14 @@ function renderCards(){
     const energy=Number.isFinite(mindState.mood?.energy)?Math.round(mindState.mood.energy):null
     const focus=Number.isFinite(mindState.mood?.focus)?Math.round(mindState.mood.focus):null
     const feeling=host.feeling||mindState.feeling||msg('Mood unknown')
-    const moodText=[feeling,
+    const fields=[feeling,
       energy===null?'':msg('{label} {count}',{label:msg('Energy'),count:energy}),
       focus===null?'':msg('{label} {count}',{label:msg('Focus'),count:focus})
-    ].filter(Boolean).join(' · ')
+    ].filter(Boolean),mood={toString:()=>fields.join(' · ')}
+    const activity=(mindState.doing?.kind==='draw'&&mindState.label)||mindState.doing?.title||mindState.label||msg('Free')
     text(card.label,name)
-    text(card.doing,mindState.doing?.title||mindState.label||msg('Free'))
-    text(card.mood,moodText)
+    text(card.doing,activity);localize(card.doing,activity,'title')
+    localize(card.mood,mood);localize(card.mood,mood,'title')
     text(card.tasks,msg('{count} tasks',{count:active}))
     card.pick.setAttribute('aria-pressed',String(app.who===name))
     card.follow.setAttribute('aria-pressed',String(state.following===name))
@@ -603,7 +613,7 @@ function renderCards(){
 function renderClock(){
   const sky=room.s.sky||{}
   const hour=Math.floor(sky.hour||0),minute=Math.floor((sky.hour||0)%1*60)
-  const day=sky.hour>=6&&sky.hour<19.5
+  const day=isDay(sky)
   const key_=String(!!sky.sync)+'/'+day+'/'+hour+'/'+minute
   if($('clock').dataset.key===key_)return
   $('clock').dataset.key=key_
@@ -631,7 +641,7 @@ function marks(){
   const root=$('panel')
   const labelOf=node=>[...node.childNodes].filter(child=>!child.matches?.('.old-only'))
     .map(child=>child.textContent||'').join('').trim()
-  const oldLabels=['Enable controls','Take a fresh look','Frame face','Frame body',
+  const oldLabels=['Enable controls','Take a fresh look','Frame face',
     'Materials','Open materials'].map(label=>String(msg(label)))
   for(const node of root.querySelectorAll('button')){
     const oldOnly=oldLabels.includes(labelOf(node))||node.value==='materials'

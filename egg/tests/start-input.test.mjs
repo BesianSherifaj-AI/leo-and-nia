@@ -45,7 +45,7 @@ assert.match(app,/now-lastPicture/)
 assert.doesNotMatch(hud,/root\.client(?:Width|Height)/)
 assert.match(hud,/resume\(\)\{resize\.observe\(root\)\}/)
 assert.match(hud,/resize\.disconnect\(\)/)
-assert.match(panels,/log\.scrollTop=Number\.MAX_SAFE_INTEGER/)
+assert.match(panels,/if\(stickBottom\)log\.scrollTop=log\.scrollHeight/)
 console.log('start input pictures', '60 fps cap and two input skips passed')
 
 test('toolbar Stop cancels pending input before sending and only confirms a sent stop',()=>{

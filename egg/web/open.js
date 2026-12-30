@@ -1,4 +1,6 @@
-import {hugDuration,shoulderDuration} from './motion/partner.js'
+import {handshakeAligned,handshakeAvailable,handshakeObstruction,handshakeRange,hugDuration,shoulderDuration} from './motion/partner.js'
+import {recordHearing} from './mind-details.js'
+import {pianoReady} from './fingering.js'
 import {buildingPose,faceBlock} from './motion/construction.js'
 import {stirStation,stirPot,stir} from './motion/stir.js'
 import {arenaSpace} from './arenaSite.js'
@@ -44,7 +46,9 @@ import {isLocked} from './locks.js'
 import {doorways,wayIn} from './siteSurvey.js'
 import {mirrorAction,mirrorStep} from './hair-mirror.js'
 import {animalCommand,animalSpot,findAnimal} from './animals.js'
-export const openOps=['hair','arena','phone','garage','road','editor','material','control','animal','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
+import {fountainProblem} from './fountain.js'
+import {record} from './activities.js'
+export const openOps=['hair','arena','phone','garage','road','editor','material','control','animal','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','drink','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands','shoulder touch']
 // Work that happens inside the Egg. The way there is walked first.
 const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
@@ -90,7 +94,7 @@ export function openStep(s,a){
   if(['press','label','store','fetch'].includes(a.op))step.at=Array.isArray(a.at)&&a.at.length===3&&a.at.every(Number.isInteger)?a.at:null
   if(a.op==='make')step.thing=checkThing(a.thing,s.work?.shelf)
   if(a.op==='control')Object.assign(step,{thing:a.thing,part:a.part,value:a.value})
-  if(['ride','off','fire','drive'].includes(a.op)&&a.id)step.id=String(a.id).slice(0,12)
+  if(['ride','off','fire','drink','drive'].includes(a.op)&&a.id)step.id=String(a.id).slice(0,12)
   driveFields(a,step)
   return step
 }
@@ -160,11 +164,34 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   const budgetFor=length=>{a.walkAllowance=Math.max(a.walkAllowance||0,Math.max(0,1.3*length/speed-8))}
   // Budget travel once, so a moving target cannot keep extending a task forever.
   // Go already has its own distance-based timeout.
+  let taken=''
+  if(a.op==='go'&&!goal.who&&dist(p,goal)<2){
+    const who=k.blocked(s,n,goal.x,goal.z,p.y)
+    const occupant=s.people[who]
+    if(occupant&&!occupant.walk&&dist(p,goal)>near+.01){
+      taken='The place is taken by '+who
+      const clear=(x,z,y)=>!k.blocked(s,n,x,z,y)
+      if(!a.walkBeside||!clear(a.walkBeside.x,a.walkBeside.z,p.y)){
+        if((a.placeAttempts=(a.placeAttempts||0)+1)>3)return failWalk(taken)
+        const from=dist(occupant,goal)>.02?goal:p
+        const base=angle(occupant,from)
+        const spots=[0,.48,-.48,1,-1,1.7,-1.7,Math.PI].map(d=>({
+          x:occupant.x+.64*Math.sin(base+d),z:occupant.z-.64*Math.cos(base+d)
+        })).sort((u,v)=>dist(u,goal)-dist(v,goal)||dist(u,p)-dist(v,p))
+        a.walkBeside=spots.find(q=>clear(q.x,q.z,p.y)&&straight(s,n,p,q,clear,p.y))
+        if(!a.walkBeside)return failWalk(taken)
+        a.legs=a.way=a.bypass=null
+      }
+      goal=a.walkBeside;near=.035
+    }else if(a.walkBeside){
+      a.walkBeside=null;a.legs=a.way=a.bypass=null
+    }
+  }
   if(a.op!=='go')a.walkAllowance??=Math.max(0,1.3*tripDistance(p,goal)/speed-8)
-  if(a.goal&&dist(a.goal,goal)>.7||!a.legs){a.goal={x:goal.x,z:goal.z};a.legs=legs(p,goal);a.way=null}
+  if(a.goal&&dist(a.goal,goal)>.7||!a.legs){a.goal={x:goal.x,z:goal.z};a.legs=legs(p,goal);a.way=null;a.bypass=null}
   else if(a.legs.length)a.legs[a.legs.length-1]=goal
   if(s.locked&&a.legs.length>1&&(zone(p)==='in')!==(zone(goal)==='in')){p.touch='The door of the Egg is locked, the host has closed it';return failWalk(p.touch)}
-  while(a.legs.length>1&&dist(p,a.legs[0])<=(a.legs[0].pass||.3)){a.legs.shift();a.way=null}
+  while(a.legs.length>1&&dist(p,a.legs[0])<=(a.legs[0].pass||.3)){a.legs.shift();a.way=null;a.bypass=null}
   const leg=a.legs[0],last=a.legs.length===1,close=last?near:leg.pass*.6
   if(last&&dist(p,goal)<=near+.01){p.walk=0;return true}
   const free=(x,z,y)=>!k.blocked(s,n,x,z,y,true)
@@ -193,30 +220,53 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   // The planned meeting point can be on this side of a table. Replacing it
   // with the other person's centre sends the last step back into the table.
   const meeting=goal.who&&!a.way[0].who&&dist(a.way[0],goal)<=near
-  const next=a.way.length===1&&last&&!meeting?goal:a.way[0],d=dist(p,next),dy=wrap(angle(p,next)-p.yaw)
+  if(a.bypass?.length&&dist(p,a.bypass[0])<.035)a.bypass.shift()
+  const next=a.bypass?.[0]||(a.way.length===1&&last&&!meeting?goal:a.way[0]),d=dist(p,next),dy=wrap(angle(p,next)-p.yaw)
   // Leave time for a loaded foot to turn before bending for the next block.
   const turn=dt*(a.op==='blocks'?4:6)
   p.yaw=wrap(p.yaw+clamp(dy,-turn,turn));p.pitch+=clamp(-.12-p.pitch,-dt*2,dt*2);k.rest(p)
   if(Math.abs(dy)>1.1)return
-  if(speed>=3)speed=runPace(a,speed,d-(last&&a.way.length===1&&!meeting?near:0),dt)
+  if(speed>=3)speed=runPace(a,speed,d-(!a.bypass?.length&&last&&a.way.length===1&&!meeting?near:0),dt)
   const step=Math.min(dt*speed*(Math.abs(dy)>.4?.55:1),d)
   if(d<1e-4){a.way.shift();if(!a.way.length)a.way=null;return}
   const sx=(next.x-p.x)/d*step,sz=(next.z-p.z)/d*step
   if(k.move(s,n,sx,sz)){a.stuck=Math.max(0,(a.stuck||0)-dt*2);return}
+  if(taken){a.walkBeside=null;return}
   const who=String(p.touch||'').replace('Blocked by ','')
   a.stuck=(a.stuck||0)+dt
   if(s.people[who]){
-    // Walk around somebody. When both keep dodging, they squeeze past each other.
-    const side=(a.side??=n<who?1:-1)*step
-    if(!k.move(s,n,Math.cos(p.yaw)*side,Math.sin(p.yaw)*side)&&a.stuck>.7)p.pass=s.time+1.4
-    return
+    const clear=(x,z,y)=>!k.blocked(s,n,x,z,y)
+    if(a.stuck>.45&&s.time>=(a.pedestrianReplan||0)){
+      a.pedestrianReplan=s.time+1.2
+      const r=plan(s,n,p,leg,close,clear,600)
+      if(r.path?.length){a.way=r.path;a.bypass=null;return}
+    }
+    if(!a.bypass?.length){
+      const x=sx/step,z=sz/step
+      for(const sign of [1,-1]){
+        const side={x:p.x-z*.64*sign,z:p.z+x*.64*sign}
+        const ahead={x:side.x+x*.88,z:side.z+z*.88}
+        if(!straight(s,n,p,side,clear,p.y)||!straight(s,n,side,ahead,clear,p.y))continue
+        a.bypass=[side,ahead];return
+      }
+    }
+    if(a.stuck>1.2)a.bypass=null
+    stepAside(s,n,p,s.people[who],step,k);return
   }
+  if(a.bypass?.length){a.bypass=null;return}
   // Slide along an edge, then think again.
   const ex=sx,ez=sz
   // The smallest turn that is free wins, first on the side that worked last time.
   let slid=false;const lean=a.lean||1
   for(const o of [.3,.6,.9,1.2,1.5,1.8])for(const q of [lean,-lean])if(!slid&&k.move(s,n,ex*Math.cos(o*q)-ez*Math.sin(o*q),ex*Math.sin(o*q)+ez*Math.cos(o*q))){slid=true;a.lean=q}
   if(!slid||a.stuck>.5){a.way=null;a.stuck=0;if((a.tries=(a.tries||0)+1)>9)return failWalk('No clear route on foot; '+(p.touch||'an obstacle blocks the way'))}
+}
+function stepAside(s,n,p,q,step,k){
+  // Opposing walkers take opposite sides of the aisle. When a wall occupies
+  // that side, try the other side, then yield space backwards.
+  const r=dist(p,q),x=r?(p.x-q.x)/r:Math.cos(p.yaw),z=r?(p.z-q.z)/r:Math.sin(p.yaw)
+  return k.move(s,n,(-z+.12*x)*step,(x+.12*z)*step)||
+    k.move(s,n,(z+.12*x)*step,(-x+.12*z)*step)||k.move(s,n,x*step,z*step)
 }
 const face=(p,to,dt,k,rate=5)=>{const d=wrap(angle(p,to)-p.yaw);p.yaw=wrap(p.yaw+clamp(d,-dt*rate,dt*rate));k.rest(p);return Math.abs(d)<.07}
 const lookAt=(p,to,dt)=>{const v=Math.atan2((to.y??1)-(p.y+1.6-p.crouch),Math.max(.3,dist(p,to)));p.pitch+=clamp(clamp(v,-1.2,1)-p.pitch,-dt*3,dt*3)}
@@ -308,7 +358,7 @@ function blend(p,from,to,f){
   const j=p.joints??={}
   for(const key of new Set([...Object.keys(from),...Object.keys(to)])){const v=(from[key]||0)+((to[key]||0)-(from[key]||0))*f;if(Math.abs(v)<.05)delete j[key];else j[key]=v}
 }
-const say=(s,n,what)=>{const m=s.minds[n];if(m){m.heard.push({at:round(s.time),what,from:{x:0,y:0,z:0}});m.heard=m.heard.slice(-8)}}
+const recordWorldHearing=(s,n,what)=>{const m=s.minds[n];if(m)recordHearing(m,{at:round(s.time),what,from:{x:0,y:0,z:0}},8)}
 
 export function open(s,n,p,a,dt,end,k){
   if(a.op==='hair')return mirrorStep(s,n,p,a,dt,end,k,walk,face)
@@ -401,7 +451,7 @@ export function open(s,n,p,a,dt,end,k){
       if(!a.edge&&!t.who)for(const b of boardSpots)if(Math.hypot(t.x-b.x,t.z-b.z)<2.6){const c=Math.cos(b.yaw),q=Math.sin(b.yaw),u=(t.x-b.x)*c+(t.z-b.z)*q,v=(t.z-b.z)*c-(t.x-b.x)*q;if(Math.abs(u)<2&&Math.abs(v-.13)<.3){a.edge={...k.standAt(b,clamp((u+.2)/4+.5,.08,.92))};break}}
       // Furniture has free edges. Walk to the nearest one that is open.
       if(['station','furniture','board'].includes(t.kind)&&!a.edge){
-        const list=t.kind==='station'?spotOf(t.id,p,s):t.kind==='board'?[k.standAt(boardSpots.find(b=>b.id===t.id),clamp(a.power||50,8,92)/100)]:[0,1,2,3,4,5,6,7].map(i=>({x:t.x+Math.sin(i*PI/4)*(t.near+.25),z:t.z+Math.cos(i*PI/4)*(t.near+.1)})).sort((x,y)=>dist(p,x)-dist(p,y))
+        const list=t.id==='piano'?[pianoReady(s,-1.03),pianoReady(s,1.03)].sort((x,y)=>dist(p,x)-dist(p,y)):t.kind==='station'?spotOf(t.id,p,s):t.kind==='board'?[k.standAt(boardSpots.find(b=>b.id===t.id),clamp(a.power||50,8,92)/100)]:[0,1,2,3,4,5,6,7].map(i=>({x:t.x+Math.sin(i*PI/4)*(t.near+.25),z:t.z+Math.cos(i*PI/4)*(t.near+.1)})).sort((x,y)=>dist(p,x)-dist(p,y))
         a.edge=list.find(q=>!k.blocked(s,n,q.x,q.z,p.y))||list[0]
       }
       // Something on a table is reached from the edge, on whichever side nobody stands.
@@ -419,12 +469,12 @@ export function open(s,n,p,a,dt,end,k){
       const goal=a.edge||t,near=a.edge?a.free?.06:.1:a.near||t.near
       a.lasts??=tripDistance(p,goal)/run*2.2+25;a.limit=a.lasts+2
       const there=walk(s,n,p,a,goal,near,dt,k,run)
-      if(there===false)return fail('Could not get to '+t.name+'. '+p.touch)
+      if(there===false)return fail('Could not get to '+t.name+'. '+(a.walkFailure||p.touch))
       if(!there)return
       if(!a.gate)lookAt(p,t,dt)
       if(Number.isFinite(goal.yaw)){const d=wrap(goal.yaw-p.yaw);p.yaw=wrap(p.yaw+clamp(d,-dt*5,dt*5));k.rest(p);if(Math.abs(d)>.05)return}
       else if(dist(p,t)>.3&&!face(p,t,dt,k))return
-      return end(true,'Arrived at '+t.name+(a.gate?', in front of its way in on the '+a.gate.side+' side. '+(a.gate.closed?'Its door is closed. ':'')+'Inside is straight ahead':'')+(a.runEnded?(a.runDisabled?'. Running is off in host settings; continued on foot.':'. Energy ran out; continued on foot.'):''))
+      return end(true,'Arrived at '+t.name+(a.gate?', in front of its way in on the '+a.gate.side+' side. '+(a.gate.closed?'Its door is closed. ':'')+'Inside is straight ahead':a.walkBeside?' at a free spot beside the occupied destination':'')+(a.runEnded?(a.runDisabled?'. Running is off in host settings; continued on foot.':'. Energy ran out; continued on foot.'):''))
     }
     case 'follow':{
       const t=whereIs(s,n,a.to);a.limit=1e9
@@ -484,7 +534,7 @@ export function open(s,n,p,a,dt,end,k){
       const v=dt*run*(a.speed||1)/Math.max(.01,d)
       if(k.move(s,n,(to.x-p.x)*v,(to.z-p.z)*v)){a.stuck=Math.max(0,(a.stuck||0)-dt*.5);return}
       a.stuck=(a.stuck||0)+dt
-      if(s.people[p.touch.replace('Blocked by ','')]){const o={x:(p.x-t.x)/r,z:(p.z-t.z)/r};if(!k.move(s,n,o.x*dt*run,o.z*dt*run)&&a.stuck>.8)p.pass=s.time+1;return}
+      if(s.people[p.touch.replace('Blocked by ','')]){stepAside(s,n,p,s.people[p.touch.replace('Blocked by ','')],dt*run,k);return}
       if(a.stuck>.25){a.stuck=0;for(let o=.6;o<PI;o+=.15)if(!shut(now+o*way,r)){a.around=now+(o+.08)*way;a.legs=null;a.tries=0;return}a.around=now+1.2*way}
       return
     }
@@ -550,23 +600,51 @@ export function open(s,n,p,a,dt,end,k){
       const q=s.people[a.to],m=s.minds[a.to];a.limit=60
       if(!q||q.away||a.to===n)return fail('That person is not here')
       if(p.held||a.kind==='hug'&&p.heldLeft)return fail('Free the working hand first')
-      const gap=a.kind==='hug'||a.kind==='shoulder touch'?.5:a.kind==='hold hands'?.62:.86,mate=q.action?.op==='greet'&&q.action.to===n&&q.action.kind===a.kind?q.action:null
+      const shake=a.kind==='handshake',gap=a.kind==='hug'||a.kind==='shoulder touch'?.5:a.kind==='hold hands'?.62:.86,mate=q.action?.op==='greet'&&q.action.to===n&&q.action.kind===a.kind?q.action:null
+      const separation=dist(p,q),adjusting=shake&&mate&&separation<=handshakeRange.max+.18
+      if(shake&&!a.gripComplete&&(a.joined!=null||separation<=handshakeRange.max+.18)){
+        const obstruction=handshakeObstruction(s,p,q)
+        if(obstruction){a.handshakeFailure=obstruction;return fail(obstruction)}
+        if(a.joined!=null&&(!mate||!handshakeAligned(p,q)))return fail('Lost alignment with '+a.to+' during the handshake')
+      }
+      if(shake&&a.joined==null&&a.met!=null&&separation>gap+.12&&!adjusting)delete a.met
       if(!a.met){
         // One walks, or both walk towards each other.
-        if(dist(p,q)>gap+.12){
+        if(separation>gap+.12&&!adjusting){
           if(a.t>40+(a.walkAllowance||0))return fail('Could not reach '+a.to)
           if(mate&&dist(p,q)<gap+.7&&n>a.to){face(p,q,dt,k);p.walk=0;return}
-          if(walk(s,n,p,a,q,gap+.05,dt,k,1.55)===false)return fail('Could not reach '+a.to)
+          if(walk(s,n,p,a,q,gap+.05,dt,k,1.55)===false)return fail(a.walkFailure||'Could not reach '+a.to)
           return
         }
         a.met=a.t;p.walk=0
       }
       const waited=a.t-a.met
+      if(shake&&a.joined==null&&waited>(a.seconds||9))
+        return fail(a.to+(mate?' could not find clear space at handshake distance':' did not return the handshake'))
       if(!face(p,q,dt,k)&&!a.joined)return
       lookAt(p,{x:q.x,y:q.y+1.55,z:q.z},dt)
-      if(!a.asked){a.asked=true;if(m&&!mate){m.asks??=[];m.asks.push({from:n,kind:a.kind,at:s.time});say(s,a.to,n+' is offering you a '+a.kind)}}
+      if(!a.asked){a.asked=true;if(m&&!mate){m.asks??=[];m.asks.push({from:n,kind:a.kind,at:s.time});recordWorldHearing(s,a.to,n+' is offering you a '+a.kind)}}
       const ready=mate?.met!==undefined,mid=u=>({x:(p.x+q.x)/2,y:Math.min(p.y,q.y)+u,z:(p.z+q.z)/2})
       if(!a.joined){
+        if(shake){
+          if(ready&&handshakeAligned(p,q)){
+            a.joined=a.t;mate.joined=mate.t;a.joinAt=mate.joinAt=s.time
+          }else if(ready&&adjusting&&handshakeAvailable(p,q)){
+            const d=Math.hypot(q.x-p.x,q.z-p.z)
+            if(d>.001&&(d<handshakeRange.min||d>handshakeRange.max)){
+              if(!a.shakeStep){
+                const step=clamp(d<handshakeRange.min?d-.677:d-.98,-.18,.18)
+                a.shakeStep={x:p.x+(q.x-p.x)/d*step,z:p.z+(q.z-p.z)/d*step}
+              }
+              const left=dist(p,a.shakeStep)
+              if(left>.001){
+                const step=Math.min(1,.6*dt/left)
+                k.move(s,n,(a.shakeStep.x-p.x)*step,(a.shakeStep.z-p.z)*step)
+              }
+            }
+          }
+          return
+        }
         // The hand is out. The other one decides whether to take it.
         const u=ease(clamp(waited/.4,0,1)),hold={'high five':1.7,'hug':1.25}[a.kind]||1.06
         p.hand=k.mix(p.hand,{...k.local(p,a.kind==='hug'?.3:.1,hold,gap*.46)},u)
@@ -575,7 +653,7 @@ export function open(s,n,p,a,dt,end,k){
         if(waited>(a.seconds||9)){k.rest(p);return fail(a.to+' did not return the '+a.kind)}
         return
       }
-      const t=a.t-a.joined,length=a.kind==='hold hands'?(a.seconds||8):a.kind==='hug'?hugDuration:a.kind==='handshake'?2.1:a.kind==='shoulder touch'?shoulderDuration:1.1,u=ease(clamp(Math.min(t/.25,(length-t)/.3),0,1))
+      const t=a.joinAt==null?a.t-a.joined:s.time-a.joinAt,length=a.kind==='hold hands'?(a.seconds||8):a.kind==='hug'?hugDuration:shake?2.1:a.kind==='shoulder touch'?shoulderDuration:1.1,u=ease(clamp(Math.min(t/.25,(length-t)/.3),0,1))
       // The two acceptances may be one tick apart. At the final boundary
       // retain this person's last palm while the free return takes over.
       if(a.gripPose&&t>=length-2*dt)Object.assign(p,a.gripPose)
@@ -590,6 +668,7 @@ export function open(s,n,p,a,dt,end,k){
       if(t<length)return
       p.joints={};k.rest(p)
       if(!a.contact)return fail('No shared contact')
+      if(shake&&mate?.contact)mate.gripComplete=true
       for(const [x,y] of [[n,a.to]]){const mood=s.minds[x]?.mood;if(mood)mood.social=Math.min(100,mood.social+14)}
       s.bonds??={};const pair=[n,a.to].sort().join('+');s.bonds[pair]=(s.bonds[pair]||0)+1
       return end(true,'Shared a '+a.kind+' with '+a.to)
@@ -617,7 +696,7 @@ export function open(s,n,p,a,dt,end,k){
           const go=dist(p,q)
           if(go>.09){
             if(go>5||zone(p)!==zone(b)){if(walk(s,n,p,a,q,.2,dt,k,pace)===false)return fail('Could not get to the ball')}
-            else{const v=Math.min(dt*pace,go)/go,yaw=wrap(angle(p,q)-p.yaw);p.yaw=wrap(p.yaw+clamp(yaw,-dt*9,dt*9));k.rest(p);if(!k.move(s,n,(q.x-p.x)*v,(q.z-p.z)*v)){a.stuck=(a.stuck||0)+dt;if(!k.move(s,n,-(q.z-p.z)*v,(q.x-p.x)*v)&&a.stuck>.6)p.pass=s.time+.8;if(a.stuck>5)return fail('Somebody is in the way. '+p.touch)}}
+            else{const v=Math.min(dt*pace,go)/go,yaw=wrap(angle(p,q)-p.yaw);p.yaw=wrap(p.yaw+clamp(yaw,-dt*9,dt*9));k.rest(p);if(!k.move(s,n,(q.x-p.x)*v,(q.z-p.z)*v)){a.stuck=(a.stuck||0)+dt;const other=s.people[p.touch.replace('Blocked by ','')];if(other)stepAside(s,n,p,other,v*go,k);else k.move(s,n,-(q.z-p.z)*v,(q.x-p.x)*v);if(a.stuck>5)return fail('Somebody is in the way. '+p.touch)}}
             if(a.t>34+(a.walkAllowance||0))return fail('Could not reach the ball')
             return
           }
@@ -654,7 +733,7 @@ export function open(s,n,p,a,dt,end,k){
       const dy=wrap(angle(p,b)-p.yaw);p.yaw=wrap(p.yaw+clamp(dy,-dt*7,dt*7));p.crouch=.14;k.rest(p)
       p.hand=k.mix(p.hand,k.local(p,.42,1.1,.3),1);p.left=k.mix(p.left,k.local(p,-.42,1.1,.3),1)
       const fast=Math.hypot(b.vx||0,b.vz||0)
-      if(dist(p,b)<.75&&fast>1.2&&b.y<2.1){b.vx*=-.25;b.vz*=-.25;b.vy=Math.max(0,b.vy||0)*.3;a.saves=(a.saves||0)+1;say(s,n,'you blocked the ball');sound(s,'0,0,0','kick',4);Object.assign(s.grid.shots.at(-1),{x:b.x,y:b.y,z:b.z})}
+      if(dist(p,b)<.75&&fast>1.2&&b.y<2.1){b.vx*=-.25;b.vz*=-.25;b.vy=Math.max(0,b.vy||0)*.3;a.saves=(a.saves||0)+1;recordWorldHearing(s,n,'you blocked the ball');sound(s,'0,0,0','kick',4);Object.assign(s.grid.shots.at(-1),{x:b.x,y:b.y,z:b.z})}
       return
     }
     case 'toss':{
@@ -921,6 +1000,13 @@ export function open(s,n,p,a,dt,end,k){
       if(a.plate){const b=s.items[a.id];delete b.fixed;const full=p.held||p.heldLeft;if(!full)p.held=a.id;else Object.assign(b,{x:p.x-.5,y:.3,z:p.z});if(full)return end(true,'Made “'+row.name+'” ('+row.id+'). It stands on the floor beside me, since I hold the '+(byId(s,full)?.name||full)+(isMachine(row)?bench.untouched(row):''));if(p.held===a.id){k.attach(s,p);return end(true,'Made “'+row.name+'” ('+row.id+'), it is in my hand now'+(isMachine(row)?bench.untouched(row):''))}}
       return end(true,'Made “'+row.name+'” ('+row.id+'), '+(isMachine(row)?'assembled'+bench.untouched(row):big?'big enough to ride':'small enough to hold'))
     }
+    case 'drink':{
+      const t=byId(s,a.id),why=fountainProblem(p,t);if(why)return fail(why)
+      const q=placeOf(s,t),there=dist(p,q)<=1.5+(t.big||0)*.5||walk(s,n,p,a,q,1+(t.big||0)*.5,dt,k,run)
+      if(there===false)return fail('Could not get to the fountain');if(!there)return
+      record(s,n,'fountain','drank from the fountain')
+      return end(true,'Drank from the fountain')
+    }
     case 'fire':{
       if(!a.id){const library=useMadeLibrary(s,n,a.to);if(library)return end(library.ok,library.text)}
       const nearby=!a.id&&!p.held&&!p.heldLeft&&typeof a.to==='string'?whereIs(s,n,a.to):null
@@ -952,6 +1038,7 @@ export function open(s,n,p,a,dt,end,k){
     }
     case 'drive':{
       const t=byId(s,p.ride);if(!t)return fail('Get on something first')
+      if(t.driveOff)return fail(t.name+' is off')
       if(t.vehicle)return navigate(s,n,t,a,end,k,whereIs)
       const goal=whereIs(s,n,a.to);if(!goal)return fail('I do not know where that is')
       const near=Math.max(a.near||0,goal.near||1,t.big*.5+.8);a.limit=120
@@ -1070,8 +1157,11 @@ export function removeThing(s,id){
 }
 // What happens when somebody uses it. Only the powers its maker gave it.
 export function useThing(s,t,n,goal,k){
+  if(isMachine(t))return (t.madeSound?soundMade(s,t):'')||t.name+' uses its connected controls and chip pins.'
+  if(s.items[t.id])delete s.items[t.id].handPlaced
+  const switching=t.does.some(d=>['light','motor','drive','fly'].includes(d)),ride=t.big&&t.does.some(d=>d==='drive'||d==='fly')
+  if(switching&&t.on){if(ride)Object.assign(t,{driveOff:true,goalSpeed:0,steer:0,keys:false,driven:null,goal:null});t.on=false;s.thingRev=(s.thingRev||0)+1;t.used=(t.used||0)+1;return t.name+' is off'}
   const playback=t.madeSound?soundMade(s,t):''
-  if(isMachine(t))return playback||t.name+' uses its connected controls and chip pins.'
   const p=s.people[n],q=placeOf(s,t),held=p&&[p.held,p.heldLeft].includes(t.id),yaw=held?p.yaw:t.yaw,from={x:q.x+Math.sin(yaw)*(.2+(t.big||0)*.5),y:q.y+(t.big?t.big*.35:.1),z:q.z-Math.cos(yaw)*(.2+(t.big||0)*.5)}
   const out=[]
   if(playback)out.push(playback)
@@ -1086,7 +1176,7 @@ export function useThing(s,t,n,goal,k){
     else if(power==='tone'){sound(s,'0,0,0','note',t.tone||12);Object.assign(s.grid.shots.at(-1),{x:q.x,y:q.y,z:q.z});out.push('It played a tone')}
     else if(power==='jump'){if(!t.big&&!held){const b=s.items[t.id];b.vy=4.5}out.push('It jumped')}
   }
-  if(t.does.some(d=>['light','motor','drive','fly'].includes(d))){t.on=!t.on;s.thingRev=(s.thingRev||0)+1;out.push(t.name+' is '+(t.on?'on':'off'))}
+  if(switching){if(ride){delete t.driveOff;Object.assign(t,{goalSpeed:0,steer:0,keys:false,driven:null})}t.on=true;s.thingRev=(s.thingRev||0)+1;out.push(t.name+' is on')}
   t.used=(t.used||0)+1
   return out.join('. ')||t.name+' does nothing yet'
 }
@@ -1118,14 +1208,15 @@ function drive(s,t,dt,k){
     if(fly){const up=1.6+.3*Math.sin(s.time*1.7),f=floorAt(s,b.x,b.z,b.y);b.vy=clamp((f+up-b.y)*3,-2,2.4)+9.81*dt;t.yaw=wrap(t.yaw+dt*.6);b.vx=Math.sin(t.yaw)*.6;b.vz=-Math.cos(t.yaw)*.6}
     return
   }
-  if(t.driven<s.time-.2||!t.rider)t.goalSpeed=t.rider&&t.keys?t.goalSpeed:0
+  if(!t.on)t.goalSpeed=0
+  else if(t.driven<s.time-.2||!t.rider)t.goalSpeed=t.rider&&t.keys?t.goalSpeed:0
   const want=legacySpeed(s,t);t.v+=clamp(want-t.v,-dt*6,dt*3.2)
   if(Math.abs(t.v)>.02){
     t.yaw=wrap(t.yaw+(t.steer||0)*dt*clamp(Math.abs(t.v)*.9,0,2.2)*Math.sign(t.v))
     const x=t.x+Math.sin(t.yaw)*t.v*dt,z=t.z-Math.cos(t.yaw)*t.v*dt,who=t.rider||Object.keys(s.people)[0]
     const nose={x:x+Math.sin(t.yaw)*t.big*.45*Math.sign(t.v),z:z-Math.cos(t.yaw)*t.big*.45*Math.sign(t.v)}
     const wall=zone(nose)!=='out'?'the Egg':k.blocked(s,who,nose.x,nose.z,t.lift>1.5?t.lift:0)
-    if(wall){t.bumped=s.time;t.v0=t.v;t.v*=-.2;const hit=s.people[wall];if(hit&&!hit.away)say(s,wall,t.name+' stopped right in front of you')}
+    if(wall){t.bumped=s.time;t.v0=t.v;t.v*=-.2;const hit=s.people[wall];if(hit&&!hit.away)recordWorldHearing(s,wall,t.name+' stopped right in front of you')}
     else{t.x=x;t.z=z;t.turned=(t.turned||0)+t.v*dt}
   }
   const up=fly&&t.on&&t.rider?1.9+.15*Math.sin(s.time*1.4):0;t.lift=(t.lift||0)+clamp(up-(t.lift||0),-dt*1.6,dt*1.2)
@@ -1144,7 +1235,7 @@ function football(s,dt){
     // The ball in the red goal is a point for blue.
     const side=x<0?'red':'blue';m[side==='red'?'blue':'red']++;m.goal={side,by:m.last?.by||null,at:s.time};b.vx*=.15;b.vz*=.3
     sound(s,'0,0,0','cheer',1);Object.assign(s.grid.shots.at(-1),{x:b.x,y:1,z:b.z})
-    for(const [n,q] of Object.entries(s.people))if(s.minds[n]&&dist(q,b)<26)say(s,n,'goal in the '+side+' goal'+(m.last?.by?' by '+m.last.by:''))
+    for(const [n,q] of Object.entries(s.people))if(s.minds[n]&&dist(q,b)<26)recordWorldHearing(s,n,'goal in the '+side+' goal'+(m.last?.by?' by '+m.last.by:''))
     m.news={side,by:m.last?.by||null,at:round(s.time)}
     return
   }

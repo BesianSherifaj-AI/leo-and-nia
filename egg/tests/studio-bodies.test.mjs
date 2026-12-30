@@ -5,9 +5,10 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {createBodies} from '../web/bodies.js'
 import {createWorld,enqueue,tick} from '../web/engine.js'
-import {Group} from '../web/vendor/three.module.min.js'
+import {Color,Group,PerspectiveCamera,ShaderLib} from '../web/vendor/three.module.min.js'
 import {startPeople} from '../web/picture-start.js'
 import {status} from '../web/__ln_preview.mjs'
+import {god} from '../web/god.js'
 
 globalThis.self=globalThis
 globalThis.ProgressEvent??=class{constructor(type,args){Object.assign(this,args,{type})}}
@@ -48,11 +49,27 @@ test('Leo and Nia wear the V4 outfits and move with their original rigs',async t
       assert.equal(state?.status,'attached')
       assert.equal(state.prepared,true)
     }
-    assert.deepEqual(seen,['__ln_leo.glb','__ln_nia.glb'])
+    assert.deepEqual(seen.toSorted(),['__ln_leo.glb','__ln_nia.glb'])
     const outfits=[]
     scene.traverse(node=>{if(node.material?.name==='Studio outfit')outfits.push(node)})
     assert.equal(outfits.length,2)
     for(const m of outfits)assert.equal(m.skeleton.bones.length,53)
+    const swatches={'Leo':'#b77542','Nia':'#506fa2'}
+    const host=god(s,{})
+    for(const name of actors){
+      host.edit(name,{look:{hair:swatches[name]}})
+      assert.ok((await bodies.wear(name,s.cast[name].look)).ok)
+      const dyes=[]
+      scene.traverse(m=>{
+        if(m.parent!==outfits[actors.indexOf(name)].parent||!['Face and hands','Hair'].includes(m.material?.name))return
+        const {vertexShader,fragmentShader}=ShaderLib.standard,shader={vertexShader,fragmentShader,uniforms:{}}
+        m.material.onBeforeCompile(shader)
+        dyes.push(shader.uniforms.lnHairDye)
+      })
+      assert.equal(dyes.length,2)
+      assert.equal(dyes[0],dyes[1])
+      assert.deepEqual(dyes[0].value.toArray(),[...new Color(swatches[name]).toArray(),1])
+    }
     const step=()=>{
       tick(s,1/60)
       actors.forEach((name,i)=>bodies.update(name,s.people[name],avatars[i],{on:true,t:s.time,dt:1/60,alive:true,s}))
@@ -67,12 +84,49 @@ test('Leo and Nia wear the V4 outfits and move with their original rigs',async t
       assert.notDeepEqual(values,before[i])
       assert.equal(status()[actors[i].toLowerCase()].status,'attached')
     })
-    const camera={position:scene.position.clone()}
-    for(const head of [false,true]){
-      bodies.view('Leo',avatars[0],camera,{head,many:2})
+    const camera=new PerspectiveCamera(),otherView=new PerspectiveCamera()
+    const renderer={info:{render:{calls:0}}}
+    const meshes=outfits.map(outfit=>outfit.parent.children.filter(m=>m.isSkinnedMesh))
+    const indices=m=>m.geometry.index.count
+    const draw=(m,cam)=>{
+      m.onBeforeRender(renderer,scene,cam,m.geometry,m.material,null)
+      try{return Math.min(m.geometry.drawRange.count,indices(m))}
+      finally{m.onAfterRender(renderer,scene,cam,m.geometry,m.material,null)}
+    }
+    for(const [i,name] of actors.entries()){
+      assert.equal(bodies.ready(name,true),true)
+      const [outfit,skin,features,hair]=meshes[i]
+      const {skinIndex:j,skinWeight:w,position:p}=skin.geometry.attributes
+      const bone=skin.skeleton.bones.findIndex(b=>b.userData.profileName==='Head')
+      const head=new Uint8Array(w.count)
+      for(let v=0;v<w.count;v++){
+        let sum=0
+        for(let k=0;k<4;k++)if(j.getComponent(v,k)===bone)sum+=w.getComponent(v,k)
+        head[v]=sum>=.5
+      }
+      let headTriangles=0,bodyTriangles=0,headLow=Infinity,bodyTop=-Infinity
+      const index=skin.geometry.index.array
+      for(let k=0;k<index.length;k+=3){
+        const a=index[k],b=index[k+1],c=index[k+2]
+        if(head[a]&&head[b]&&head[c]){
+          headTriangles++;headLow=Math.min(headLow,p.getY(a),p.getY(b),p.getY(c))
+        }else{
+          bodyTriangles++;bodyTop=Math.max(bodyTop,p.getY(a),p.getY(b),p.getY(c))
+        }
+      }
+      t.diagnostic(name+': '+headTriangles+' head and '+bodyTriangles+' body skin triangles; head starts at '+headLow.toFixed(3)+' m, body ends at '+bodyTop.toFixed(3)+' m')
+      assert.ok(headTriangles&&bodyTriangles)
+      bodies.view(name,avatars[i],camera,{head:false,many:2})
       scene.updateMatrixWorld(true)
-      assert.equal(status().leo.status,head?'attached':'original first person')
-      assert.equal(status().nia.status,'attached')
+      assert.equal(status()[name.toLowerCase()].status,'attached')
+      assert.ok(outfit.parent.visible)
+      assert.deepEqual(meshes[i].map(m=>draw(m,camera)),[indices(outfit),bodyTriangles*3,0,0])
+      for(let k=0;k<index.length;k+=3)
+        assert.equal(Boolean(head[index[k]]&&head[index[k+1]]&&head[index[k+2]]),k>=bodyTriangles*3)
+      assert.deepEqual(meshes[i].map(m=>draw(m,otherView)),[outfit,skin,features,hair].map(indices))
+      assert.deepEqual(meshes[1-i].map(m=>draw(m,camera)),meshes[1-i].map(indices))
+      bodies.view(name,avatars[i],camera,{head:true,many:2})
+      assert.deepEqual(meshes[i].map(m=>draw(m,camera)),meshes[i].map(indices))
     }
   }finally{for(const name of actors)bodies.drop(name)}
   for(const state of Object.values(status()))assert.equal(state.status,'disposed')
@@ -114,6 +168,7 @@ test('the original body works while loading and leaving cancels the request',asy
     bodies.update('Leo',s.people.Leo,{root:new Group()},{on:true,t:s.time,dt:1/60,alive:true,s})
     scene.updateMatrixWorld(true)
     assert.ok(bodies.ready('Leo'))
+    assert.equal(bodies.ready('Leo',true),false)
     bodies.drop('Leo')
     assert.ok(signal.aborted)
     await pending

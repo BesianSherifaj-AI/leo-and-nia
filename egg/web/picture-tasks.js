@@ -46,6 +46,7 @@ export function viewport(canvas,wake){
   let stopped=false,dead=false,last,was=false
   const doc=canvas.ownerDocument
   const size={width:canvas.clientWidth,height:canvas.clientHeight}
+  function sync(){size.width=canvas.clientWidth;size.height=canvas.clientHeight;return size}
   const asleep=()=>dead||stopped||!!doc?.hidden||!size.width||!size.height
   was=asleep()
   function check(){
@@ -62,11 +63,11 @@ export function viewport(canvas,wake){
   })
   observer?.observe?.(canvas)
   doc?.addEventListener('visibilitychange',check)
-  return {size,get asleep(){return asleep()},
+  return {size,sync,get asleep(){return asleep()},
     sleep(on){stopped=!!on;check()},
     frame(state,chosen){
       if(dead)return false
-      if(!observer){size.width=canvas.clientWidth;size.height=canvas.clientHeight}
+      if(!observer)sync()
       last=[state,chosen]
       was=asleep()
       return !was

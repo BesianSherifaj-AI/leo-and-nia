@@ -118,7 +118,8 @@ test('head spring keeps anatomical limits and leaves the eyes, face and voice al
   p.speaking=true;p.joints={eyeYaw:11,headYaw:9,headPitch:6}
   command('pull',{part:'head',x:1,y:1,z:0});run(35)
   assert.ok(p.joints.headYaw>=-75&&p.joints.headYaw< -73)
-  assert.ok(p.joints.headPitch<=50&&p.joints.headPitch>49)
+  // At full yaw the shared anatomical envelope reduces pitch from 50° to 32°.
+  assert.ok(p.joints.headPitch>=32&&p.joints.headPitch<32.01)
   assert.equal(p.joints.eyeYaw,11);assert.equal(p.face,face);assert.ok(p.speaking)
   stage.disconnect();run()
   assert.deepEqual(p.joints,{eyeYaw:11,headYaw:9,headPitch:6})
@@ -211,15 +212,40 @@ test('all physical presets complete, without host actions earning skills, answer
   const m=s.minds.Leo
   m.current='pending';m.requests.pending={status:'active'}
   for(const move of stageMoves){
+    m.mood.energy=s.minds.Nia.mood.energy=0
     command('move',{move})
     for(let i=0;status().move&&i<480;i++)run()
     assert.equal(status().move,'',move);assert.equal(status().limit,'',move)
+    assert.deepEqual(m.mood,s.minds.Nia.mood,move)
   }
   command('move',{steps:[{op:'body',frames:[{time:.6,joints:{leftShoulder:80},turn:20}]}]})
   run(90)
   assert.deepEqual(m.mood,s.minds.Nia.mood)
+  m.mood.energy=s.minds.Nia.mood.energy=0
+  command('move',{steps:[{op:'raise',target:'right',amount:1.5}]})
+  for(let i=0;status().move&&i<180;i++)run()
+  assert.equal(status().move,'');assert.equal(status().limit,'')
+  assert.deepEqual(m.mood,s.minds.Nia.mood)
   assert.deepEqual(m.requests.pending,{status:'active'})
   assert.deepEqual(s.skills.Leo,{});assert.equal(m.practice.length,0)
+})
+for(const name of ['Leo','Nia'])test(name+' jumps from the Stage at zero energy without spending resident energy',()=>{
+  const {s,command,status,run}=rig(),p=s.people[name],other=name==='Leo'?'Nia':'Leo'
+  command('keep',{},name)
+  s.minds[name].mood.energy=s.minds[other].mood.energy=0
+  command('move',{move:'jump'},name)
+  let peak=0
+  for(let i=0;status(name).move&&i<120;i++){run();peak=Math.max(peak,p.y)}
+  assert.ok(peak>.7,`jump peaked at ${peak} m: ${status(name).limit}`)
+  assert.equal(status(name).move,'');assert.equal(status(name).limit,'');assert.equal(p.y,0)
+  assert.deepEqual(s.minds[name].mood,s.minds[other].mood)
+  enqueue(s,name,[{op:'jump'}]);run()
+  assert.equal(s.minds[name].result.ok,false)
+  assert.match(s.minds[name].result.result,/energy needs 1\.00 points/)
+  s.minds[name].mood.energy=s.minds[other].mood.energy=10
+  enqueue(s,name,[{op:'jump'}]);run(120)
+  assert.equal(s.minds[name].result.ok,true)
+  assert.ok(Math.abs(s.minds[other].mood.energy-s.minds[name].mood.energy-1)<1e-8)
 })
 test('malformed controls fail before either resident or the library changes',()=>{
   const {s,p,command,stage,run}=rig()

@@ -2,11 +2,13 @@
   "scenario": "S4",
   "evidence": "measured offline, synthetic fixture",
   "metrics": {
-    "applyPresses": 4,
+    "applyPresses": 8,
+    "confirmationPresses": 4,
+    "previewWrites": 0,
     "applyMessages": 4,
     "retries": 0,
     "incidentalWrites": 0,
-    "readMessages": 14,
+    "readMessages": 10,
     "rejectionReadback": 1,
     "timeoutReadback": 1
   },
@@ -14,23 +16,27 @@
   "samples": [
     {
       "reducedMotion": false,
-      "applyPresses": 2,
+      "applyPresses": 4,
+      "confirmationPresses": 2,
+      "previewWrites": 0,
       "applyMessages": 2,
       "retries": 0,
       "incidentalWrites": 0,
       "rejectionReadback": 1,
       "timeoutReadback": 1,
-      "readMessages": 7
+      "readMessages": 5
     },
     {
       "reducedMotion": true,
-      "applyPresses": 2,
+      "applyPresses": 4,
+      "confirmationPresses": 2,
+      "previewWrites": 0,
       "applyMessages": 2,
       "retries": 0,
       "incidentalWrites": 0,
       "rejectionReadback": 1,
       "timeoutReadback": 1,
-      "readMessages": 7
+      "readMessages": 5
     }
   ],
   "notes": [

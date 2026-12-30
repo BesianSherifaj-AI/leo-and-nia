@@ -72,7 +72,8 @@ for (const row of edits) {
   assert.equal(row.risk, 'consequential', row.id)
   assert.ok(row.impact, row.id)
 }
-assert.deepEqual(edits.filter(row => row.note?.startsWith('Known gap:')).map(row => row.id).sort(),
+assert.equal(edits.filter(row => row.note?.startsWith('Known gap:')).length, 0)
+assert.deepEqual(edits.filter(row => row.note?.startsWith('Behaviour proven: yes')).map(row => row.id).sort(),
   ['settings.approve', 'settings.powers.carry', 'settings.powers.run'])
 globalThis.fetch = async url => ({ok: true, json: () => JSON.parse(readFileSync(url, 'utf8'))})
 assert.equal(languages.length, 21)

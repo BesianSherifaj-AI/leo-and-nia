@@ -121,6 +121,7 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     add(msg('Show or hide controls'),'Studio',()=>clean(!document.body.classList.contains('clean')),'film hide H')
     add(msg('Type a message'),'Studio',()=>$('say').focus(),'talk chat')
     add(msg('Undo block edit'),'Build',()=>room.send('block','undo'),'ctrl z')
+    add(msg('Redo block edit'),'Build',()=>room.send('block','redo'),'ctrl y')
     add(msg('Save now'),'Studio',()=>room.send('save'))
     for(const [id,labels] of Object.entries({settings:['Language','Motion memory','Keys','Sound in this window','Speaking to them','Energy and focus','Start over','This window'],world:['Door of the Egg','Time','Weather','Lights in the Egg','Go to','Flag','Land'],stream:['On screen','Twitch chat','Requests','Votes','Goal'],build:['Flying printer','Free shapes','Ready machines'],things:['Drop a gadget','Pantry','Loose things'],code:['Files','Chips in the world'],mind:['Memory limits',app.mindMode==='providers'?'Model selection':'Your LM Studio models']})){
       for(const label of labels)add(msg(label),id,()=>jump(id,label))

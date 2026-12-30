@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {existsSync, readFileSync, readdirSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {stepPreference} from '../../egg/web/step-camera.js'
 import {adapterIds} from '../../egg/web/hud/adapters.js'
 
 
@@ -32,10 +33,10 @@ const patch = {
   'sky.hour': {max_exclusive: true},
   'settings.poll': {type: 'number', min: 0, max: 60, step: 1, unit: 'minutes (0 turns polls off)', choices: null},
   'settings.motion.width': {type: 'number', min: 128, max: 512, step: 1, unit: 'px', choices: null},
-  'settings.powers.carry': {note: 'Known gap: Leo and the player could still lift 26 kg with Heavy carrying off, and disabling it removed the energy charge.'},
-  'settings.powers.run': {note: 'Known gap: Running off slowed queued movement for Leo and the player, but Step in sprint speed did not change.'},
+  'settings.powers.carry': {note: 'Behaviour proven: yes. Leo and You both lifted 26 kg with Heavy carrying on and neither lifted it with the power off. Leo’s one-second energy reading was 49.85 on and 50.25 off from 50. A held load was set down safely in both actor tests.'},
+  'settings.powers.run': {note: 'Behaviour proven: yes. The same Shift+W input in Step in moved You 0.46 m in 100 ms with Running on and 0.21 m off, the walking distance.'},
   'settings.powers.teleport': {note: 'The privileged owner teleport command can still move the player with ordinary teleport disabled.'},
-  'settings.approve': {note: 'Known gap: Ordinary viewer requests were held with approval on, but viewer weather applied immediately, and switching approval off left earlier requests held.'},
+  'settings.approve': {note: 'Behaviour proven: yes. Two weather requests and one ordinary request stayed held after switching off. Allowing snow produced one weather event and a 240 world-second duration. The held arena vote went from zero votes to one after Allow. A Stage wish already in flight produced zero resident calls automatically and two after Play.'},
   'settings.chatty': {effect: 'Changes the frequency of unsolicited demo reactions and canned comments. Normal model-generated commentary was unverified.'},
   'settings.auto': {effect: 'Allows eligible idle residents to start independent activities. Switching it off leaves existing activities in progress.'},
   'world.scenery': {kind: 'option', scope: 'world', category: 'World', label: 'Show the landscape', type: 'toggle',
@@ -45,6 +46,20 @@ const patch = {
     route: 'command:/api/pin', message_types: ['/api/pin'], apply: 'read-only',
     note: 'The Studio reads pinned status from the model service. The original toggle calls /api/pin.',
     effect: 'Remembers the selected model in the model service. Use Load this model separately to load it.'},
+  'prefs.stepCameraStudio': {kind: 'option', label: 'Step in camera', scope: 'window', category: 'View', type: 'choice',
+    menu_path: 'Studio > Step in > Camera', route: 'none', apply: 'read-only',
+    choices: ['First person', 'Third person'], storage_keys: [stepPreference('studio')],
+    studio_labels: ['First person (N)', 'Third person (N)'],
+    effect: 'The Studio Step in button or N chooses a camera and remembers it in this window.',
+    sources: ['egg/web/app.js:toggleStepView', 'egg/web/step-camera.js:stepPreference']},
+  'prefs.stepCameraScreen': {kind: 'option', label: 'New screen Step in camera', scope: 'window', category: 'View', type: 'choice',
+    menu_path: 'New screen > Step in > Camera', route: 'none', apply: 'read-only',
+    choices: ['First person', 'Third person'], storage_keys: [stepPreference('screen')],
+    effect: 'The New screen Step in button or N chooses a camera and remembers it independently of Studio.',
+    sources: ['egg/web/screen-app.js:toggleStepView', 'egg/web/step-camera.js:stepPreference']},
+  'internal.closeEditorClient': {kind: 'internal', label: 'Release a departing editor?s draft', category: 'Editor',
+    reason: 'The relay owns editor identity and releases its draft when the private editor disconnects.',
+    message_types: ['closeEditorClient'], sources: ['egg/web/worker.js:closeEditorClient']},
   'graphics.detail': {type: 'number'},
   'graphics.step': {note: 'The picture changes here. Any world detail change is staged under 3D world detail for the next reload.'},
   'prefs.quality': {type: 'choice'},
@@ -565,10 +580,11 @@ function storageInventory() {
     if (!/\b(?:local|session)Storage\b/.test(content)) continue
     const storageAliases = ['localStorage', 'sessionStorage', ...[...content.matchAll(/\b(\w+)\s*\?\?=\s*globalThis\.localStorage/g)].map(match => match[1])]
     const aliasesPattern = storageAliases.join('|')
-    const pattern = new RegExp('(?:\\b(?:box|\\$box)\\(\\s*(?:local|session)Storage\\s*,\\s*|\\b(?:' + aliasesPattern + ')(?:\\?\\.)?\\.?(?:getItem|setItem|removeItem)\\(\\s*)(["\x27][^"\x27]+["\x27]|[\\w$]+)', 'g')
+    const pattern = new RegExp('(?:\\b(?:box|\\$box)\\(\\s*(?:local|session)Storage\\s*,\\s*|\\b(?:' + aliasesPattern + ')(?:\\?\\.)?\\.?(?:getItem|setItem|removeItem)\\(\\s*)(stepPreference\\(\\s*["\x27][^"\x27]+["\x27]\\s*\\)|["\x27][^"\x27]+["\x27]|[\\w$]+)', 'g')
     for (const match of content.matchAll(pattern)) {
       const expression = match[1], at = path + ':' + lineAt(path, match.index)
-      const key = unquote(expression) ?? [...content.matchAll(new RegExp('\\b' + expression + '\\s*=\\s*([\x27"][^\x27"]+[\x27"])', 'g'))].map(m => unquote(m[1]))[0]
+      const windowName = /^stepPreference\(\s*(['"])(studio|screen)\1\s*\)$/.exec(expression)?.[2]
+      const key = windowName ? stepPreference(windowName) : unquote(expression) ?? [...content.matchAll(new RegExp('\\b' + expression + '\\s*=\\s*([\x27"][^\x27"]+[\x27"])', 'g'))].map(m => unquote(m[1]))[0]
       record(key ?? 'unresolved:' + at + ':' + expression, at)
     }
   }
@@ -800,7 +816,9 @@ function report() {
     ...checks.flatMap(({name, covered, total, missing}) => [
       '- **' + name + '** — covered ' + covered + ' of ' + total + '.',
       ...(missing.length ? missing.map(item => '  - Missing `' + item + '`') : ['  - Missing entries: none.'])
-    ]), '',
+    ]),
+    '- **Studio control labels** — ' + labelAudit.labels + ' labels at ' + labelAudit.sites +
+      ' sites, with ' + labelAudit.supplements + ' additional read-only records.', '',
     '## Source places', '', ...Object.entries(placeBuckets).map(([kind, count]) => '- ' + kind + ' — ' + count),
     '- Total — ' + Object.values(placeBuckets).reduce((sum, count) => sum + count, 0), '',
     '## Catalogue totals', '', ...order.map(group => '- ' + group + ' — ' + catalog[group].length),

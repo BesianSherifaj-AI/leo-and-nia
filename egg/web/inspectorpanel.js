@@ -11,6 +11,7 @@ import {recorderPanel} from './recorderpanel.js'
 import {importModel,exportGLB,exportSTL} from './modellerIO.js'
 import {screens,themes} from './studiowire.js'
 import {gridRange} from './panels.js'
+import {catalogColumns,catalogRowHeight,catalogRowGap} from './catalog-layout.js'
 import {eggDesk} from './deskstations.js'
 import {deskSender} from './deskpanel.js'
 import {voicePanel} from './voicepanel.js'
@@ -102,8 +103,9 @@ export function extendPanels(base,app,actions){
       return [voices.body,group(localeMessage('Studio sound'),button(localeMessage('Volume controls'),()=>{show('settings');document.querySelector('#panel .range')?.scrollIntoView({block:'center'})}))]
     },
     editor:c=>{
+      app.editorReplay=op=>editor?.replay(op)
       const root=h('div.editor-host')
-      c.onOpen(()=>{if(editor)editor.setActive(true);else editor=mountEditor(root,{read:()=>({...room.s,plans:room.h.plans,locks:room.h.locks,bin:room.h.bin,editorRev:room.h.editorRev}),send:cmd=>room.send('editor',cmd)})})
+      c.onOpen(()=>{if(editor)editor.setActive(true);else editor=mountEditor(root,{read:()=>({...room.s,plans:room.h.plans,locks:room.h.locks,bin:room.h.bin,editorRev:room.h.editorRev,editorResult:room.h.editorResult}),send:cmd=>room.send('editor',cmd)})})
       c.onClose(()=>editor?.setActive(false))
       c.bind(()=>editor?.update())
       return root
@@ -122,8 +124,8 @@ export function extendPanels(base,app,actions){
     vehicles:c=>[group(localeMessage('Garage and roads'),button(localeMessage('Place a vehicle or road'),garage,'main'),note(localeMessage('Press G for the garage. Step in and use the vehicle. Drive with W A S D, change camera with C and get out with X.'))),
       group(localeMessage('In the world'),c.list(()=>{
         const cars=room.s.things.filter(t=>t.vehicle)
-        return cars.length?cars.map(t=>h('li',null,h('div',null,t.name||t.id),button(localeMessage('Show'),()=>{const p=room.s.gear[t.id]||t;app.goTo(p.x,p.z,9)}),button(localeMessage('Drive'),()=>room.h.inside?room.send('body','ride',t.id):app.toast(localeMessage('Step in and approach the vehicle first.'))))):h('li.empty',null,localeMessage('No vehicles placed yet.'))
-      },()=>room.s.things.filter(t=>t.vehicle).map(t=>t.id).join()))],
+        return cars.length?cars.map(t=>h('li',null,h('div',{title:t.name||t.id},t.name||t.id),button(localeMessage('Show'),()=>{const p=room.s.gear[t.id]||t;app.goTo(p.x,p.z,9)}),button(localeMessage('Drive'),()=>room.h.inside?room.send('body','ride',t.id):app.toast(localeMessage('Step in and approach the vehicle first.'))))):h('li.empty',null,localeMessage('No vehicles placed yet.'))
+      },()=>room.s.things.filter(t=>t.vehicle).map(t=>t.id).join(),'ul.rows.vehicle-roster'))],
     music:c=>[group(localeMessage('Music desk'),note(localeMessage('Play a saved score or open the computer to write and arrange music.')),row(button(localeMessage('Open music'),()=>{room.send('program','app','','music',null,app.eggPc||'leo');show('code')}),button(localeMessage('Stop playback'),()=>room.send('music',{action:'stop'},app.eggPc||'leo')))),
       group(localeMessage('Saved songs'),c.list(()=>{
         const songs=room.s.musicIndex?.songs||[]
@@ -131,12 +133,19 @@ export function extendPanels(base,app,actions){
       },()=>room.s.musicIndex?.rev??0))]
   }
   make.more=c=>{
-    const root=h('div.catalog');root.style.maxHeight='70vh';root.style.overflow='auto';let drawn=''
+    const root=h('div.catalog');root.style.maxHeight='70vh';let drawn='',lastColumns
     const draw=()=>{
-      const range=gridRange(catalog.length,root.scrollTop,root.clientHeight,104,2,3),id=range.start+'/'+range.end+'/'+catalog.length
+      const width=root.clientWidth,columns=catalogColumns(width)
+      if(columns!==lastColumns){lastColumns=columns;root.style.gridTemplateColumns=`repeat(${columns},minmax(0,1fr))`}
+      const height=root.clientHeight,offset=root.scrollTop,rows=Math.ceil(catalog.length/columns)
+      const scrollTop=Math.min(offset,Math.max(0,rows*catalogRowHeight-catalogRowGap-height))
+      // A list that has no measured size yet shows every tool: an unknown size is never a reason to hide one.
+      const range=width>0&&height>0?gridRange(catalog.length,scrollTop,height,catalogRowHeight,columns,3):{start:0,end:catalog.length,before:0,after:0},id=columns+'/'+range.start+'/'+range.end+'/'+catalog.length
       if(id===drawn)return;drawn=id
-      root.replaceChildren(...[range.before?h('div.virtual-space',{style:{height:range.before+'px','grid-column':'1/-1'}}):null,...catalog.slice(range.start,range.end).map(([id,label,pic,sub])=>button([glyph(pic),h('span',null,localeMessage(label),h('small',null,localeMessage(sub)))],()=>id==='materials'||id==='phone'?actions[id]():show(id),'',{value:id,title:localeMessage(sub)})),range.after?h('div.virtual-space',{style:{height:range.after+'px','grid-column':'1/-1'}}):null].filter(Boolean))
+      root.replaceChildren(...[range.before?h('div.virtual-space',{style:{height:Math.max(0,range.before-catalogRowGap)+'px','grid-column':'1/-1'}}):null,...catalog.slice(range.start,range.end).map(([id,label,pic,sub])=>button([glyph(pic),h('span',null,h('b',{title:localeMessage(label)},localeMessage(label)),h('small',null,localeMessage(sub)))],()=>id==='materials'||id==='phone'?actions[id]():show(id),'',{value:id,title:localeMessage(sub)})),range.after?h('div.virtual-space',{style:{height:Math.max(0,range.after-catalogRowGap)+'px','grid-column':'1/-1'}}):null].filter(Boolean))
+      if(scrollTop!==offset)root.scrollTop=scrollTop
     }
+    const resize=new ResizeObserver(draw);c.onOpen(()=>resize.observe(root));c.onClose(()=>resize.disconnect())
     root.onscroll=draw;c.bind(draw);return [h('h2',null,localeMessage('All tools')),root]
   }
   for(const [id,label] of base.extra)make[id]=c=>[h('h2',null,button(icon('again'),()=>show('more'),'icon',{title:localeMessage('Back to all tools')}),localeMessage(label)),pages[id](c)]

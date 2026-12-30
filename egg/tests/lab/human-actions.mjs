@@ -5,6 +5,7 @@ import {stations} from '../../web/places.js'
 import {place,middle,put} from '../../web/grid.js'
 import {startRoads} from '../../web/vehicle.js'
 import {storeAt} from '../../web/store.js'
+import {god} from '../../web/god.js'
 import {fixture as arenaFixture} from './arena.mjs'
 import * as engine from '../../web/engine.js'
 
@@ -126,6 +127,10 @@ export const humanCases={
   collect:one('collect',{id:'p1'},1.7,spot('fabricator')),
   press:one('press',{at:[4,0,61]},2.2,({s,p})=>{set(p,2.25,31.2);place(s,4,0,61,'lever')}),
   make:one('make',{thing:make('Study')},3.7),
+  drink:scene(3,({s})=>[act('drink',{id:s.things[0].id})],({s,p})=>{
+    set(p,11.5,4,-PI/2)
+    god(s,{}).thing('spawn','fountain',{x:8.4,z:4}).on=true
+  }),
   fire:one('fire',{id:'trialtool',to:{x:0,z:1}},2.1,({s,p})=>{
     s.things.push({...make('Study light'),id:'trialtool',done:1,does:['light']})
     s.items.trialtool={x:0,y:1,z:1.8};p.held='trialtool'

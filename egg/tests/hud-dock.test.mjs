@@ -268,15 +268,15 @@ test('the editor arms, preserves newer drafts and retires receipts on newer valu
   settings.answer({ok: false, code: 'no_effect'})
   await turn()
   query('cmd.quit')
-  const show = [...detail.querySelectorAll('button')].find(button => button.textContent === 'Show me')
-  assert.ok(show, detail.textContent)
+  const show = detail.querySelector('.dock-show')
+  assert.equal(show?.textContent, 'Show me', detail.textContent)
   s.reset()
   show.click()
   assert.match(s.$('quit').style.outline, /2px/)
   assert.deepEqual(s.sent, [])
   query('world.save')
-  const showSave = [...detail.querySelectorAll('button')].find(button => button.textContent === 'Show me')
-  assert.ok(showSave, detail.textContent)
+  const showSave = detail.querySelector('.dock-show')
+  assert.equal(showSave?.textContent, 'Show me', detail.textContent)
   const setTimer = globalThis.setTimeout
   let removeRing
   globalThis.setTimeout = (callback, delay, ...args) => {
@@ -286,7 +286,8 @@ test('the editor arms, preserves newer drafts and retires receipts on newer valu
   }
   try { showSave.click() } finally { globalThis.setTimeout = setTimer }
   assert.equal(s.$('panel').dataset.id, 'settings')
-  const save = [...s.$('panel').querySelectorAll('button')].find(button => button.textContent === 'Save now')
+  const save = [...s.$('panel').querySelectorAll('button')].find(button => /2px/.test(button.style.outline ?? ''))
+  assert.equal(save?.textContent, 'Save now')
   assert.match(save?.style.outline, /2px/)
   assert.deepEqual(s.sent, [])
   assert.equal(typeof removeRing, 'function')

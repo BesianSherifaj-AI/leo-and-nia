@@ -5,7 +5,7 @@ import * as T from '../../web/vendor/three.module.min.js'
 // In-memory Studio setup adapted from astra-layout.test.mjs and gui-mind.test.mjs.
 const noop=()=>{}
 const studioHtml=new URL('../../web/index.html',import.meta.url)
-// Baseline from git show e04ddc8:egg/web/<file>. The sandbox denies spawning Git from Node.
+// Baseline from git show 6b07d24:egg/web/<file>. The sandbox denies spawning Git from Node.
 export const original = file => readFileSync(new URL('./hud-original/'+file+'.txt',import.meta.url),'utf8')
 export function sceneInput(source,hit,onPick,options={}) {
   const start=source.indexOf("listen('pointerdown',e=>{"), wheel=source.indexOf("listen('wheel',e=>{",start)
@@ -175,6 +175,11 @@ export async function loadStudio(initial={}, baseline=false, observerRecord=null
   const scene={ready:new Promise(noop),picture:{info:()=>({pictures:0}),choose:()=>({ok:true})},
     drew:true,eye:null,heading:0,far:10,
     render(){sceneCalls.push(['render']);return this.drew},
+    syncViewport(){
+      sceneCalls.push(['syncViewport'])
+      const {width,height}=$('world').getBoundingClientRect()
+      return {width,height}
+    },
     observerPicture(){
       sceneCalls.push(['observerPicture'])
       reads.push('picture')
@@ -185,10 +190,10 @@ export async function loadStudio(initial={}, baseline=false, observerRecord=null
     'adjustCamera','setScenery','setShot','capture','focusEyes','bodyReady','prepareEyes','sleep','dispose','prepareStage']) {
     scene[method]=(...args)=>{sceneCalls.push([method,...args])}
   }
-  let callbacks,picked,hover
+  let callbacks,picked,sceneOptions
   globalThis.guiFixtures={
     'remote.js':{between:noop,connect:(_,c)=>{callbacks=c;return room}},
-    'scene.js':{createSceneAsync:async(_canvas,onPick,_practice,_probe,options)=>{picked=onPick;hover=options.hover;return scene}},
+    'scene.js':{createSceneAsync:async(_canvas,onPick,_practice,_probe,options)=>{picked=onPick;sceneOptions=options;return scene}},
     'picture-entry.js':{people:[]},'recorder.js':{watchViewer:()=>noop},
     'sound.js':{studioLive:noop,studioSource:noop,createSound:()=>({update:noop})},'curtain.js':{uncovered:noop,curtain:()=>new Promise(noop)},
     'mic.js':{bindLiveMic:()=>({connection:noop,destination:noop,sent:noop,pushToTalk:noop,world:noop,
@@ -233,7 +238,7 @@ export async function loadStudio(initial={}, baseline=false, observerRecord=null
   const clickBody=(name,extra={})=>picked({kind:'resident',name,body:true,point:{x:1,y:1,z:1}},
     {button:0,x:300,y:300,short:true,...extra})
   return {app,root,$,room,scene,heads,walls,frame,key,reset,writes,stored:()=>JSON.parse(stored),sent,sceneCalls,reads,rays,
-    hud,master,roster,choose,layers,clickBody,hover,callbacks,listeners,picked,dispatch,observerStored:()=>observerRecord,
+    hud,master,roster,choose,layers,clickBody,hover:sceneOptions.hover,sceneOptions,callbacks,listeners,picked,dispatch,observerStored:()=>observerRecord,
     measure(){return measure={nodes:0,rects:0,sideRects:0}}}
 }
 

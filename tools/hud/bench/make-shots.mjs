@@ -20,6 +20,7 @@ export function shotLists(source = probe()) {
         const args = {scenario,variant,run,pair,condition,warmup:10000,window:30000}
         const name = `observer-bench-1-${condition}-${scenario}-${variant}-${run}`
         return {name,page:'studio',live:true,viewport,scale,prefs:{quality:'mid'},steps:[
+          {wait_for:'.observer-master'},
           {eval:source+'\nreturn null'},
           {eval:`return await window.hudBench.run(${JSON.stringify(args)})`},
           {shot:name}

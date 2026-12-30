@@ -118,6 +118,8 @@ class Window:
     def __init__(self, conn, host, feed="S", attach=None):
         self.conn, self.host, self.feed = conn, host, feed
         self.receipts = set()
+        self.chat_history = None
+        self.editor_client = secrets.token_hex(16) if host and feed == "D" else None
         self.settings_route = None
         self.box = queue.Queue(maxsize=800)
         self.attach, self.lock, self.behind = attach, threading.Lock(), False
@@ -296,6 +298,25 @@ class Runtime:
                 if audience == "X":
                     self.settings_reply(conn, body)
                     continue
+                if audience == "R":
+                    try:
+                        reply = json.loads(body)
+                    except (ValueError, RecursionError):
+                        continue
+                    if not isinstance(reply, dict):
+                        continue
+                    ticket = reply.pop("ticket", None)
+                    if not isinstance(ticket, str):
+                        continue
+                    with self.lock:
+                        target = next((w for w in self.windows if w.host and w.feed == "D"
+                                       and w.chat_history and w.chat_history[0] == ticket), None)
+                        if target:
+                            _, reply["request"] = target.chat_history
+                            target.chat_history = None
+                    if target:
+                        target.put(json.dumps({"chatHistory": reply}))
+                    continue
                 # H carries shared host notices. Each host gets only its own snapshot:
                 # S Stage (default), D private Director or legacy studio, P phone.
                 if audience not in ("A", "H", "S", "D", "P"):
@@ -305,8 +326,14 @@ class Runtime:
                     if body is None:
                         continue
                 receipt = json.loads(body).get("receipt") if audience == "H" else None
+                private = json.loads(body) if audience == "D" and '"editorClient":' in body else None
+                editor_client = private.pop("editorClient", None) if private else None
+                if editor_client:
+                    body = json.dumps(private, separators=(",", ":"))
                 with self.lock:
                     targets = [w for w in self.windows if audience == "A" or (w.host and audience in ("H", w.feed))]
+                    if editor_client:
+                        targets = [w for w in targets if w.editor_client == editor_client]
                     if receipt:
                         targets = [w for w in targets if receipt in w.receipts]
                         for w in targets:
@@ -408,7 +435,7 @@ class Runtime:
                 except (ValueError, RecursionError):
                     command = None
                 if (not isinstance(command, list) or not command or not isinstance(command[0], str)
-                        or command[0] in ("model", "sentence", "thought", "attach", "detach")):
+                        or command[0] in ("model", "sentence", "thought", "attach", "detach", "closeEditorClient")):
                     me.put('{"error":"Invalid Studio command."}')
                     continue
                 if command[0].startswith("settings."):
@@ -436,6 +463,26 @@ class Runtime:
                             pass
                     me.put('{"error":"Not connected right now."}')
                     continue
+                if command[0] == "chatHistory":
+                    if feed != "D" or len(command) != 2 or not isinstance(command[1], str) or not re.fullmatch(r"[\w-]{1,64}", command[1]):
+                        continue
+                    request = command[1]
+                    ticket = secrets.token_urlsafe(18)
+                    with self.lock:
+                        worker = self.worker
+                        me.chat_history = (ticket, request)
+                    if worker:
+                        try:
+                            worker.send(json.dumps(["chatHistory", ticket]))
+                            continue
+                        except (ConnectionClosed, OSError):
+                            pass
+                    with self.lock:
+                        me.chat_history = None
+                    me.put(json.dumps({"chatHistory": {"request": request}}))
+                    continue
+                if command[0] == "editor":
+                    packet = json.dumps(["editor", command[1] if len(command) > 1 else None, me.editor_client])
                 receipt = command[1] if command[0] == "deliver" and len(command) > 1 else None
                 with self.lock:
                     worker = self.worker
@@ -471,10 +518,20 @@ class Runtime:
             why = line_text("the Studio window" if host else "the stream window", conn, time.monotonic() - opened)
             if last_host and getattr(self.room, "providers", None):
                 self.room.providers.detached(self.room, why)
-            if worker and (empty or last_host):
+            if worker and last_host and not empty:
                 try:
-                    worker.send('["detach"]' if empty else '["releaseControls"]')
-                except ConnectionClosed:
+                    worker.send('["releaseControls"]')
+                except (ConnectionClosed, OSError):
+                    pass
+            if worker and me.editor_client:
+                try:
+                    worker.send(json.dumps(["closeEditorClient", me.editor_client]))
+                except (ConnectionClosed, OSError):
+                    pass
+            if worker and empty:
+                try:
+                    worker.send('["detach"]')
+                except (ConnectionClosed, OSError):
                     pass
 
     def browser(self, pw, flags):

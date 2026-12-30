@@ -1,3 +1,6 @@
+import {createSeatStatus} from './seat-status.js'
+import {stepPreference} from './step-camera.js'
+import {isDay} from './sky-phase.js'
 import {publicView} from './public-view.js'
 // The Stage: the one game screen, also the one that viewers see. The world and harmless controls.
 // The words of the server end in screen-gate.js. Everything private is in the Director window.
@@ -18,6 +21,8 @@ import {arenaShot} from './arenaStream.js'
 import {kinds,dirs,B} from './grid.js'
 import {gadgets,machines,machineSize} from './kits.js'
 import {blockLabel} from './blockkit.js'
+import {blockReplayShortcut} from './block-history.js'
+import {carrySpot} from './item-placement.js'
 import {checkForm,frameOf} from './forms.js'
 import {Vector3} from './vendor/three.module.min.js'
 import {$,h,text,button,icon,cube,cap} from './ui.js'
@@ -33,13 +38,14 @@ const show=(node,on)=>{if(node.hidden===!!on)node.hidden=!on}
 
 // ---------- What the host has chosen before (shared with today's page) ----------
 const volumes=['master','voice','piano','effects','music']
-const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0}
+const prefs={thirdPerson:false,quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0}
 const stored=()=>{try{const v=JSON.parse(localStorage.getItem('egg')||'{}');return publicView('preferences',v)||{}}catch{return {}}}
 {
   const old=stored()
   if(own(qualities,old.quality))prefs.quality=old.quality
   if(old.graphics)prefs.graphics=old.graphics
   if(typeof old.tags==='boolean')prefs.tags=old.tags
+  try{prefs.thirdPerson=localStorage.getItem(stepPreference('screen'))==='true'}catch{}
   for(const k of volumes)if(old[k]>=0&&old[k]<=1)prefs[k]=Number(old[k])
 }
 function saveGraphics(){
@@ -107,7 +113,7 @@ function camera(id){
   if(id==='Orbit'&&view==='Orbit')scene.resetCamera()
   look(id)
 }
-function goTo(x,z,far=10,y=0){look('Orbit');scene.lookAt(x,z,far,y);refresh()}
+function goTo(x,z,far=10,y=0,...angle){look('Orbit');scene.lookAt(x,z,far,y,...angle);refresh()}
 
 // ---------- Tools ----------
 const tools=[['select',msg('Select')],['move',msg('Move')],['build',msg('Build')],['dig',msg('Remove')],['use',msg('Use')],['walk',msg('Step in')]]
@@ -190,8 +196,8 @@ function picked(hit,{button:which,x,y,shift}){
   if(t.kind==='flag'){send('flag',at);return disarm()}
   if(t.kind==='send'){send('walk',t.who,at,!!shift);return disarm()}
   if(t.kind==='carry'){
-    const {kind,id}=t.what
-    if(kind==='resident')send('resident','teleport',id,at);else if(kind==='thing')send('thing','move',id,at);else send('item',id,at)
+    const {kind,id}=t.what,place=kind==='resident'?at:carrySpot(hit,at)
+    if(kind==='resident')send('resident','teleport',id,at);else if(kind==='thing')send('thing','move',id,place);else send('item',id,place)
     return arm({kind:t.back||'select'})
   }
   if(t.kind==='move')return hit.kind==='resident'?pickUp('resident',hit.name):['thing','item'].includes(hit.kind)&&pickUp(hit.kind,hit.id)
@@ -323,7 +329,12 @@ const handlers={
   }),
   'view.reset':loaded(()=>{scene.resetCamera();look('Orbit');return true}),
   follow:loaded(d=>{follow(d.who);return true}),
-  goto:loaded(d=>{goTo(d.x,d.z,d.far,d.y);return true}),
+  goto:loaded(d=>{goTo(d.x,d.z,d.far,d.y,...(d.angle?[d.angle]:[]));return true}),
+  landmark:loaded(({x,z,far})=>{const result=scene.goToLandmark(x,z,far);if(result!=='busy'){look('Orbit');refresh()}return result}),
+  'frame.body':loaded(({who})=>{
+    if(who===null){if(view==='Test')look('Orbit');return true}
+    const result=scene.frameBody(who);if(result===true||result==='blocked')look('Test');return result
+  }),
   arm:loaded(d=>{arm(d.tool);return true}),
   disarm:loaded(()=>{disarm();return true}),
   picture:loaded(({key,value})=>{
@@ -395,10 +406,19 @@ tools.forEach(([id,label],i)=>$('tools').append(button([icon(id),h('span',null,l
 for(const k of ['red','wood','glass','stone','grass','light','door','button'].filter(k=>kinds[k]))$('brush').append(button(cube(kinds[k].color),()=>{brush.value.block=k;brush.value.data=0;arm({kind:'build'})},'',{value:k,title:cap(blockLabel(k))}))
 $('brush').append(h('hr'),
   button(msg('One block'),()=>{corner=null;brush.value.shape='one'},'',{value:'one'}),button(msg('Box'),()=>{brush.value.shape='box'},'',{value:'box'}),
-  button(icon('up'),turnBlock,'',{id:'facing'}),button([icon('undo'),h('span',null,msg('Undo'))],()=>gate.send('block','undo')))
+  button(icon('up'),turnBlock,'',{id:'facing'}),button([icon('undo'),h('span',null,msg('Undo'))],()=>gate.send('block','undo')),button(msg('Redo'),()=>gate.send('block','redo')))
+let standButton
 for(const [label,run] of [[msg('Put down'),()=>gate.send('body','drop',undefined,'right')],[msg('Use what I hold'),()=>gate.send('body','fire')],
   [msg('Take what is offered'),()=>{const n=Object.keys(gate.s.minds).find(n=>gate.s.people[n]?.offer==='You');return n?gate.send('body','accept',n):popup(msg('Nobody is offering you anything.'))}],
-  [msg('Sit'),()=>gate.send('body','sit')],[msg('Stand up'),()=>gate.send('body','stand')],[msg('Get off'),()=>gate.send('body','off')],[msg('Jump'),()=>gate.send('jump')],[msg('Leave'),()=>gate.send('inside',false)]])$('body').append(button(label,run))
+  [msg('Sit'),()=>gate.send('body','sit')],[msg('Stand up'),()=>gate.send('body','stand')],[msg('Get off'),()=>gate.send('body','off')],[msg('Jump'),()=>gate.send('jump')],[msg('Leave'),()=>gate.send('inside',false)]]){const b=button(label,run);$('body').append(b);if(label.english==='Stand up')standButton=b}
+const seatStatus=createSeatStatus($('body'),standButton)
+const stepView=button('',toggleStepView,'',{title:msg('Switch player camera (N)')});$('body').append(stepView)
+function showStepView(){
+  const third=scene?.stepThirdPerson??false
+  when(stepView,third,()=>{localize(stepView,third?msg('Third person (N)'):msg('First person (N)'));press(stepView,third)})
+}
+function updateStepView(){scene?.stepCamera?.(prefs.thirdPerson);showStepView()}
+function toggleStepView(){prefs.thirdPerson=!prefs.thirdPerson;try{localStorage.setItem(stepPreference('screen'),String(prefs.thirdPerson))}catch{}updateStepView();redraw()}
 function doorMenu(){
   const locked=!!gate.s.locked
   menu(...under($('door')),locked?msg('The door is locked'):msg('The door is open'),locked?[[msg('Open the door'),()=>gate.send('lock',false)]]:[[msg('Call everybody in, then lock'),()=>gate.send('lock',true,true)],[msg('Lock it now'),()=>gate.send('lock',true)]])
@@ -429,6 +449,7 @@ function crew(s){
   const doing=$('card').querySelector('.doing');when(doing,s.minds[cardOf].plain,()=>text(doing,msg(s.minds[cardOf].plain)))
 }
 function inside(s,on){
+  seatStatus.update(on,s.people.You,gate.h.seatPose)
   if(on===wasInside)return
   wasInside=on;closeCard();show($('body'),on);look(on?'Walk':'Orbit')
   if(on){turn.yaw=s.people.You.yaw;turn.pitch=s.people.You.pitch||0;popup(msg('Click into the world to look around with the mouse. W A S D walks, Shift runs, Space jumps, Esc lets the mouse go.'))}
@@ -437,7 +458,7 @@ function refresh(){
   if(!ready())return
   const s=gate.s,host=gate.h,n=target()
   if(who&&!own(s.minds,who)){who=null;scene.select(null)}
-  if(!['Orbit','Live','Top','Scope','Stage','Arena','Walk'].includes(view)&&!own(s.minds,view))look('Orbit')
+  if(!['Orbit','Live','Top','Scope','Stage','Arena','Walk','Test'].includes(view)&&!own(s.minds,view))look('Orbit')
   inside(s,!!host.inside);crew(s)
   for(const b of $('cams').children)press(b,b.value==='follow'?view==='Orbit'&&!!n&&scene.following===n:b.value==='eyes'?!!n&&view===n:b.value===view&&!(view==='Orbit'&&scene.following))
   for(const b of $('tools').children)press(b,b.value==='walk'?host.inside:b.value===tool.kind||b.value==='move'&&tool.kind==='carry'||b.value==='build'&&['stamp','form'].includes(tool.kind))
@@ -452,7 +473,7 @@ function refresh(){
   when($('pause'),!!s.paused,()=>$('pause').replaceChildren(icon(s.paused?'play':'pause'),word(s.paused?msg('Resume'):msg('Pause'))))
   for(const q of $('left').querySelectorAll('.pace'))press(q,!s.paused&&Number(q.value)===Math.round(speed*10)/10)
   when($('left'),slow&&speed,()=>{if(slow)localize($('left'),msg('World {speed}× · slowed for speech',{speed:Math.round(speed*10)/10}),'title');else{clearMessage($('left'),'title');$('left').removeAttribute('title')}})
-  const day=s.sky.sun?s.sky.sun.alt>-3:s.sky.hour>=6&&s.sky.hour<19.5,hour=Math.floor(s.sky.hour),minute=Math.floor(s.sky.hour%1*60)
+  const day=isDay(s.sky),hour=Math.floor(s.sky.hour),minute=Math.floor(s.sky.hour%1*60)
   when($('clock'),day+'/'+hour+'/'+minute,()=>{const time=dateMessage(Date.UTC(2000,0,1,hour,minute),{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'UTC'});text($('clock'),day?msg('Day {time}',{time}):msg('Night {time}',{time}))})
   when($('door'),!!s.locked,()=>$('door').replaceChildren(icon(s.locked?'lock':'unlock'),word(s.locked?msg('Door locked'):msg('Door open'))))
   press($('sound'),soundOn)
@@ -501,7 +522,8 @@ addEventListener('keydown',e=>{
   if(e.defaultPrevented||!ready()||!gate.live||quitting)return
   if(e.key==='Escape')return escape()
   if(e.target.tagName==='SELECT')return
-  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.code==='KeyZ'){e.preventDefault();return gate.send('block','undo')}
+  const replay=blockReplayShortcut(e)
+  if(replay){e.preventDefault();return gate.send('block',replay)}
   if(e.ctrlKey||e.metaKey||e.altKey)return
   if(e.code==='F2'){e.preventDefault();return e.repeat||openDirector()}
   const onButton=e.target.tagName==='BUTTON',inMenu=$('menu').contains(e.target)
@@ -513,8 +535,9 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyG')return
   if(carKey(e,gate,carNote))return
   if(gate.s.people.You?.ride&&['Minus','Equal','PageUp','PageDown'].includes(e.code)){e.preventDefault();held.add(e.code);return}
-  if(moveKeys.has(e.code)){if(e.code.startsWith('Arrow'))e.preventDefault();held.add(e.code);if(gate.h.inside)gate.send('keys',[...held]);return}
+  if(moveKeys.has(e.code)){if(gate.h.inside)seatStatus.key(e);if(e.code.startsWith('Arrow'))e.preventDefault();held.add(e.code);if(gate.h.inside)gate.send('keys',[...held]);return}
   if(e.repeat)return
+  if(e.code==='KeyN'&&gate.h.inside){e.preventDefault();return toggleStepView()}
   if(e.code==='KeyV'){e.preventDefault();return talk(true)}
   if(e.code==='Space'){if(onButton)return;e.preventDefault();return gate.h.inside?gate.send('jump'):gate.send('pause',!gate.s.paused)}
   if(e.key==='Enter'){if(onButton)return;e.preventDefault();return link.open?openDirector('talk'):popup(msg('Open Director first.'))}
@@ -534,7 +557,13 @@ function drive(dt){
 
 // ---------- The picture ----------
 const pictures=createPictureGate()
-let last=0,lastPicture=0,animation,captionOf=''
+let last=0,lastPicture=0,animation,captionOf='',edgeSpeechOf='',edgeSpeechTop
+function speechTop(){return hidden?0:$('top').getBoundingClientRect().bottom-$('world').getBoundingClientRect().top}
+function edgeSpeech(line){
+  if(line){const top=speechTop()+12;if(top!==edgeSpeechTop){edgeSpeechTop=top;$('notes').style.setProperty('--speech-top',top+'px')}}
+  if(line===edgeSpeechOf)return
+  edgeSpeechOf=line;text($('edgeSpeech'),line);show($('edgeSpeech'),!!line)
+}
 function frame(now){
   animation=requestAnimationFrame(frame)
   const dt=Math.min(.1,Math.max(0,(now-last)/1000));last=now
@@ -551,7 +580,7 @@ function frame(now){
   if(!prefs.tags&&s.show)s={...s,show:{...s.show,names:false}}
   if(view==='Stage'){if(s.stage?.active)scene.setShot(stageShot(s,aspect));else look('Orbit')}
   if(view==='Arena'){const shot=arenaShot(s,Vector3);if(shot)scene.setShot(shot);else look('Orbit')}
-  const lens=view==='Stage'||view==='Arena'?'Live':lensOf(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,director.subject)
+  const lens=view==='Stage'||view==='Arena'||view==='Test'?'Live':lensOf(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,director.subject)
   sound.update(s)
   // The same rest rule as today's page: only a still picture is not drawn again.
   const asleep=!!scene.asleep,covered=!!scene.picture?.loading
@@ -559,11 +588,12 @@ function frame(now){
   const draw=(!idle||repaint)&&pictures(now,!!navigator.scheduling?.isInputPending?.())&&!asleep
   if(draw){
     repaint=covered||editing;editing=tool.kind!=='select'
-    scene.render(s,carFrame(s,gate,scene,lens,carNote,now,held),idle?0:Math.min(.1,(now-lastPicture)/1000))
+    scene.render(s,carFrame(s,gate,scene,lens,carNote,now,held),idle?0:Math.min(.1,(now-lastPicture)/1000),view==='Walk'&&!!gate.h.inside)
+    showStepView()
     lastPicture=now
     if(!covered){preview();nameNear(s)}
   }
-  else if(asleep){scene.render(s,lens,0);lastPicture=now}
+  else if(asleep){scene.render(s,lens,0,view==='Walk'&&!!gate.h.inside);lastPicture=now}
   else if(idle&&!repaint)lastPicture=now
   const tube=lens==='Scope'&&!!s.scope,degrees=v=>(v<1?v.toFixed(1):Math.round(v))+'°'
   show($('tube'),tube)
@@ -591,6 +621,7 @@ async function start(){
     notSaved:()=>popup(msg('The world is not saved. See Director.')),
     quitFailed(){quitting=false;cover(null);popup(msg('The world is not saved. See Director.'))},
     stopFirst:()=>popup(msg('Stop first.')),
+    blockResult:text=>popup(msg(text)),
     closed(){over=true;cover(msg('Everything is saved. You can close this window.'));link.close();setTimeout(()=>window.close(),1500)}
   }})
   void hold.lost.then(()=>{over=true;cover(taken);link.close();gate.dispose()})
@@ -607,7 +638,7 @@ async function start(){
     refresh();if(held.size&&gate.h.inside)gate.send('keys',[...held])
   },180)
   sound=createSound(gate.soundKey,{music:0},createFloor('studio'))
-  const building=createSceneAsync($('world'),picked,false,null,{quality:startQuality(prefs),people,studioBodies:true,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:gate.assetHeaders,hover:e=>{mouse=e}})
+  const building=createSceneAsync($('world'),picked,false,null,{quality:startQuality(prefs),people,studioBodies:true,fitSpeech:()=>view==='Live'||view==='Stage',speechTop,edgeSpeech,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:gate.assetHeaders,hover:e=>{mouse=e}})
   void curtain(building,()=>gate.s,$('stage')).then(opened)
   scene=await building
   // The lips of the bodies follow the voice that is really playing.
@@ -616,7 +647,14 @@ async function start(){
   const initial=applyQuality()
   if(!initial.ok)tellDetail(initial.asked,initial.drawn)
   applyVolumes()
-  scene.ready.then(redraw,redraw);shown.then(redraw)
+  updateStepView();scene.ready.then(redraw,redraw);shown.then(redraw)
+  const stage=$('stage'),bar=$('body'),bottom=$('bottom')
+  const captionSpace=new ResizeObserver(()=>{
+    const {top,height}=bar.getBoundingClientRect()
+    stage.style.setProperty('--step-caption-bottom',height?`${stage.getBoundingClientRect().bottom-top+8}px`:'')
+  })
+  for(const node of [stage,bar,bottom])captionSpace.observe(node)
+  addEventListener('pagehide',()=>captionSpace.disconnect(),{once:true})
   new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height);redraw()}).observe($('world'))
   for(const event of ['click','input','change','keydown','keyup','visibilitychange'])document.addEventListener(event,redraw,true)
   window.egg={room:gate,scene,app:{select,look,arm,camera,get view(){return view},get tool(){return tool}}}

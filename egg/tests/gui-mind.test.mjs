@@ -5,6 +5,7 @@ import {test} from 'node:test'
 import {registerHooks} from 'node:module'
 import {readFileSync} from 'node:fs'
 import {h} from '../web/ui.js'
+import {cascade,element} from './layout-cascade.mjs'
 // In-memory DOM and boundary stubs adapted from audit-gui.test.mjs.
 
 class Element {
@@ -31,7 +32,7 @@ class Element {
   get previousElementSibling(){const list=this.parentElement.children;return list[list.indexOf(this)-1]}
   get textContent(){return this.data??this.childNodes.map(n=>n.textContent).join('')}
   set textContent(v){this.replaceChildren(v)}
-  setAttribute(k,v){this.attributes[k]=String(v);if(k==='id')this.id=v;if(k.startsWith('data-'))this.dataset[k.slice(5).replace(/-(.)/g,(_,c)=>c.toUpperCase())]=String(v)}
+  setAttribute(k,v){this.attributes[k]=String(v);if(k==='id'||k==='title')this[k]=v;if(k.startsWith('data-'))this.dataset[k.slice(5).replace(/-(.)/g,(_,c)=>c.toUpperCase())]=String(v)}
   getAttribute(k){return this.attributes[k]??null}
   hasAttribute(k){return k in this.attributes}
   removeAttribute(k){delete this.attributes[k]}
@@ -255,16 +256,15 @@ test('optional GUI repair stylesheet is gated and contains the compact layout fa
 
 test('the open side panel leaves the step-in buttons free',()=>{
   const css=readFileSync(new URL('../web/gui-repair.css',import.meta.url),'utf8')
-  const rules=[...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([,selector,declarations])=>({selector:selector.trim(),declarations}))
-  const sides=rules.filter(({selector,declarations})=>selector==='&:root body #side'&&/margin:[^;]*var\(--tray\)/.test(declarations))
-  assert.equal(sides.length,2)
-  assert.ok(sides.every(({declarations})=>/var\(--step\)/.test(declarations)))
-  assert.match(css,/body\{--step:0px\}[\s\S]*?body:has\(#body:not\(\[hidden\]\)\)\{--step:104px\}/)
-  assert.match(css,/body #stage:not\(:has\(>\.stage-grips\)\) #body:not\(\[hidden\]\)\{[^}]*height:var\(--step\)/)
-  assert.ok(css.indexOf('body:has(#stage>.stage-grips){--step:0px}')>css.indexOf('body:has(#body:not([hidden])){--step:104px}'))
-  assert.match(css,/body #stage #body button\{[^}]*white-space:normal/)
-  assert.match(css,/body\{--cmd:136px\}[\s\S]*?body:has\(#body:not\(\[hidden\]\)\)\{--step:116px\}[\s\S]*?body:has\(#stage>\.stage-grips\)\{--step:0px\}/)
-  assert.ok(css.lastIndexOf('body:has(#stage>.stage-grips){--step:0px}')>css.lastIndexOf('body:has(#body:not([hidden])){--step:116px}'))
+  const studio=readFileSync(new URL('../web/studio.css',import.meta.url),'utf8')
+  const base=readFileSync(new URL('../web/style.css',import.meta.url),'utf8')
+  assert.match(css,/body\.layout-side-normal:not\(:has\(#stage>\.stage-grips\)\):has\(#body:not\(\[hidden\]\)\) #side\{margin-block-end:calc\(var\(--tray\) \+ min\(112px,22dvh\) \+ 8px\)\}/)
+  assert.match(css,/#crew\{max-height:min\(214px,22dvh\)\}/)
+  assert.match(studio,/#stage #body:not\(\[hidden\]\)\{[^}]*max-height:40cqh;overflow:auto/)
+  assert.match(base,/#body button\{[^}]*white-space:normal/)
+  assert.match(css,/--cmd:92px;--shelf:48px;--ask-space:0px;--tray:calc\(var\(--cmd\) \+ var\(--shelf\) \+ var\(--ask-space\)\)/)
+  assert.match(css,/body #stage #dock\{[^}]*bottom:calc\(var\(--cmd\) \+ var\(--ask-space\)\)/)
+  assert.match(css,/body\{--cmd:136px\}/)
   assert.match(css,/body #top #toolbarStop\{min-width:32px\}/)
 })
 
@@ -741,30 +741,95 @@ test('every offline example in the command receipt maps to its branch action',as
   assert.deepEqual(actions,[{do:'walk',forward:1.2,right:0},{do:'turn',degrees:90},{do:'jump',times:1}])
 })
 
-test('Said and Done render no null text and retain virtual spacers while scrolling',async()=>{
+test('Said and Done retain real rows and do not redraw on scroll',async()=>{
   room.h.chat=[];room.s.events=[]
   tab('chat').click();await tick()
-  for(const [view,rows,height] of [['talk',room.h.chat,62],['events',room.s.events,48]]){
+  for(const [view,rows] of [['talk',room.h.chat],['events',room.s.events]]){
     panel('[value='+view+']').click();await tick()
     const log=panel('.talk')
-    assert.ok(log.querySelector('.empty'))
-    assert.doesNotMatch(log.textContent,/null/)
-    const row=id=>({id,from:'Leo',who:'Leo',channel:'Room',text:'reply '+id})
-    rows.push(row(1));log.onscroll()
-    assert.equal(log.textContent,'Leoreply 1')
-    assert.equal(log.childNodes.length,1)
-    for(let i=2;i<=100;i++)rows.push(row(i))
-    log.scrollHeight=100*height
-    for(const [offset,count] of [[0,1],[40,2],[94,1]]){
-      log.scrollTop=offset*height;log.onscroll()
-      const gaps=log.querySelectorAll('.virtual-space'),visible=log.querySelectorAll('p')
-      assert.equal(gaps.length,count)
-      assert.ok(visible.length>0&&visible.length<100)
-      assert.equal(gaps.reduce((sum,n)=>sum+parseInt(n.style.height),0)+visible.length*height,100*height)
-      assert.doesNotMatch(log.textContent,/null/)
-    }
-    assert.equal(log.lastChild.textContent,'Leoreply 100')
+    for(let i=0;i<100;i++)rows.push({id:i,from:'Leo',who:'Leo',channel:'Room',text:'reply '+i+' wrapped words '.repeat(i%5)})
+    tab('person').click();tab('chat').click();await tick()
+    assert.equal(log.querySelectorAll('p').length,100)
+    assert.equal(log.querySelectorAll('.virtual-space').length,0)
+    const first=log.firstChild
+    log.scrollHeight=6000;log.scrollTop=900;log.onscroll()
+    assert.equal(log.firstChild,first)
+    assert.equal(log.scrollTop,900)
+    rows.push({id:100,from:'Nia',who:'Nia',channel:'Room',text:'new'})
+    tab('person').click();log.scrollTop=0;tab('chat').click();await tick()
+    assert.equal(log.scrollTop,900)
   }
+})
+
+test('reopening Chat resumes following after the tab change reflows and detaches the viewport',async()=>{
+  const rows=chatLines(102,'reopen')
+  panel('[value=talk]').click();await tick()
+  await updateChat(rows.slice(0,100))
+  const log=panel('.talk'),latest=panel('.chat-latest'),dataset=$('panel').dataset
+  let id=dataset.id
+  Object.defineProperty(dataset,'id',{configurable:true,get:()=>id,set:value=>{
+    if(id==='chat'&&value!=='chat')log.scrollTop=0
+    id=value
+  }})
+  try{
+    for(const count of [100,102]){
+      log.scrollHeight=5000;log.scrollTop=log.scrollHeight-log.clientHeight;log.onscroll()
+      tab('person').click()
+      assert.equal(log.scrollTop,0,'the viewport lost its offset as the owner left Chat')
+      await updateChat(rows.slice(0,count))
+      log.scrollHeight=count*50
+      tab('chat').click();await tick()
+      assert.equal(log.scrollTop,log.scrollHeight-log.clientHeight)
+      assert.equal(latest.hidden,true)
+    }
+  }finally{Object.defineProperty(dataset,'id',{configurable:true,enumerable:true,writable:true,value:id})}
+})
+
+test('Chat shows timestamps, thinking and a latest control for incoming messages',async()=>{
+  const rows=[{id:'time',from:'Leo',channel:'Room',text:'dated',date:'2026-12-30T12:34:00Z',clock:'09:10'}]
+  room.s.minds.Leo.thinking=true
+  try{
+    panel('[value=talk]').click();await tick()
+    await updateChat(rows)
+    const log=panel('.talk'),time=log.querySelector('time'),latest=panel('.chat-latest')
+    assert.ok(time,log.textContent);assert.match(time.textContent,/^\d{2}:\d{2}$/);assert.match(time.title,/09:10/)
+    assert.match(panel('.chat-thinking').textContent,/Leo is thinking/)
+    log.scrollHeight=3000;log.scrollTop=3000;log.onscroll()
+    log.scrollTop=100;log.onscroll()
+    assert.equal(latest.hidden,false)
+    await updateChat([...rows,{id:'new',from:'Nia',channel:'Room',text:'new'}])
+    assert.match(latest.textContent,/1/)
+    latest.click();assert.ok(log.scrollTop>100)
+  }finally{
+    room.s.minds.Leo.thinking=false
+    await updateChat(room.h.chat)
+  }
+  assert.equal(panel('.chat-thinking').hidden,true)
+})
+
+test('Chat preserves a visible row when older rows disappear and follows an owner message',async()=>{
+  room.h.chat=Array.from({length:20},(_,i)=>({id:'anchor-'+i,from:'Leo',channel:'Room',text:'row '+i}))
+  tab('person').click();tab('chat').click();await tick();panel('[value=talk]').click();await tick()
+  tab('person').click();tab('chat').click();await tick()
+  const log=panel('.talk'),original=Element.prototype.getBoundingClientRect
+  Element.prototype.getBoundingClientRect=function(){
+    if(this===log)return {top:0,bottom:420}
+    const index=log.children.indexOf(this),top=index*50-log.scrollTop
+    return {top,bottom:top+50}
+  }
+  const replace=log.replaceChildren
+  log.replaceChildren=function(...nodes){replace.apply(this,nodes);this.scrollTop=0}
+  try{
+    log.scrollHeight=1000;log.scrollTop=255;log.onscroll()
+    room.h.chat.splice(0,2)
+    tab('person').click();tab('chat').click();await tick()
+    assert.equal(log.scrollTop,155)
+    assert.equal(log.children[3].dataset.chatId,'anchor-5')
+    room.h.chat.push({id:'mine',from:'You',channel:'Room',text:'hello'})
+    tab('person').click();tab('chat').click();await tick()
+    assert.equal(log.scrollTop,log.scrollHeight-log.clientHeight)
+    assert.equal(log.querySelectorAll('time').length,0)
+  }finally{log.replaceChildren=replace;if(original)Element.prototype.getBoundingClientRect=original;else delete Element.prototype.getBoundingClientRect}
 })
 
 test('Said scopes private pairs by channel and Room rows by exact author or host target',async()=>{
@@ -784,9 +849,215 @@ test('Said scopes private pairs by channel and Room rows by exact author or host
     ['Nia',[2,3,5,6,8,9,13]],
     ['all',room.h.chat.map(m=>m.id)]
   ]){
-    filter.value=name;filter.onchange();log.onscroll();await tick()
+    filter.value=name;filter.onchange();tab('person').click();tab('chat').click();await tick()
     assert.deepEqual(log.querySelectorAll('p').map(p=>p.lastChild.textContent),ids.map(id=>'row-'+id))
     assert.doesNotMatch(log.textContent,/null/)
+  }
+})
+
+const chatLines=(count,prefix='edge')=>Array.from({length:count},(_,i)=>({id:prefix+'-'+i,from:i%2?'Nia':'Leo',channel:'Room',text:'row '+i}))
+async function updateChat(rows){
+  room.h.chat=rows
+  callbacks.change('host',{chat:rows});await tick()
+}
+
+test('Chat anchors the first surviving visible row when an incoming burst rolls off the front',async()=>{
+  const rows=chatLines(263)
+  await updateChat(rows.slice(0,260))
+  const log=panel('.talk'),original=Element.prototype.getBoundingClientRect,replace=log.replaceChildren
+  Element.prototype.getBoundingClientRect=function(){
+    if(this===log)return {top:0,bottom:420}
+    const top=log.children.indexOf(this)*50-log.scrollTop
+    return {top,bottom:top+50}
+  }
+  log.replaceChildren=function(...nodes){replace.apply(this,nodes);this.scrollTop=0}
+  try{
+    log.scrollHeight=13000;log.scrollTop=10;log.onscroll()
+    await updateChat(rows.slice(1,261))
+    assert.equal(log.firstChild.dataset.chatId,'edge-1')
+    assert.equal(log.scrollTop,0,'preserve the next fully visible row as far as the top bound allows')
+    log.scrollTop=2505;log.onscroll()
+    await updateChat(rows.slice(3))
+    assert.equal(log.lastChild.dataset.chatId,'edge-262')
+    assert.equal(log.scrollTop,2405)
+    assert.match(panel('.chat-latest').textContent,/\(3 new\)/)
+    panel('.chat-latest').click()
+    assert.equal(panel('.chat-latest').hidden,true)
+  }finally{log.replaceChildren=replace;if(original)Element.prototype.getBoundingClientRect=original;else delete Element.prototype.getBoundingClientRect}
+})
+
+test('Chat keeps a 900-row history in place and only creates nodes for new rows',async()=>{
+  const rows=chatLines(902,'long')
+  await updateChat(rows.slice(0,900))
+  const log=panel('.talk'),before=log.children,create=document.createElement
+  let made=0
+  document.createElement=tag=>{if(tag==='p')made++;return create(tag)}
+  try{
+    await updateChat(rows.slice(0,901))
+    assert.equal(made,1)
+    assert.ok(before.every((row,i)=>row===log.children[i]))
+    const after=log.children
+    await updateChat(rows.slice(2))
+    assert.equal(made,2)
+    assert.ok(after.slice(2).every((row,i)=>row===log.children[i]))
+    await updateChat(rows.slice(2))
+    assert.equal(made,2)
+  }finally{document.createElement=create}
+})
+
+test('thinking-only changes do not write scroll offsets at or near the bottom',async()=>{
+  await updateChat(chatLines(25,'think'))
+  const thinking=panel('.chat-thinking'),log=panel('.talk')
+  const scrollTop=Object.getOwnPropertyDescriptor(log,'scrollTop'),writes=[]
+  log.scrollHeight=1000
+  let offset=log.scrollHeight-log.clientHeight
+  Object.defineProperty(log,'scrollTop',{configurable:true,get:()=>offset,set:value=>{writes.push(value);offset=value}})
+  try{
+    for(const distance of [0,35]){
+      offset=log.scrollHeight-log.clientHeight-distance;log.onscroll()
+      for(const on of [true,false]){
+        room.s.minds.Nia.thinking=on
+        await updateChat(room.h.chat)
+        assert.equal(thinking.textContent,on?'Nia is thinking':'')
+      }
+    }
+    assert.deepEqual(writes,[])
+  }finally{
+    Object.defineProperty(log,'scrollTop',scrollTop)
+    room.s.minds.Nia.thinking=false
+    await updateChat(room.h.chat)
+  }
+})
+
+test('appending Chat rows does not write the scroll offset when no correction is needed',async()=>{
+  const rows=chatLines(27,'writes')
+  await updateChat(rows.slice(0,25))
+  const log=panel('.talk'),scrollTop=Object.getOwnPropertyDescriptor(log,'scrollTop'),writes=[]
+  log.scrollHeight=1000
+  let offset=300
+  Object.defineProperty(log,'scrollTop',{configurable:true,get:()=>offset,set:value=>{writes.push(value);offset=value}})
+  try{
+    log.onscroll()
+    await updateChat(rows.slice(0,26))
+    assert.deepEqual(writes,[])
+    assert.equal(log.scrollTop,300)
+    offset=log.scrollHeight-log.clientHeight;log.onscroll()
+    log.scrollHeight+=20
+    await updateChat(rows)
+    assert.deepEqual(writes,[log.scrollHeight-log.clientHeight])
+  }finally{Object.defineProperty(log,'scrollTop',scrollTop)}
+})
+
+test('the page cascade reserves both Chat controls while reading older rows',async()=>{
+  await updateChat(chatLines(25,'read'))
+  const thinking=panel('.chat-thinking'),latest=panel('.chat-latest'),log=panel('.talk')
+  const director=new URL(import.meta.url).searchParams.has('director'),page=director?'control.html':'index.html'
+  const html=element('html',{classes:director?'director':''}),body=element('body',{parent:html})
+  const parent=element('div',{id:'panel',attrs:{'data-id':'chat'},parent:body}),style=cascade(page)
+  const hiddenDisplays=[]
+  for(const node of [thinking,latest]){
+    assert.equal(node.parentElement,log.parentElement)
+    const tag=node.tagName.toLowerCase(),classes=node.className
+    const shown=element(tag,{classes,parent}),hidden=element(tag,{classes,attrs:{hidden:''},parent})
+    hiddenDisplays.push(style(hidden,'display','none'))
+    assert.equal(style(shown,'visibility','visible'),'visible',page+' '+classes)
+    assert.equal(style(hidden,'visibility','visible'),'hidden',page+' '+classes)
+  }
+  assert.deepEqual(hiddenDisplays,['block','inline-block'],page+' reserves the thinking line and latest button')
+  log.scrollHeight=1000;log.scrollTop=300;log.onscroll()
+  try{
+    room.s.minds.Nia.thinking=true
+    await updateChat(room.h.chat)
+    assert.equal(thinking.hidden,false)
+    assert.equal(log.scrollTop,300)
+  }finally{
+    room.s.minds.Nia.thinking=false
+    await updateChat(room.h.chat)
+  }
+})
+
+test('Said reveals earlier messages, follows new updates and clears history with the live feed or session',async()=>{
+  const rows=chatLines(301,'history')
+  const oldSession=room.h.session,connection=room.connection
+  let requests=0
+  room.earlierChat=async()=>{requests++;return {session:oldSession,rows:rows.slice(0,300)}}
+  try{
+    await updateChat(rows.slice(40,300))
+    const log=panel('.talk'),earlier=panel('.chat-earlier')
+    assert.ok(earlier)
+    assert.equal(earlier.hidden,false)
+    assert.equal(log.firstChild.dataset.chatId,'history-40')
+    await earlier.onclick();await tick()
+    assert.equal(requests,1)
+    assert.equal(log.children.length,300)
+    assert.equal(log.firstChild.dataset.chatId,'history-0')
+    assert.equal(earlier.hidden,true)
+    log.scrollHeight=15000;log.scrollTop=1000;log.onscroll()
+    const earlierRow=log.children[20]
+    room.connection++
+    await updateChat(rows.slice(40,300))
+    assert.equal(log.children.length,300)
+    assert.equal(log.children[20],earlierRow)
+    assert.equal(log.scrollTop,1000)
+    assert.equal(earlier.hidden,true)
+    await updateChat(rows.slice(41))
+    assert.equal(log.children.length,301)
+    assert.equal(log.lastChild.dataset.chatId,'history-300')
+    await updateChat([])
+    assert.equal(log.firstChild.dataset.chatId,undefined)
+    await updateChat(rows.slice(40,300))
+    assert.equal(earlier.hidden,false)
+    await earlier.onclick();await tick()
+    assert.equal(requests,2)
+    assert.equal(log.children.length,300)
+    room.h.session='new-history'
+    await updateChat(rows.slice(41))
+    assert.equal(log.children.length,260)
+    assert.equal(earlier.hidden,false)
+    let reply
+    room.earlierChat=()=>new Promise(resolve=>{reply=resolve})
+    const pending=earlier.onclick()
+    room.connection++
+    reply({session:room.h.session,rows})
+    await pending
+    assert.equal(log.children.length,260,'a late reply from the previous connection is ignored')
+    assert.equal(earlier.hidden,false)
+  }finally{room.h.session=oldSession;room.connection=connection;delete room.earlierChat;await updateChat([])}
+})
+
+test('new Chat labels use the current language and localize their values',async()=>{
+  const {setLanguage}=await import('../web/lang.js'),fetch=globalThis.fetch,walker=document.createTreeWalker
+  const catalog={'Show earlier messages':'Ältere Nachrichten anzeigen','Jump to latest':'Zur neuesten Nachricht',
+    'Jump to latest ({count} new)':'Zur neuesten Nachricht ({count} neu)','{name} is thinking':'{name} denkt',
+    '{date} - Egg clock {clock}':'{date} - Eizeit {clock}'}
+  globalThis.fetch=async url=>{assert.match(String(url),/\/lang\/de\.json$/);return {ok:true,json:async()=>catalog}}
+  document.createTreeWalker=root=>{
+    const walk=node=>node.childNodes.flatMap(n=>[n,...walk(n)])
+    const nodes=walk(root)[Symbol.iterator]()
+    return {nextNode:()=>nodes.next().value}
+  }
+  const rows=chatLines(261,'localized')
+  rows[0].from='You';rows[0].displayClock='09:15:00';rows[0].date='2026-12-30T12:34:56Z'
+  room.earlierChat=async()=>null
+  try{
+    assert.equal(await setLanguage('de',{save:false}),true)
+    room.s.minds.Nia.thinking=true
+    await updateChat(rows.slice(0,260))
+    const log=panel('.talk'),latest=panel('.chat-latest')
+    assert.equal(panel('.chat-earlier').textContent,'Ältere Nachrichten anzeigen')
+    assert.equal(panel('.chat-thinking').textContent,'Nia denkt')
+    assert.match(log.querySelector('time').title,/Eizeit 09:15:00$/)
+    log.scrollHeight=13000;log.scrollTop=13000;log.onscroll()
+    log.scrollTop=100;log.onscroll()
+    assert.equal(latest.textContent,'Zur neuesten Nachricht')
+    await updateChat(rows)
+    assert.equal(latest.textContent,'Zur neuesten Nachricht (1 neu)')
+  }finally{
+    room.s.minds.Nia.thinking=false
+    delete room.earlierChat
+    await setLanguage('en',{save:false})
+    globalThis.fetch=fetch;document.createTreeWalker=walker
+    await updateChat([])
   }
 })
 

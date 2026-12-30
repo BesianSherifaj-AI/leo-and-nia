@@ -27,6 +27,7 @@ import {chairUser,deskLabel,deskSolid,eggDesk,pcForStation,seatPC} from './desks
 import {scheduleStep} from './together.js'
 import {animalFacts,animalNames,animalsElsewhere,animalsNear,findAnimal} from './animals.js'
 import {armsText} from './heldarms.js'
+import {isFountain,fountainProblem,fountainActions} from './fountain.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
@@ -140,7 +141,7 @@ export function candidates(s,n){
     add('thing:'+id,t?thingName(s,t):label(s,id),b,()=>[
       liesOn(b,s)?'On '+liesOn(b,s):'',t&&text(t.what,120),t?.on?'Switched on':''])
   }
-  for(const t of s.things)if(t.big)add('thing:'+t.id,thingName(s,t),t,()=>[text(t.what,120),t.rider&&'Rider: '+t.rider,t.on?'Switched on':''])
+  for(const t of s.things)if(t.big)add('thing:'+t.id,thingName(s,t),t,()=>[text(t.what,120),t.rider&&'Rider: '+t.rider,t.on?'Switched on':isFountain(t)?'Switched off':''])
   for(const [name,[x,z]] of Object.entries(indoors)){
     const pc=pcForStation(name),desk=pc&&deskSolid(pc,s)
     if(pc&&!desk)continue
@@ -190,9 +191,9 @@ export function surroundings(s,n){
   // What lies in the chest of the Egg, and fruit that was eaten and is growing back.
   for(const t of storeAt(s,'egg').things){names.small.push(t.name);near.push([6,t.name+': in the chest in the Egg'])}
   for(const [id,b] of Object.entries(s.items))if(b.hidden&&b.hidden<1e12&&b.hidden>s.time&&['apple','orange'].includes(id))near.push([6,id+': eaten, there is a new one on the table in '+Math.ceil(b.hidden-s.time)+' seconds'])
-  for(const t of s.things)if(t.big){const label=thingName(s,t);names[t.does?.some(d=>d==='drive'||d==='fly')?'rides':'places'].push(label);if(dist(p,t)<40)add(label+(t.rider&&t.rider!==n?' with '+t.rider+' on it':''),t)}
+  for(const t of s.things)if(t.big){const label=thingName(s,t);names[t.does?.some(d=>d==='drive'||d==='fly')?'rides':'places'].push(label);if(dist(p,t)<40)add(label+(t.rider&&t.rider!==n?' with '+t.rider+' on it':''),t,isFountain(t)?(t.on?', on':', off'):'')}
   names.usable.push(...modelActions(s,n))
-  for(const t of s.things)if(t.big||holding(t.id)||dist(p,placeOf(s,t))<16)names.usable.push(thingName(s,t))
+  for(const t of s.things)if(t.big||holding(t.id)||dist(p,placeOf(s,t))<16)names.usable.push(thingName(s,t),...fountainActions(s,p,t))
   for(const [label,[x,z]] of Object.entries(indoors)){
     const pc=pcForStation(label),desk=pc&&deskSolid(pc,s)
     if(pc&&!desk)continue
@@ -321,7 +322,7 @@ export function scene(s,n,attention,helpId){
       heldNames:held.map(id=>label(s,id)),helpName:attention.targets?.find(t=>t.id===helpId)?.label||helpId,
        people,places:[...places],small:[...small],rides,machines,animals:animals.map(a=>a.name),animalFacts:animalFacts(s,n),animalNames:animalNames(s),animalsElsewhere:animalsElsewhere(s,n),
       objects:things.map(t=>({id:t.id,name:t.name,label:thingName(s,t)})),
-      labels:parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name),usable:[...modelActions(s,n),...names,...parts.map(o=>o.name)],
+      labels:parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name),usable:[...modelActions(s,n),...names,...things.flatMap(t=>fountainActions(s,p,t)),...parts.map(o=>o.name)],
       foodNames,food:held.some(id=>edible(s,id)),holding:!!held.length,full:held.length===2,
       atVehicle:!!p.ride||things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
   }
@@ -447,6 +448,8 @@ export function compile(s,n,step){
     case 'throw':up();return job('throw at '+step.at,[{op:'toss',to:ref(step.at),power:step.power??50}])
     case 'kick':up();return job('kick the football to '+step.to,[{op:'kick',to:ref(step.to),power:step.power??50,lift:step.power>70?14:4}])
     case 'use':{
+      const water=/^water bed ([1-4]) from fountain (t\d+)$/i.exec(step.what),drink=/^drink from fountain (t\d+)$/i.exec(step.what)
+      if(water||drink){const id=(water||drink).at(-1).toLowerCase(),t=s.things.find(t=>t.id===id&&isFountain(t));if(!t)return {text:'use fountain',ops:[],result:'The fountain is gone',bad:true};const why=fountainProblem(p,t,!!water);if(why&&t.on)return {text:'use fountain',ops:[],result:why,bad:true};if(!why)up();return water?job('water bed '+water[1]+' from fountain',[{op:'station',target:'garden',source:id},{op:'water',amount:Number(water[1]),target:id}]):job('drink from fountain',[{op:'drink',id}])}
       if(/^(display|shelve) [0-9]+$/.test(step.what))return job(step.what,[{op:'ship',target:step.what}])
       if(/^made [0-9a-f]{12}$/i.test(step.what))return job(step.what,[{op:'fire',to:step.what}])
       const f=find(step.what),aim=step.at&&step.at!=='nothing'?ref(step.at):'',at=aim===f.id?'':aim
@@ -516,6 +519,7 @@ export function settle(a,r,s){
   }
   a.good=r?.ok?(a.good||0)+1:a.good||0
   a.lastFailed=!r?.ok
+  if(a.row||a.under)a.stepResult={ok:!!r?.ok,tool:op?.op||j.tool,to:op?.op==='go'&&typeof op.to==='string'?op.to:undefined,result:r?.result}
   if(r?.ok&&!watching.has(j.tool)){const t=orderOf(a);t.acted=(t.acted||0)+1}
   // The body has turned to it. Life lets the eyes settle there before the next question.
   if(j.look&&r?.ok)a.looked=j.look

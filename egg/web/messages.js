@@ -1,5 +1,6 @@
 // Mail is separate from host orders. Nothing here starts a turn or cancels a task.
 import {clockStamp} from './clock.js'
+import {recordHearing} from './mind-details.js'
 export const host='You'
 export const names=s=>[host,...Object.keys(s.minds)]
 export const distance=(p,q)=>p&&q?Math.hypot(p.x-q.x,p.z-q.z,(p.y||0)-(q.y||0)):Infinity
@@ -65,7 +66,7 @@ export function mark(s,n,ids){
 export function hear(s,n,what,q){
   const p=s.people[n],m=s.minds[n]
   if(!p||p.asleep||p.away||!m||m.hearing===false)return
-  m.heard=[...(m.heard||[]),{what,at:s.time,from:{x:q.x,y:q.y,z:q.z}}].slice(-12)
+  recordHearing(m,{what,at:s.time,from:{x:q.x,y:q.y,z:q.z}},12)
 }
 export function alertPhone(s,d,reason){
   if(!d?.battery||d.silent)return

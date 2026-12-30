@@ -402,7 +402,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     return selected !== null && choose(null) || fromHud
   }
 
-  function measure(viewport, origin) {
+  function measureLayout(viewport, origin) {
     layoutDirty = false
     const candidates = [...new Set(controls().filter(Boolean))]
     const nodes = new Set([...controlRoots,root,canvas,ui.diagnostics.bar,...candidates])
@@ -558,7 +558,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     if (!cachedLayout || layoutDirty || changed || cachedLayout.rtl !== rtl) {
       const origin = root.getBoundingClientRect()
       const viewport = bounds(pictureRect ?? canvas.getBoundingClientRect(),origin)
-      const measured = measure(viewport,origin)
+      const measured = measureLayout(viewport,origin)
       cachedLayout = {viewport,rtl,pictureRect,measured,exclusions:layout(viewport,rtl,measured)}
     } else if (gripsMoved) cachedLayout.exclusions = layout(cachedLayout.viewport,rtl,cachedLayout.measured)
     return cachedLayout
@@ -635,6 +635,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
   guard(resume)
   return {sync, snapshot, link, follow, escape, toggle, stop, host,
     measure, samples, version: 'observer-bench-1', // bench
+    enabled: () => mounted && settings.enabled && !failed,
     dockSync(snapshotOnly) { if (active && ui.dock.open) ui.dock.sync(snapshotOnly) }, // dock
     dockPage() { if (active && ui.dock.open) ui.dock.pageChanged() }, // dock
     ownsDock: node => active && settings.dock && ui.regions.dock.contains(node), // dock

@@ -2,7 +2,7 @@ import {isMachine} from './circuits.js'
 // What a resident is busy with. Each activity is a small reactive policy: when
 // the body is idle it looks at the measured world and proposes the next moves.
 // Nothing here teleports an object or marks work as done without the engine.
-import {owner,kindOf} from './engine.js'
+import {owner,kindOf,penTray} from './engine.js'
 import {plot,stations,worldLandmarks,boardSpots,seeds,moods,emotes} from './places.js'
 import {settle as settleJob,openPolicies} from './agent.js'
 import {refused} from './workFeedback.js'
@@ -14,7 +14,9 @@ import {workApply} from './workbench.js'
 import {makerInput,controlReading} from './makerInput.js'
 import {editRefused,sheetRequest} from './workshop.js'
 import {isSheet} from './sheet.js'
-import {winner,inPlot,near,record,isNight,pausedDrawings} from './activities.js'
+import {winner,inPlot,near,record,isNight,archiveDrawing,mayWipeDrawing,protectedDrawingReason} from './activities.js'
+import {ownerInk,visibleInk} from './strokes.js'
+import {drawingPlace,freeDrawingRoom,fitDrawingOps,resumedDrawing} from './board.js'
 import {limits} from './own.js'
 import {siteKey} from './grid.js'
 import {musicTask} from './band.js'
@@ -75,6 +77,8 @@ export const boardFor=(s,n,a)=>{
   // With the door locked, a board on the other side of it is no choice.
   const p=s.people[n],near=q=>Math.hypot(q.x,q.z)<7,shut=id=>s.locked&&p&&near(boardSpots.find(b=>b.id===id))!==near(p)
   const taken=id=>shut(id)?[id]:others(s,n).filter(k=>{const d=doing(s,k);return d?.kind==='draw'&&d.owned&&!d.finished&&(d.board||'wall')===id})
+  const group=s.drawingOrders?.[a?.sharedOrder]
+  if(group?.board)return taken(group.board).every(k=>doing(s,k)?.sharedOrder===a.sharedOrder)?group.board:null
   const mate=a?.mate&&doing(s,a.mate)
   if(mate?.kind==='draw'&&mate.mate===n&&mate.board)return taken(mate.board).every(k=>k===a.mate)?mate.board:null
   if(a?.wish&&!taken(a.wish).length)return a.wish
@@ -171,6 +175,8 @@ export function begin(s,n,goal){
 export function finishDoing(s,n,ok=true){
   const m=s.minds[n],a=m.doing
   if(!a)return
+  const group=s.drawingOrders?.[a.sharedOrder]
+  if(!ok&&group&&group.consent[n]!=='finished')group.consent[n]='declined'
   const room=roomFor(s,n)
   m.recent.push({kind:a.kind,title:a.title||(a.secret?'':a.idea)||'',ok,at:Math.round(s.time),ask:a.ask||null,secret:!!a.secret});m.recent=m.recent.slice(-14)
   m.doing=null
@@ -216,7 +222,12 @@ function hold(s,n,id,a){
   const who=owner(s,id)
   if(who===n)return [{op:'retrieve',target:p.belt===id?'belt':'pocket'}]
   if(who||s.items[id].hidden)return 'wait'
-  return outdoors(s.items[id])?[{op:'go',to:id,near:.7},{op:'take',target:id,hand:'right'}]:[{op:'approach',target:id},{op:'take',target:id,hand:'right'}]
+  const item=s.items[id],take={op:'take',target:id,hand:'right'}
+  if(!outdoors(item))return [{op:'approach',target:id},take]
+  const tray=penTray(s,id,item)
+  if(!tray)return [{op:'go',to:id,near:.7},take]
+  const approach={op:'approach',target:id,board:tray.id}
+  return dist(p,item)>1.3?[{op:'go',to:id,near:1.3},approach,take]:[approach,take]
 }
 const atBoard=(p,id='wall')=>{const b=boardSpots.find(b=>b.id===id),c=Math.cos(b.yaw),q=Math.sin(b.yaw),x=(p.x-b.x)*c+(p.z-b.z)*q,z=-(p.x-b.x)*q+(p.z-b.z)*c;return z>0&&z<.95&&Math.abs(x)<2.3}
 const sheet=(s,a)=>a.board&&a.board!=='wall'?s.boards[a.board]:s
@@ -230,12 +241,6 @@ function made(s,n,a,op){
   return a['had_'+op]=total-a[key]
 }
 const idleBeat=['think','stretch']
-// The name on an unfinished sheet comes from its marks. Ink of the host carries no name.
-function unfinished(page){
-  const makers=[...new Set([...(page.artists||[]),...(page.lines||[]).map(l=>l[7]?.by)].filter(Boolean))].sort()
-  page.boardTitle={title:'Unfinished',by:makers.join(' & ')||'You',ask:null}
-}
-
 // Any pen nobody uses, the closest one first.
 function pen(s,n,a,kind='pen'){
   const p=s.people[n],mine=['held','heldLeft'].map(k=>p[k]).find(id=>id&&kindOf(id)===kind)
@@ -243,56 +248,85 @@ function pen(s,n,a,kind='pen'){
   return Object.keys(s.items).filter(id=>kindOf(id)===kind&&!owner(s,id)&&!s.items[id].hidden).sort((x,y)=>far(s,a,x)-far(s,a,y))[0]
 }
 const far=(s,a,id)=>{const b=boardSpots.find(b=>b.id===(a.board||'wall'));return dist(s.items[id],b)}
-// A free, clean board and a pen in the hand come before any drawing.
+export function drawingIntent(s,n,a){
+  let root=a;while(root.under)root=root.under
+  const row=s.minds[n].tasks.find(row=>row.id===root.row)
+  const text=[row?.instruction||row?.text,root.idea,a.idea].filter(Boolean).join(' ')
+  const direction=/\b(?:below|under(?:neath)?)\s+\S/i.test(text)?'below':/\babove\s+\S/i.test(text)?'above':/\b(?:beside|next to)\s+\S/i.test(text)?'beside':undefined
+  const keepSheet=!!direction||/\b(?:cop(?:y|ying|ies)|reproduc\w*|continu\w*|finish|add\b.{0,50}\bto|more|on top of)\b/i.test(text)
+  const wish=a.wish||drawSurfaces[a.pick]?.board||
+    (/\bgarden (?:board|wall)\b/i.test(text)?'garden':/\b(?:big board|whiteboard)\b/i.test(text)?'wall':undefined)
+  return {keepSheet,direction,wish}
+}
+// Reserve the sheet here. The motor replaces it only at the first ink contact.
 function prepare(s,n,a){
-  const p=s.people[n]
   if(Object.hasOwn(drawSurfaces,a.pick)&&!a.surface){a.surface=a.pick;a.place=drawSurfaces[a.pick].place;a.wish=drawSurfaces[a.pick].board}
+  if(a.keepSheet===undefined)Object.assign(a,drawingIntent(s,n,a))
+  const group=s.drawingOrders?.[a.sharedOrder]
+  if(group){
+    for(const who of group.members)if(!group.consent[who]&&
+      !s.minds[who]?.orders.some(q=>q.sharedOrder===a.sharedOrder)&&
+      !s.minds[who]?.tasks.some(q=>q.sharedOrder===a.sharedOrder&&['active','waiting','paused'].includes(q.status)))group.consent[who]='declined'
+    if(group.consent[n]==='declined')return {declined:'Declined the shared drawing.'}
+    if(group.members.some(who=>!group.consent[who]||group.consent[who]==='asking'))return wait(.25)
+    group.participants??=group.members.filter(who=>group.consent[who]==='accepted')
+    const slot=group.participants.indexOf(n)
+    if(slot>=2&&group.participants.slice(0,slot-1).some(who=>group.consent[who]==='accepted'))return wait(.25)
+    a.side=group.participants.length>1?slot%2?'right':'left':''
+    a.mate=group.participants.find((who,i)=>i%2!==slot%2&&group.consent[who]==='accepted')
+    if(group.board)a.wish=group.board
+  }
   if(!a.owned){
     let id=boardFor(s,n,a)
     // The chosen surface or none: a drawing never moves to another board by itself.
     if(id!==a.wish){
       const who=others(s,n).find(k=>doing(s,k)?.kind==='draw'&&doing(s,k).board===a.wish)
-      if(a.clean&&who)return wait(1.5)
-      if(a.surface)return {fail:'The '+a.surface+(who?' is in use by '+who:' is outside and the door is locked')+'.'}
+      if(who&&(a.clean||a.keepSheet&&a.wish)){a.drawPhase='Waiting for the board';return wait(1.5)}
+      if(a.surface||a.keepSheet&&a.wish)return {fail:'The '+(a.surface||boardSpots.find(b=>b.id===a.wish).name)+(who?' is in use by '+who:' is across the locked door')+'.'}
     }
-    if(a.surface&&a.mine&&!a.mate&&id&&!a.clean&&sheet(s,{board:id}).lines.length&&!sheet(s,{board:id}).boardTitle){
-      unfinished(sheet(s,{board:id}))
-    }
-    // Never erase somebody's unfinished work as a side effect of starting a drawing.
-    if(a.mine&&id&&!a.mate&&!a.clean&&!a.surface&&sheet(s,{board:id}).lines.length&&!sheet(s,{board:id}).boardTitle){
-      id=boardSpots.map(b=>b.id).find(k=>!sheet(s,{board:k}).lines.length&&boardFor(s,n,{wish:k})===k)
-      if(!id){
-        // No empty sheet left. The unfinished one goes to the gallery as it is, so nothing is lost and nobody is stuck.
-        id=boardSpots.map(b=>b.id).find(k=>boardFor(s,n,{wish:k})===k)
-        unfinished(sheet(s,{board:id}))
-      }
-    }
+    if(a.mine&&id&&!a.mate&&!a.clean&&!a.wish&&!a.keepSheet&&sheet(s,{board:id}).lines.length&&!sheet(s,{board:id}).boardTitle)
+      id=boardSpots.map(b=>b.id).find(k=>!sheet(s,{board:k}).lines.length&&boardFor(s,n,{wish:k})===k)||id
     if(!id)return {fail:s.locked?'Every board you can reach with the locked door is in use':'Both boards are in use'}
     a.board=id;a.owned=true
+    if(group)group.board=id
   }
-  const page=sheet(s,a),mate=a.mate&&doing(s,a.mate),shared=mate?.kind==='draw'&&mate.board===a.board&&mate.clean
-  if(!a.clean){
-    if(!page.lines.length||shared){
-      a.clean=true
-      if(!shared)for(const {a:d} of pausedDrawings(s,a.board||'wall'))if(d.kept===undefined)d.kept=0
-    }
-    else if(page.boardTitle)return act([...(atBoard(p,a.board)?[]:[toBoard(a)]),{op:'hang',board:a.board}])
-    else if(a.mine)return {fail:'This board already has an unfinished drawing.'}
-    else{
-      const e=pen(s,n,a,'eraser'),h=e?hold(s,n,e,a):'wait'
-      return h==='wait'?wait(1.5):act(h||[toBoard(a),{op:'wipe',target:'board',board:a.board}])
+  const page=sheet(s,a),mate=a.mate&&doing(s,a.mate),shared=mate?.kind==='draw'&&mate.mate===n&&mate.board===a.board&&mate.clean
+  if(!mayWipeDrawing(s,n)&&page.lines.some(ownerInk))a.keepSheet=true
+  if(!a.sheetRun){
+    a.sheetRun=group?(group.run??=++s.serial):shared&&mate.sheetRun||++s.serial
+    if(shared){a.keepSheet||=mate.keepSheet;a.direction||=mate.direction;if(a.keepSheet)a.place=mate.place||a.place}
+    // A drawing from an older save that already made marks is still on this sheet.
+    if(a.clean&&a.had_draw&&a.kept===undefined&&!page.sheetRun)page.sheetRun=a.sheetRun
+  }
+  a.clean=true
+  if(!a.finished&&a.kept!==undefined&&!shared){
+    if(!resumedDrawing(s,a,page)){
+      if(a.kept!==0&&page.sheetRun!==a.sheetRun){a.log??=[];a.log.push('- Your unfinished sheet is gone.')}
+      delete a.kept;delete a.keptBase
     }
   }
-  if(a.clean&&!a.finished&&a.kept!==undefined&&!shared){
-    if(page.lines.length){
-      if(!page.boardTitle)unfinished(page)
-      return act([...(atBoard(p,a.board)?[]:[toBoard(a)]),{op:'hang',board:a.board}])
-    }
-    if(a.kept!==0&&[...s.gallery,...s.album].some(g=>g.id===a.kept))
-      return act([...(atBoard(p,a.board)?[]:[toBoard(a)]),{op:'hang',board:a.board,back:a.kept}])
-    if(a.kept!==0){a.log??=[];a.log.push('- Your unfinished sheet is gone. This is an empty one.')}
-    delete a.kept
+  if(a.keepSheet&&!a.place&&page.lines.length)a.place=drawingPlace(page.lines.at(-1)?.[7]?.place)
+}
+const drawBatch=(a,ops)=>act(ops.map(o=>({...o,sheetRun:a.sheetRun,keepSheet:a.keepSheet,kept:a.kept,keptBase:a.keptBase})))
+function finishSheet(s,n,a,title){
+  const page=sheet(s,a)
+  if(page.sheetRun!==a.sheetRun||!page.lines.slice(page.sheetBase||0).some(visibleInk))return false
+  page.boardTitle=title
+  page.showOnReplace=!a.keepSheet&&a.place==='tablet'
+  archiveDrawing(s,n,page,{hang:!a.keepSheet&&a.place!=='tablet'})
+  s.heavy++
+  return true
+}
+export function drawingStatus(s,n,a){
+  const {action,held}=s.people[n]
+  if(a.finished)return 'Finishing the drawing'
+  if(a.drawPhase==='Waiting for the board')return a.drawPhase
+  if(action?.op==='draw'){
+    if(action.put||action.prev)return 'Drawing'
+    return action.started||action.reserved?'Positioning the pen':'Walking to the board'
   }
+  if(kindOf(held||'')!=='pen'||a.drawPhase==='Getting a pen'&&['approach','go','take','swap','retrieve','place','drop'].includes(action?.op))return 'Getting a pen'
+  return a.drawPhase||'Thinking about the next stroke'
 }
 
 // Somebody else who is already planning the next building.
@@ -332,18 +366,30 @@ const policies={
     if(first)return first
     if(!a.finished){
       const ink=pen(s,n,a),h=ink?hold(s,n,ink,a):'wait'
-      if(h)return h==='wait'?wait(1.5):act(h)
-      if(!atBoard(p,a.board))return act([toBoard(a)])
+      if(h){a.drawPhase='Getting a pen';return h==='wait'?wait(1.5):act(h)}
+      if(!atBoard(p,a.board)){a.drawPhase='Walking to the board';return act([toBoard(a)])}
+      a.drawPhase='Thinking about the next stroke'
       if(!a.strokes)return {need:'drawing'}
       const index=made(s,n,a,'draw')
       a.progress=index/a.strokes.length
-      if(index<a.strokes.length)return act(a.strokes.slice(index,index+5).map(t=>({op:'draw',target:'board',board:a.board,...t})))
+      if(index<a.strokes.length){
+        let ops=a.strokes.slice(index,index+5).map(t=>({op:'draw',target:'board',board:a.board,...t}))
+        if(a.keepSheet){
+          if(a.place&&a.place!=='board')return {fail:'This stroke format needs a board. Use named drawing paths on the '+a.place+'.'}
+          const page=sheet(s,a),pic=resumedDrawing(s,a,page)
+          const base=pic?pic.lines.slice(0,a.keptBase||0):page.sheetRun===a.sheetRun?page.lines.slice(0,page.sheetBase):page.lines
+          const room=freeDrawingRoom(base,'board',a.side,a.direction||a.below)
+          if(!room)return {fail:protectedDrawingReason}
+          ops=fitDrawingOps(ops,room,a.side)
+        }
+        return drawBatch(a,ops)
+      }
       a.finished=true
-      const label=sheet(s,a).boardTitle={title:a.title||(a.secret?'':a.idea)||'Untitled',by:n,ask:a.ask||null}
+      const label={title:a.secret?'Untitled':a.title||a.idea||'Untitled',by:n,ask:a.ask||null}
+      if(!finishSheet(s,n,a,label))return {fail:'There are no new marks left on the sheet.'}
       record(s,n,'draw','finished drawing “'+label.title+'”',{ask:a.ask||null})
       return {act:[{op:'walk',amount:-.6},{op:'emote',target:'think'}],say:'drew'}
     }
-    if(sheet(s,a).boardTitle)return act([toBoard(a),{op:'hang',board:a.board}])
     if(p.held)return act(emptyHand(p,a))
     return done
   },
@@ -361,10 +407,10 @@ const policies={
     }
     if(a.on&&s.modelLibrary?.at(-1)?.name===a.title)return done
     if(a.on)return a.cheered?done:(a.cheered=true,{act:[{op:'emote',target:a.join?'clap':'cheer'}],say:a.join?null:'built'})
-    // Whoever started first brings the plan. The other waits and then helps.
-    if(!a.cells&&planner(s,n,a))return wait(.8)
+    // Both builders can approach while the first prepares the plan.
     if(!a.cells){
       if(dist(p,plot)>2.6)return act([{op:'approach',target:'rug'}])
+      if(planner(s,n,a))return wait(.8)
       return {need:'blueprint'}
     }
     for(const [who,b] of Object.entries(s.people))if(who!==n&&!b.away&&inPlot(b,.25))return wait(1.2)
@@ -542,17 +588,31 @@ const own={
   draw(s,n,a){
     const p=s.people[n],first=prepare(s,n,a)
     if(first)return first
+    const group=s.drawingOrders?.[a.sharedOrder]
+    if(group&&a.half){
+      if(group.members.some(who=>group.consent[who]==='accepted')){
+        if(group.participants.length>2&&p.held===a.tool&&p.held)return act([{op:'drop',hand:'right'}])
+        return wait(.25)
+      }
+      if(!group.saved){
+        const authors=(sheet(s,a).artists||[]).slice().sort().join(' & ')
+        if(!finishSheet(s,n,a,{title:group.title,by:authors,ask:a.ask||null}))return {fail:'There are no new marks left on the sheet.'}
+        group.saved=true
+        record(s,n,'draw','finished drawing '+group.title,{ask:a.ask||null})
+      }
+    }
     if(!a.finished){
       const ink=pen(s,n,a),h=ink?hold(s,n,ink,a):'wait'
       if(ink&&h&&h!=='wait'&&h.some(op=>op.op==='take'))a.tool=ink
-      if(h)return h==='wait'?wait(1.5):act(h)
-      if(!atBoard(p,a.board)&&!['table','tablet','floor'].includes(a.place))return act([toBoard(a)])
+      if(h){a.drawPhase='Getting a pen';return h==='wait'?wait(1.5):act(h)}
+      if(!atBoard(p,a.board)&&!['table','tablet','floor'].includes(a.place)){a.drawPhase='Walking to the board';return act([toBoard(a)])}
+      a.drawPhase='Thinking about the next stroke'
       a.ops??=[]
       const index=made(s,n,a,'draw')
       if(index<a.ops.length){
         const batch=a.ops.slice(index,index+5)
         for(const op of batch)if(op.notice){a.log.push(op.notice);a.told=op.notice;delete op.notice}
-        return act(batch)
+        return drawBatch(a,batch)
       }
       if(a.study&&!a.then){const look=a.study;delete a.study;return act([look])}
       if(!a.then)return {need:'stroke'}
@@ -562,15 +622,20 @@ const own={
         a.title='';record(s,n,'draw','left a drawing unfinished');return {fail:'Drawing left unfinished'}
       }
       a.title=a.secret?'Untitled':a.name||a.idea||'Untitled'
-      const mate=a.mate&&doing(s,a.mate),both=mate?.kind==='draw'&&mate.board===a.board
-      if(both&&!mate.finished){record(s,n,'draw','finished one half of a drawing with '+a.mate);a.half=true;(sheet(s,a).artists??=[]).push(n);return act([{op:'walk',amount:-.6}])}
-      const crew=[...new Set([n,...(sheet(s,a).artists||[]),...(both?[a.mate]:[])])].sort();sheet(s,a).artists=null
-      sheet(s,a).boardTitle={title:a.title,series:a.secret?'':a.series||'',by:crew.join(' & '),ask:a.ask||null}
+      if(group){
+        group.consent[n]='finished';group.title??=a.title
+        a.half=true
+        return act([{op:'walk',amount:-.6}])
+      }
+      const mate=a.mate&&doing(s,a.mate),both=mate?.kind==='draw'&&mate.sheetRun===a.sheetRun
+      if(both&&!mate.finished){record(s,n,'draw','finished one half of a drawing with '+a.mate);a.half=true;return act([{op:'walk',amount:-.6}])}
+      const crew=[...new Set([n,...(sheet(s,a).artists||[]),...(both?[a.mate]:[])])].sort()
+      if(!finishSheet(s,n,a,{title:a.title,series:a.secret?'':a.series||'',by:crew.join(' & '),ask:a.ask||null}))
+        return {fail:'There are no new marks left on the sheet.'}
       record(s,n,'draw','finished drawing “'+a.title+'”',{ask:a.ask||null})
       return act([{op:'walk',amount:-.6}])
     }
     if(a.surface==='tablet'){if(p.held)return act(emptyHand(p,a));return done}
-    if(sheet(s,a).boardTitle)return act([toBoard(a),{op:'hang',board:a.board}])
     if(p.held===a.tool&&p.held)return act(emptyHand(p,a))
     // Room for the next one at the board, who may wait to go on with a drawing there.
     if(!a.cleared&&!down(p)&&atBoard(p,a.board)){a.cleared=true;return act([{op:'walk',amount:-1}])}
@@ -1001,6 +1066,7 @@ function readback(s,n){
       return wait(.9) // a motor needs about half a second to reach its speed
     }
     if(a.job){if(a.readNote){a.log.push(a.readNote);delete a.readNote;delete a.readMore}settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
+    if(m.result&&(a.row||a.under))a.stepResult={ok:m.result.ok,tool:m.result.op,result:m.result.result}
     if(a.kind==='dance'&&a.mine&&a.then&&m.result?.ok===false)return {fail:m.result.result}
     if(m.result&&!m.result.ok){
       a.fails++;a.why=m.result.result
@@ -1047,7 +1113,6 @@ export function next(s,n){
   const resultSoFar=readback(s,n)
   if(resultSoFar)return resultSoFar
   if(a.with&&doing(s,a.with)?.with!==n&&!(a.guest&&roomFor(s,n)))return {fail:'The other one left'}
-  if(a.mine&&!['rest','nap'].includes(a.kind)&&!a.endless&&s.time-a.at>1500){a.at=s.time;return {pause:'Session time limit reached. The work is unfinished.'}}
   if(!a.mine&&s.time-a.at>(a.kind==='build'?900:420))return {fail:'It took too long'}
   if(!a.mine&&!Object.hasOwn(policies,a.kind))return {fail:'This activity needs a language model.'}
   const result=a.mine?selected(s,n,a):policies[a.kind](s,n,a)

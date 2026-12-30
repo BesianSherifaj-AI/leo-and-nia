@@ -107,7 +107,9 @@ test('opt-in HUD timing reads the clock only while measuring and returns two cop
   assert.deepEqual(measured.frame,Array(600).fill(1))
   assert.equal(measured.draw.length,600)
   assert.deepEqual([measured.draw[0],measured.draw.at(-1)],[6,605])
+  measured.frame[0] = -1
   measured.draw[0] = -1
+  assert.equal(observer.samples().frame[0],1)
   assert.equal(observer.samples().draw[0],6)
   observer.measure(true)
   assert.deepEqual(observer.samples().draw,[])
@@ -120,9 +122,10 @@ test('picture lists embed the probe and retain separate ABBA and scale condition
     const parsed = lists[file].map(entry => {
       assert.equal(entry.page,'studio'); assert.equal(entry.live,true)
       assert.deepEqual(entry.viewport,viewport); assert.equal(entry.scale,scale)
-      assert.equal(entry.steps[0].eval,probe+'\nreturn null')
-      assert.equal(entry.steps[2].shot,entry.name)
-      return JSON.parse(entry.steps[1].eval.match(/\.run\((.*)\)$/)[1])
+      assert.deepEqual(entry.steps[0],{wait_for:'.observer-master'})
+      assert.equal(entry.steps[1].eval,probe+'\nreturn null')
+      assert.equal(entry.steps[3].shot,entry.name)
+      return JSON.parse(entry.steps[2].eval.match(/\.run\((.*)\)$/)[1])
     })
     for (const scenario of ['S1','S5','S4','S6']) {
       const runs = parsed.filter(run => run.scenario === scenario)
@@ -139,8 +142,8 @@ test('report reads result files and reports signed deltas, 10% investigation, re
   const dir = path => { directories.push(new URL(path,base)); mkdirSync(directories.at(-1)) }
   const save = (path,data) => { paths.push(new URL(path,base)); writeFileSync(paths.at(-1),data) }
   t.after(() => { for (const path of paths.reverse()) unlinkSync(path); for (const path of directories.reverse()) rmdirSync(path); rmdirSync(temp) })
-  for (const path of ['.day0/','.day0/brief/','docs/','docs/hud/','docs/hud/bench/','docs/hud/bench/runs/','docs/hud/bench/offline/']) dir(path)
-  save('.day0/brief/BENCHMARK.md',readFileSync(new URL('../../.day0/brief/BENCHMARK.md',import.meta.url)))
+  for (const path of ['docs/','docs/hud/','docs/hud/bench/','docs/hud/bench/runs/','docs/hud/bench/offline/']) dir(path)
+  save('docs/hud/BENCHMARK.md',readFileSync(new URL('../../docs/hud/BENCHMARK.md',import.meta.url)))
   const page = {width:1440,height:900,dpr:1,runtime:'fixture',quality:'mid',agentCount:2,dataset:'fixed',camera:{mode:'Orbit'},stateStart:{time:1},stateMeasuredStart:{time:2}}
   const record = (variant,pair,values) => ({scenario:'S5',variant,condition:'desktop',pair,run:pair,build:'test',page,metrics:values})
   const relativeInputs = [[10,12],[20,22],[10,11]]
@@ -149,8 +152,9 @@ test('report reads result files and reports signed deltas, 10% investigation, re
   save('docs/hud/bench/offline/s2.json',JSON.stringify({scenario:'S2',evidence:'measured offline, synthetic fixture',metrics:{crossResidentFrames:0},notes:[]}))
   const output = new URL('docs/hud/BENCHMARK.md',base)
   assert.deepEqual(writeReport(base),{runs:6,offline:1,issues:[]})
-  paths.push(output)
   const sheet = readFileSync(output,'utf8')
+  writeReport(base)
+  assert.equal(readFileSync(output,'utf8'),sheet)
   assert.match(sheet,/Frame interval p95 \(ms\) \| 10 \| 12 \| 2 \| 20% .*investigate — p95 regression above 10%/)
   assert.match(sheet,/Frame interval p95 \(ms\) \| 20 \| 22 \| 2 \| 10% .*recorded/)
   assert.match(sheet,/median of 3 matched pairs.*Frame interval p95 \(ms\) \| 10 \| 12 \| 2 \| 10%/)

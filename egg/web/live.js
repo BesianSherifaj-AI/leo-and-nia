@@ -41,7 +41,7 @@ const worldSize=new ResizeObserver(([e])=>{width=e.contentRect.width;height=e.co
 worldSize.observe($('world'))
 const tiers={high:[1.5,2_600_000,2048],medium:[1,2_100_000,1536],low:[1,950_000,1024]}
 let tier=tiers[q.get('quality')]?q.get('quality'):'medium'
-const building=createSceneAsync($('world'),()=>{},false,null,{quality:tier,fps,people,assetHeaders:{'X-Room-Key':viewer},ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,tags:ui==='full'})
+const building=createSceneAsync($('world'),()=>{},false,null,{quality:tier,fps,people,assetHeaders:{'X-Room-Key':viewer},ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,fitSpeech:mode=>mode==='Live'||!q.get('follow')&&(cam==='auto'||cam==='arena'),edgeSpeech,tags:ui==='full'})
 let measureAfter=Infinity
 curtain(building,()=>room.s,document.body,fps).then(()=>{measureAfter=performance.now()+3000})
 const scene=await building
@@ -74,6 +74,11 @@ function directorView(s,dt){
 }
 
 const text=(node,value)=>{if(isMessage(value))localize(node,value);else{clearMessage(node);if(node.textContent!==value)node.textContent=value}}
+function edgeSpeech(line){
+  const node=$('edgeSpeech')
+  if(node.textContent!==line)text(node,line)
+  if(node.hidden===!!line)node.hidden=!line
+}
 const el=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)text(n,value);if(cls)n.className=cls;return n}
 const sky={clear:'Clear',rain:'Rain',snow:'Snow',fireflies:'Fireflies',aurora:'Aurora'}
 const hints=[['!draw a fox',msg('Suggest a drawing')],['!build a castle',msg('Suggest a build')],['!make a flying machine',msg('Share an invention')],['!football',msg('Suggest a match')],['!play something calm',msg('Request music')],['!ask anything',msg('Ask a question')],['!weather snow',msg('Change the sky')],['!plant tulips',msg('Suggest a flower')],['!dance',msg('Request a dance')],['!game',msg('Suggest a game')]]
@@ -383,6 +388,10 @@ function placeOverlay(s,now){
   // A near shoulder can move a long way on screen with a small weight
   // shift. Leave room for the listener before pinning a new sentence.
   const close=used.filter(r=>r[3]-r[1]>.75||r[2]-r[0]>.6)
+  if(!$('edgeSpeech').hidden){
+    const frame=$('world').getBoundingClientRect(),r=$('edgeSpeech').getBoundingClientRect()
+    used.push([(r.left-frame.left)/w,(r.top-frame.top)/h,(r.right-frame.left)/w,(r.bottom-frame.top)/h])
+  }
   if(upright){
     const frame=$('world').getBoundingClientRect()
     for(const id of ['place','cast','alert']){

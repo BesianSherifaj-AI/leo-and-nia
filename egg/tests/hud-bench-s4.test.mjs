@@ -19,34 +19,46 @@ test('S4 rejected and timed-out speed changes retain world readback and never re
       gesture(studio,'keydown',search,{key:'ArrowDown'})
       assert.equal(document.activeElement,results)
       const selected = results.querySelector('[aria-selected=true]')
-      assert.match(selected.textContent,/^Time/)
+      assert.equal(selected.querySelector('b').textContent,'World speed')
+      assert.equal(selected.querySelector('small').textContent,'Main window > Time')
       gesture(studio,'click',selected)
       gesture(studio,'pointermove',selected,{clientX:380,clientY:320})
       assert.deepEqual(dock.writes(),[])
       assert.deepEqual(studio.sent,[])
       assert.equal(dock.editor().value,'1')
-      dock.submit('3')
-      assert.equal(dock.writes().length,1)
+      const detail = () => dock.panel().querySelector('.dock-detail').textContent
+      const confirm = count => {
+        dock.submit('3',reducedMotion)
+        assert.match(detail(),/Press Apply again to confirm/)
+        assert.equal(dock.writes().length,count)
+        dock.press(reducedMotion)
+        assert.equal(dock.writes().length,count+1)
+      }
+      confirm(0)
       assert.deepEqual(dock.writes()[0][1].patch,{speed:3})
       dock.reject(); dock.readings(); await turn()
-      const detail = () => dock.panel().querySelector('.dock-detail').textContent
       assert.match(detail(),/Change refused/)
       assert.match(detail(),/Current: 1/)
-      assert.equal(dock.editor().value,'1')
-      const rejected = dock.editor().value
-      dock.submit('3')
-      assert.equal(dock.writes().length,2)
+      assert.equal(dock.editor().value,'3')
+      const rejected = dock.panel().querySelector('.dock-value').textContent
+      confirm(1)
+      assert.deepEqual(dock.writes()[1][1].patch,{speed:3})
+      const reads = () => dock.packets.filter(([kind]) => kind === 'settings.read')
+      const beforeTimeout = reads().length
       dock.advance(5000)
-      assert.match(detail(),/No answer in time/)
+      assert.match(detail(),/Not confirmed: the world has 1/)
       assert.match(detail(),/Current: 1/)
-      assert.equal(dock.editor().value,'1')
-      const timedOut = dock.editor().value
-      const op = dock.writes()[1][1]
-      const check = dock.packets.filter(p => p[0] === 'settings.read').at(-1)[1]
-      assert.deepEqual(check.unresolved,[{opId:op.opId,ownerEpoch:op.ownerEpoch,deadline:op.deadline}])
-      dock.readings([{opId:op.opId,status:'not_seen'}]); await turn()
+      assert.equal(dock.editor().value,'3')
+      const timedOut = dock.panel().querySelector('.dock-value').textContent
+      assert.equal(reads().length,beforeTimeout+1)
+      const check = reads().at(-1)[1]
+      assert.equal(check.scope,'world.sim')
+      assert.deepEqual(check.unresolved,[])
+      dock.readings(); await turn()
+      assert.match(detail(),/Not confirmed: the world has 1/)
       assert.match(detail(),/Current: 1/)
-      assert.equal(dock.editor().value,'1')
+      assert.equal(dock.editor().value,'3')
+      assert.equal(dock.active['world.sim'].speed,1)
       const safeStepsAfterApply = dock.writes().length
       gesture(studio,'keydown',dock.editor(),{key:'Escape'})
       assert.equal(dock.panel(),undefined)
@@ -54,14 +66,15 @@ test('S4 rejected and timed-out speed changes retain world readback and never re
       dock.advance(15000); await turn()
       assert.deepEqual(studio.sent,[])
       assert.equal(dock.writes().length,2)
-      records.push({reducedMotion,applyPresses:2,applyMessages:dock.writes().length,
+      records.push({reducedMotion,applyPresses:4,confirmationPresses:2,previewWrites:0,applyMessages:dock.writes().length,
         retries:dock.writes().length-2,incidentalWrites:safeStepsAfterApply-2+studio.sent.length,
-        rejectionReadback:Number(rejected),timeoutReadback:Number(timedOut),readMessages:dock.packets.filter(p => p[0]==='settings.read').length})
+        rejectionReadback:Number(rejected === 'Current: 1'),timeoutReadback:Number(timedOut === 'Current: 1'),readMessages:dock.packets.filter(p => p[0]==='settings.read').length})
     })
   }
   assert.equal(records.length,2)
   const sum = key => records.reduce((n,r) => n+r[key],0)
-  evidence(t,'S4',{applyPresses:sum('applyPresses'),applyMessages:sum('applyMessages'),retries:sum('retries'),
+  evidence(t,'S4',{applyPresses:sum('applyPresses'),confirmationPresses:sum('confirmationPresses'),
+    previewWrites:sum('previewWrites'),applyMessages:sum('applyMessages'),retries:sum('retries'),
     incidentalWrites:sum('incidentalWrites'),readMessages:sum('readMessages'),rejectionReadback:records[0].rejectionReadback,
     timeoutReadback:records[0].timeoutReadback},records,
   ['Both motion preferences used the same real dock and settings-client paths. The DOM stand-in does not render CSS motion. Read-only reconciliation was counted separately.'])

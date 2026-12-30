@@ -3,7 +3,7 @@
 // whole way to the computer with “Standing space blocked”, and nobody was told who it was.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createWorld,enqueue,tick} from '../web/engine.js'
+import {createWorld,enqueue,snapPose,tick} from '../web/engine.js'
 
 function seated(){
   const s=createWorld(),p=s.people.Leo,q=s.people.Nia
@@ -18,13 +18,18 @@ const run=(s,seconds,each)=>{for(let i=0;i<seconds*20;i++){tick(s,.05);each?.()}
 
 test('somebody walking past the bench delays getting up and does not end it',()=>{
   const {s,p,q,spot}=seated()
-  // Nia crosses the place where his feet go, from one side of the bench to the other.
-  Object.assign(q,{x:spot.x-1.5,z:spot.z,yaw:Math.PI/2})
-  enqueue(s,'Nia',[{op:'go',to:{x:spot.x+1.6,z:spot.z}}])
+  // Cross just in front of the standing spot and clear of the seated body.
+  const z=spot.z+.22
+  Object.assign(q,{x:spot.x-1.5,z,yaw:Math.PI/2})
+  snapPose(s,'Nia')
+  enqueue(s,'Nia',[{op:'go',to:{x:spot.x+1.6,z}}])
   let waited=0,crossed=false
-  run(s,.8)
+  const gap=()=>Math.hypot(q.x-spot.x,q.z-spot.z)
+  for(let i=0;i<60&&gap()>=.4;i++)tick(s,.05)
+  assert.ok(gap()<.4,'she reached the standing space while Leo was seated')
   enqueue(s,'Leo',[{op:'stand'}])
   run(s,8,()=>{
+    assert.ok(Math.hypot(p.x-q.x,p.z-q.z)>=.58)
     if(Math.hypot(q.x-spot.x,q.z-spot.z)<.3)crossed=true
     if(p.action?.op==='stand'&&p.action.held>0)waited++
   })
@@ -33,7 +38,7 @@ test('somebody walking past the bench delays getting up and does not end it',()=
   assert.equal(p.seated,null);assert.equal(p.sitProgress,0)
   assert.equal(p.touch,'Standing on both feet')
   assert.ok(Math.hypot(p.x-spot.x,p.z-spot.z)<.02,'he stands where he meant to')
-  assert.ok(Math.hypot(q.x-(spot.x+1.6),q.z-spot.z)<.2,'and she arrived where she was going')
+  assert.ok(Math.hypot(q.x-(spot.x+1.6),q.z-z)<.2,'and she arrived where she was going')
 })
 
 test('a place that stays taken ends the attempt, names who stands there and leaves him seated',()=>{

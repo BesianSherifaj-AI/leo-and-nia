@@ -94,9 +94,9 @@ function note(m,k,x,y,z,c){
 export const freshGrid=()=>({cells:{},makes:[],spin:{},shots:[],darts:[],stores:{},notes:{},code:{}})
 export const cell=(s,x,y,z)=>index(s).map.get(number(x,y,z))
 const recorders=new WeakMap()
-export function recordCells(s,work){
+export function recordCells(s,work,references=false){
   const before=new Map(),cells=s.grid.cells
-  recorders.set(s,before)
+  recorders.set(s,{before,references})
   let result
   try{result=work()}finally{recorders.delete(s)}
   if(cells!==s.grid.cells)for(const k in cells)before.set(k,cells[k])
@@ -104,7 +104,7 @@ export function recordCells(s,work){
 }
 export function put(s,x,y,z,c){
   const m=index(s),k=key(x,y,z)
-  const log=recorders.get(s);if(log&&!log.has(k))log.set(k,s.grid.cells[k]?.slice()||null)
+  const log=recorders.get(s);if(log&&!log.before.has(k))log.before.set(k,(log.references?s.grid.cells[k]:s.grid.cells[k]?.slice())||null)
   if(c)s.grid.cells[k]=c;else delete s.grid.cells[k]
   note(m,k,x,y,z,c);m.changed.add(k);m.seen.add(k);m.dirty=true
   for(const [dx,dy,dz] of dirs)if(kinds[cell(s,x+dx,y+dy,z+dz)?.[0]]?.falls)m.falling.add(key(x+dx,y+dy,z+dz))
@@ -133,7 +133,7 @@ export const isSolid=c=>!!c&&!!kinds[c[0]]?.solid&&!open(c)
 // Finished pieces from the rug stand on their lots in bigger blocks. They are solid as well.
 const pieces=new WeakMap()
 function pieceAt(s,x,y,z){
-  if(!s.world.length)return false
+  if(!s.world?.length)return false
   let list=pieces.get(s)
   if(!list||list.mark!==s.world.length+'/'+s.world.at(-1)?.id){
     list=s.world.map(w=>({t:lots[w.lot],set:new Set(w.cells.map(c=>c[0]+c[2]*10+c[1]*100)),tall:Math.max(...w.cells.map(c=>c[1]))+1}))
@@ -163,7 +163,7 @@ function pieceAt(s,x,y,z){
   return false
 }
 function blockAt(s,x,y,z){
-  const i=Math.floor(x/B),j=Math.floor(y/B),k=Math.floor(z/B),c=cell(s,i,j,k)
+  const i=Math.floor(x/B),j=Math.floor(y/B),k=Math.floor(z/B),c=s.grid?cell(s,i,j,k):s.blocks?.[key(i,j,k)]
   return isSolid(c)&&!!section(kinds[c[0]],c[1],x/B-i,z/B-k,y/B-j)||!!pieceAt(s,x,y,z)
 }
 export const solidAt=(s,x,y,z)=>y<0||blockAt(s,x,y,z)||!!formAt(s,x,y,z)
@@ -206,7 +206,7 @@ export const onLadder=(s,p)=>{const [x,y,z]=cellOf(p);return !!(kinds[cell(s,x,y
 // Corners and edges hold a block too. `held` is for a design that was checked as a whole before.
 const around=[];for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++)if(x||y||z)around.push([x,y,z])
 export const cellLock=(s,who,x,y,z)=>s.locks?denied(s,who,{lo:[x*B,y*B,z*B],hi:[(x+1)*B,(y+1)*B,(z+1)*B]}):''
-export function canPlace(s,x,y,z,kind,held,replacing=false){
+export function canPlace(s,x,y,z,kind,held,replacing=false,lookup=(a,b,c)=>cell(s,a,b,c)){
   const lock=cellLock(s,'You',x,y,z);if(lock)return lock
   if(![x,y,z].every(Number.isInteger))return 'Use whole numbers.'
   kind=resolveBlock(s,kind)||kind
@@ -215,12 +215,12 @@ export function canPlace(s,x,y,z,kind,held,replacing=false){
   const where=reserved(s,x,z);if(where==='the arena')return arenaSpace(s)
   if(where)return 'Nothing can stand on '+where+'.'
   if(!replacing&&cell(s,x,y,z))return 'There is already '+blockLabel(cell(s,x,y,z)[0])+' there.'
-  if(y>0&&!held&&!around.some(([a,b,c])=>cell(s,x+a,y+b,z+c))&&!formAt(s,(x+.5)*B,(y+.5)*B,(z+.5)*B,.3))return 'It would float. Touch another block.'
+  if(y>0&&!held&&!around.some(([a,b,c])=>lookup(x+a,y+b,z+c))&&!formAt(s,(x+.5)*B,(y+.5)*B,(z+.5)*B,.3))return 'It would float. Touch another block.'
   const k=kinds[kind]
-  if((['wire','plate','repeater','and','torch','rocket','torchlight','dial','compare'].includes(kind)||k.plant)&&y>0&&!isSolid(cell(s,x,y-1,z))&&!formAt(s,(x+.5)*B,y*B-.06,(z+.5)*B,.05))return kind+' needs a block under it.'
+  if((['wire','plate','repeater','and','torch','rocket','torchlight','dial','compare'].includes(kind)||k.plant)&&y>0&&!isSolid(lookup(x,y-1,z))&&!formAt(s,(x+.5)*B,y*B-.06,(z+.5)*B,.05))return kind+' needs a block under it.'
   if(k.solid){
     const q=middle(x,y,z)
-    for(const [n,p] of Object.entries(s.people))if(!p.away&&Math.abs(p.x-q.x)<B/2+.2&&Math.abs(p.z-q.z)<B/2+.2&&p.y<q.y+B/2-.02&&p.y+1.7>q.y-B/2)return n+' is standing there.'
+    for(const [n,p] of Object.entries(s.people))if(!p.away&&Math.abs(p.x-q.x)<B/2+.2&&Math.abs(p.z-q.z)<B/2+.2&&p.y<q.y+B/2-.02&&p.y+1.7>q.y-B/2)return n==='You'?'You are standing there.':n+' is standing there.'
   }
   return ''
 }
@@ -239,12 +239,30 @@ export function place(s,x,y,z,kind,dir=0,data=0,held=false){
   if(kind==='dial')s.grid.cells[key(x,y,z)][2]=Math.max(0,Math.min(15,data|0))
   return ''
 }
+// Ordinary removal may also detach a piston head or a loose part above.
+export function digCells(s,x,y,z){
+  const c=cell(s,x,y,z),at=[[x,y,z]]
+  if(!c)return at
+  if(c[0]==='head'){
+    const [a,b,d]=dirs[c[1]],q=cell(s,x-a,y-b,z-d)
+    if(q&&(q[0]==='piston'||q[0]==='sticky'))at.push([x-a,y-b,z-d])
+    return at
+  }
+  if((c[0]==='piston'||c[0]==='sticky')&&c[2]){
+    const [a,b,d]=dirs[c[1]]
+    if(cell(s,x+a,y+b,z+d)?.[0]==='head')at.push([x+a,y+b,z+d])
+  }
+  const up=cell(s,x,y+1,z)
+  if(up&&!cellLock(s,'You',x,y+1,z)&&!kinds[up[0]].solid&&!kinds[up[0]].climb)at.push([x,y+1,z])
+  return at
+}
 export function dig(s,x,y,z){
   if(cellLock(s,'You',x,y,z))return null
   const c=cell(s,x,y,z)
   if(!c)return null
-  if(c[0]==='head'){const [a,b,d]=dirs[c[1]],q=cell(s,x-a,y-b,z-d);if(q&&(q[0]==='piston'||q[0]==='sticky'))put(s,x-a,y-b,z-d,null);put(s,x,y,z,null);return q||c}
-  if((c[0]==='piston'||c[0]==='sticky')&&c[2]){const [a,b,d]=dirs[c[1]];if(cell(s,x+a,y+b,z+d)?.[0]==='head')put(s,x+a,y+b,z+d,null)}
+  const [, ...extra]=digCells(s,x,y,z)
+  if(c[0]==='head'){const [a,b,d]=dirs[c[1]],q=cell(s,x-a,y-b,z-d);for(const at of extra)put(s,...at,null);put(s,x,y,z,null);return q||c}
+  if(extra.length&&(c[0]==='piston'||c[0]==='sticky')&&cell(s,...extra[0])?.[0]==='head')put(s,...extra.shift(),null)
   const k=key(x,y,z);delete s.grid.spin[k]
   // A chest that breaks leaves its contents to whoever took it apart.
   const box=s.grid.stores?.[k];if(box){(s.spilled??=[]).push({at:[x,y,z],...box});delete s.grid.stores[k]}
@@ -252,8 +270,7 @@ export function dig(s,x,y,z){
   delete s.grid.notes?.[k];if(s.grid.code?.[k]){delete s.grid.code[k];s.heavy++}
   put(s,x,y,z,null)
   // Loose parts on top fall apart with their support.
-  const up=cell(s,x,y+1,z)
-  if(up&&!cellLock(s,'You',x,y+1,z)&&!kinds[up[0]].solid&&!kinds[up[0]].climb)put(s,x,y+1,z,null)
+  for(const at of extra)put(s,...at,null)
   return c
 }
 // What somebody can do by hand: flip a lever, press a button, open a door, sound a note.

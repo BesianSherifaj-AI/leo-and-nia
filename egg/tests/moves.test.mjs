@@ -54,7 +54,7 @@ test('partial posture choices persist across trials and can return to individual
 test('sparse tracks have independent timing, softness changes trajectory and zero is meaningful',()=>{
   const sample=soft=>{
     const s=createWorld(true),p=s.people.Leo
-    enqueue(s,'Leo',[{op:'move',keys:[key(.25,{eyeYaw:10}),key(1,{torsoYaw:40,soft}),key(1.3,{eyeYaw:0})]}])
+    enqueue(s,'Leo',[{op:'move',keys:[key(.25,{eyeYaw:10}),key(1,{torsoYaw:32,soft}),key(1.3,{eyeYaw:0})]}])
     step(s,15)
     close(p.joints.eyeYaw,10)
     const angle=p.joints.torsoYaw
@@ -62,7 +62,7 @@ test('sparse tracks have independent timing, softness changes trajectory and zer
     assert.equal(reviewMove(s,'Leo').report.samples[2].actual.eyeYaw,0)
     return angle
   }
-  close(sample(0),10);close(sample(1),4.140625)
+  close(sample(0),8);close(sample(1),3.3125)
 })
 test('every joint is a legal channel, invalid data rejects the whole batch',()=>{
   const s=createWorld(true)

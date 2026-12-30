@@ -4,13 +4,18 @@ import {larder,solids,roomTops,roomSolids,roomStations,stations,plot,hoop,seeds,
 import {cellPoint,settle,batchSize,libraryAction} from './build.js'
 import {freshCast,member} from './cast.js'
 import {freshGrid} from './grid.js'
-import {layouts} from './fingering.js'
+import {layouts,pianoReady} from './fingering.js'
 import {freshSoccer,extraItems} from './open.js'
 import {freshInner,recall} from './mind.js'
 import {timeStep,homePlace,lightHour} from './clock.js'
 import {tasteText,foods,bodyStep,freshBody} from './senses.js'
 import {applyFood} from './powers.js'
 import {deskLabel,pcForStation} from './deskstations.js'
+import {fountainProblem} from './fountain.js'
+import {furnitureTop} from './item-placement.js'
+import {ownerInk,visibleInk} from './strokes.js'
+import {itemHeight} from './item-spec.js'
+import {withoutAddress} from './spoken.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),round=v=>Math.round(v*100)/100
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
@@ -27,6 +32,7 @@ export function activityStep(a){
   if(a.board)step.board=String(a.board).slice(0,16)
   if(a.text)step.text=String(a.text).replace(/\s+/g,' ').trim().slice(0,260)
   if(a.ask)step.ask=String(a.ask).slice(0,40)
+  if(a.op==='station'&&a.target==='garden'&&/^t\d+$/.test(a.source))step.source=a.source
   if(a.op==='hang'&&Number.isFinite(a.back))step.back=a.back
   if(a.op==='blueprint'){
     const ok=v=>Array.isArray(v)&&v.length===4&&v.slice(0,3).every(n=>Number.isInteger(n)&&n>=0&&n<plot.cells)&&/^#[0-9a-f]{6}$/i.test(v[3])
@@ -60,6 +66,109 @@ export function pausedDrawings(s,board){
 }
 export const wins=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]]
 
+// Contact tests every short step of a library stroke. In an album copy,
+// contiguous opaque marker segments on the same straight leg need only its ends.
+function albumInk({lines:rows,sheetBase},includeOwner){
+  const saved=[]
+  const solid=l=>l?.[7]?.by&&!ownerInk(l)&&!l[7].shape&&(l[7].layer??'main')==='main'&&
+    (l[7].opacity??1)===1&&(!l[6]||l[6]==='marker')
+  for(const l of rows){
+    if(!visibleInk(l)||!includeOwner&&ownerInk(l))continue
+    const p=saved.at(-1)
+    if(!sheetBase&&solid(l)&&solid(p)&&l[7].by===p[7].by&&p[4]===l[4]&&p[5]===l[5]&&p[2]===l[0]&&p[3]===l[1]){
+      const dx=l[2]-p[0],dy=l[3]-p[1],x=l[0]-p[0],y=l[1]-p[1]
+      if(x*dx+y*dy>=0&&x*dx+y*dy<=dx*dx+dy*dy&&Math.abs(x*dy-y*dx)<=.0001*Math.hypot(dx,dy)){
+        saved[saved.length-1]=[p[0],p[1],...l.slice(2)]
+        continue
+      }
+    }
+    saved.push(l)
+  }
+  return saved
+}
+export function archiveDrawing(s,n,page,{hang=false,title,includeOwner=n==='You'}={}){
+  const lines=albumInk(page,includeOwner)
+  if(!lines.length)return null
+  let piece=page.boardSaved&&[...s.album,...s.gallery].find(g=>g.id===page.boardSaved)
+  const sameLines=piece=>piece.lines.length===lines.length&&piece.lines.every((l,i)=>l===lines[i]||JSON.stringify(l)===JSON.stringify(lines[i]))
+  if(piece&&!sameLines(piece))piece=null
+  if(!piece)delete page.boardSaved
+  if(!piece&&!page.boardSaved&&!page.sheetRun&&page.boardTitle){
+    const {title,by}=page.boardTitle
+    piece=[...s.album,...s.gallery].findLast(g=>g.title===title&&g.by===by&&sameLines(g))
+    if(piece)page.boardSaved=piece.id
+  }
+  if(!piece&&!page.boardSaved){
+    piece={id:++s.serial,title:title||page.boardTitle?.title||'Untitled',
+      by:page.boardTitle?.by||n,ask:page.boardTitle?.ask||null,at:round(s.time),series:page.boardTitle?.series||'',
+      lines,...(page.artists?.length?{artists:[...page.artists]}:{})}
+    page.boardSaved=piece.id;s.album.push(piece);if(s.album.length>120)s.album.shift()
+    s.heavy++
+  }
+  if(hang&&piece&&!s.gallery.some(g=>g.id===piece.id)){
+    const used=new Set(s.gallery.map(g=>g.slot)),slot=gallerySlots.findIndex((_,i)=>!used.has(i))
+    const old=slot<0?s.gallery.shift():null
+    s.gallery.push({...piece,slot:old?old.slot:slot});s.heavy++
+  }
+  return piece
+}
+export function clearDrawing(page){
+  page.lines=[];page.boardTitle=null;page.artists=null
+  delete page.boardSaved;delete page.sheetRun;delete page.sheetBase;delete page.showOnReplace
+}
+function putDrawingAside(s,n,page,board,run){
+  if(!page.lines.length)return ''
+  const saved=page.boardSaved,unfinished=!page.boardTitle||page.boardTitle.title==='Unfinished'
+  if(!saved&&unfinished){
+    const makers=[...new Set([...(page.artists||[]),...page.lines.map(l=>l[7]?.by)].filter(Boolean))].sort()
+    page.boardTitle={title:'Unfinished',by:makers.join(' & ')||'You',ask:null}
+  }
+  const serial=s.serial,piece=archiveDrawing(s,n,page,{hang:!saved&&unfinished||page.showOnReplace})
+  for(const {who,a:d} of pausedDrawings(s,board))if((!run||d.sheetRun!==run)&&d.kept===undefined){
+    d.kept=piece&&(piece.lines.some(l=>l[7]?.by===who)||page.artists?.includes(who))?piece.id:0
+    if(d.kept&&d.sheetRun===page.sheetRun)d.keptBase=page.sheetBase||0
+  }
+  clearDrawing(page);s.heavy++
+  return s.serial===serial?'':unfinished?'Saved the previous unfinished drawing to the album. ':'Saved the previous drawing to the album. '
+}
+function restoreDrawing(s,page,pic,a){
+  page.lines=pic.lines.slice();page.artists=pic.artists?.slice()||null
+  page.boardTitle=null;page.sheetRun=a.sheetRun;page.sheetBase=a.keptBase||0
+  s.gallery=s.gallery.filter(g=>g.id!==pic.id);s.album=s.album.filter(g=>g.id!==pic.id);s.heavy++
+  const resume=d=>{
+    for(;d;d=d.under)if(d.kind==='draw'&&d.kept===pic.id){
+      page.sheetRun??=d.sheetRun;page.sheetBase=d.keptBase||page.sheetBase
+      delete d.kept;delete d.keptBase
+    }
+  }
+  for(const m of Object.values(s.minds)){for(const row of m.tasks||[])resume(row.state);resume(m.doing)}
+}
+export const protectedDrawingReason='There is no free room for those marks. Choose another surface, or wipe the board to make room.'
+export function mayWipeDrawing(s,n){
+  if(n==='You')return true
+  const m=s.minds[n]
+  let a=m?.doing
+  while(a?.under)a=a.under
+  const row=m?.tasks.find(q=>q.id===a?.row)
+  if(!row?.must||row.sourceKind!=='owner')return false
+  const text=withoutAddress(row.instruction||row.text||'',Object.keys(s.minds)).trim().replace(/^(?:please\b[\s,]*)?(?:first\b[\s,]*)?/i,'')
+  return /^(?:start over|(?:(?:draw|paint|start) on |(?:use|get|start) )?(?:a )?new sheet)\b/i.test(text)||
+    /^(?:wipe|clear|clean|erase|replace)(?:[.!;,]|$|\s+(?:it|everything|and|then|(?:all )?(?:(?:the|this|that|my|your) )?(?:(?:big|garden|white) )?(?:board|whiteboard|easel|sheet|drawing|picture|sample|marks|ink))\b)/i.test(text)
+}
+export function beginDrawingInk(s,n,a,page){
+  if(a.inkBegun)return
+  a.inkBegun=true
+  if(a.sheetRun&&page.sheetRun!==a.sheetRun){
+    const pic=a.kept&&[...s.album,...s.gallery].find(g=>g.id===a.kept)
+    const preserve=n!=='You'&&!mayWipeDrawing(s,n)&&page.lines.some(ownerInk)
+    if(!preserve&&(!a.keepSheet||pic))a.savedDrawing=putDrawingAside(s,n,page,a.board||'wall',a.sheetRun)
+    if(pic&&!preserve)restoreDrawing(s,page,pic,a)
+    else {page.sheetRun=a.sheetRun;page.sheetBase=a.keepSheet||preserve?page.lines.length:0}
+  }
+  if(a.sheetRun&&!(page.artists??=[]).includes(n))page.artists.push(n)
+  delete page.showOnReplace
+  if(page.boardSaved||page.boardTitle){delete page.boardSaved;page.boardTitle=null;s.heavy++}
+}
 export function freshLife(){
   return {plot:null,world:[],modelLibrary:[],history:[],gallery:[],garden:[null,null,null,null],basket:0,
     game:{cells:Array(9).fill(''),turn:null,pair:null,last:null,score:{draw:0}},
@@ -132,7 +241,8 @@ export function activity(s,n,p,a,dt,end,k){
   const envelope=(length,edge=.3)=>ease(clamp(Math.min(a.t/edge,(length-a.t)/edge),0,1))
   switch(op){
     case 'station':{
-      const list=roomStations(s)[id]
+      if(a.source){const why=fountainProblem(p,s.things.find(t=>t.id===a.source),true);if(why)return fail(why)}
+      const list=id==='piano'?[pianoReady(s)]:roomStations(s)[id]
       if(!list){
         const pc=pcForStation(id)
         return fail(pc?'No open floor space for '+deskLabel(pc)+'.':'Unknown place')
@@ -149,9 +259,31 @@ export function activity(s,n,p,a,dt,end,k){
         }
       }
       if(!a.arrived){
-        const there=k.steer(s,n,p,a,a.spot,.06,dt)
-        if(there===false)return fail(p.touch+'; no clear path to the '+id)
-        if(!there)return
+        if(id==='piano'&&!a.pianoSide&&Math.hypot(p.x-a.spot.x,p.z-a.spot.z)>.15){
+          a.entry??=[pianoReady(s,-1.03),pianoReady(s,1.03)]
+            .filter(q=>!k.blocked(s,n,q.x,q.z,p.y))
+            .sort((u,v)=>Math.hypot(p.x-u.x,p.z-u.z)-Math.hypot(p.x-v.x,p.z-v.z))[0]
+          if(!a.entry)return fail('Both approaches to the piano stool are blocked')
+          const there=k.steer(s,n,p,a,a.entry,.018,dt)
+          if(there===false)return fail(p.touch+'; no clear approach to the piano stool')
+          if(!there)return
+          a.pianoSide=true;a.path=null;a.replans=0
+        }
+        if(id==='piano'){
+          // Face the keys while sidestepping into the narrow space ahead of the stool.
+          a.pianoSide=true
+          if(!turn(a.spot.yaw))return
+          const x=a.spot.x-p.x,z=a.spot.z-p.z,d=Math.hypot(x,z)
+          if(d>.008){
+            const step=Math.min(d,dt*.75)/d
+            if(!k.move(s,n,x*step,z*step))return fail(p.touch+'; no clear path to the piano')
+            return
+          }
+        }else{
+          const there=k.steer(s,n,p,a,a.spot,.06,dt)
+          if(there===false)return fail(p.touch+'; no clear path to the '+id)
+          if(!there)return
+        }
         a.arrived=true;p.walk=0
       }
       look(id==='telescope'?.12:id==='gallery'||id==='hoop'?.12:id==='stage'?-.05:-.42)
@@ -166,31 +298,23 @@ export function activity(s,n,p,a,dt,end,k){
       const u=envelope(1.7,.4)
       pose('right',.42,1.62,.52,u);pose('left',.42,1.62,.52,u)
       if(a.t<1.7)return
+      if(n!=='You'&&!mayWipeDrawing(s,n)&&page.lines.some(ownerInk))return fail(protectedDrawingReason)
       if(a.back!==undefined){
-        if(page.lines.length)return fail('Another drawing is on the sheet')
         const pic=[...s.gallery,...s.album].find(g=>g.id===a.back)
         if(!pic)return fail('That drawing is gone')
-        page.lines=Array.isArray(pic.lines)?pic.lines.map(l=>Array.isArray(l)?[...l]:l):[]
-        page.boardTitle=null;page.artists=pic.artists||null
-        s.gallery=s.gallery.filter(g=>g.id!==a.back);s.album=s.album.filter(g=>g.id!==a.back);s.heavy++
-        for(const m of Object.values(s.minds||{})){
-          for(const row of m.tasks||[])for(let d=row.state;d;d=d.under)if(d.kind==='draw'&&d.kept===a.back)delete d.kept
-          for(let d=m.doing;d;d=d.under)if(d.kind==='draw'&&d.kept===a.back)delete d.kept
-        }
-        return end(true,'Put the unfinished drawing back on the sheet')
+        const saved=putDrawingAside(s,n,page,a.board||'wall')
+        restoreDrawing(s,page,pic,a)
+        return end(true,saved+'Put the unfinished drawing back on the sheet')
       }
-      const used=new Set(s.gallery.map(g=>g.slot)),slot=gallerySlots.findIndex((_,i)=>!used.has(i))
-      const old=slot<0?s.gallery.shift():null
-      const lines=page.lines.some(l=>l[7]?.shape)?page.lines.slice():page.lines.filter(l=>l[4]!=='#ffffff'||l[5]>.03||l[6]).map(l=>[...l.slice(0,4).map(v=>Math.round(v*1000)/1000),...l.slice(4)])
-      s.gallery.push({id:++s.serial,slot:old?old.slot:slot,title:a.text||page.boardTitle?.title||'Untitled',
-        by:page.boardTitle?.by||n,ask:page.boardTitle?.ask||null,at:round(s.time),series:page.boardTitle?.series||'',lines,...(page.artists?.length?{artists:[...page.artists]}:{})})
-      const hung=s.gallery.at(-1)
-      for(const {who,a:d} of pausedDrawings(s,a.board||'wall'))if(d.kept===undefined)d.kept=lines.some(l=>l[7]?.by===who)?hung.id:0
-      // The wall has six places. The album keeps every drawing.
-      s.album.push({...hung,slot:undefined});if(s.album.length>120)s.album.shift()
-      page.lines=[];page.boardTitle=null;page.artists=null;s.heavy++
+      const hung=archiveDrawing(s,n,page,{hang:true,title:a.text})
+      if(!hung)return fail('The saved drawing was removed from the album')
+      for(const {who,a:d} of pausedDrawings(s,a.board||'wall'))if(d.kept===undefined){
+        d.kept=hung.lines.some(l=>l[7]?.by===who)||page.artists?.includes(who)?hung.id:0
+        if(d.kept&&d.sheetRun===page.sheetRun)d.keptBase=page.sheetBase||0
+      }
+      clearDrawing(page);s.heavy++
       feel(s,n,{create:6})
-      record(s,n,'gallery','hung “'+s.gallery.at(-1).title+'” in the gallery')
+      record(s,n,'gallery','hung “'+hung.title+'” in the gallery')
       return end(true,'Hung the drawing in the gallery')
     }
     case 'blueprint':{
@@ -285,9 +409,11 @@ export function activity(s,n,p,a,dt,end,k){
       return end(true,'Moved “'+q.name+'” to the valley')
     }
     case 'perform':{
-      if(!near(p,'piano'))return fail('Go to the piano first')
+      const ready=pianoReady(s)
+      if(Math.hypot(p.x-ready.x,p.z-ready.z)>.42)return fail('Go to the piano first')
       if(!Array.isArray(a.notes)||!a.notes.length)return fail('No melody to play')
-      turn(-PI/2);look(-.36)
+      if(!turn(ready.yaw))return
+      look(-.36)
       if(!a.started){
         a.started=true;a.length=clamp(a.notes.at(-1)[0]+a.notes.at(-1)[2]+.4,2,32)
         s.tune={id:++s.serial,title:a.text||'Untitled tune',by:n,ask:a.ask||null,notes:a.notes,at:s.time+Math.max(0,.31-a.notes[0][0]),length:a.length,bpm:a.bpm}
@@ -381,6 +507,7 @@ export function activity(s,n,p,a,dt,end,k){
       if(op==='plant'&&bed)return fail('Bed '+(slot+1)+' is already planted')
       if(op!=='plant'&&!bed)return fail('Bed '+(slot+1)+' is empty')
       if(op==='harvest'&&bed.grown<1)return fail('The '+bed.seed+' needs more time')
+      if(op==='water'&&id){const why=fountainProblem(p,s.things.find(t=>t.id===id),true);if(why)return fail(why)}
       const spot=stations.garden[slot]
       if(!a.arrived){
         const there=k.steer(s,n,p,a,spot,.05,dt)
@@ -399,14 +526,14 @@ export function activity(s,n,p,a,dt,end,k){
         const seed=seeds.includes(id)?id:seeds[Math.floor(s.time*7)%seeds.length]
         s.garden[slot]={seed,grown:.04,water:.55,by:n,ask:a.ask||null,at:round(s.time)}
         record(s,n,'garden','planted a '+seed)
-      }else if(op==='water'){bed.water=1;record(s,n,'garden','watered the '+bed.seed)}
+      }else if(op==='water'){bed.water=1;a.waterSource=id;record(s,n,'garden','watered the '+bed.seed+(id?' from the fountain':''))}
       else{
         s.basket++;s.garden[slot]=null;const many={tomato:4,strawberry:6,pumpkin:2,sunflower:2,carrot:5,potato:5,onion:4,corn:4,basil:3}[bed.seed]||2;(s.pantry??={})[bed.seed]=(s.pantry[bed.seed]||0)+many;a.got=many
         record(s,n,'garden','harvested a '+bed.seed)
       }
       s.heavy++
       feel(s,n,{create:4,fun:4})
-      return end(true,op==='plant'?'Planted '+s.garden[slot].seed+' in bed '+(slot+1):op==='water'?'Watered bed '+(slot+1):'Harvested '+a.got+' '+bed.seed+', now in the pantry of the kitchen')
+      return end(true,op==='plant'?'Planted '+s.garden[slot].seed+' in bed '+(slot+1):op==='water'?'Watered bed '+(slot+1)+(a.waterSource?' from the fountain':''):'Harvested '+a.got+' '+bed.seed+', now in the pantry of the kitchen')
     }
     case 'shoot':{
       if(p.held!=='ball'&&!a.thrown)return fail('Hold the ball in your right hand first')
@@ -607,7 +734,7 @@ function ownDance(s,n,p,a,dt,end,k,pose){
 export function sendHome(s,id){
   if(!homes[id])return
   const [x,y,z]=homes[id]
-  Object.assign(s.items[id],{x,y,z,vx:0,vy:0,vz:0});delete s.items[id].lost
+  Object.assign(s.items[id],{x,y,z,vx:0,vy:0,vz:0});delete s.items[id].lost;delete s.items[id].handPlaced
 }
 export const isNight=s=>s.sky.sun?s.sky.sun.alt<-1:lightHour(s)<6.2||lightHour(s)>19.6
 
@@ -654,7 +781,7 @@ export function lifeStep(s,dt,k){
     for(const [id,b] of Object.entries(s.items)){
       if(b.hidden&&s.time>b.hidden)delete b.hidden
       if(k.owner(s,id)||Math.hypot(b.vx||0,b.vz||0)>.05){delete b.lost;continue}
-      // Whatever somebody put on the furniture stays there.
+      if(b.handPlaced||furnitureTop(s,{x:b.x,y:b.y-itemHeight(id,b),z:b.z},.015)){delete b.lost;continue}
       // Things outside stay where they were left. After three minutes the Egg's own come home.
       if(!homes[id]||id==='football'||id==='pen3'||id==='eraser2'){delete b.lost;if(!homes[id]||id==='football'||Math.hypot(b.x-homes[id][0],b.z-homes[id][2])<.4)continue}
       const surface=k.surface(id,b,s),away=!inside(b)&&s.open,stuck=away||!roomTops(s)[surface]&&(Math.hypot(b.x,b.z)>6.35||s.plot&&inPlot(b,.05)||!['floor','table','bench','tray'].includes(surface)

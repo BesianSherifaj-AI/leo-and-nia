@@ -186,7 +186,7 @@ export function sleeveReceipt(scene){
   return receipt
 }
 
-export function studioPrepare(prepare,spec){
+export function studioPrepare(prepare,spec,hairDye){
   check(typeof prepare==='function'&&spec?.version==='v4'&&['Leo','Nia'].includes(spec.body))
   const id=spec.body.toLowerCase()
   return async scene=>{
@@ -202,7 +202,7 @@ export function studioPrepare(prepare,spec){
     await verify(g,pins)
     // Use the reviewed Studio04 materials. The caller owns
     // disposal on any prepare failure, before the preview has ever mounted.
-    installStudioPolish(scene,spec)
+    installStudioPolish(scene,spec,hairDye)
     let count=0,max=0
     const fit=fitted[id],knit=Object.freeze(fit.weights)
     const target={...pins,position:fit.position,normal:fit.normal}

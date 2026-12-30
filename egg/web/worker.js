@@ -1,3 +1,4 @@
+import {mindDetails} from './mind-details.js'
 import {publicView} from './public-view.js'
 import {flightRows,refreshPrinterWindows} from './deskglance.js'
 import {phoneBridge} from './phonebridge.js'
@@ -9,7 +10,7 @@ import {roadTool} from './roads.js'
 import {controls} from './vehicleactions.js'
 import {initPhysics} from './physics.js'
 import {clothSnapshot} from './cloth-panel.js'
-import {arenaPublic,arenaControl,arenaDesk,crowd} from './arena.js'
+import {arenaPublic,arenaControl,arenaDesk} from './arena.js'
 // The one place where the simulation runs. It owns the save, all residents, their eyes
 // and the public feed. Windows only send input and draw what they receive.
 import {larder,lots} from './places.js'
@@ -23,19 +24,22 @@ import {createLife,goalFor} from './life.js'
 import {modelPicture} from './deepthink.js'
 import {materialCommand,useMaterials} from './substances.js'
 import {musicCommand,musicIndex} from './band.js'
+import {isMusicPause} from './deskapps.js'
 import {catalog} from './agenda.js'
 import {picture} from './own.js'
 import {publishInk} from './board.js'
 import {index} from './grid.js'
 import {blockCommand} from './blockcommands.js'
+import {blockHistoryNotice,undoSession} from './block-history.js'
 import {editorState,placeCommand} from './plans.js'
+import {closeDraft} from './place.js'
 import {god,skySettings,worldSettings} from './god.js'
 import {createSettingsTransactions,settingsObject} from './settings-transaction.js'
 import {senses,setFeelText,eyesOpen,bodyEyesOpen,eyesUnavailable,setEyesUnavailable} from './senses.js'
 import {fileIndex} from './deskedit.js'
 import {connectComputer} from './deskdevices.js'
 import {createLinuxDesktop} from './linuxdesktop.js'
-import {refund,refusal,spend} from './powers.js'
+import {refund,refusal,spend,drain} from './powers.js'
 import {typingKey} from './deskkeys.js'
 import {withDesk,deskPC,stationForPC,chairUser,pcNames,seatPC} from './deskstations.js'
 import {send as sendMail} from './messages.js'
@@ -50,10 +54,11 @@ import {veil,live} from './mind.js'
 import {restHands,step as express} from './express.js'
 import {follow} from './cues.js'
 import {feelText} from './touch.js'
+import {handActivity} from './hands.js'
 import {createSpeech} from './speech.js'
 import {stepWorldPace,worldSpeed,speechActive} from './pace.js'
 import {createRecorder} from './recorder.js'
-import {serializeSnapshot,worldSnapshot} from './snapshot.js'
+import {seatPose,serializeSnapshot,worldSnapshot} from './snapshot.js'
 
 import {useApprovedRigs} from './garmentState.js'
 import {canShow} from './bodies.js'
@@ -107,7 +112,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   function post(audience,data){
     if(!watch||socket.readyState!==1)return
     // Free-form notices and program output belong only to the owner.
-    const packet=audience==='D'?data:publicView(audience,data)
+    const packet=audience==='D'||audience==='R'?data:publicView(audience,data)
     if(audience==='H'&&!data.receipt&&!packet?.note)post('D',data)
     if(!packet)return
     const text=serializeSnapshot(packet)
@@ -124,10 +129,10 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     for(const [id,q] of asked)if(name===undefined||q.name===name)
       cancelQuestion(id,name===undefined?'The model changed during this decision.':'Superseded decision')
   }
-  const brain=(kind,context,first,timeout,generation=model.generation,eyeCapturedAt)=>new Promise((resolve,reject)=>{
+  const brain=(kind,context,first,timeout,generation=model.generation,eyeCapturedAt,onRequest)=>new Promise((resolve,reject)=>{
     if(socket.readyState!==1)return reject(Error('Not connected'))
     if(isolated&&(!model.ready||generation!==model.generation))return reject(Error('Superseded decision'))
-    const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);if(nextAnswer){nextAnswer.resolve();nextAnswer=null}times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();recorder.questionEnd(id,v);f(v)}
+    const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);onRequest?.(false);if(nextAnswer){nextAnswer.resolve();nextAnswer=null}times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();recorder.questionEnd(id,v);f(v)}
     const timer=setTimeout(()=>cancelQuestion(id,'The model took too long.'),Math.max(1,timeout!=null?timeout+2000:(kind==='deepthink'?150000:model.provider==='local'?480000:180000)))
     asked.set(id,{kind,name:context.name,first,ok:done(resolve),no:done(reject)})
 
@@ -148,6 +153,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
         typeof context.image==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(context.image)
       const wire=timed?{...context,_eyeCapturedAt:eyeCapturedAt}:context
       socket.send('T'+JSON.stringify(isolated?[id,kind,wire,generation]:[id,kind,context]))
+      onRequest?.(true)
     }catch(e){asked.get(id)?.no(e)}
   })
   const paper=document.createElement('canvas')
@@ -333,6 +339,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       },commit(){
         candidate.commit()
         if(candidate.motion)life.clearEyes()
+        if(candidate.approval)stage.holdRequests()
         editVersion++;touch()
       }}
     },
@@ -396,15 +403,22 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   }
 
   // ---- What each window may see -------------------------------------------
-  const task=t=>({id:t.id,given:t.given,text:t.text,from:t.from,must:t.must,status:t.status,at:t.at,result:t.result||t.why,secret:t.secret,
+  const activityTitle=a=>a?.title||(a?.secret?'':a?.idea)||''
+  function privateMindDetails(n,m,p,label){
+    const title=activityTitle(m.doing)
+    const activity=m.doing||p.action&&!['idle','rest'].includes(p.action.op)?label+(title?': '+title:''):''
+    return mindDetails(m,life.nextMindOrder(n),activity)
+  }
+  const task=t=>({id:t.id,given:t.given,text:t.text,from:t.from,sourceKind:t.sourceKind,sourceName:t.sourceName,must:t.must,status:t.status,at:t.at,result:t.result||t.why,secret:t.secret,queue:t.queue,blocked:life.blockedText(t),choice:t.choice,
     state:['waiting','thinking','doing','done','said','failed','paused','stopped'].includes(t.state)?t.state:
       t.status==='active'?'doing':t.status==='done'&&t.word?'said':t.status==='done'?'done':t.status==='failed'?'failed':t.status==='stopped'?'stopped':t.status==='paused'?'paused':'waiting',word:!!t.word,woke:t.woke})
   function publicLife(){
     const minds=Object.fromEntries(crew().map(n=>{
       const m=s.minds[n],a=m.doing,k=a&&catalog[a.kind]
       let bottom=a;while(bottom?.under)bottom=bottom.under
-      return [n,{residentId:m.residentId,mood:m.mood,feeling:m.feeling||'',feelingHost:!!m.feeling&&m.hostFeeling===m.feeling,...(s.settings.thoughts?{thought:m.thought||''}:{}),label:life.label(n),icon:k?.icon||'·',thinking:life.thinking(n),host:life.listening(n)||!!m.tasks.find(t=>t.must&&t.status==='active'),
-        doing:a?{kind:a.kind,title:a.title||(a.secret?'':a.idea)||'',ask:a.ask,by:a.by,thought:a.secret?'':a.see||'',progress:a.progress??null,at:a.at,host:!!(a.must||a.host||bottom?.must||bottom?.host)}:null,
+      const stream=bottom?.sourceKind==='stream'||m.tasks.some(t=>t.id===bottom?.row&&t.sourceKind==='stream')
+      return [n,{residentId:m.residentId,mood:m.mood,feeling:m.feeling||'',feelingHost:!!m.feeling&&m.hostFeeling===m.feeling,...(s.settings.thoughts?{thought:m.thought||''}:{}),label:life.label(n),icon:k?.icon||'·',thinking:life.thinking(n),host:life.listening(n,true)||m.tasks.some(t=>t.must&&t.status==='active'&&t.sourceKind==='owner'),
+        doing:a?{kind:a.kind,title:activityTitle(a),ask:a.ask,by:a.by,thought:a.secret?'':a.see||'',progress:a.progress??null,at:a.at,host:!stream&&!!(a.must||a.host||bottom?.must||bottom?.host)}:null,
         recent:m.recent.slice(-6).map(r=>({kind:r.kind,label:catalog[r.kind]?.label||r.kind,title:r.title,ask:r.ask}))}]
     }))
     const {poll}=s,built=s.history.length+s.world.length+s.modelLibrary.length+s.grid.makes.filter(m=>m.done).length
@@ -437,11 +451,13 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   function hostView(){
     const recent=times.filter(t=>performance.now()-t[0]<60000)
     return {session:s.session,stops,settings:s.settings,skills:s.skills,requests:s.requests,model,saved:saveStatus,saveError,inside:!s.people.You.away,hud:hud(),place:s.place,sky:skyText(s),wishes:s.settings.wishes,wildlife:s.wildlife,
-      worldSpeed:worldSpeed(s),speechSlow:speechActive(s)||!!s.paceClock,
+      worldSpeed:worldSpeed(s),speechSlow:speechActive(s)||!!s.paceClock,seatPose:seatPose(s.people.You)??null,
       load:{open:asked.size,minute:recent.length,wait:recent.length?Math.round(recent.reduce((a,t)=>a+t[1],0)/recent.length)/1000:0},
       count:{blocks:index(s).map.size,things:s.things.length,album:s.album.length},
-      minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n];return [n,{mood:m.mood,pace:m.pace??'auto',guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:[...life.orderList(n),...m.tasks.filter((r,i,list)=>i>=list.length-24||r.must&&['active','waiting','paused'].includes(r.status))].map(task),book:m.book,error:m.error||'',archiveError:m.archiveError||'',memoryBackpressure:!!m.memoryBackpressure,feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
-        movement:moveInfo(s,n),held:p.held||null,heldLeft:p.heldLeft||null,hands:feelText(s,n),ride:p.ride||null,label:life.label(n),thinking:life.thinking(n),last:m.result?{ok:m.result.ok,text:m.result.result}:null,see:m.doing?.see||''}]}))}
+      minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n],blocked=life.blockedStatus(n),label=life.label(n)
+        const result=m.result,lastBlock=m.blockedOrder,oldFailure=!result?.ok&&lastBlock?.superseded&&lastBlock.results===(m.results||0)
+        return [n,{mood:m.mood,pace:m.pace??'auto',guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:[...life.orderList(n),...m.tasks.filter((r,i,list)=>i>=list.length-24||['active','waiting','paused'].includes(r.status))].map(task),book:m.book,error:m.error||'',archiveError:m.archiveError||'',memoryBackpressure:!!m.memoryBackpressure,feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',thoughtAt:m.thoughtAt||null,modelState:life.modelState(n),...privateMindDetails(n,m,p,label),past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
+        movement:moveInfo(s,n),held:p.held||null,heldLeft:p.heldLeft||null,hands:feelText(s,n),handActivity:{right:handActivity(p,'right'),left:handActivity(p,'left')},ride:p.ride||null,label:blocked||label,thinking:!blocked&&life.thinking(n),last:!blocked&&!oldFailure&&result?{ok:result.ok,text:result.result}:null,see:m.doing?.see||''}]}))}
   }
   // A big save is sent once. After that only what changed.
   function heavy(out,snap,id,value,make){if(full||prev[id]!==value){Object.assign(snap,make());prev[id]=value}}
@@ -557,8 +573,8 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       heavy(out,view,'files',(s.fileRev||0)+'/'+Object.entries(s.files||{}).map(([k,f])=>k+f.at).join()+'/'+Object.values(s.grid.code||{}).map(c=>c.name+c.error).join(),()=>({files:s.files||{},code:s.grid.code||{}}))
       heavy(out,view,'casting',s.castRev||0,()=>({cast:s.cast}))
       // The Stage needs the controls and an unread dot, never the host's mail or chat.
-      const {inside,saved,worldSpeed,speechSlow,damaged,hud,phone:mail}=view
-      const stageView={inside,saved,worldSpeed,speechSlow,damaged:damaged?.map(()=>'Damaged entry'),settings:{speed:view.settings.speed},
+      const {inside,saved,worldSpeed,speechSlow,seatPose,damaged,hud,phone:mail}=view
+      const stageView={inside,saved,worldSpeed,speechSlow,seatPose,damaged:damaged?.map(()=>'Damaged entry'),settings:{speed:view.settings.speed},
         hud:hud&&{n:hud.n,clock:hud.clock,near:hud.near,smell:hud.smell,touch:hud.touch}}
       if(mail){
         stageView.phoneWaiting=!!mail.call?.ringing?.includes('You')||mail.messages.some(m=>m.from!=='You'&&!Object.hasOwn(m.read,'You'))
@@ -579,15 +595,16 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     if(now>heldUntil){keys.clear();pad=null}
     const ride=p.ride&&s.things.find(t=>t.id===p.ride)
     if(ride){
-      if(ride.vehicle&&(ride.rider!=='You'||ride.boarding))return
+      if(ride.driveOff||ride.vehicle&&(ride.rider!=='You'||ride.boarding))return
       const f=axis('KeyW','KeyS')||axis('ArrowUp','ArrowDown'),r=axis('KeyD','KeyA')||axis('ArrowRight','ArrowLeft')
       ride.keys=true;ride.driven=s.time;ride.goalSpeed=(ride.boot?0:pad?.[0]??f)*(1.2+(ride.speed||5)*.75);ride.steer=pad?.[1]??r*1.7;if((f||pad?.[0])&&!ride.on){ride.on=true;s.thingRev++}
       return
     }
     if(!keys.size){if(!p.action)p.walk=0;return}
-    const r=axis('KeyD','KeyA'),f=axis('KeyW','KeyS'),speed=dt*(keys.has('ShiftLeft')?4.6:2.1)/Math.max(1,Math.hypot(r,f))
+    const r=axis('KeyD','KeyA'),f=axis('KeyW','KeyS')
     p.pitch=Math.max(-1.4,Math.min(1.4,p.pitch+axis('ArrowUp','ArrowDown')*dt*1.5))
     if(p.seated||p.sitProgress||['stand','sit'].includes(p.action?.op))return
+    const speed=dt*((r||f)&&keys.has('ShiftLeft')&&drain(s,'You','run',dt).ok?4.6:2.1)/Math.max(1,Math.hypot(r,f))
     p.yaw+=axis('ArrowRight','ArrowLeft')*dt*1.9
     if(p.action&&p.action.op!=='jump')halt(s,'You')
     move(s,'You',(Math.sin(p.yaw)*f+Math.cos(p.yaw)*r)*speed,(-Math.cos(p.yaw)*f+Math.sin(p.yaw)*r)*speed)
@@ -724,7 +741,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       return spoken?!!note:!note?.startsWith('Message not sent.')
     },
     // From the audience bridge or from the host's queue.
-    request(a){try{if(a.kind==='arena')crowd(s,a.user,a.idea);else life.request(a)}catch{}},
+    request(a){try{life.request(a)}catch{}},
     vote(a){life.vote(String(a.user),a.choice)},
     thanks(a){life.thank(String(a.user).slice(0,40),String(a.what||'').slice(0,60))},
     approve(id){life.approve(id)},drop(id){life.drop(id)},poll(){if(!s.poll)life.openPoll(60)},
@@ -743,6 +760,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       host.set(k,v)
       transactions.reconcile(scope,JSON.stringify(s.settings[k])!==before)
       if(k==='motion'||k==='eyes')life.clearEyes()
+      if(k==='approve')stage.holdRequests()
     },
     resident(what,a,b){
       if(what==='add'){const made=host.add(a||{});post('H',{note:made.join(', ')+(made.length>1?' have':' has')+' moved in.'})}
@@ -762,7 +780,21 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       if(s.minds[n])life.task(n,what,id,value,extra)
     },
     book(...a){host.book(...a)},
-    editor(cmd){const r=placeCommand(s,'You',cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
+    editor(cmd,editorClient){
+      if((cmd?.editor||cmd?.request||cmd?.op==='draft')&&(!editorClient||typeof cmd.editor!=='string'||!cmd.editor))return
+      if(cmd?.editor&&cmd.session!==engineId){
+        if(editorClient&&cmd.request)post('D',{editorClient,host:{editorResult:{request:cmd.request,editor:cmd.editor,text:undoSession,ok:false}}})
+        return
+      }
+      const r=placeCommand(s,'You',cmd,editorClient)
+      if(cmd?.op==='closeDraft'||cmd?.op==='draft'&&r.ok)return
+      if(cmd?.request||cmd?.op==='draft')post('D',{editorClient,host:{editorResult:{request:cmd.request,editor:cmd.editor,draft:r.draft,text:r.text,hint:r.hint,ok:r.ok}}})
+      else {
+        const sentence=r.hint?r.text+'. '+r.hint:r.text
+        post('D',{editorClient,...(r.ok||r.text==='Nothing to undo'||r.text==='Nothing to redo'?{note:sentence}:{error:sentence})})
+      }
+    },
+    closeEditorClient(client){closeDraft(s,'You',undefined,client)},
     async modelEdit(cmd,pc=deskPC(s,'You')){
       desktop.switchInput(pc,'egg')
       builds++
@@ -772,8 +804,21 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       }finally{builds--;editVersion++;touch()}
     },
     blockKit(cmd,pc=deskPC(s,'You')){post('H',{note:withDesk(s,pc,()=>blockCommand(s,'You',cmd))})},
-    block(...a){const r=host.block(...a);if(typeof r==='string')post('H',{note:r})},
-    thing(...a){const r=host.thing(...a);if(typeof r==='string')post('H',{note:r})},
+    block(...a){
+      try{const r=host.block(...a);if(typeof r==='string')post('H',{note:r})}
+      catch(e){
+        if(!['undo','redo'].includes(a[0]))throw e
+        const text=e.message,note=text.endsWith(undoSession)?undoSession:text.startsWith('The host locked the area ')?'This area is locked.':text.startsWith('There is already ')?'That cell is occupied.':text
+        if(!blockHistoryNotice(note))throw e
+        if(note!==text&&note!==undoSession)post('D',{note:text})
+        post('H',{note})
+      }
+    },
+    thing(...a){
+      const r=host.thing(...a)
+      if(a[0]==='use'&&s.people.You.ride===a[1]&&s.things.find(t=>t.id===a[1])?.driveOff){keys.clear();pad=null}
+      if(typeof r==='string')post('H',{note:r})
+    },
     item(...a){host.item(...a)},
     stamp(name,at){host.stamp(name,at)},
     flag(at){host.flag(at)},
@@ -793,7 +838,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     form(...a){const r=host.form(...a);if(typeof r==='string')post('H',{note:r})},
     program(what,src,name,at,pc=deskPC(s,'You')){
       if(pcNames.includes(at)){pc=at;at=undefined}
-      if(what!=='input'||src?.type!=='release')desktop.switchInput(pc,'egg')
+      if((what!=='input'||src?.type!=='release')&&!(what==='app'&&isMusicPause(name,src)))desktop.switchInput(pc,'egg')
       const r=withDesk(s,pc,()=>host.program(what,src,name,at))
       if(r)post('H',{ran:{...r,pc}})
     },
@@ -854,8 +899,13 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     }
   }
   const invalidAddresses=new Set()
-  const silent=new Set(['keys','peek','face','thought','sentence','detach','releaseControls','attach','studio'])
+  const silent=new Set(['keys','peek','face','thought','sentence','detach','releaseControls','attach','studio','closeEditorClient'])
   async function input([kind,...rest]){
+    if(kind==='chatHistory'){
+      const [ticket]=rest
+      if(typeof ticket==='string'&&/^[\w-]{24}$/.test(ticket))post('R',{ticket,session:s.session,rows:s.chat})
+      return
+    }
     if(!Object.hasOwn(doors,kind))return
     if(kind==='settings.apply'||kind==='settings.read')return doors[kind](...rest)
     if(quitting){
@@ -886,7 +936,10 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   // The server waits for the next number. A slow step is not a broken engine, a lost line is.
   let steps=1
   window.beat=old=>quitting?'closing':socket.readyState>1||socket.readyState===0&&performance.now()-connectedAt>8000?'lost':steps!==old&&steps
-  let publish=0
+  let publish=0,wasHidden=!!document.hidden
+  const visibility=()=>{wasHidden=!!document.hidden;lastTick=performance.now()}
+  document.addEventListener?.('visibilitychange',visibility)
+  socket.addEventListener?.('close',()=>document.removeEventListener?.('visibilitychange',visibility))
   const loop=setInterval(()=>{
     if(quitting||socket.readyState!==1)return
     transactions.boundary()
@@ -896,15 +949,17 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       walk(dt,now)
       stepWorldPace(s,Math.min(elapsed,.25));speech.step(elapsed,dt);express(s,elapsed);follow(s,elapsed)
       // Faster time runs more engine steps. The residents think as fast as the model allows.
+      const before=s.time
       stage.advance(dt)
       refreshPrinterWindows(s)
-      life.step(elapsed);host.step()
+      const workSeconds=!document.hidden&&!wasHidden&&elapsed<=1&&s.time>before?dt:0
+      life.step(elapsed,workSeconds);host.step()
     }
     const {rate,sync,weather,until,lights}=s.sky
     if(rate!==skyRate||sync!==skySync||weather!==skyWeather||until!==skyUntil||lights!==skyLights)
       transactions.reconcile('world.sky')
     stage.poll(now)
-    lastTick=now;steps++
+    wasHidden=!!document.hidden;lastTick=now;steps++
     if(!paused)dirty=true
     if(dirty&&now-savedAt>15000)save()
     // Keep feeding the viewer watchdog while idle. Edits and new viewers

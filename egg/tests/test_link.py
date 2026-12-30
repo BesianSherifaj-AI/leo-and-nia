@@ -515,6 +515,42 @@ class Lines(unittest.TestCase):
         self.assertEqual(reached, [1])
         self.assertEqual(dead.send.call_args_list[1].args, ('["pause",true]',))
 
+    def test_earlier_chat_only_returns_to_the_private_window_that_asked(self):
+        worker = Mock()
+        self.runtime.worker = worker
+        command = json.dumps(["chatHistory", "same-request"])
+        for key in ("host-key", "P:host-key", "stream-key"):
+            self.runtime.handle(Line(key, command))
+        self.assertFalse(any(json.loads(call.args[0])[0] == "chatHistory" for call in worker.send.call_args_list))
+        self.clock.run()
+
+        others = [Mock(host=host, feed=feed, chat_history=("another-ticket", "same-request")) for host, feed in
+                  ((True, "D"), (True, "S"), (True, "P"), (False, "S"))]
+        self.runtime.windows.update(others)
+        owner = Line("D:host-key", command)
+        rows = [{"id": "one", "text": "earlier private message"}]
+
+        def forward(packet):
+            kind, *args = json.loads(packet)
+            if kind != "chatHistory":
+                return
+            ticket, = args
+            self.assertNotEqual(ticket, "same-request")
+            for window in others[1:]:
+                window.chat_history = (ticket, "same-request")
+            self.runtime.worker = None
+            reply = "R" + json.dumps({"ticket": ticket, "session": "egg", "rows": rows})
+            self.runtime.engine(Line(self.runtime.worker_key,
+                                     'R{"ticket":"unknown","rows":["unexpected"]}', reply, reply))
+
+        worker.send.side_effect = forward
+        self.runtime.handle(owner)
+        self.clock.run()
+        for window in others:
+            window.put.assert_not_called()
+        self.assertEqual([json.loads(p) for p in owner.sent],
+                         [{"chatHistory": {"request": "same-request", "session": "egg", "rows": rows}}])
+
     def test_a_page_that_is_far_behind_gets_a_fresh_picture_instead_of_a_closed_line(self):
         conn, attach = Mock(), Mock()
         window = runtime.Window(conn, True)

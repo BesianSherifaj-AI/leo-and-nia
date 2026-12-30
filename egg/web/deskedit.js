@@ -1,8 +1,8 @@
 import {openDesk,profile,notify} from './deskstate.js'
 import {saveFile,checkSource,runComputer,programInfo,deskInput,endProgram,connectDisplay,tapMouse} from './deskprogram.js'
 import {store,pathFor} from './deskdrive.js'
-import {openApp} from './deskapps.js'
-import {activeDesk} from './deskstations.js'
+import {openApp,isMusicRequest} from './deskapps.js'
+import {activeDesk,seatPC} from './deskstations.js'
 export {openApp}
 
 export function editSource(src,r){
@@ -34,7 +34,7 @@ export function startTyping(s,n,a,r){
   if(r.do==='open app'||r.do==='mouse'||r.do==='key'){
     const text=r.do==='open app'?r.program||r.name:r.name
     const seconds=Math.min(25,Math.max(.38,(text?.length||1)/16))
-    if(s.desk&&text){
+    if(s.desk&&text&&!(a.secret&&r.do==='open app'&&isMusicRequest(r.name,r.program))){
       s.desk.input={by:n,text,mouse:r.do==='mouse',at:s.time,rate:text.length/seconds,until:s.time+seconds}
       s.desk.rev++
     }
@@ -49,9 +49,14 @@ export function startTyping(s,n,a,r){
   while(j<Math.min(old.length,next.length)-i&&old.at(-1-j)===next.at(-1-j))j++
   const text=next.slice(i,next.length-j)
   if(!text)return .32
-  const seconds=Math.min(45,Math.max(.35,text.length/16))
-  openDesk(s,'code',{typing:{head:next.slice(0,i),text,tail:next.slice(next.length-j),rate:text.length/seconds}},n,a.name||'Program')
-  return seconds
+  const person=s.people?.[n],seated=person?.seated==='computer'&&seatPC(person)===activeDesk(s)
+  const look=s.cast?.[n]?.look,small=look?.body?look.body==='woman':n==='Nia'
+  // The shorter hand needs more time to move across the same keyboard.
+  const seconds=Math.min(seated?90:45,Math.max(.35,text.length/(seated?(small?4:5.4):16)))
+  const ready=seated?.34:0
+  const desk=openDesk(s,'code',{typing:{head:next.slice(0,i),text,tail:next.slice(next.length-j),rate:text.length/seconds,...(seated?{seated:true}:{})}},n,a.name||'Program')
+  desk.at+=ready
+  return seconds+ready
 }
 export function hostDesk(s,what,src,name){
   try{
@@ -130,8 +135,8 @@ export function deskAction(s,n,a,r,say){
       case 'stop':endProgram(s);log('Stopped.');break
       case 'display':log(connectDisplay(s,r.name));break
       case 'open app':{
-        log(openApp(s,n,r.name,r.program))
-        if(['code','games'].includes(s.desk.app)&&s.screen?.program!==undefined&&r.program){
+        log(openApp(s,n,r.name,r.program,a.secret))
+        if(['code','games'].includes(s.desk?.app)&&s.screen?.program!==undefined&&r.program){
           change(a,s.screen.program);a.name=s.screen.title
         }
         break

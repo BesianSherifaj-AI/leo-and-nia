@@ -14,8 +14,10 @@ test('S2 eye race stays at the real inspector’s not-received state', async t =
   const refresh = () => { callbacks.change('host',room.h); frame(300) }
   function check(step, name) {
     refresh()
-    const eye = rail.querySelectorAll('section').find(section => section.querySelector('h3')?.textContent === 'Model eye frame')
-    const shown = !eye.parentElement.hidden && !eye.parentElement.parentElement.hidden
+    const eye = rail.querySelector('.observer-eye')
+    assert.equal(eye?.querySelector('h3')?.textContent, 'Eye')
+    let shown = true
+    for (let node = eye; node; node = node.parentElement) shown &&= !node.hidden
     assert.equal(shown, !!name, step)
     if (name) assert.equal(rail.querySelector('.observer-telemetry-title').textContent,name)
     const badge = shown ? eye.querySelector('p').textContent : null
@@ -24,7 +26,7 @@ test('S2 eye race stays at the real inspector’s not-received state', async t =
     assert.equal(frameLeak,0,step)
     assert.equal(falseClaim,0,step)
     assert.equal(badge, shown ? 'Studio does not receive the eye frame sent to the model.' : null)
-    records.push({step,resident:name,badge:badge ?? 'No selection; eye section hidden',displayedFrame:null,displayedAgeMs:null,
+    records.push({step,resident:name,badge:badge ?? 'Eye section hidden',displayedFrame:null,displayedAgeMs:null,
       crossResidentFrames:frameLeak,falseFreshOrConsumed:falseClaim})
   }
   studio.reset()
@@ -45,8 +47,10 @@ test('S2 eye race stays at the real inspector’s not-received state', async t =
   check('cross expiry','Nia')
   room.live = false
   callbacks.state('closed')
-  check('disconnect','Nia')
-  room.live = true; room.connection++; room.s.session = 'eye-race-2'
+  check('disconnect',null)
+  room.live = true; room.connection++
+  room.s = {...room.s, session:'eye-race-2', people:{...room.s.people}, minds:{...room.s.minds}}
+  room.h = {...room.h, session:'eye-race-owner-2', minds:{...room.h.minds}}
   callbacks.state('live'); callbacks.snapshot(room.s)
   check('reconnect under new session',null)
   choose('nia')

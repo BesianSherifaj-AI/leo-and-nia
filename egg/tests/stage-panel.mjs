@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
-import {stageBasis,stageDrive,stagePull,stageStep} from '../web/stagepanel.js'
+import test from 'node:test'
+import {stageBasis,stageDrive,stagePanel,stagePull,stageStep} from '../web/stagepanel.js'
 import {stageMoves} from '../web/stage.js'
+import {controls} from '../web/ui.js'
+import {flush,makeDocument} from './screen-dom.mjs'
 
 let checks=0
 function near(actual,expected){
@@ -30,3 +33,37 @@ assert.deepEqual(stageStep('pose:Wide: arms',2),{pose:'Wide: arms',seconds:2})
 assert.deepEqual(stageStep('joint',40,'leftElbow'),{op:'pose',joint:'leftElbow',amount:40})
 assert.deepEqual(stageStep('raise',1.4,'right'),{op:'raise',amount:1.4,target:'right'})
 console.log('Stage panel ·',checks+6+stageMoves.length,'checks · fail 0')
+
+test('Viewers has a default-off Orders switch and an independent Send to Orders button',async t=>{
+  const before=globalThis.document,document=makeDocument('<body><div id="world"></div></body>')
+  globalThis.document=document
+  t.after(()=>{if(before===undefined)delete globalThis.document;else globalThis.document=before})
+  const wish={id:'a1',who:'Leo',user:'River',text:'wave',mode:'ask'}
+  let stage={enabled:true,autoOrders:false,queue:[wish]}
+  const callbacks=[],sent=[],c=controls(callbacks)
+  const refresh=()=>callbacks.forEach(fn=>fn())
+  const app={status:()=>({stage}),refresh,tone:()=>'',toast:msg=>assert.fail(msg),
+    room:{s:{},h:{},async api(path,data){
+      sent.push([path,data])
+      return {...stage,...(data.op==='set'?{autoOrders:data.autoOrders}:{queue:[],current:{...wish,mode:'order',pending:true}})}
+    }}}
+  const [panel]=stagePanel(c,app)
+  document.body.append(panel);refresh()
+  const find=label=>panel.querySelector('[data-en-label="'+label+'"]')
+  find('Viewers').click()
+  const toggle=find('Viewer orders go to Orders by themselves').firstElementChild
+  assert.ok(!toggle.checked)
+  toggle.checked=true;toggle.onchange()
+  await flush()
+  assert.deepEqual(sent,[['stage',{op:'set',autoOrders:true}]])
+  assert.ok(panel.querySelector('button[aria-label="Play this wish"]'))
+  stage={...stage,poll:{options:[wish]}};refresh()
+  assert.equal(find('Send to Orders'),null)
+  stage={...stage,poll:null,current:{id:'busy'}};refresh()
+  assert.equal(find('Send to Orders').disabled,true)
+  stage={...stage,current:null};refresh()
+  find('Send to Orders').click()
+  await flush()
+  assert.deepEqual(sent.at(-1),['stage',{op:'order',id:wish.id}])
+  assert.equal(find('Send to Orders'),null)
+})

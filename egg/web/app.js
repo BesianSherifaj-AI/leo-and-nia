@@ -1,4 +1,6 @@
+import {createSeatStatus} from './seat-status.js'
 import {publicView} from './public-view.js'
+import {isDay} from './sky-phase.js'
 // The host's studio: the world in the middle, residents on the left, every control on the
 // right and the tools of a god below. Nothing here runs the world. It only sends requests.
 import {installStudio,portrait,focusOf,glyph} from './studiopanel.js'
@@ -16,6 +18,8 @@ import {createSound} from './sound.js'
 import {createFloor} from './voicefloor.js'
 import {voiceOffer} from './voiceoffer.js'
 import {curtain} from './curtain.js'
+import {carrySpot} from './item-placement.js'
+import {blockReplayShortcut} from './block-history.js'
 import {mindState,orderHelp} from './mind-picker.js'
 import {createPanels,nameOf} from './panels.js'
 import {computerView} from './computerview.js'
@@ -42,6 +46,7 @@ import {createPixelController,viewerBuffer} from './render29/pixel-controller.js
 import {stopping,stopTargets} from './spoken.js'
 import {createSpokenLine} from './spokenline.js'
 import {createSpokenSend} from './spokensend.js'
+import {stepPreference} from './step-camera.js'
 
 void startLanguage()
 $('language').append(languagePicker())
@@ -49,8 +54,8 @@ const box=(kind,k,v)=>{try{return v===undefined?kind.getItem(k):kind.setItem(k,v
 // The key arrives in the address fragment, which browsers never send anywhere.
 const key=location.hash.slice(1)||box(sessionStorage,'studio')||''
 box(sessionStorage,'studio',key);history.replaceState(null,'','/')
-const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true,liveMic:false,liveMicDelay:0,guiRepair:false}
-try{const saved=JSON.parse(box(localStorage,'egg')||'{}');Object.assign(prefs,publicView('preferences',saved))}catch{}
+const prefs={thirdPerson:box(localStorage,stepPreference('studio'))==='true',quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true,liveMic:false,liveMicDelay:0,guiRepair:false}
+try{Object.assign(prefs,publicView('preferences',JSON.parse(box(localStorage,'egg')||'{}')))}catch{}
 prefs.liveMic=false // The microphone opens only by a click in this window, even if an old setting says true.
 prefs.guiRepair=prefs.guiRepair===true
 if(prefs.guiRepair)document.documentElement.dataset.gui='2'
@@ -60,7 +65,7 @@ const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(t
 let repaint=true,editing=false,brakes=true
 function redraw(){repaint=true}
 const dockActiveWorld=readGraphics(prefs).world // dock
-const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:startQuality(prefs),people,studioBodies:true,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:{'X-Room-Key':key},observerEvent,hover:e=>{mouse=e}})
+const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:startQuality(prefs),people,studioBodies:true,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:{'X-Room-Key':key},observerEvent,observerActive:()=>!!observerFrame,hover:e=>{mouse=e}})
 const shown=curtain(building,()=>room?.s,$('stage'))
 const scene=await building
 const pixelController=createPixelController()
@@ -136,7 +141,18 @@ const app={
   carry(what){app.arm({kind:'carry',what,back:app.tool.kind==='move'?'move':'select'})},
   bring(n){const p=room.s.people.You,at=room.h.inside?{x:p.x+Math.sin(p.yaw)*1.4,z:p.z-Math.cos(p.yaw)*1.4,y:p.y}:{x:scene.focus.x,z:scene.focus.z};room.send('resident','teleport',n,at)},
   look,follow(n){look('Orbit');scene.track(scene.following===n?null:n);cams()},
-  goTo(x,z,far=11,y=0){look('Orbit');scene.lookAt(x,z,far,y);cams()},
+  goTo(x,z,far=11,y=0,angle){look('Orbit');scene.lookAt(x,z,far,y,angle);cams()},
+  goToLandmark(x,z,far){
+    const result=scene.goToLandmark(x,z,far)
+    if(result==='busy')return toast(msg('The world is still loading.'))
+    look('Orbit');if(result==='blocked')toast(msg('No clear angle found. Using the usual view.'));cams()
+  },
+  frameBody(name){
+    const result=scene.frameBody(name)
+    if(result==='busy')return toast(msg('The world is still loading.'))
+    if(result==='nothing')return toast(msg('That resident is not in view.'))
+    look('Test');if(result==='blocked')toast(msg('No clear angle found. Using the usual view.'))
+  },
   join:joinBox,
   async load(arg){
     if(mindMode!=='legacy'||!status||loading||!room.live)return
@@ -219,6 +235,7 @@ function show(id,reveal=true){
   if(reveal)layout.set('side',full?'full':'normal')
   layout.apply(false)
   panels.visible(layout.visible('side')&&room.live)
+  syncDirecting()
 }
 function shut(on){layout.set('side',on?'closed':'normal')}
 $('toggleCrew').append(icon('crew'));$('toggleCrew').onclick=()=>layout.toggle('crew')
@@ -257,7 +274,7 @@ function crew(){
   names.forEach((n,i)=>{
     let r=rows.get(n)
     if(!r){
-      const face=portrait(n),name=h('b',null,n),jobs=h('em'),what=h('small'),mood=h('small.mood'),focus=h('small'),b=button('',()=>app.select(n))
+      const face=portrait(n),name=h('b',null,n),jobs=h('em'),what=h('small.resident-status'),mood=h('small.mood.resident-status'),focus=h('small.resident-status'),b=button('',()=>app.select(n))
       b.append(face,name,jobs,what,mood,h('span.gaze',null,icon('eye'),focus))
       b.ondblclick=()=>app.follow(n);b.oncontextmenu=e=>{e.preventDefault();menu(e.clientX,e.clientY,...residentMenu(n))};localize(b,msg('Click for everything about {name}, double-click to follow',{name:n}),'title')
       const follow=button(msg('Follow'),()=>{app.select(n,false);app.follow(n)},'bare',{title:msg('Track {name} with the camera',{name:n})})
@@ -271,17 +288,17 @@ function crew(){
     pressed(r.b,app.who===n);const thinking=!!m.thinking;if(r.face.classList.contains('think')!==thinking)r.face.classList.toggle('think',thinking)
     pressed(r.follow,view==='Orbit'&&scene.following===n);pressed(r.eyes,view===n)
     text(r.jobs,open?msg('{count} ›',{count:open}):'›');if(r.open!==open){r.open=open;localize(r.jobs,open?msg('{count} on the list',{count:open}):msg('Inspect {name}',{name:n}),'title')}
-    text(r.what,d?.title||m.label||msg('Free'))
+    const activity=(d?.kind==='draw'&&m.label)||d?.title||m.label||msg('Free');text(r.what,activity);localize(r.what,activity,'title')
     const energy=Number.isFinite(m.mood?.energy)?Math.round(m.mood.energy):null,focus=Number.isFinite(m.mood?.focus)?Math.round(m.mood.focus):null,feeling=h_[n]?.feeling||m.feeling||''
     if(r.energyValue!==energy||r.focusValue!==focus||r.feeling!==feeling){
       r.energyValue=energy;r.focusValue=focus;r.feeling=feeling
       const fields=[feeling,energy===null?'':msg('{label} {count}',{label:msg('Energy'),count:energy}),focus===null?'':msg('{label} {count}',{label:msg('Focus'),count:focus})].filter(Boolean)
-      r.mood.replaceChildren(...fields.flatMap((field,i)=>[...(i?[' · ']:[]),typeof field==='string'?field:localize(document.createTextNode(''),field)]))
-      if(!fields.length)r.mood.append(localize(document.createTextNode(''),msg('No mood shared')))
+      const mood=fields.length?{toString:()=>fields.join(' · ')}:msg('No mood shared')
+      localize(r.mood,mood);localize(r.mood,mood,'title')
     }
     const pace=h_[n]?.pace??'auto'
     if(r.handPace!==pace){r.handPace=pace;text(r.pace,pace==='auto'?msg('Auto'):msg('{rate}×',{rate:pace}))}
-    text(r.focus,focusOf(room.s.people[n],h_[n]))
+    const gaze=focusOf(room.s.people[n],h_[n]);text(r.focus,gaze);localize(r.focus,gaze,'title')
   })
 }
 function syncRecipients(){
@@ -467,7 +484,19 @@ for(const [id,label] of camList)$('cams').append(button(msg(label),()=>{
   look(id)
 },'',{value:id,title:id==='Orbit'?msg('Free camera. Drag to orbit, press again to reset.'):msg('{camera} camera',{camera:msg(label)})}))
 function pressed(b,v){if(b.getAttribute('aria-pressed')!==String(!!v))b.setAttribute('aria-pressed',!!v)}
+let directing=false,directingKey=''
+function syncDirecting(){
+  const root=$('directing'),on=['build','things'].includes(current),names=Object.keys(room?.s.minds||{})
+  root.hidden=!on;$('side').classList.toggle('directing-only',on&&directing)
+  if(!on)return
+  const key=JSON.stringify([names,directing]);if(key===directingKey)return;directingKey=key
+  const toggle=button(directing?msg('Building and object tools'):msg('Show directing'),()=>{directing=!directing;syncDirecting()})
+  const residents=h('div.chips',null,names.flatMap(name=>[button(msg('{name}’s eyes',{name}),()=>look(name)),button(msg('Follow {name}',{name}),()=>app.follow(name))]))
+  const angles=h('div.chips',null,[['Orbit',msg('Orbit')],['Top',msg('Overhead')],['Scope',msg('Telescope')],['Live',msg('Director')]].map(([id,label])=>button(label,()=>{if(id==='Orbit')scene.track(null);look(id)})))
+  root.replaceChildren(h('strong',null,msg('Directing')),toggle,...directing?[residents,angles,button(msg('Reset'),()=>{scene.resetCamera();look('Orbit')})]:[])
+}
 function cams(){
+  syncDirecting()
   const eyes=room?.s.minds?.[view]?view:null,follow=view==='Orbit'&&scene.following
   const target=app.who||Object.keys(room?.s.minds||{})[0]
   for(const b of $('cams').children){
@@ -481,7 +510,7 @@ function cams(){
     localize(b,label);localize(b,label,'title')
   }
 }
-function look(id){redraw();if(id!=='Orbit')scene.track(null);view=id;$('stage').classList.toggle('testing',id==='Test');const eyes=room?.s.minds?.[id]?id:null;room?.send('peek',eyes);if(id!=='Walk')document.exitPointerLock?.();cams()}
+function look(id){redraw();if(id!=='Orbit')scene.track(null);if(id==='Live')directing=true;view=id;$('stage').classList.toggle('testing',id==='Test');const eyes=room?.s.minds?.[id]?id:null;room?.send('peek',eyes);if(id!=='Walk')document.exitPointerLock?.();cams()}
 
 // ---------- Tools ----------
 const tools=[['select','Select','Choose, and right-click for more'],['move','Move','Pick anybody or anything up and put it down'],['build','Build','Place blocks'],['dig','Remove','Take blocks and gadgets away'],['use','Use','Press switches and start gadgets'],['walk','Step in','Walk through the world yourself']]
@@ -510,12 +539,12 @@ const boxOf=(a,b,high)=>[a,[b[0],Math.max(a[1],b[1])+high-1,b[2]]]
 const openSamples=id=>materialPanel(app,id)
 $('tools').append(button([glyph('samples'),h('span',null,msg('Materials'))],()=>openSamples(),'',{title:msg('Browse materials')}))
 function picked(hit,{button:which,x,y,shift}){
-  if(hit?.kind==='material')return openSamples(hit.id)
   $('menu').hidden=true
   if(view==='Walk'){
     if(document.pointerLockElement!==$('world')){grab();return}
     hit=aimed()
   }
+  if(hit?.kind==='material')return openSamples(hit.id)
   if(hit?.kind==='resident'&&hit.name==='You')hit=scene.ground({clientX:x,clientY:y})
   const t=app.tool,b=app.brush,send=(...a)=>room.send(...a)
   if(!hit)return
@@ -541,7 +570,7 @@ function picked(hit,{button:which,x,y,shift}){
   if(t.kind==='spawn')return send('thing','spawn',t.name,at)
   if(t.kind==='flag'){send('flag',at);return app.arm({kind:'select'})}
   if(t.kind==='send'){send('walk',t.who,at,shift);return app.arm({kind:'select'})}
-  if(t.kind==='carry'){const {kind,id}=t.what;if(kind==='resident')send('resident','teleport',id,at);else if(kind==='thing')send('thing','move',id,at);else send('item',id,at);return app.arm({kind:t.back||'select'})}
+  if(t.kind==='carry'){const {kind,id}=t.what,place=kind==='resident'?at:carrySpot(hit,at);if(kind==='resident')send('resident','teleport',id,at);else if(kind==='thing')send('thing','move',id,place);else send('item',id,place);return app.arm({kind:t.back||'select'})}
   if(t.kind==='move'){if(hit.kind==='resident')app.carry({kind:'resident',id:hit.name});else if(hit.kind==='thing'||hit.kind==='item')app.carry({kind:hit.kind,id:hit.id});return}
   const cell=hit.kind==='block'&&room.s.blocks?.[hit.cell.join()]
   if(cell&&kinds[cell[0]]?.use)return send('block','press',hit.cell)
@@ -609,10 +638,21 @@ async function grab(){try{await $('world').requestPointerLock()}catch{toast(msg(
 document.addEventListener('pointerlockchange',()=>{const on=document.pointerLockElement===$('world'),p=room?.s.people?.You;turn.on=on;if(on&&p){turn.yaw=p.yaw;turn.pitch=p.pitch||0}$('cross').hidden=!(view==='Walk')})
 document.addEventListener('mousemove',e=>{if(observerEvent(e))return;if(!turn.on)return;turn.yaw+=e.movementX*.0023;turn.pitch=Math.max(-1.4,Math.min(1.4,turn.pitch-e.movementY*.0023));turn.dirty=true})
 const bodyButtons=[['Put down',()=>room.send('body','drop',undefined,'right')],['Use what I hold',()=>room.send('body','fire')],['Take what is offered',()=>{const n=Object.keys(room.s.minds).find(n=>room.s.people[n].offer==='You');return n?room.send('body','accept',n):toast(msg('Nobody is offering you anything.'))}],['Sit',()=>room.send('body','sit')],['Stand up',()=>room.send('body','stand')],['Get off',()=>room.send('body','off')],['Jump',()=>room.send('jump')],['Leave',()=>room.send('inside',false)]]
-for(const [label,run] of bodyButtons)$('body').append(button(msg(label),run))
+let standButton
+for(const [label,run] of bodyButtons){const b=button(msg(label),run);$('body').append(b);if(label==='Stand up')standButton=b}
+const seatStatus=createSeatStatus($('body'),standButton)
+const stepView=button('',toggleStepView,'',{title:msg('Switch player camera (N)')});$('body').append(stepView)
+function showStepView(){
+  const third=scene.stepThirdPerson;
+  if(stepView.getAttribute('aria-pressed')===String(third))return;
+  localize(stepView,third?msg('Third person (N)'):msg('First person (N)'));pressed(stepView,third);
+}
+function updateStepView(){scene.stepCamera?.(prefs.thirdPerson);showStepView()}
+function toggleStepView(){prefs.thirdPerson=!prefs.thirdPerson;box(localStorage,stepPreference('studio'),String(prefs.thirdPerson));updateStepView();redraw()}
+updateStepView()
 let wasInside=false
 function inside(){
-  const on=!!room.h.inside;if(on===wasInside)return
+  const on=!!room.h.inside;seatStatus.update(on,room.s.people.You,room.h.seatPose);if(on===wasInside)return
   wasInside=on;$('body').hidden=!on;$('cross').hidden=!on;look(on?'Walk':'Orbit')
   if(on){const p=room.s.people.You;turn.yaw=p.yaw;turn.pitch=p.pitch||0;toast(msg('Click into the world to look around with the mouse. W A S D walks, Shift runs, Space jumps, Esc lets the mouse go.'))}
 }
@@ -625,7 +665,7 @@ const typing=e=>/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)&&!['range','c
 addEventListener('keydown',e=>{
   const hudEvent=observerEvent(e)
   if(hudEvent&&!e.defaultPrevented&&e.key==='Escape'){e.preventDefault();observe('escape',true);return}
-  if((e.code==='KeyH'||e.code==='KeyY')&&!e.defaultPrevented&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.repeat&&
+  if((e.code==='KeyY'||e.code==='KeyH'&&observe('enabled'))&&!e.defaultPrevented&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.repeat&&
      !shortcutText(e)&&!e.target.shadowRoot&&!document.querySelector('dialog[open]')){
     if(e.code==='KeyH')return clean(!document.body.classList.contains('clean'))
     if(e.code==='KeyY'&&!e.shiftKey&&!document.pointerLockElement&&observe('toggle')){e.preventDefault();return}
@@ -666,7 +706,7 @@ addEventListener('keydown',e=>{
       e.preventDefault();swallowV=true;speaking=performance.now();return mic.start()
     }
   }
-  if(typing(e)||e.target.isContentEditable||e.target.matches('input,select,textarea,[contenteditable]'))return
+  if(typing(e)||e.target.matches('input,select,textarea,[contenteditable]'))return
   if(e.target.closest('#tabs,#menu')&&['ArrowUp','ArrowDown','Home','End'].includes(e.key)){
     e.preventDefault()
     const a=[...e.target.parentNode.querySelectorAll('button')],i=a.indexOf(e.target)
@@ -676,17 +716,20 @@ addEventListener('keydown',e=>{
     const shortcut='Alt+'+e.code.slice(-1),target=navigation?.find(item=>item.shortcut===shortcut)
     if(target){e.preventDefault();return show(target.id)}
   }
-  if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){e.preventDefault();return prefs.side&&current==='editor'?room.send('editor',{op:'undo'}):room.send('block','undo')}
+  const replay=blockReplayShortcut(e)
+  if(replay){e.preventDefault();return prefs.side&&current==='editor'&&app.editorReplay?app.editorReplay(replay):room.send('block',replay)}
   if(e.ctrlKey||e.metaKey||e.altKey)return
   if(room?.s&&carKey(e,room,toast))return
   if(room?.s.people?.You?.ride&&['Minus','Equal','PageUp','PageDown'].includes(e.code)){e.preventDefault();held.add(e.code);return}
-  if(moveKeys.has(e.code)){if(e.code.startsWith('Arrow'))e.preventDefault();held.add(e.code);if(room.h.inside)room.send('keys',[...held]);return}
+  if(moveKeys.has(e.code)){if(room.h.inside)seatStatus.key(e);if(e.code.startsWith('Arrow'))e.preventDefault();held.add(e.code);if(room.h.inside)room.send('keys',[...held]);return}
   if(e.repeat)return
+  if(e.code==='KeyN'&&room.h.inside){e.preventDefault();return toggleStepView()}
   if(e.code==='Space'){if(e.target.tagName==='BUTTON')return;e.preventDefault();return room.h.inside?room.send('jump'):room.send('pause',!room.s.paused)}
   if(e.key==='Enter'){if(e.target.tagName==='BUTTON')return;e.preventDefault();document.exitPointerLock?.();return $('say').focus()}
   if(/^Digit[1-6]$/.test(e.code))return choose(tools[Number(e.code[5])-1][0])
   if(e.code==='KeyR'){const all=Object.keys(faceWord);app.brush.face=all[(all.indexOf(app.brush.face)+1)%all.length];hint();return refresh()}
   if(e.code==='KeyF')return app.follow(app.who||Object.keys(room.s.minds)[0])
+  if(e.code==='KeyH')return clean(!document.body.classList.contains('clean'))
 })
 let speaking=0,swallowV=false,draftV=null
 const releaseKey=e=>{if(e.code==='KeyV'){draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop()}}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])} // dock
@@ -694,7 +737,14 @@ addEventListener('keyup',e=>{if(observerEvent(e))return observe('ownsDock',e.tar
 const releaseInputs=()=>{draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop(false)}if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}} // dock
 addEventListener('blur',releaseInputs) // dock
 const repeatKeys=setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
-function clean(on){layout.clean(on);observe('clean',on);observe('dockPage');if(on)toast(msg('Press H to bring the panels back.'))} // dock
+let aspect=1,cleanFrame=false
+function clean(on){
+  layout.clean(on)
+  const {width,height}=scene.syncViewport();aspect=width/Math.max(1,height);cleanFrame=true
+  observe('clean',on)
+  observe('dockPage') // dock
+  if(on)toast(msg('Press H to bring the panels back.'))
+}
 function drive(dt){
   if(!held.size||room.h.inside)return
   const on=(...k)=>k.some(c=>held.has(c)),speed=dt*Math.max(2.5,scene.far*.7)*(on('ShiftLeft')?2.5:1),r=on('KeyD','ArrowRight')-on('KeyA','ArrowLeft'),f=on('KeyW','ArrowUp')-on('KeyS','ArrowDown')
@@ -835,7 +885,7 @@ function renderRefresh(){
     clock.dataset.sky=sky;clock.dataset.sync=sync
     localize(clock,s.sky.sync?msg('{sky} {note}',{sky,note:msg('The clock runs with your PC.')}):sky,'title')
   }
-  const day=s.sky.sun?s.sky.sun.alt>-3:s.sky.hour>=6&&s.sky.hour<19.5
+  const day=isDay(s.sky)
   const hour=Math.floor(s.sky.hour),minute=Math.floor(s.sky.hour%1*60),clockKey=`${day}/${hour}/${minute}`
   if(clock.dataset.time!==clockKey){
     clock.dataset.time=clockKey
@@ -874,6 +924,7 @@ room=connect(key,{
     if(kind==='host'&&data?.heard)line.result(data.heard)
     liveMic.world()
     if(kind==='host'){
+      seatStatus.update(!!room.h.inside,room.s.people?.You,room.h.seatPose)
       if(data.stops){
         for(const [n,id] of Object.entries(data.stops))if(id>(seenStops[n]||0))app.cancelDraft(n)
         seenStops={...data.stops}
@@ -979,7 +1030,6 @@ for(const {id,group,groupLabel,entry,shortcut} of navigation.filter(item=>item.e
 shown.then(()=>panels.warm(['stream','stage','world','computers',...Object.keys(panels.make)]))
 const initialGraphics=app.quality();if(!initialGraphics.ok)tellDetail(initialGraphics.asked,initialGraphics.drawn);hint();cams()
 
-let aspect=1
 const worldSize=new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height);redraw()})
 worldSize.observe($('world'))
 const hud=createHud($('hud'),scene),field_=v=>(v<1?v.toFixed(1):Math.round(v))+'° wide'
@@ -1031,16 +1081,18 @@ function frame(now){
   const asleep=!!scene.asleep,covered=!!scene.picture?.loading
   const idle=s.paused&&!covered&&!held.size&&!s.people.You?.ride&&app.tool.kind==='select'&&
     (view==='Orbit'||view==='Top'||s.minds?.[view])
-  const draw=(!idle||repaint)&&pictures(now,!!navigator.scheduling?.isInputPending?.())&&!document.hidden&&!asleep
+  const draw=(!idle||repaint)&&(pictures(now,!!navigator.scheduling?.isInputPending?.())||cleanFrame)&&!document.hidden&&!asleep
+  cleanFrame=false
   let drawn
   if(draw){
     // Placement previews clear after the draw, so paint the cleared frame too.
     repaint=covered||editing
     editing=app.tool.kind!=='select'
-    drawn=scene.render(covered?s:panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),idle?0:Math.min(.1,(now-lastPicture)/1000),covered?null:observerDraw)
+    drawn=scene.render(covered?s:panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),idle?0:Math.min(.1,(now-lastPicture)/1000),view==='Walk'&&!!room.h.inside,covered?null:observerDraw)
+    showStepView()
     lastPicture=now
   }
-  else if(asleep){scene.render(s,lens,0);lastPicture=now}
+  else if(asleep){scene.render(s,lens,0,view==='Walk'&&!!room.h.inside);lastPicture=now}
   else if(idle&&!repaint)lastPicture=now // Don't count intentional rest as animation time.
   if(draw&&!covered&&(room.h.hud||!$('hud').hidden))hud.update(view,room.h.hud,s)
   const tube=$('tube'),hideTube=lens!=='Scope'||!s.scope;if(tube.hidden!==hideTube)tube.hidden=hideTube;if(!tube.hidden)text(tube.firstChild,s.scope.name?msg('{name}, field {fov}',{name:s.scope.name,fov:field_(s.scope.fov)}):msg('Field {fov}',{fov:field_(s.scope.fov)}))

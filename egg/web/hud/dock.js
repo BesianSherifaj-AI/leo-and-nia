@@ -136,7 +136,7 @@ function editorFor(row, submit, owned) {
       if (row.type === 'choice' && input.value === '') return
       commit(row.type === 'choice' ? row.choices[Number(input.value)] :
         row.type === 'number' ? input.value === '' ? NaN : Number(input.value) : input.value)
-    }))
+    }), 'dock-apply')
     input.onkeydown = owned(event => {
       if (event.key === 'Enter' && !event.isComposing) {
         event.preventDefault()
@@ -405,7 +405,7 @@ export function createDock(region, {canvas, connection, storage, windowState, st
         ...(row.group === 'commands' ? [
           h('p', null, msg(row.impact ?? ({none: 'Opens or shows information.', view: 'Changes what you see.', reversible: 'Changes a setting you can set back.', destructive: 'Can discard or remove existing state.'})[row.risk] ?? 'Can change the running world or its state.')),
           h('p.dock-meta', null, msg('Menu path: {path}', {path: known(row.menu_path)})),
-          ...(row.place ? [button(msg('Show me'), owned(() => text(status, showCommand(row.place, page) ? '' : msg('Could not locate that control in the Studio.'))))]
+          ...(row.place ? [button(msg('Show me'), owned(() => text(status, showCommand(row.place, page) ? '' : msg('Could not locate that control in the Studio.'))), 'dock-show')]
             : [h('p', null, msg('This command has no mapped Studio control.'))])
         ] : [info, source, ...optionDetails(row)]),
         ...(editor ? [editor.node] : []), status, problem, guidance,

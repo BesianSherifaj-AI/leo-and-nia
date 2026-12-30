@@ -6,6 +6,7 @@ import {fitLimbFibres} from './rig-fibres.js'
 import {createArms} from './arms.js'
 import {pivot,stance as eyepieceStance} from './eyepiece.js'
 import {resumeTargets} from './motion/targets.js'
+import {hairSwatch} from './scalp-paint.js'
 import {Object3D,Vector3,Quaternion,DoubleSide,BufferGeometry,BufferAttribute,MathUtils,Matrix4} from './vendor/three.module.min.js'
 
 const sides=names=>['l','r'].flatMap(k=>names.map(([bone,parent])=>[bone+'_'+k,/^(spine_03|pelvis|head)$/.test(parent)?parent:parent+'_'+k]))
@@ -736,7 +737,7 @@ export function createRigSettle({who,root,bones,rest,marks,relax}){
 export const faceSupport=Object.freeze({
   works:['head and neck turn','gaze (both eye joints)'],
   missing:['blink and every other lid movement','jaw, lips and visemes','brow, cheek and nose expressions','tongue',
-    'blush, pallor, sweat, tears and pupil size','changing hair, hairline or stubble']})
+    'blush, pallor, sweat, tears and pupil size','changing hairstyle, hairline or stubble']})
 function once(who){
   const said=new Set()
   return text=>{if(!said.has(text)){said.add(text);console.warn('Integrated rig '+who+': '+text)}}
@@ -758,7 +759,8 @@ export const statureOf=name=>rigs[name.toLowerCase()].stature
 export function unsupportedLook(look={},base={},stature){
   const list=garments(look.wear?.ids)
   if(look.outfit&&look.outfit!=='casual')list.push('outfit '+look.outfit)
-  for(const k of ['shirt','pants','skin','hair','style'])if(look[k]!=null&&look[k]!==base[k])list.push(k+' '+look[k])
+  for(const k of ['shirt','pants','skin','style'])if(look[k]!=null&&look[k]!==base[k])list.push(k+' '+look[k])
+  if(look.hair!=null&&!hairSwatch(look.hair))list.push('hair '+look.hair)
   for(const k of ['build','face','roots','headwear'])if(look[k])list.push(k)
   // One stubble, one stature and one name colour. An absent or neutral value asks for nothing else.
   if(look.beard!=null&&look.beard!==false&&Number(look.beard)!==0)list.push('beard '+look.beard)

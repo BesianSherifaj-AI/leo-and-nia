@@ -38,11 +38,13 @@ const metrics = {
     inventedIntent:['Invented intent (count)','agency'],forcedMovement:['Forced movements (count)','agency'],
     faceGaps:['Missing face samples (count)'],missingParents:['Missing event parents (count)'],
     leaks:['Operator leaks (count)','privacy'],byteMismatches:['Different public or eye byte pairs (count)','privacy'],comparedPairs:['Compared byte pairs (count)']},
-  S4:Object.fromEntries(Object.entries(tasks).flatMap(([task,name]) => Object.entries({TaskMs:['duration (ms)'],Steps:['steps (count)'],
+  S4:{...Object.fromEntries(Object.entries(tasks).flatMap(([task,name]) => Object.entries({TaskMs:['duration (ms)'],Steps:['steps (count)'],
     FocusLosses:['focus losses (count)','input'],Messages:['world messages (count)'],Writes:['write messages (count)'],
     InputFailures:['input failures (count)','input'],UnexpectedWrites:['unintended messages (count)','agency'],
     WriteCountErrors:['changes with incorrect write count (count)','input'],ConfirmedChanges:['confirmed changes (count)','two']})
     .map(([key,[label,gate]]) => [task+key,[name+' '+label,gate]]))),
+    dPreviewWrites:['Dock speed writes before confirmation (count)','input'],
+    dConfirmationPresses:['Dock speed separate confirmation presses (count)','two']},
   S5:{...draw,hudFrameP50Ms:['HUD frame hook p50 (ms)'],hudFrameP95Ms:['HUD frame hook p95 (ms)','p95'],
     hudDrawP50Ms:['HUD draw hook p50 (ms)'],hudDrawP95Ms:['HUD draw hook p95 (ms)','p95'],observerNodes:['Final HUD descendant nodes (count)'],
     retainedListeners:['Retained listeners (count)'],heapStartBytes:['Starting JavaScript heap (B)'],heapEndBytes:['Ending JavaScript heap (B)'],
@@ -53,7 +55,8 @@ const metrics = {
     maxHeadOverlapPx2:['Largest covered head area (CSS px²)'],correctAnswers:['Evaluator correct answers (count)'],answerTimeMs:['Evaluator response time (ms)']}
 }
 const offlineControls = {
-  applyPresses:['Apply presses (count)'],applyMessages:['Apply messages (count)','presses'],retries:['Retries (count)','input'],
+  applyPresses:['Apply presses (count)'],confirmationPresses:['Confirmation presses (count)'],
+  previewWrites:['Writes on initial confirmation prompts (count)','input'],applyMessages:['Apply messages (count)','presses'],retries:['Retries (count)','input'],
   incidentalWrites:['Incidental writes (count)','agency'],readMessages:['Read-only messages (count)'],
   rejectionReadback:['Rejection readbacks (count)','one'],timeoutReadback:['Timeout readbacks (count)','one']
 }
@@ -61,7 +64,7 @@ const browserScenarios = ['S1','S5','S4','S6']
 const reject = new Set(['privacy','agency','provenance','input'])
 const gates = {privacy:'Zero privacy leaks', agency:'Zero unintended commands', provenance:'Zero false claims or locks',
   input:'Zero input regressions', p95:'Investigate >10% p95 regression',anchor:'≤2 CSS px sample tolerance and investigate >10% p95 regression',
-  contrast:'4.5:1 ordinary text',path:'Expected phase exercised',two:'2 confirmed changes',one:'1 verified readback',presses:'1 write per apply press'}
+  contrast:'4.5:1 ordinary text',path:'Expected phase exercised',two:'2 confirmed changes',one:'1 verified readback',presses:'1 write per confirmed apply'}
 
 function files(directory) {
   if (!existsSync(directory)) return []
@@ -103,7 +106,7 @@ function verdict({a,b,kind,key,relative,offline,context,problem}) {
   if (kind === 'anchor' && b > 2) return 'reject — anchor tolerance exceeded'
   if (kind === 'contrast' && b < 4.5) return 'reject — text contrast below 4.5:1'
   if (kind === 'path' && b === 0) return 'defer — camera phase not demonstrated'
-  if ((kind === 'one' && b !== 1) || (kind === 'two' && b !== 2) || (kind === 'presses' && b !== context.applyPresses)) return 'reject — input gate failed'
+  if ((kind === 'one' && b !== 1) || (kind === 'two' && b !== 2) || (kind === 'presses' && b !== context.confirmationPresses)) return 'reject — input gate failed'
   if (problem) return 'defer — '+problem
   if ((kind === 'p95' || kind === 'anchor' && key.includes('P95')) && relative > 10) return 'investigate — p95 regression above 10%'
   if (reject.has(kind) || ['contrast','anchor','two','one','presses','path'].includes(kind)) return 'passes this gate'
@@ -157,12 +160,14 @@ function groupedRuns(runs,scenario,condition) {
 
 export function renderReport(template,runs,offline,issues = []) {
   const [front,rest] = template.split('| Scenario / run |')
+  const header = front.split('<!-- benchmark results -->',1)[0]
+    .split('The worksheet text above defines the acceptance protocol.',1)[0]
   const decision = rest.slice(rest.indexOf('**Decision rule.**'),rest.indexOf('| Option IDs |')).trim()
   const statements = ['The worksheet text above defines the acceptance protocol. The results below are evidence from this checkout.',
     'The browser run card declares the software renderer on the processor. Check the lead’s launch configuration for SwiftShader, the processor cap and the actual host. Comparisons with missing or unequal input cards are descriptive and cannot support adoption.',
     'The 200% case uses the requested CSS viewport and DPR. It represents 200% zoom geometry; the picture tool has no browser-zoom step. Each condition has its own rows. Percentage deltas use percentage points.']
-  const protocol = front.trimEnd().replace('(skills/leo-nia-spatial-hud/references/review.md)','(../../.day0/brief/skill/references/review.md)')
-  const lines = [protocol,'',...statements.flatMap(s => [s,'']),
+  const protocol = header.trimEnd().replace('(skills/leo-nia-spatial-hud/references/review.md)','(../../.day0/brief/skill/references/review.md)')
+  const lines = [protocol,'','<!-- benchmark results -->','',...statements.flatMap(s => [s,'']),
     '| Scenario / run | Option | Metric / unit | A baseline | B candidate | Delta | Relative change | Gate | Evidence / verdict |',
     '|---|---|---|---|---|---|---|---|---|']
   for (const scenario of ['S2','S3','S4']) {
@@ -216,7 +221,8 @@ export function renderReport(template,runs,offline,issues = []) {
 }
 
 export function writeReport(base = root) {
-  const bench = new URL('docs/hud/bench/',base), template = readFileSync(new URL('.day0/brief/BENCHMARK.md',base),'utf8').replaceAll('\r\n','\n')
+  const bench = new URL('docs/hud/bench/',base)
+  const template = readFileSync(new URL('docs/hud/BENCHMARK.md',base),'utf8').replaceAll('\r\n','\n')
   const issues = [], read = (folder,extract) => files(new URL(folder+'/',bench)).flatMap(file => {
     const name = decodeURIComponent(file.pathname.split('/').at(-1))
     try {

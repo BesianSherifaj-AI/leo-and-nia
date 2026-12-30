@@ -131,7 +131,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
   const opening=new AbortController()
   const clock=createPresentationClock()
   studio?.then(()=>{shown=true;if(c.live)send('studio',true)})
-  let saveId
+  let saveId,history,historySerial=0
   const pending=new Map()
   const director=()=>c.role==='host'&&feed==='D'
   const settings=createSettingsClient(transmit,director)
@@ -139,6 +139,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
   function failPending(){
     for(const finish of pending.values())finish(false)
     pending.clear()
+    history?.finish(null)
   }
   function transmit(args){
     if(socket?.readyState===1&&c.live&&c.role==='host'){
@@ -146,6 +147,16 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
     }
     error?.('Not connected right now.')
     return false
+  }
+  c.earlierChat=()=>{
+    if(!director()||!c.live)return Promise.resolve(null)
+    if(history)return history.promise
+    const id=String(++historySerial),{promise,resolve}=Promise.withResolvers()
+    const finish=value=>{clearTimeout(timeout);history=null;resolve(value)}
+    const timeout=setTimeout(()=>finish(null),15000)
+    history={id,promise,finish}
+    if(!transmit(['chatHistory',id]))finish(null)
+    return promise
   }
   // A socket write is not a delivery. Only the executing worker can confirm it.
   function deliverWithId(id,...args){
@@ -165,6 +176,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
   c.deliverWithId=deliverWithId
   function send(...args){
     if(args[0]==='save')args.push(saveId=crypto.randomUUID())
+    if(args[0]==='editor'&&args[1]?.editor)args[1]={...args[1],session:engineId}
     if(['stop','chat','direct','task'].includes(args[0])){
       if(!c.live||c.role!=='host')return transmit(args)
       deliver(...args).then(ok=>{if(!ok)error?.('Message not sent. Check the text and recipient.')})
@@ -199,6 +211,11 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
       const kind=packet.snap||packet.closed?'A':packet.host?(c.role==='host'?feed:''):'H'
       packet=publicView(kind,packet)
       if(!packet)return
+    }
+    if(packet.chatHistory){
+      const {request,session,rows}=packet.chatHistory
+      if(director()&&history&&history.id===request)history.finish(Array.isArray(rows)?{session,rows}:null)
+      return
     }
     if(packet.receipt){pending.get(packet.receipt)?.(packet.ok===true);return}
     if(packet.privateScene)Object.assign(c.s,packet.privateScene)

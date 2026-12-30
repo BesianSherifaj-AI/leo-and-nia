@@ -78,21 +78,23 @@ export async function openPage(t,{state,host={},stored={},session={},hash='#KEY1
   const canvas=document.getElementById('world');canvas.requestPointerLock=async()=>{document.pointerLockElement=canvas;for(const f of document.listeners.pointerlockchange||[])f({})}
   const forbid=name=>()=>{log.forbidden.push(name);throw Error(name)}
   Node.prototype.showModal=forbid('showModal');Node.prototype.getContext=()=>({measureText:v=>({width:v.length*8}),fillText:v=>log.drawn.push(String(v)),fillRect(){},clearRect(){},strokeText(){},beginPath(){},fill(){},stroke(){},save(){},restore(){}})
-  const lines=new Set(),taken=new Set(lockTaken?['egg-stage']:[])
+  const lines=new Set(),taken=new Set(lockTaken?['egg-stage']:[]),resizeObservers=new Set()
   class Line{constructor(){lines.add(this)}postMessage(m){m=structuredClone(m);log.channel.push(m);for(const l of lines)if(l!==this)queueMicrotask(()=>l.onmessage?.({data:structuredClone(m)}))}close(){lines.delete(this)}}
   const locks={query:async()=>({held:[...taken].map(name=>({name}))}),request(name,options,run){if(taken.has(name))return Promise.resolve(run(null));taken.add(name);return Promise.resolve(run({name})).finally(()=>taken.delete(name))}}
   const later=every=>(f,ms=0)=>{timers.set(++ids,{f,at:clock+ms,every:every?Math.max(1,ms):0});return ids}
   const scene={focus:{x:1,y:0,z:2},far:9,heading:0,following:null,picture:{loading:false,gl:{domElement:{clientWidth:1200,clientHeight:800,width:1200,height:800}},resize(){}},ready:Promise.resolve()}
-  for(const name of ['setQuality','hear','select','resetCamera','lookAt','adjustCamera','glide','setShot','render','sketch','mark','dispose'])scene[name]=(...a)=>{log.scene.push([name,...a])}
+  for(const name of ['setQuality','hear','select','resetCamera','lookAt','adjustCamera','glide','setShot','sketch','mark','dispose'])scene[name]=(...a)=>{log.scene.push([name,...a])}
+  scene.stepCamera=on=>{scene.stepRequested=on;log.scene.push(['stepCamera',on])}
+  scene.render=(...a)=>{scene.stepThirdPerson=!!(a[1]==='Walk'&&a[3]&&scene.stepRequested&&!scene.stepBlocked);log.scene.push(['render',...a])}
   Object.assign(scene,{track(n){scene.following=n},project:()=>({x:.5,y:.5}),aim:null,pick:()=>scene.aim,ground:()=>({kind:'ground',point:{x:3,y:0,z:4},next:[6,0,8]}),viewer(){},setBuffer(){}})
   const page={document,log,scene,canvas,events}
-  const rig={build:async(_canvas,picked,_a,_b,options)=>{log.built++;page.pick=(hit,which=0,shift=false)=>picked(hit,{button:which,x:300,y:300,shift});options.hover({clientX:300,clientY:300});return scene},
+  const rig={build:async(_canvas,picked,_a,_b,options)=>{log.built++;page.sceneOptions=options;page.pick=(hit,which=0,shift=false)=>picked(hit,{button:which,x:300,y:300,shift});options.hover({clientX:300,clientY:300});return scene},
     makeSound:()=>({start:()=>log.sound.push(['start']),set:(k,v)=>log.sound.push(['set',k,v]),update(){},mouth(){}})}
   const say=kind=>(...a)=>log.console.push(kind+' '+a.map(String).join(' '))
   const globals={rig,document,window:globalThis,innerWidth:1200,innerHeight:800,localStorage:store(stored),sessionStorage:store(session),
     location:{hash,pathname:'/'+html,search:'',assign:a=>log.assigned.push(a),replace:a=>log.assigned.push(a),reload:()=>log.assigned.push('reload')},history:{replaceState(){globalThis.location.hash=''}},
     navigator:{locks,languages:['en'],language:'en',getGamepads:()=>[],mediaDevices:{getUserMedia:forbid('getUserMedia')}},performance:{now:()=>clock},
-    BroadcastChannel:Line,ResizeObserver:class{observe(){}disconnect(){}},NodeFilter:{SHOW_TEXT:4,SHOW_ELEMENT:1,SHOW_ALL:-1},
+    BroadcastChannel:Line,ResizeObserver:class{constructor(run){this.run=run;this.nodes=new Set();resizeObservers.add(this)}observe(node){this.nodes.add(node)}disconnect(){resizeObservers.delete(this)}},NodeFilter:{SHOW_TEXT:4,SHOW_ELEMENT:1,SHOW_ALL:-1},
     requestAnimationFrame:f=>{frame=f;return 1},cancelAnimationFrame(){frame=null},setTimeout:later(false),setInterval:later(true),clearTimeout:id=>timers.delete(id),clearInterval:id=>timers.delete(id),
     addEventListener:(k,f)=>(events[k]??=[]).push(f),removeEventListener:(k,f)=>{events[k]=(events[k]||[]).filter(x=>x!==f)},
     open:(...a)=>{log.opened.push(a);return null},close:()=>{log.closed++},alert:forbid('alert'),confirm:forbid('confirm'),prompt:forbid('prompt'),
@@ -107,6 +109,7 @@ export async function openPage(t,{state,host={},stored={},session={},hash='#KEY1
   const named=b=>b.textContent||b.getAttribute('aria-label')
   Object.assign(page,{
     $:id=>document.getElementById(id),visible:()=>visible(document),fire,
+    resize(node){for(const o of resizeObservers)if(o.nodes.has(node))o.run([{target:node,contentRect:node.getBoundingClientRect()}])},
     async wait(ms){const end=clock+ms;for(;;){const due=[...timers].filter(([,q])=>q.at<=end).sort((a,b)=>a[1].at-b[1].at)[0];if(!due)break;const [id,q]=due;clock=Math.max(clock,q.at);if(q.every)q.at=clock+q.every;else timers.delete(id);q.f();await flush(1)}clock=end;await flush()},
     draw(ms=17){clock+=ms;const f=frame;frame=null;f?.(clock)},
     async give(packet){socket.onmessage({data:JSON.stringify(packet)});await flush()},

@@ -103,8 +103,8 @@ async function evening(t,initial=manual,realRecorder=false){
   function disconnect(){
     if(socket?.readyState===1){socket.readyState=3;socket.onclose?.()}
   }
-  t.after(()=>{
-    disconnect();hooks.deregister()
+  t.after(async()=>{
+    disconnect();await flush();hooks.deregister()
     for(const [key,desc] of old)if(desc)Object.defineProperty(globalThis,key,desc);else delete globalThis[key]
   })
   for(const [key,value] of Object.entries(globals)){

@@ -141,7 +141,8 @@ test('P4 · plain words, single source disclosure, latest three attributable eve
   for(const kind of ['observed','declared','derived','invalid','not-measured']){
     const word=kind.replace('-',' ')
     assert.equal(String(badgeWord(kind)),word)
-    assert.ok(fields.some(f=>f.textContent===word),word)
+    const matching = fields.filter(field => field.getAttribute('data-kind') === kind)
+    assert.ok(matching.map(field => field.textContent).includes(word),word)
   }
   for(const field of fields){
     assert.equal(field.tagName,'BUTTON')

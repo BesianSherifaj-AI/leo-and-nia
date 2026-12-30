@@ -394,7 +394,7 @@ test('the regenerated proof matches the offline run and records the adapter prob
   const proof = [
     '# Searchable control dock offline proof', '',
     `${transactions.length} world options applied and restored with ${transactions.length*2} matching authoritative readbacks. ${windowRows.length} Studio adapters changed and restored their original control state, including ${windowRows.filter(row => row.active !== undefined).length} staged option. ${readOnly.length} option records are read-only. ${commands.filter(row => row.place).length} of ${commands.length} commands have a mapped Studio control.`, '',
-    `Independent behavioral verdicts for world options — ${counts.yes} yes, ${counts.partly} partly, ${counts.no} no. The transaction columns come from this run. The final column preserves the reviewer's separate behavioral probes and verdicts so the lead can repeat the three failed game probes when the engine repairs arrive.`, '',
+    `Independent behavioral verdicts for world options — ${counts.yes} yes, ${counts.partly} partly, ${counts.no} no. The transaction columns come from this run. The final column includes the repeated carry, running and approval probes from the merged game alongside the reviewer's other verdicts.`, '',
     '| Option | Old | New | Applied tick | Readback | Restored readback | Restore tick | Risk class | Behaviour proven and probe |',
     '| --- | --- | --- | ---: | --- | --- | ---: | --- | --- |',
     ...transactions.map(([key, ...values]) => tableRow([format(key), ...values.map(format), option(key).risk,

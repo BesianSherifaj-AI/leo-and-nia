@@ -1,11 +1,11 @@
 """Run the real relay against in-memory connections without opening a socket."""
-from pathlib import Path
 import json
+from pathlib import Path
 import sys
 import threading
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -13,6 +13,48 @@ import runtime
 
 
 class WindowFeeds(unittest.TestCase):
+    def test_director_releases_controls_before_editor_cleanup_with_a_stream_open(self):
+        relay = runtime.Runtime.__new__(runtime.Runtime)
+        relay.worker = Mock()
+        relay.room = SimpleNamespace()
+        relay.closed, relay.lock = threading.Event(), threading.RLock()
+        relay.windows = set()
+        director, stream = MagicMock(), MagicMock()
+        director.__iter__.return_value = iter(())
+
+        def stream_packets():
+            relay.window(director, True, "D")
+            yield '["closeEditorClient","forged"]'
+
+        stream.__iter__.return_value = stream_packets()
+        with patch.object(runtime.Window, "_pump"):
+            relay.window(stream, False)
+        sent = [json.loads(c.args[0]) for c in relay.worker.send.call_args_list]
+        self.assertEqual([packet[0] for packet in sent],
+                         ["attach", "attach", "releaseControls", "closeEditorClient", "detach"])
+        self.assertEqual(len(sent[3][1]), 32)
+
+    def test_viewer_cannot_send_any_order_edit_to_the_worker(self):
+        relay = runtime.Runtime.__new__(runtime.Runtime)
+        relay.worker_key, relay.worker = "worker", Mock()
+        relay.room = SimpleNamespace(host_key="owner", stream_key="viewer")
+        relay.closed, relay.lock = threading.Event(), threading.RLock()
+        relay.windows = set()
+        mutations = ['["task","Leo","up","j1"]', '["task","Leo","down","j1"]',
+                     '["task","Leo","edit","j1","Rewritten"]', '["task","Leo","drop","j1"]']
+        def window(conn, host, feed, attach):
+            return Mock(host=host, box=Mock(), editor_client="director" if host and feed == "D" else None)
+
+        with patch.object(runtime, "Window", side_effect=window):
+            for key, expected in [("viewer", []), ("owner", mutations), ("D:owner", mutations)]:
+                relay.worker.send.reset_mock()
+                conn = Mock(recv=Mock(return_value=key))
+                conn.__iter__ = lambda _: iter(mutations)
+                relay.handle(conn)
+                cleanup = ['["closeEditorClient", "director"]'] if key == "D:owner" else []
+                self.assertEqual([call.args[0] for call in relay.worker.send.call_args_list],
+                                 ['["attach"]', *expected, *cleanup, '["detach"]'])
+
     def test_only_director_receives_private_packets(self):
         relay = runtime.Runtime.__new__(runtime.Runtime)
         relay.worker_key, relay.worker = "worker", None
@@ -64,7 +106,8 @@ class WindowFeeds(unittest.TestCase):
         active_feed = ""
 
         def make_window(conn, host, feed, attach):
-            window = Mock(host=host, feed=feed, settings_route=None)
+            window = Mock(host=host, feed=feed, settings_route=None,
+                          editor_client="editor-"+active_feed if host and feed == "D" else None)
             viewers[active_feed] = window
             return window
 
@@ -142,7 +185,7 @@ class WindowFeeds(unittest.TestCase):
         relay.closed, relay.lock = threading.Event(), threading.RLock()
         relay.worker, relay.windows, relay.pending = None, set(), []
         relay.settings_sessions = {}
-        conn, window = Mock(), Mock(host=True, feed="D")
+        conn, window = Mock(), Mock(host=True, feed="D", editor_client="editor-offline")
         conn.__iter__ = lambda _: iter([json.dumps(["settings.apply", {
             "scope": "world.sim", "clientId": str(uuid4()), "opId": str(uuid4()),
             "ownerEpoch": str(uuid4()), "deadline": 120000, "expectedRevision": 0,
@@ -175,7 +218,7 @@ class WindowFeeds(unittest.TestCase):
                 legacy, json.dumps(["settings.read", read]), json.dumps(["settings.apply", apply]),
                 json.dumps(["settings.read", read, fake_stamp, "D", fake_stamp]),
             ])
-            window = Mock(settings_route=None)
+            window = Mock(settings_route=None, editor_client="editor-"+name if key == "owner" else None)
             with patch.object(runtime, "Window", side_effect=lambda conn, host, feed, attach:
                               window.configure_mock(host=host, feed=feed) or window):
                 relay.worker.send.reset_mock()
@@ -210,6 +253,38 @@ class WindowFeeds(unittest.TestCase):
         self.assertNotEqual(first[0][4], copy[0][4])
         self.assertEqual(first[0][4], resumed[0][4])
         self.assertNotEqual(first[0][2], resumed[0][2])
+
+    def test_editor_reply_is_unicast_and_connection_credentials_cannot_be_spoofed(self):
+        relay = runtime.Runtime.__new__(runtime.Runtime)
+        relay.room = SimpleNamespace()
+        relay.closed, relay.lock = threading.Event(), threading.RLock()
+        relay.windows, relay.pending = set(), []
+        worker, first, second, stage, stream = [MagicMock() for _ in range(5)]
+        relay.worker = worker
+        for window, host, feed, client in [(first, True, "D", "actual"), (second, True, "D", "other"),
+                                           (stage, True, "S", None), (stream, False, "S", None)]:
+            window.host, window.feed, window.editor_client = host, feed, client
+        relay.windows.update([second, stage, stream])
+        first.__iter__.return_value = iter([
+            '["editor",{"op":"undo","editor":"one"},"other"]', '["closeEditorClient","other"]'
+        ])
+        with patch.object(runtime, "Window", return_value=first):
+            relay.window(first, True, "D")
+        sent = [json.loads(c.args[0]) for c in worker.send.call_args_list]
+        self.assertIn(["editor", {"op": "undo", "editor": "one"}, "actual"], sent)
+        self.assertIn(["closeEditorClient", "actual"], sent)
+        self.assertNotIn(["closeEditorClient", "other"], sent)
+
+        relay.worker = None
+        relay.windows.add(first)
+        first.put.reset_mock()
+        body = {"host": {"editorResult": {"editor": "one", "draft": {"source": "private draft"}}}}
+        worker.__iter__.return_value = iter(["D"+json.dumps({**body, "editorClient": "actual"}, separators=(",", ":"))])
+        relay.engine(worker)
+        self.assertEqual(len(first.put.call_args_list), 1)
+        self.assertEqual(json.loads(first.put.call_args.args[0]), body)
+        for window in [second, stage, stream]:
+            window.put.assert_not_called()
 
 
 if __name__ == "__main__":

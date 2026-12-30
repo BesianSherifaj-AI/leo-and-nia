@@ -90,7 +90,7 @@ test('A complete exact-word plan cannot emit the other resident’s word or a pa
   assert.equal(current.status,'done')
 })
 
-test('A stray word never replaces a drawing or cancels its board trip, hang and cleanup',async()=>{
+test('A stray word never replaces a drawing or cancels its board trip, album copy and cleanup',async()=>{
   const {s,life,advance,lines,model}=room({
     act:()=>({steps:[{do:'stand'},{do:'go',to:'big board'},
       {do:'start',activity:'draw',target:'whiteboard',idea:'a small star'}],then:'keep going'}),
@@ -105,10 +105,12 @@ test('A stray word never replaces a drawing or cancels its board trip, hang and 
   assert.deepEqual(lines,[['Nia','Room','Lantern.',old.id]])
   assert.deepEqual([old.status,trip.status,drawing.status],['done','done','done'])
   assert.ok(did.some(q=>q.op==='draw'))
-  assert.ok(did.some(q=>q.op==='hang'))
+  assert.equal(s.album.length,1)
+  assert.ok(s.lines.length)
+  assert.deepEqual(s.album[0].lines,s.lines)
   assert.ok(did.findIndex(q=>q.op==='go')>=0)
   assert.ok(did.findIndex(q=>q.op==='go')<did.findIndex(q=>q.op==='draw'))
-  assert.ok(did.findLastIndex(q=>q.op==='go')>did.findIndex(q=>q.op==='hang'))
+  assert.ok(did.findLastIndex(q=>q.op==='go')>did.findIndex(q=>q.op==='draw'))
   assert.equal(model.asked.filter(([kind])=>kind==='act').length,1)
   assert.equal(drawing.received,true)
 })
@@ -200,7 +202,9 @@ test('A visit to the bench and an older board visit cannot replay the pending dr
   assert.equal(art.received,true)
   assert.equal(board.received,true)
   assert.equal(did.filter(q=>q.op==='draw').length,1)
-  assert.equal(did.filter(q=>q.op==='hang').length,1)
+  assert.equal(s.album.length,1)
+  assert.ok(s.lines.length)
+  assert.deepEqual(s.album[0].lines,s.lines)
   assert.equal(did.filter(q=>q.op==='go'&&q.to==='bench').length,1)
   assert.deepEqual(did.slice(0,3).map(q=>q.op),['walk','sidestep','go'])
   assert.equal(model.asked.filter(([kind])=>kind==='stroke').length,1)
@@ -219,13 +223,16 @@ test('An unrelated final destination cannot substitute another trip for a counte
   assert.equal(bench.status,'done')
 })
 
-test('A repeated unrelated activity fails an open trip once without making up an arrival',async()=>{
+test('A repeated unrelated activity pauses an open trip without making up an arrival',async()=>{
   const {s,life,advance,model}=room({act:()=>({steps:[draw()],then:'keep going'}),stroke})
   s.people.Leo.away=true
   const art=order(life,'Nia','Draw a star.',[draw()])
   const trip=order(life,'Nia','Walk to the bench.',[draw()],{fin:false})
   await advance(55)
-  assert.equal(trip.status,'failed')
+  assert.equal(trip.status,'paused')
+  assert.equal(trip.manual,true)
+  assert.equal(life.blockedText(trip),'paused: blocked: Steps for another request were skipped.')
+  assert.ok(s.minds.Nia.tasks.includes(trip))
   assert.equal(model.asked.filter(([kind])=>kind==='act').length,1)
   assert.equal(art.status,'done')
   assert.equal(s.minds.Nia.practice.filter(q=>q.ok&&q.op==='draw').length,1)

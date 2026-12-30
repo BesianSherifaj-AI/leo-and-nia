@@ -65,8 +65,8 @@
     },
     {
       "step": "disconnect",
-      "resident": "Nia",
-      "badge": "Studio does not receive the eye frame sent to the model.",
+      "resident": null,
+      "badge": "Eye section hidden",
       "displayedFrame": null,
       "displayedAgeMs": null,
       "crossResidentFrames": 0,
@@ -75,7 +75,7 @@
     {
       "step": "reconnect under new session",
       "resident": null,
-      "badge": "No selection; eye section hidden",
+      "badge": "Eye section hidden",
       "displayedFrame": null,
       "displayedAgeMs": null,
       "crossResidentFrames": 0,

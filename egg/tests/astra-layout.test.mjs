@@ -7,7 +7,8 @@ import {registerHooks} from 'node:module'
 import {readFileSync} from 'node:fs'
 // In-memory document and boundary stubs adapted from gui-mind.test.mjs.
 const noop=()=>{}
-let stored,serial=0,root,body,$,app,repair,tab,listeners,room,sent,voice,tick
+let stored,serial=0,root,body,$,app,repair,tab,listeners,room,sent,voice,tick,host
+const local=new Map()
 Object.defineProperty(globalThis,'sessionStorage',{value:{},writable:true,configurable:true})
 class Element {
   constructor(tag){
@@ -87,7 +88,7 @@ async function loadStudio(){
       addEventListener:listen,removeEventListener:noop},
     addEventListener:listen,removeEventListener:noop,requestAnimationFrame:noop,cancelAnimationFrame:noop,ResizeObserver:class{observe(){}disconnect(){}},
     setInterval:noop,setTimeout(fn,ms){timers.set(++i,{fn,ms});return i},clearTimeout:id=>timers.delete(id),
-    fetch:()=>{throw Error('Unexpected fetch')},sessionStorage:{getItem:noop,setItem:noop},localStorage:{getItem:key=>key==='egg'?stored:null,setItem(key,value){if(key==='egg')stored=value}}
+    fetch:()=>{throw Error('Unexpected fetch')},sessionStorage:{getItem:noop,setItem:noop},localStorage:{getItem:key=>key==='egg'?stored:local.get(key)??null,setItem(key,value){if(key==='egg')stored=value;else local.set(key,value)}}
   })
   for(const [,tag,id] of readFileSync(new URL('../web/index.html',import.meta.url),'utf8').matchAll(/<(\w+)[^>]* id="([^"]+)"/g)){
     const n=el(tag);n.id=id;body.append(n)
@@ -106,7 +107,7 @@ async function loadStudio(){
   }
   const room={live:true,role:'host',connection:1,s:{minds,people:{Leo:{},Nia:{}},sky:{hour:2}},h:{settings:{},minds,chat:[],session:'fixture'},
     send(...args){if(!this.live)return false;sent.push(args);return true},api}
-  const scene={ready:new Promise(noop),hear:noop,select:noop,setQuality:noop,picture:{info:()=>({pictures:0}),choose:()=>({ok:true})}}
+  const scene={ready:new Promise(noop),hear:noop,select:noop,setQuality:noop,track(n){this.following=n},resetCamera(){this.following=null;this.resets=(this.resets||0)+1},syncViewport:()=>({width:1200,height:800}),picture:{info:()=>({pictures:0}),choose:()=>({ok:true})},stepThirdPerson:false,stepCamera(on){this.stepRequested=on}}
   let callbacks
   globalThis.guiFixtures={
     'remote.js':{between:noop,connect:(_,c)=>{callbacks=c;return room}},
@@ -141,11 +142,13 @@ async function loadStudio(){
   await tick()
   const group=$('panel').querySelector('h3[data-en-label="This window"]').parentElement
   const repair=group.querySelectorAll('.switch').at(-1).firstElementChild
-  return {root,body,$,app,repair,tab,listeners,room,sent,voice,tick}
+  const host=data=>{Object.assign(room.h,data);callbacks.change('host',data)}
+  return {root,body,$,app,repair,tab,listeners,room,sent,voice,tick,host,scene}
 }
 beforeEach(async()=>{
   stored=JSON.stringify({crew:true,side:true,toured:true})
-  ;({root,body,$,app,repair,tab,listeners,room,sent,voice,tick}=await loadStudio())
+  local.clear()
+  ;({root,body,$,app,repair,tab,listeners,room,sent,voice,tick,host}=await loadStudio())
 })
 function enable(width=390){
   globalThis.innerWidth=width
@@ -368,7 +371,7 @@ test('original controls, rail, catalog, camera and step-in buttons survive switc
     assert.equal(root.dataset.gui==='2',on)
     for(const id of fixed.split(' '))assert.ok($(id),id)
     for(const [id,list] of Object.entries(sets))assert.deepEqual(values($(id)),list.split(' ').sort(),id)
-    assert.deepEqual($('body').querySelectorAll('button').map(b=>b.dataset.enLabel),
+    assert.deepEqual($('body').querySelectorAll('button').slice(0,8).map(b=>b.dataset.enLabel),
       ['Put down','Use what I hold','Take what is offered','Sit','Stand up','Get off','Jump','Leave'])
     tab('graphics').click()
     assert.equal($('panel').dataset.id,'graphics')
@@ -413,4 +416,64 @@ test('the original resident menu, Stop, Space, H and an unsent message survive l
     assert.deepEqual(voice.splice(0),[['halted','Leo'],['halted','everyone'],['halted','everyone']])
     panelState('side','normal')
   }
+})
+
+test('Studio Step in shows seated status and warns without standing',async()=>{
+  room.s.people.You={x:0,y:0,z:0,yaw:0,seated:'bench',sitProgress:1};room.h.inside=true
+  app.refresh();await tick()
+  const line=$('seat-status'),stand=$('body').querySelectorAll('button').find(b=>b.dataset.enLabel==='Stand up')
+  assert.equal(line.textContent,'Seated: Stand up to walk');assert.equal(line.hidden,false)
+  const e={code:'KeyW',target:body,preventDefault(){this.defaultPrevented=true}}
+  for(const listener of listeners.keydown)listener(e)
+  assert.ok(line.classList.contains('seat-flash'));assert.ok(stand.classList.contains('seat-flash'))
+  assert.ok(sent.some(c=>c[0]==='keys'));assert.ok(!sent.some(c=>c[0]==='body'&&c[1]==='stand'))
+  room.h.inside=false;app.refresh();await tick();assert.equal(line.hidden,true)
+})
+
+test('Studio gets the fast seat event before the panel refresh and keeps its own camera choice',async()=>{
+  const bar=$('body'),labels=()=>bar.querySelectorAll('button').map(b=>b.dataset.enLabel||b.textContent)
+  assert.deepEqual(labels(),['Put down','Use what I hold','Take what is offered','Sit','Stand up','Get off','Jump','Leave','First person (N)'])
+  room.s.people.You={x:0,y:0,z:0,yaw:0};room.h.inside=true
+  app.refresh();await tick()
+  host({seatPose:{op:'stand',at:Date.now()}})
+  assert.equal($('seat-status').textContent,'Standing up')
+  host({inside:false})
+  assert.equal($('seat-status').hidden,true)
+  local.set('egg-step-camera-screen','false')
+  bar.querySelectorAll('button').at(-1).click()
+  assert.equal(local.get('egg-step-camera-studio'),'true')
+  assert.equal(local.get('egg-step-camera-screen'),'false')
+  const second=await loadStudio()
+  assert.equal(second.scene.stepRequested,true)
+  assert.equal(second.$('body').querySelectorAll('button').at(-1).textContent,'First person (N)')
+})
+
+test('narrow Studio keeps Directing open after every camera change and can return to building tools',()=>{
+  enable(390)
+  const strip=$('directing'),camera=id=>$('cams').querySelector('[value='+id+']')
+  const press=label=>{
+    const key=label==='Leo’s eyes'?'{name}’s eyes':label==='Follow Nia'?'Follow {name}':label
+    const button=strip.querySelectorAll('[data-en-label="'+key+'"]')[label==='Follow Nia'?1:0]
+    assert.ok(button,label);assert.equal(button.textContent,label);button.click()
+  }
+  const visible=(tools=false)=>{
+    assert.equal(strip.hidden,false,'the strip and its switch are visible')
+    assert.equal($('side').classList.contains('directing-only'),!tools)
+  }
+  tab('build').click();visible(true)
+  press('Show directing');visible()
+  camera('Live').click();visible()
+  for(const [label,view,follow] of [['Leo’s eyes','Leo'],['Follow Nia','Orbit','Nia'],['Orbit','Orbit'],['Overhead','Top'],['Telescope','Scope'],['Reset','Orbit'],['Director','Live']]){
+    press(label);visible()
+    assert.equal(sent.at(-1)[1],view==='Leo'?'Leo':null)
+    assert.equal(window.egg.scene.following,follow||null)
+    assert.equal(app.view,view)
+  }
+  assert.equal(window.egg.scene.resets,1)
+  camera('Top').click();visible()
+  tab('things').click();visible()
+  press('Building and object tools');visible(true)
+  assert.equal($('panel').dataset.id,'things')
+  tab('build').click();visible(true)
+  press('Show directing');visible()
 })

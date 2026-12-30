@@ -67,15 +67,23 @@ export function dockFixture(t, studio) {
   }
   const editor = () => panel().querySelector('.dock-editor').querySelector('input')
   const writes = () => packets.filter(([type]) => type === 'settings.apply')
-  function submit(value) {
+  function press(keyboard = true) {
+    if (keyboard) gesture(studio,'keydown',editor(),{key:'Enter',code:'Enter'})
+    else {
+      const apply = panel().querySelector('.dock-editor').querySelector('.dock-apply')
+      assert.ok(apply, 'Apply button is present')
+      apply.click()
+    }
+  }
+  function submit(value, keyboard = true) {
     const field = editor()
     field.value = value
     gesture(studio,'input',field)
-    gesture(studio,'keydown',field,{key:'Enter',code:'Enter'})
+    press(keyboard)
   }
   function reject() {
     const req = writes().at(-1)[1]
     client.receive('settings.ack',{ok:false,code:'stale_revision',opId:req.opId, scope:req.scope, ownerEpoch, revisionAfter:0})
   }
-  return {open,panel,query,editor,submit,writes,readings,advance,reject,packets,active}
+  return {open,panel,query,editor,submit,press,writes,readings,advance,reject,packets,active}
 }

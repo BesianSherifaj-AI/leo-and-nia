@@ -78,7 +78,7 @@ class StageChat:
     def __init__(self, clock=time.monotonic):
         self.clock, self.lock = clock, threading.RLock()
         self.session, self.serial = secrets.token_hex(6), 0
-        self.settings = {"enabled": False, "auto": False, "cooldown": 20, "limit": 2, "seconds": 30}
+        self.settings = {"enabled": False, "auto": False, "autoOrders": False, "cooldown": 20, "limit": 2, "seconds": 30}
         self.modes = dict.fromkeys(KINDS, "ask")
         self.queue, self.current, self.poll = [], None, None
         self.last, self.seen, self.declined = OrderedDict(), OrderedDict(), OrderedDict()
@@ -88,6 +88,7 @@ class StageChat:
         self.thanks_until = self.refused_at = -math.inf
         self.last_feed, self.model, self.ready = -math.inf, False, set()
         self.delivered = None
+        self.hold = False
 
     def _id(self):
         self.serial += 1
@@ -150,7 +151,8 @@ class StageChat:
             n = sum(row["viewer"] == viewer for row in self.queue)
             if self.current and self.current["viewer"] == viewer:
                 n += 1
-            if n >= self.settings["limit"] or len(self.queue) >= CAPACITY:
+            pending_auto = bool(self.current and self.current["automatic"] and self.delivered is None)
+            if n >= self.settings["limit"] or len(self.queue) + pending_auto >= CAPACITY:
                 self.counts["full"] += 1
                 return ("Your stage slots are full. Please wait for a turn." if n >= self.settings["limit"]
                         else "The stage queue is full. Please try later.")
@@ -158,7 +160,7 @@ class StageChat:
             kind = wish.casefold().rstrip("!?.")
             self.queue.append({"id": self._id(), "who": "both" if target == "both" else target.title(),
                                "user": _label(user[:256]), "viewer": viewer, "text": wish,
-                               "kind": kind if kind in KINDS[:-1] else "free"})
+                               "kind": kind if kind in KINDS[:-1] else "free", "held": self.hold})
             _remember(self.last, viewer, now, 8192)
             self._accepted(token)
             self.counts["queued"] += 1
@@ -196,9 +198,9 @@ class StageChat:
         else:
             self.notice = "No votes. The queue is unchanged."
 
-    def _start(self, row):
+    def _start(self, row, mode=None, automatic=False):
         self.queue.remove(row)
-        self.current = {**row, "mode": self.modes[row["kind"]]}
+        self.current = {**row, "mode": mode or self.modes[row["kind"]], "automatic": automatic}
         self.delivered = None
 
     def _finish(self, now):
@@ -210,14 +212,20 @@ class StageChat:
     def _advance(self, now):
         if self.poll and now >= self.poll["ends"]:
             self._close()
-        if self.delivered is not None and self.settings["auto"] and now - self.delivered >= 30:
-            self._finish(now)
+        if self.delivered is not None and now - self.delivered >= 30:
+            if self.settings["auto"] or self.settings["autoOrders"] and self.current["mode"] == "order":
+                self._finish(now)
 
     def _candidate(self):
         if self.current:
             return self.current if self.delivered is None else None
-        if self.settings["enabled"] and self.settings["auto"] and self.queue and not self.poll:
-            return self.queue[0]
+        if self.settings["enabled"] and not self.hold and not self.poll:
+            row = next((r for r in self.queue if not r["held"]), None)
+            if not row:
+                return None
+            switch = "autoOrders" if self.modes[row["kind"]] == "order" else "auto"
+            if self.settings[switch]:
+                return row
         return None
 
     def _waiting(self, now):
@@ -225,7 +233,7 @@ class StageChat:
         if not row:
             return ""
         if not self.current and row["kind"] == "free":
-            return "Review the free-text wish and press Play."
+            return "Review the free-text wish and use Play or Send to Orders."
         if now - self.last_feed > 5:
             return "Bring them on stage or wait for the worker to reconnect."
         if not self.model:
@@ -255,14 +263,24 @@ class StageChat:
             self.ready = {n for n in ("Leo", "Nia") if isinstance(ready, list) and n in ready}
             if self.current and self.delivered is None and data.get("ack") == self.current["id"]:
                 self.delivered = now
+            self.hold = data.get("hold") is True
+            if self.hold:
+                if self.current and self.current["automatic"] and self.delivered is None:
+                    row = self.current
+                    del row["mode"], row["automatic"]
+                    self.queue.insert(len(self.poll["rows"]) if self.poll else 0, row)
+                    self.current = None
+                for row in self.queue:
+                    row["held"] = True
             row, delivery = self._candidate(), None
             if row and self.model and (self.current or row["kind"] != "free"):
                 targets = {"Leo", "Nia"} if row["who"] == "both" else {row["who"]}
                 if targets <= self.ready:
                     if not self.current:
-                        self._start(row)
+                        self._start(row, automatic=True)
                     delivery = self._row(self.current)
-            return {**self._public(now), "delivery": delivery}
+            return {**self._public(now), "delivery": delivery,
+                    **({"automatic": True} if delivery and self.current["automatic"] else {})}
 
     def status(self):
         """Host-only. Waiting and held wishes are never sent to stream windows."""
@@ -278,7 +296,7 @@ class StageChat:
 
     def _configure(self, data):
         settings = self.settings.copy()
-        for key in ("enabled", "auto"):
+        for key in ("enabled", "auto", "autoOrders"):
             if key in data:
                 if type(data[key]) is not bool:
                     raise ValueError("Use the on/off switch.")
@@ -336,7 +354,7 @@ class StageChat:
                 else:
                     self.poll = None
                     self.notice = "Vote cancelled."
-            elif op in ("play", "drop", "top", "up", "down"):
+            elif op in ("play", "order", "drop", "top", "up", "down"):
                 row = next((r for r in self.queue if r["id"] == data.get("id")), None)
                 if not row:
                     raise ValueError("That wish is no longer in the queue.")
@@ -344,12 +362,12 @@ class StageChat:
                 locked = len(self.poll["rows"]) if self.poll else 0
                 if index < locked:
                     raise ValueError("Close or cancel the vote before changing a ballot entry.")
-                if op == "play":
+                if op in ("play", "order"):
                     if not self.settings["enabled"] or self.current:
                         raise ValueError("Open stage requests and finish the current wish first.")
-                    if "mode" in data and data["mode"] != self.modes[row["kind"]]:
+                    if op == "play" and "mode" in data and data["mode"] != self.modes[row["kind"]]:
                         raise ValueError("The Ask or Order setting changed. Check it before playing.")
-                    self._start(row)
+                    self._start(row, "order" if op == "order" else None)
                 elif op == "drop":
                     self.queue.pop(index)
                 else:

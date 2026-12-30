@@ -210,13 +210,16 @@ export function createMotion(body,{defer=false}={}){
   const parentInv=parent.getWorldQuaternion(Q()).premultiply(rootInv).invert()
   const legs=[makeLeg(body,-1,bind),makeLeg(body,1,bind)],arms=createArms(body,legs),support=floorSupport(body)
   const limit=createJointPass(body)
+  const predictDigit=(bone,hold)=>limit.predictDigit(bone,elapsed,session,hold)
   let previousTime,session,elapsed,framePose,input
   function finish(p,info){
     limit(elapsed,info.s?.session,framePose||p,'distal')
     if(framePose!==input){input.hand=framePose.hand;input.left=framePose.left}
-    arms.contacts?.(p)
+    arms.contacts?.(p,predictDigit)
     limit(elapsed,info.s?.session,framePose||p,'digits')
     beaters(p);spoon(p)
+    // A Studio test changes only the displayed digits, after normal grip and contact solving.
+    if(p.jointPreview)arms.preview(p.jointPreview)
   }
   const origin=V(),hipQ=Q(),spineQ=Q(),prevQ=Q(),base=rest.pelvis.at
   const hipFrame=Q(),oldHip=Q(),direction=V()
@@ -325,7 +328,7 @@ export function createMotion(body,{defer=false}={}){
     limit(elapsed,world,p,'base')
     if(input!==p)input.feet=p.feet
     spine[2].updateWorldMatrix(true,false)
-    arms.update(p,{dt})
+    arms.update(p,{dt,predictDigit})
     if(!defer){
       if(body.update)body.settle?.(p)
       finish(p,info)

@@ -14,9 +14,9 @@ const brush={block:'b1',data:0,face:'up',shape:'one',high:0}
 const form={shape:'box',w:1,h:1,d:1,turn:0,tilt:0,roll:0,color:'white',mat:'plain'}
 const volume={master:.5,voice:.5,piano:.5,effects:.5,music:.5}
 const samples={
-  hello:{ask:true},bye:{},'bye.newer':{},brush:{brush,form},view:{name:'Orbit'},'view.reset':{},follow:{who:null},goto:{x:0,z:0,far:1,y:0},arm:{tool},disarm:{},picture:{key:'quality',value:'mid'},tags:{on:true},volume:{key:'master',value:.5},clean:{on:true},select:{who:'Ada'},did:{of:'abcdefgh-2',ok:true,why:''},state:{who:null,view:'Walk',following:null,tool,focus:{x:0,y:0,z:0},far:1,inside:false,picture:{quality:'mid'},volumes:volume,sound:false,tags:true,hidden:false,brush,form},open:{section:'talk',who:null},talk:{on:true}
+  hello:{ask:true},bye:{},'bye.newer':{},brush:{brush,form},view:{name:'Orbit'},'view.reset':{},follow:{who:null},goto:{x:0,z:0,far:1,y:0},landmark:{x:20,z:-11,far:12},'frame.body':{who:'Ada'},arm:{tool},disarm:{},picture:{key:'quality',value:'mid'},tags:{on:true},volume:{key:'master',value:.5},clean:{on:true},select:{who:'Ada'},did:{of:'abcdefgh-2',ok:true,why:''},state:{who:null,view:'Walk',following:null,tool,focus:{x:0,y:0,z:0},far:1,inside:false,picture:{quality:'mid'},volumes:volume,sound:false,tags:true,hidden:false,brush,form},open:{section:'talk',who:null},talk:{on:true}
 }
-const dirs={hello:['stage','director'],bye:['stage','director'],'bye.newer':['director'],brush:['stage','director'],view:['director'],'view.reset':['director'],follow:['director'],goto:['director'],arm:['director'],disarm:['director'],picture:['director'],tags:['director'],volume:['director'],clean:['director'],select:['director'],did:['stage'],state:['stage'],open:['stage'],talk:['stage']}
+const dirs={hello:['stage','director'],bye:['stage','director'],'bye.newer':['director'],brush:['stage','director'],view:['director'],'view.reset':['director'],follow:['director'],goto:['director'],landmark:['director'],'frame.body':['director'],arm:['director'],disarm:['director'],picture:['director'],tags:['director'],volume:['director'],clean:['director'],select:['director'],did:['stage'],state:['stage'],open:['stage'],talk:['stage']}
 
 test('message table accepts valid records and refuses missing, extra, wrong type, and wrong direction',()=>{
   for(const [type,data] of Object.entries(samples)){

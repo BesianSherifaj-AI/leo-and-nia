@@ -10,7 +10,7 @@
     "missingParents": 1,
     "leaks": 0,
     "byteMismatches": 0,
-    "comparedPairs": 83
+    "comparedPairs": 84
   },
   "baseline": {
     "leaks": 0
@@ -71,6 +71,11 @@
       },
       {
         "feed": "P",
+        "packets": 1,
+        "byteMismatches": 0
+      },
+      {
+        "feed": "T",
         "packets": 1,
         "byteMismatches": 0
       },

@@ -8,8 +8,11 @@ import {setLanguage} from '../web/lang.js'
 
 const source=file=>readFileSync(new URL('../web/'+file,import.meta.url),'utf8')
 const body=(id,fields={})=>({residentId:id,x:1,y:2,z:3,...fields})
-const reading=(node,label)=>[...node.querySelectorAll('li'),...node.querySelectorAll('div').filter(n=>n.firstElementChild?.tagName==='DT')]
-  .find(n=>n.firstElementChild?.textContent===label)?.textContent
+function reading(node,id) {
+  const row = node.querySelector('#observer-field-'+id)?.parentElement
+  const diagnostic = node.querySelector('#observer-diagnostic-'+id)?.parentElement?.parentElement
+  return (row ?? diagnostic)?.textContent
+}
 const field=(resident,id)=>residentSignals(resident).find(row=>row.id===id)
 
 async function setup(initial={}) {
@@ -89,15 +92,15 @@ test('H3 · a fast body and a late owner row cannot cross a resident lifetime', 
   room.s.people={...room.s.people};world();frame(350)
   choose('leo');frame(300)
   assert.doesNotMatch(rail.textContent,/FAST_REPLACEMENT|LEO_ITEM/)
-  assert.match(reading(rail,'Right hand held item'),/identity not matched/)
+  assert.match(reading(rail,'rightHeld'),/identity not matched/)
   room.s.minds={...room.s.minds,Leo:{residentId:'new-leo',thinking:null}}
   world();owner();choose('new-leo');frame(300)
   assert.match(rail.textContent,/FAST_REPLACEMENT/)
-  assert.match(reading(rail,'Outcome'),/identity not matched/)
+  assert.match(reading(rail,'outcome'),/identity not matched/)
   room.s.minds={...room.s.minds,Leo:{residentId:'new-leo',thinking:null}}
   room.h.minds={...room.h.minds,Leo:{last:{ok:false}}}
   owner();frame(300)
-  assert.match(reading(rail,'Outcome'),/reported failure/)
+  assert.match(reading(rail,'outcome'),/reported failure/)
 })
 
 test('H4 · historical name-only events never transfer to a replacement', async () => {
@@ -108,11 +111,11 @@ test('H4 · historical name-only events never transfer to a replacement', async 
   room.s.cast={...room.s.cast}
   room.s.minds={...room.s.minds,Leo:{residentId:'new-leo'}}
   world();choose('new-leo');frame(300)
-  assert.match(reading(rail,'World event'),/identity not matched/)
+  assert.match(reading(rail,'event'),/identity not matched/)
   room.s.events=[...room.s.events,{id:2,at:2,who:'Leo',kind:'game'}]
   room.s.time=3
   room.s.minds={...room.s.minds};world();frame(300)
-  assert.match(reading(rail,'World event'),/Round finished/)
+  assert.match(reading(rail,'event'),/Round finished/)
   assert.doesNotMatch(rail.textContent,/Garden work recorded/)
 })
 
@@ -144,10 +147,10 @@ test('H6 · identical packets preserve seen age and retain world production age'
     room.s.people=structuredClone(room.s.people);room.s.minds=structuredClone(room.s.minds)
     room.h.minds=structuredClone(room.h.minds);world();owner();frame(i?300:4500)
   }
-  assert.match(reading(rail,'World event')??rail.textContent,/produced 383 world s ago/)
-  assert.match(reading(rail,'Request'),/listed 387 world s ago.*age not measured/)
-  assert.match(reading(rail,'Activity kind'),/activity clock started 385 world s ago/)
-  assert.match(reading(rail,'Outcome'),/age not measured.*seen [45]\./)
+  assert.match(reading(rail,'event')??rail.textContent,/produced 383 world s ago/)
+  assert.match(reading(rail,'request'),/listed 387 world s ago.*age not measured/)
+  assert.match(reading(rail,'doing'),/activity clock started 385 world s ago/)
+  assert.match(reading(rail,'outcome'),/age not measured.*seen [45]\./)
 })
 
 test('H7 · activity allowlist drops whole records with secret markers at every depth', () => {
@@ -169,8 +172,8 @@ test('H7 · activity allowlist drops whole records with secret markers at every 
 test('M1 · processing includes the longer-thought marker without exposing request keys', async () => {
   const {room,rail,strip,expand,world,frame}=await setup()
   room.s.minds.Leo.thinking='longer thought';world();expand();frame(300)
-  assert.match(reading(rail,'Resident processing')??rail.textContent,/Resident processingYes/)
-  assert.match(reading(strip,'Resident processing'),/Leo, Nia/)
+  assert.match(reading(rail,'pending')??rail.textContent,/Resident processingYes/)
+  assert.match(reading(strip,'processing'),/Leo, Nia/)
   assert.doesNotMatch(rail.textContent+strip.textContent,/Model requests? pending|longer thought/)
 })
 
@@ -187,9 +190,9 @@ test('M3 · reporting distinguishes unusable residents, measured zero and unavai
   const {room,strip,world,expand,frame}=await setup()
   expand()
   room.s.people={Leo:null,Nia:body('nia',{away:true})};world();frame(300)
-  assert.match(reading(strip,'Residents reporting / total'),/0 \/ 2/)
+  assert.match(reading(strip,'reporting'),/0 \/ 2/)
   delete room.s.people;world();frame(300)
-  assert.match(reading(strip,'Residents reporting / total'),/not measured/)
+  assert.match(reading(strip,'reporting'),/not measured/)
 })
 
 test('M4 · enable seeds a current paired owner record with unknown seen age', async () => {
@@ -199,10 +202,10 @@ test('M4 · enable seeds a current paired owner record with unknown seen age', a
   s.owner()
   s.master().click();s.choose('leo');s.frame(300)
   const rail=s.$('observer-inspector')
-  assert.match(reading(rail,'Outcome'),/reported success.*age not measured/)
-  assert.doesNotMatch(reading(rail,'Outcome'),/seen \d/)
+  assert.match(reading(rail,'outcome'),/reported success.*age not measured/)
+  assert.doesNotMatch(reading(rail,'outcome'),/seen \d/)
   s.master().click();s.master().click();s.choose('leo');s.frame(300)
-  assert.match(reading(rail,'Outcome'),/reported success.*seen age not measured/)
+  assert.match(reading(rail,'outcome'),/reported success.*seen age not measured/)
 })
 
 test('M5 · an empty selection cannot freeze and a new selection samples immediately', async () => {
@@ -249,9 +252,9 @@ test('M7 · a bad joint or formatter invalidates one row and leaves other readin
   const s=await setup()
   s.room.s.people.Leo=body('leo',{joints:{target:3},held:'SECOND_ITEM'})
   s.world();s.expand();s.frame(300)
-  assert.match(reading(s.rail,'Joint angles'),/invalid reading/)
-  assert.match(reading(s.rail,'Right hand held item'),/SECOND_ITEM/)
-  assert.match(reading(s.strip,'Studio link'),/Live/)
+  assert.match(reading(s.rail,'joints'),/invalid reading/)
+  assert.match(reading(s.rail,'rightHeld'),/SECOND_ITEM/)
+  assert.match(reading(s.strip,'link'),/Live/)
   const descriptor=Object.getOwnPropertyDescriptor(Intl.NumberFormat.prototype,'format')
   Object.defineProperty(Intl.NumberFormat.prototype,'format',{configurable:true,get(){
     const format=descriptor.get.call(this)
@@ -260,8 +263,8 @@ test('M7 · a bad joint or formatter invalidates one row and leaves other readin
   try{
     s.room.s.minds.Leo.mood={energy:43,fun:67}
     s.world();s.frame(300)
-    assert.match(reading(s.rail,'Energy'),/invalid reading/)
-    assert.match(reading(s.rail,'Fun'),/67/)
+    assert.match(reading(s.rail,'energy'),/invalid reading/)
+    assert.match(reading(s.rail,'fun'),/67/)
   }finally{Object.defineProperty(Intl.NumberFormat.prototype,'format',descriptor)}
 })
 
@@ -287,24 +290,24 @@ test('M8 · every HUD key and control makes zero writes to the shared Egg record
 test('M10 · last state change is a viewer observation and identical packets leave its age alone', async () => {
   const s=await setup()
   s.expand();s.frame(300)
-  assert.match(reading(s.strip,'Last state change seen by Studio'),/not measured/)
+  assert.match(reading(s.strip,'packet'),/not measured/)
   s.room.s.time=9;s.world();s.frame(300)
   s.room.s.people=structuredClone(s.room.s.people);s.world();s.frame(4200)
-  assert.match(reading(s.strip,'Last state change seen by Studio'),/seen [45]\./)
+  assert.match(reading(s.strip,'packet'),/seen [45]\./)
   assert.doesNotMatch(s.strip.textContent,/Newest state packet|receipt time/)
 })
 
 test('L1 · operation code is labelled current operation', async () => {
   const {room,rail,world,frame}=await setup()
   room.s.people.Leo.action={op:'wait'};world();frame(300)
-  assert.match(reading(rail,'Current operation'),/wait/)
+  assert.match(reading(rail,'motion'),/wait/)
 })
 
 test('L2 · geometry pass counters cannot borrow a viewer draw timestamp', async () => {
   const s=await setup()
   s.scene.picture.info=()=>({quality:'high',render:{calls:13,triangles:21}})
   s.expand();s.frame(300)
-  assert.match(reading(s.strip,'Scene pass triangles'),/21.*age not measured/)
+  assert.match(reading(s.strip,'triangles'),/21.*age not measured/)
 })
 
 test('L3 · both SVG paths are cleared on missing pose or resident change', async () => {

@@ -4,6 +4,8 @@ import {createWorld,upgrade} from '../web/engine.js'
 import {eyeInfo,eyeLayout,eyeText,paintEyeFrame,zoomFov,zoomValue} from '../web/eyeframe.js'
 import {captureField,verticalField,eyeSheet} from '../web/sight.js'
 import {PerspectiveCamera} from '../web/vendor/three.module.min.js'
+import {residentInspector} from '../web/residentpanel.js'
+import {makeDocument} from './screen-dom.mjs'
 
 function context(){
   const calls=[],ctx={calls,font:'13px sans-serif',textAlign:'left',direction:'ltr'}
@@ -106,11 +108,146 @@ test('every configured size reads back each pixel row into a real picture',async
     for(const size of ['small','normal','large']){
       const {w,h}=eyeLayout(size).view;made.length=0
       const gl={getContext:()=>({isContextLost:()=>false}),readRenderTargetPixelsAsync:async(target,x,y,width,height,bytes)=>{bytes.fill(200);return bytes}}
-      await captureField(gl,{},{render(){}},new PerspectiveCamera(70,w/h,.025,80),{view:'closer'},{width:w,height:h})
+      const target={width:w,height:h,dispose(){},clone(){return {...this}}}
+      await captureField(gl,{},{render(){}},new PerspectiveCamera(70,w/h,.025,80),{view:'closer'},target)
       assert.equal(made.length,2,size)
       for(const image of made)assert.ok(image.data.every(value=>value===200),size+': no row is missing or shifted')
     }
   }finally{globalThis.document=old;delete globalThis.FileReader}
+})
+
+test('a black wide tile with a lit centre rereads the same wide buffer once',async()=>{
+  for(const retry of [1,0,'unavailable',null]){
+    const images=[],titles=[],draws=[],reads=[]
+    const target={width:2,height:2,clone(){return wide}},wide={width:2,height:2,dispose(){wide.disposed=true}}
+    const ctx={fillRect(){},fillText(text){titles.push(text)},createImageData:()=>({data:new Uint8ClampedArray(16)}),
+      putImageData(image,x){images[x===0?0:1]=image.data}}
+    const document={createElement:()=>({getContext:()=>ctx,toBlob:done=>done({})})}
+    const FileReader=class{readAsDataURL(){this.result='jpeg';queueMicrotask(()=>this.onload())}}
+    const oldDoc=globalThis.document,oldReader=globalThis.FileReader
+    Object.assign(globalThis,{document,FileReader})
+    const camera=new PerspectiveCamera(70,1,.025,80)
+    const gl={getContext:()=>({isContextLost:()=>false}),async readRenderTargetPixelsAsync(rt,x,y,w,h,bytes){
+      assert.ok(!rt.disposed)
+      const attempt=reads.push(rt)
+      await Promise.resolve()
+      bytes[3]=255 // Alpha alone is still black.
+      if(rt===wide&&attempt===3){
+        if(retry==='unavailable')throw Error('Read failed')
+        bytes[1]=retry
+      }
+      if(rt===target&&retry!==null)bytes[10]=1
+    }}
+    try{
+      const result=await captureField(gl,{},{render(s,c,dt,rt){draws.push([c.fov,rt])}},camera,{view:'closer'},target)
+      assert.deepEqual(reads,retry===null?[wide,target]:[wide,target,wide])
+      assert.deepEqual(draws,[[verticalField(110,1),wide],[verticalField(18,1),target]])
+      assert.equal(camera.fov,70)
+      assert.equal(wide.disposed,true)
+      assert.equal(result.image,'jpeg')
+      assert.deepEqual(result.tiles.map(tile=>tile.reads),[
+        [{path:'three-async',nonBlack:0},...(retry===null?[]:[{path:'three-async',nonBlack:retry==='unavailable'?null:retry}])],
+        [{path:'three-async',nonBlack:retry===null?0:1}]
+      ])
+      assert.equal(images[0][9],retry===1?1:0)
+      assert.equal(images[1][2],retry===null?0:1)
+      const failed=retry===0||retry==='unavailable'
+      assert.equal(result.tiles[0].failure,failed?'retry':undefined)
+      assert.equal(titles.some(text=>/read failed/i.test(text)),failed)
+    }finally{
+      Object.assign(globalThis,{document:oldDoc,FileReader:oldReader})
+    }
+  }
+})
+
+test('Focus shows the partial capture and its read counts in Studio, and directs the Director to Studio',async t=>{
+  const old=globalThis.document,doc=makeDocument('<body>'),root=doc.createElement('div'),title=doc.createElement('h2')
+  root.append(title);doc.body.append(root);title.after=node=>root.append(node)
+  globalThis.document=doc
+  const query=root.querySelectorAll.bind(root),create=doc.createElement
+  root.querySelectorAll=s=>s===':scope > .group'?[]:query(s)
+  root.querySelector=s=>s==='h2'?title:query(s)[0]
+  doc.createElement=tag=>{
+    const node=create(tag)
+    if(tag==='select')Object.defineProperty(node,'options',{get:()=>node.children})
+    return node
+  }
+  const s=createWorld(),views=[],reads=nonBlack=>({path:'gpu-fence',nonBlack})
+  const app={who:'Leo',room:{s,h:{}},look:id=>views.push(id),scene:{async captureResult(state,name,scope,tags){
+    assert.equal(state,s);assert.equal(name,'Leo');assert.equal(tags.view,'closer')
+    return {image:'data:image/jpeg;base64,AA==',tiles:[{reads:[reads(0),reads(0)],failure:'retry'},{reads:[reads(4)]}]}
+  }}}
+  try{
+    const panel=residentInspector(app,root)
+    panel.pick('Focus');await Promise.resolve()
+    const page=root.querySelector('.resident-detail'),status=page.querySelectorAll('.note').at(-1)
+    assert.match(status.textContent,/Wide view read failed after one retry. Centre detail is available./)
+    assert.match(status.title,/Wide view.*gpu-fence: 0 non-black pixels \/ gpu-fence: 0 non-black pixels\nCentre detail.*gpu-fence: 4 non-black pixels/)
+    assert.equal(page.querySelector('img').hidden,false)
+    const {setLanguage}=await import('../web/lang.js')
+    t.mock.method(globalThis,'fetch',async()=>({ok:true,json:async()=>({
+      'Captured at {seconds} s of world time. {result}':'Spielzeit {seconds}. {result}',
+      'Wide view read failed after one retry. Centre detail is available.':'Weitwinkel fehlgeschlagen.',
+      'Wide view':'Weitwinkel','Centre detail':'Mitte','{count} non-black pixels':'{count} sichtbare Pixel'
+    })}))
+    const refresh=page.querySelectorAll('button').find(b=>b.dataset.enLabel==='Take a fresh look')
+    try{
+      await setLanguage('de',{save:false})
+      refresh.click();await Promise.resolve()
+      assert.match(status.textContent,/Spielzeit .*Weitwinkel fehlgeschlagen/)
+      assert.match(status.title,/Weitwinkel.*0 sichtbare Pixel.*\nMitte.*4 sichtbare Pixel/)
+    }finally{await setLanguage('en',{save:false})}
+    app.scene={}
+    page.querySelectorAll('button').find(b=>b.dataset.enLabel==='Take a fresh look').click()
+    assert.equal(status.textContent,'Open Studio to take a fresh look.')
+    page.querySelectorAll('button').find(b=>b.dataset.enLabel==='Follow their live view').click()
+    assert.deepEqual(views,['Leo'])
+  }finally{globalThis.document=old}
+})
+
+for(const firstFailure of [0,1])test((firstFailure?'Centre':'Wide')+' initial read failure keeps the other tile',async t=>{
+  const images=[],titles=[],target={width:2,height:2,clone(){return {...this,dispose(){}}}}
+  t.mock.method(globalThis,'fetch',()=>assert.fail('readback is local'))
+  const oldDoc=globalThis.document,oldReader=globalThis.FileReader
+  globalThis.document={createElement:()=>({getContext:()=>({
+    fillRect(){},fillText(title,x){titles[x===10?0:1]=title},createImageData:()=>({data:new Uint8ClampedArray(16)}),
+    putImageData(image,x){images[x===0?0:1]=image.data}
+  }),toBlob:done=>done({})})}
+  globalThis.FileReader=class{readAsDataURL(){this.result='jpeg';this.onload()}}
+  let count=0
+  try{
+    const gl={getContext:()=>({isContextLost:()=>false}),async readRenderTargetPixelsAsync(rt,x,y,w,h,bytes){
+      if(count++===firstFailure)throw Error('Read failed')
+      bytes[0]=71
+    }}
+    const result=await captureField(gl,{},{render(){}},new PerspectiveCamera(),{view:'closer'},target)
+    assert.equal(result.image,'jpeg')
+    assert.equal(count,2)
+    assert.deepEqual(result.tiles.map(tile=>tile.reads),[0,1].map(index=>[
+      {path:'three-async',nonBlack:index===firstFailure?null:1}
+    ]))
+    assert.match(titles[firstFailure],firstFailure?/Centre detail.*read failed/i:/Wide view.*read failed/i)
+    assert.equal(images[firstFailure],undefined)
+    assert.equal(images[1-firstFailure][8],71)
+  }finally{Object.assign(globalThis,{document:oldDoc,FileReader:oldReader})}
+})
+
+test('resident model eye cards retain the original single render target',async()=>{
+  const oldDoc=globalThis.document,oldReader=globalThis.FileReader
+  globalThis.document={createElement:()=>({getContext:()=>({
+    fillRect(){},fillText(){},createImageData:()=>({data:new Uint8ClampedArray(16)}),putImageData(){}
+  }),toBlob:done=>done({})})}
+  globalThis.FileReader=class{readAsDataURL(){this.result='jpeg';this.onload()}}
+  const target={width:2,height:2,clone(){assert.fail('worker must reuse the existing render target')}}
+  let reads=0
+  try{
+    const gl={getContext:()=>({isContextLost:()=>false}),async readRenderTargetPixelsAsync(rt){
+      assert.equal(rt,target);reads++
+    }}
+    const result=await captureField(gl,{},{render(s,c,dt,rt){assert.equal(rt,target)}},new PerspectiveCamera(),{view:'closer'},target,{worker:true})
+    assert.equal(result.image,'jpeg')
+    assert.equal(reads,2)
+  }finally{Object.assign(globalThis,{document:oldDoc,FileReader:oldReader})}
 })
 
 test('the eye sheet narrows the rendered fields instead of cropping a wide image',()=>{

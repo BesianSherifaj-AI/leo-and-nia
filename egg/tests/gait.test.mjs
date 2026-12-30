@@ -7,7 +7,8 @@ import {createMotion} from '../web/motion.js'
 import {createSoft} from '../web/soft.js'
 import {Group,Vector3} from '../web/vendor/three.module.min.js'
 import {stations} from '../web/places.js'
-import {playingFingers,layouts} from '../web/fingering.js'
+import {playingFingers,layouts,pianoReady,placement,worldPoint} from '../web/fingering.js'
+import {fittedSurface,loadFitted,poseFitted} from './fitted-scene.mjs'
 import {playHands} from '../web/motion/keys.js'
 import {keyPosition} from '../web/deskkeys.js'
 import {compile} from '../web/strokes.js'
@@ -17,6 +18,7 @@ import {fitWritingTool} from '../web/motion/props.js'
 const dt=1/60
 function scene(name='Leo',at={x:0,z:2.2,yaw:0}){
   const s=createWorld(),p=s.people[name]
+  if(typeof at==='function')at=at(s)
   for(const [who,other] of Object.entries(s.people))if(who!==name)other.away=true
   Object.assign(p,at);snapPose(s,name)
   return {s,p}
@@ -191,11 +193,11 @@ for(const name of ['Leo','Nia'])test(name+' marker follows the ink, fingers clos
   for(let i=0;i<150;i++){
     const count=s.lines.length
     tick(s,dt)
+    motion.update(p,{dt,name,s});rig.root.updateMatrixWorld(true)
     if(count===s.lines.length)continue
     const pen=s.items.pen,[,,u,v]=s.lines.at(-1)
     assert.ok(Math.hypot(pen.x-4*(u-.5),pen.y-2.65+2*v,pen.z+4.1)<.001)
     assert.ok(Math.hypot(p.hand.x-pen.x,p.hand.y-pen.y,p.hand.z-pen.z)<1e-6)
-    motion.update(p,{dt,name,s});rig.root.updateMatrixWorld(true)
     for(const digit of ['thumb','index','middle']){
       const tip=rig.bones[digit+'_03_r']
       const pad=new Vector3(0,tip.position.length()*.73,0).applyMatrix4(tip.matrixWorld)
@@ -277,37 +279,119 @@ test('a conversation needs a real speaker, yields to a chosen gaze and never add
 })
 
 for(const name of ['Leo','Nia']){
-  test(name+' plays a two-hand chord on the first beat and lifts the pedal',async()=>{
-    const {s,p}=scene(name,stations.piano[0]),b=await loadRig(name.toLowerCase()),motion=createMotion(b)
+  test(name+' plays a two-hand chord on the first beat and lifts the pedal',async t=>{
+    const {s,p}=scene(name,pianoReady),b=await loadFitted(name),motion=createMotion(b)
     const notes=[48,55,60,64,67].map(m=>[0,m,.32,.6,'piano','1',{hand:m<60?'left':'right',pedal:.22}])
     s.tune={at:.45,id:12,by:name,players:[name],notes,length:1.5}
-    let first,down=false,up=false
+    const arm=b.meshes.find(m=>m.name==='Near_Arms'),at=placement(s,'piano'),c=Math.cos(at[3]),sn=Math.sin(at[3])
+    const tips=new Map(),v=new Vector3()
+    const across=v=>v.x*c-v.z*sn,depth=v=>v.x*sn+v.z*c
+    let first,down=false,up=false,keyGap=0,pedalGap=0
     for(let i=0;i<66;i++){
-      tick(s,dt);motion.update(p,{s,name,dt});b.root.updateMatrixWorld(true)
-      const t=s.time-s.tune.at
+      tick(s,dt);poseFitted(b,motion,p,{s,name,dt,t:s.time,alive:true})
+      const elapsed=s.time-s.tune.at
       const taps=playingFingers(s,name).filter(q=>q.down===1)
       if(taps.length===5){
-        first??=t
+        first??=elapsed
         for(const q of taps){
           const digit=['thumb','index','middle','ring','pinky'][q.finger-1]
-          const tip=b.bones[digit+'_03'+(q.hand==='left'?'_l':'_r')]
-          const pad=new Vector3(0,tip.position.length()*.73,0).applyMatrix4(tip.matrixWorld)
-          assert.ok(pad.distanceTo(q.point)<.004,q.midi+' pad error '+pad.distanceTo(q.point))
+          const suffix=q.hand==='left'?'_l':'_r',bone=digit+'_03'+suffix
+          if(!tips.has(bone)){
+            const ids=fittedSurface(b,arm,bone,digit+'Tip'+suffix,.012)
+            assert.ok(ids.length,bone)
+            tips.set(bone,ids)
+          }
+          const [key]=layouts.piano.notes[q.midi],column=layouts.piano.step*(key.black?.56:.958)/2
+          const front=.112,back=front+(key.black?.094:.15)
+          let gap=Infinity
+          for(const id of tips.get(bone)){
+            arm.getVertexPosition(id,v).applyMatrix4(arm.matrixWorld)
+            const z=depth(v)-depth({x:at[0],z:at[2]})
+            const y=q.point.y-.063*(z-key.at[2])
+            gap=Math.min(gap,Math.hypot(v.y-y,Math.max(0,Math.abs(across(v)-across(q.point))-column),
+              Math.max(0,front-z,z-back)))
+          }
+          keyGap=Math.max(keyGap,gap)
         }
       }
-      if(t>.35){
-        const foot=p.feet.right,goal=p.motor.pedal
-        const toe=new Vector3(foot.x+.154*Math.sin(foot.yaw),foot.y,foot.z-.154*Math.cos(foot.yaw))
-        assert.ok(toe.distanceTo(goal)<.001)
-        if(goal.y<.075)down=true
+      if(elapsed>=.32){
+        const pressed=elapsed<.54,goal=worldPoint([.076,pressed?.069:.078,.113],placement(s,'piano'))
+        const pad=new Vector3().fromArray(b.marks.ball_r).applyMatrix4(b.bones.ball_r.matrixWorld)
+        pedalGap=Math.max(pedalGap,pad.distanceTo(goal))
+        if(pressed)down=true
         else if(down)up=true
       }
     }
+    b.dispose()
     assert.ok(first>=0&&first<.04&&down&&up)
+    t.diagnostic('key surface '+(keyGap*1000).toFixed(2)+' mm, pedal '+(pedalGap*1000).toFixed(2)+' mm')
+    assert.ok(pedalGap<=.001,'pedal pad error '+pedalGap)
+    assert.ok(keyGap<=.005,'fitted fingertip to key surface '+keyGap)
+  })
+
+  for(const hand of ['left','right'])test(name+' reaches and picks up the tray pen with the '+hand+' hand',async()=>{
+    const s=createWorld(),p=s.people[name],slot=hand==='right'?'held':'heldLeft',pen=s.items.pen
+    const b=await loadRig(name.toLowerCase()),motion=createMotion(b),k=hand==='right'?'_r':'_l'
+    const palm=b.marks['palm'+k]||b.rest['middle_01'+k].p.clone().multiplyScalar(.5).toArray()
+    assert.equal(p[slot],null)
+    enqueue(s,name,[{op:'approach',target:'pen'},{op:'take',target:'pen',hand}])
+    let contact
+    for(let i=0;i<1200&&(p.action||p.queue.length);i++){
+      tick(s,dt);motion.update(p,{s,name,dt});b.root.updateMatrixWorld(true)
+      if(p.action?.op==='take'&&p.action.contactAt!=null&&!p[slot]){
+        contact=new Vector3().fromArray(palm).applyMatrix4(b.bones['hand'+k].matrixWorld).distanceTo(pen)
+      }
+    }
+    const r=s.minds[name].result
+    assert.equal(r?.op,'take',r?.result)
+    assert.equal(r.ok,true,r.result)
+    assert.equal(p[slot],'pen')
+    assert.ok(contact<=.015,`palm stopped ${contact*100} cm from the pen before ownership changed`)
+  })
+
+  for(const hand of ['left','right'])test(name+' makes room before reaching for a floor pen with the '+hand+' hand',t=>{
+    const {s,p}=scene(name,{x:1,z:2.04,yaw:0}),pen=s.items.pen,slot=hand==='right'?'held':'heldLeft'
+    const point=hand==='right'?'hand':'left'
+    Object.assign(pen,{x:1,y:.008,z:2})
+    enqueue(s,name,[{op:'take',target:'pen',hand}])
+    let gap,firstReach,firstStep,contact,travel=0,crouchMoving=0,reaches=0
+    for(let i=0;i<240&&(p.action||p.queue.length);i++){
+      const before=Math.hypot(p[point].x-pen.x,p[point].y-pen.y,p[point].z-pen.z),held=p[slot]
+      const {x,z}=p,priorReach=p.action?.reachAt
+      tick(s,dt)
+      const step=Math.hypot(p.x-x,p.z-z)
+      if(step>1e-6){firstStep??=s.time;travel+=step;crouchMoving=Math.max(crouchMoving,p.crouch)}
+      if(p.action?.reachAt!=null&&priorReach==null){firstReach??=s.time;reaches++}
+      if(p.action?.contactAt!=null)contact??=s.time
+      if(!held&&p[slot]==='pen')gap=before
+      if(!p[slot])assert.deepEqual([pen.x,pen.y,pen.z],[1,.008,2])
+    }
+    t.diagnostic(`${travel.toFixed(3)} m moved, first step ${firstStep?.toFixed(2)} s, first reach ${firstReach?.toFixed(2)} s, first contact check ${contact?.toFixed(2)} s, total ${s.time.toFixed(2)} s, ${reaches} reach(es), moving crouch ${crouchMoving.toFixed(2)} m`)
+    const r=s.minds[name].result
+    assert.equal(r?.op,'take',r?.result)
+    assert.equal(r.ok,true,r.result)
+    assert.equal(p[slot],'pen')
+    assert.ok(gap<=.015,`gripped across ${gap*100} cm`)
+    assert.ok(firstStep<firstReach,'the resident made room before the first reach')
+    assert.equal(reaches,1)
+    assert.ok(crouchMoving<.1,'the resident made room upright')
+  })
+
+  test(name+' picks up a floor pen when a resident blocks the straight step back',()=>{
+    const {s,p}=scene(name,{x:1,z:2.04,yaw:0}),other=name==='Leo'?'Nia':'Leo',peer=s.people[other]
+    Object.assign(peer,{x:1,z:2.625,away:false});snapPose(s,other)
+    Object.assign(s.items.pen,{x:1,y:.008,z:2})
+    enqueue(s,name,[{op:'take',target:'pen'}])
+    for(let i=0;i<240&&(p.action||p.queue.length);i++)tick(s,dt)
+    const r=s.minds[name].result
+    assert.equal(r?.ok,true,r?.result)
+    assert.equal(p.held,'pen')
+    assert.deepEqual([peer.x,peer.z],[1,2.625])
+    assert.ok(Math.abs(p.x-1)>.1,'the resident stepped to the side')
   })
 
   test(name+' pencil starts at the traced point and three pads surround its barrel',async()=>{
-    const {s,p}=scene(name,{x:3.25,z:1.84,yaw:0,held:'pen'})
+    const {s,p}=scene(name,{x:3.35,z:1.84,yaw:0,held:'pen'})
     const rig=await loadRig(name.toLowerCase()),motion=createMotion(rig),tool=new Group()
     enqueue(s,name,compile([{d:'M60 53 Q65 43 70 53 L74 46 Q80 57 87 48',tool:'pencil',width:2,color:'navy'}],{by:name,place:'table'}))
     let samples=0
@@ -332,3 +416,26 @@ for(const name of ['Leo','Nia']){
     assert.ok(samples>=12)
   })
 }
+
+test('Leo makes room for a floor pen with the table directly behind him',()=>{
+  const {s,p}=scene('Leo',{x:3.45,z:1.9,yaw:Math.PI})
+  Object.assign(s.items.pen,{x:3.45,y:.008,z:2})
+  enqueue(s,'Leo',[{op:'take',target:'pen'}])
+  for(let i=0;i<240&&(p.action||p.queue.length);i++)tick(s,dt)
+  assert.equal(s.minds.Leo.result?.ok,true,s.minds.Leo.result?.result)
+  assert.equal(p.held,'pen')
+  assert.ok(Math.abs(p.x-3.45)>.1,'the resident stepped to the side')
+})
+
+test('an entirely blocked floor pickup leaves the resident and pen where they started',()=>{
+  const {s,p}=scene('Leo',{x:1,z:2.04,yaw:0})
+  s.stageControls={people:{Leo:{keep:{x:1,z:2.04,radius:.09}}}}
+  Object.assign(s.items.pen,{x:1,y:.008,z:2})
+  enqueue(s,'Leo',[{op:'take',target:'pen'}])
+  for(let i=0;i<240&&(p.action||p.queue.length);i++)tick(s,dt)
+  assert.deepEqual([p.x,p.z],[1,2.04])
+  assert.deepEqual([s.items.pen.x,s.items.pen.y,s.items.pen.z],[1,.008,2])
+  assert.equal(p.held,null)
+  assert.equal(s.minds.Leo.result?.ok,false)
+  assert.match(s.minds.Leo.result?.result,/no room/i)
+})

@@ -56,7 +56,8 @@ test('inspection, hover, freeze and keyboard reading keep both residents separat
   const freeze = reading.querySelector('button')
   freeze.click()
   assert.equal(freeze.getAttribute('aria-pressed'), 'true')
-  const note = reading.querySelectorAll('p').find(node => node.textContent === 'Display readings are frozen.')
+  const note = reading.querySelector('.observer-spine').querySelector('.observer-evidence')
+  assert.equal(note.textContent, 'Display readings are frozen.')
   assert.equal(note.hidden, false)
   const frozen = rail.textContent
   room.s.people = {...room.s.people, Leo: {...room.s.people.Leo, x: 15}}

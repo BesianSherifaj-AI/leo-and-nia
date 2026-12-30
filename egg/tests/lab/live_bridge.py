@@ -32,7 +32,8 @@ def diagnostic(exc):
         status = re.match(r"LM Studio HTTP [0-9]{3}\.", str(exc))
         if status:
             return status[0]
-        if str(exc) == "Load the local model first.":
+        if str(exc) in ("Load the local model first.",
+                        "Cannot confirm the selected LM Studio instance is loaded. Check Mind."):
             return "running model unavailable or changed"
         if str(exc) == "Model output exceeded this turn’s budget.":
             return str(exc)
@@ -67,17 +68,17 @@ def attach(deadline, raw, variant=False):
     if not live["id"] or live["slots"] < 1 or live["context"] < 1:
         raise BridgeError("invalid running model metadata")
     # Borrow without start(), wake(), loading, pinning, or ownership on exit.
+    inference.fast_thinking(False)  # Only the synchronous JSONL turns may use the borrowed slot.
     server = inference._Studio(live["key"], live["id"], live["name"], live["slots"],
                                live["context"], live["vision"], False, seen=time.monotonic())
     request, decode = studio.request, inference._json
 
     def checked(path, payload=None, timeout=3):
-        if path != "/v1/chat/completions" or not payload or payload.get("model") != server.ident:
+        # _Studio checks this exact instance with a strict HTTP lookup before every POST.
+        listing = path == "/api/v1/models" and payload is None
+        chat = path == "/v1/chat/completions" and payload and payload.get("model") == server.ident
+        if not (listing or chat):
             raise BridgeError("unexpected LM Studio request")
-        # Do not rely on the Studio adapter's 20-second liveness cache. Check
-        # the exact loaded instance again before every POST, even on retries.
-        if not any(m["id"] == server.ident and m["key"] == server.model for m in studio.running()):
-            raise BridgeError("running model unavailable or changed")
         remaining = deadline - time.monotonic()
         if remaining < 12:
             raise BridgeError("slot deadline")
