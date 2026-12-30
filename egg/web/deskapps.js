@@ -167,9 +167,9 @@ function dispatch(s,by,p,app,body){
     }
     doc={show:p.picture,feeds,feedKey:feeds.map(f=>f.title+'/'+f.at).join('|'),summary:items.join(', ')}
   }else if(app==='music'&&body){
-    if(arg||!['play','stop','pause'].includes(op))throw Error('Use play or stop here, or the Play and Stop buttons inside the Music screen.')
-    if(op==='pause')throw Error('Pause is not available. Use stop here or the Stop button inside the Music screen.')
+    if(arg||!['play','stop','pause'].includes(op))throw Error('Use play, stop or pause here, or the Play and Stop buttons inside the Music screen.')
     message=musicCommand(s,by,{action:op==='play'?'studio':'stop'})
+    if(op==='pause')message=message==='Left the performance.'?message+' This player cannot hold its place yet.':'Paused at the start: this player cannot hold its place yet'
     doc=musicDoc(s,by)
   }else if(app==='calculator'&&body){
     doc.expression=body
