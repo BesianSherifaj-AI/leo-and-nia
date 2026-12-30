@@ -334,6 +334,7 @@ body.layout-empty #stage{grid-area:2/2/3/3;position:fixed;z-index:0;inset:0;marg
 body.layout-empty #world{height:100%}
 body.layout-empty #top{position:fixed;z-index:4;inset:0 0 auto;height:48px;opacity:0;pointer-events:none;background:#101820eF;transition:opacity .2s}
 body.layout-empty #cams,body.layout-empty #tools,body.layout-empty #body,body.layout-empty #command,.layout-empty .layout-edge{opacity:0;pointer-events:none;transition:opacity .2s}
+body.layout-empty:not(.clean) #body:has(#seat-status:not([hidden])){opacity:1;pointer-events:auto}
 body.layout-empty.layout-awake:not(.clean) #top,body.layout-empty.layout-awake:not(.clean) #cams,body.layout-empty.layout-awake:not(.clean) #tools,body.layout-empty.layout-awake:not(.clean) #body,body.layout-empty.layout-awake:not(.clean) #command,body.layout-empty.layout-awake:not(.clean) .layout-edge{opacity:1;pointer-events:auto}
 body.layout-empty.layout-awake:not(.clean) #cams{top:58px}
 body.layout-empty.layout-awake:not(.clean) #tools{margin-bottom:4px}

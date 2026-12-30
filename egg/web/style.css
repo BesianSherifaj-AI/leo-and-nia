@@ -73,6 +73,9 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
 #caption{max-width:min(680px,92%);background:#fbf6ea;color:#24323d;border-radius:12px;padding:8px 16px;font-size:16px;line-height:1.35;text-align:center;opacity:0;transition:opacity .25s;pointer-events:none!important}
 #caption.on{opacity:1}
 #tools,#body{display:flex;gap:3px;background:var(--bg);border-radius:var(--radius);padding:4px;box-shadow:var(--shadow);max-width:100%;flex-wrap:wrap;justify-content:center}
+#body{position:relative}
+#seat-status{position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(100%, 320px);padding:5px 10px;border-radius:8px;background:#101317;color:#fff;font-weight:700;line-height:1.25;text-align:center;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
+#seat-status.seat-flash,#body button.seat-flash{background:#ffc533;color:#17191c;box-shadow:0 0 0 3px #ffc533}
 #tools button,#body button{background:none;display:flex;align-items:center;gap:6px;padding:6px 10px}
 #tools button:hover,#body button:hover{background:var(--lift)}
 #tools button[aria-pressed=true]{background:var(--sun);color:#23190a}

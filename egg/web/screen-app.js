@@ -1,3 +1,4 @@
+import {createSeatStatus} from './seat-status.js'
 import {isDay} from './sky-phase.js'
 import {publicView} from './public-view.js'
 // The Stage: the one game screen, also the one that viewers see. The world and harmless controls.
@@ -398,9 +399,11 @@ for(const k of ['red','wood','glass','stone','grass','light','door','button'].fi
 $('brush').append(h('hr'),
   button(msg('One block'),()=>{corner=null;brush.value.shape='one'},'',{value:'one'}),button(msg('Box'),()=>{brush.value.shape='box'},'',{value:'box'}),
   button(icon('up'),turnBlock,'',{id:'facing'}),button([icon('undo'),h('span',null,msg('Undo'))],()=>gate.send('block','undo')))
+let standButton
 for(const [label,run] of [[msg('Put down'),()=>gate.send('body','drop',undefined,'right')],[msg('Use what I hold'),()=>gate.send('body','fire')],
   [msg('Take what is offered'),()=>{const n=Object.keys(gate.s.minds).find(n=>gate.s.people[n]?.offer==='You');return n?gate.send('body','accept',n):popup(msg('Nobody is offering you anything.'))}],
-  [msg('Sit'),()=>gate.send('body','sit')],[msg('Stand up'),()=>gate.send('body','stand')],[msg('Get off'),()=>gate.send('body','off')],[msg('Jump'),()=>gate.send('jump')],[msg('Leave'),()=>gate.send('inside',false)]])$('body').append(button(label,run))
+  [msg('Sit'),()=>gate.send('body','sit')],[msg('Stand up'),()=>gate.send('body','stand')],[msg('Get off'),()=>gate.send('body','off')],[msg('Jump'),()=>gate.send('jump')],[msg('Leave'),()=>gate.send('inside',false)]]){const b=button(label,run);$('body').append(b);if(label.english==='Stand up')standButton=b}
+const seatStatus=createSeatStatus($('body'),standButton)
 const stepView=button('',toggleStepView,'',{title:msg('Switch player camera (N)')});$('body').append(stepView)
 function updateStepView(){localize(stepView,prefs.thirdPerson?msg('Third person (N)'):msg('First person (N)'));press(stepView,prefs.thirdPerson);scene?.stepCamera?.(prefs.thirdPerson)}
 function toggleStepView(){keep('thirdPerson',!prefs.thirdPerson);updateStepView();redraw()}
@@ -434,6 +437,7 @@ function crew(s){
   const doing=$('card').querySelector('.doing');when(doing,s.minds[cardOf].plain,()=>text(doing,msg(s.minds[cardOf].plain)))
 }
 function inside(s,on){
+  seatStatus.update(on,s.people.You)
   if(on===wasInside)return
   wasInside=on;closeCard();show($('body'),on);look(on?'Walk':'Orbit')
   if(on){turn.yaw=s.people.You.yaw;turn.pitch=s.people.You.pitch||0;popup(msg('Click into the world to look around with the mouse. W A S D walks, Shift runs, Space jumps, Esc lets the mouse go.'))}
@@ -518,7 +522,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyG')return
   if(carKey(e,gate,carNote))return
   if(gate.s.people.You?.ride&&['Minus','Equal','PageUp','PageDown'].includes(e.code)){e.preventDefault();held.add(e.code);return}
-  if(moveKeys.has(e.code)){if(e.code.startsWith('Arrow'))e.preventDefault();held.add(e.code);if(gate.h.inside)gate.send('keys',[...held]);return}
+  if(moveKeys.has(e.code)){if(gate.h.inside)seatStatus.key(e);if(e.code.startsWith('Arrow'))e.preventDefault();held.add(e.code);if(gate.h.inside)gate.send('keys',[...held]);return}
   if(e.repeat)return
   if(e.code==='KeyN'&&gate.h.inside){e.preventDefault();return toggleStepView()}
   if(e.code==='KeyV'){e.preventDefault();return talk(true)}

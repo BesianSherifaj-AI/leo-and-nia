@@ -106,7 +106,7 @@ async function loadStudio(){
   }
   const room={live:true,role:'host',connection:1,s:{minds,people:{Leo:{},Nia:{}},sky:{hour:2}},h:{settings:{},minds,chat:[],session:'fixture'},
     send(...args){if(!this.live)return false;sent.push(args);return true},api}
-  const scene={ready:new Promise(noop),hear:noop,select:noop,setQuality:noop,picture:{info:()=>({pictures:0}),choose:()=>({ok:true})}}
+  const scene={ready:new Promise(noop),hear:noop,select:noop,track:noop,setQuality:noop,picture:{info:()=>({pictures:0}),choose:()=>({ok:true})}}
   let callbacks
   globalThis.guiFixtures={
     'remote.js':{between:noop,connect:(_,c)=>{callbacks=c;return room}},
@@ -413,4 +413,16 @@ test('the original resident menu, Stop, Space, H and an unsent message survive l
     assert.deepEqual(voice.splice(0),[['halted','Leo'],['halted','everyone'],['halted','everyone']])
     panelState('side','normal')
   }
+})
+
+test('Studio Step in shows seated status and warns without standing',async()=>{
+  room.s.people.You={x:0,y:0,z:0,yaw:0,seated:'bench',sitProgress:1};room.h.inside=true
+  app.refresh();await tick()
+  const line=$('seat-status'),stand=$('body').querySelectorAll('button').find(b=>b.dataset.enLabel==='Stand up')
+  assert.equal(line.textContent,'Seated: Stand up to walk');assert.equal(line.hidden,false)
+  const e={code:'KeyW',target:body,preventDefault(){this.defaultPrevented=true}}
+  for(const listener of listeners.keydown)listener(e)
+  assert.ok(line.classList.contains('seat-flash'));assert.ok(stand.classList.contains('seat-flash'))
+  assert.ok(sent.some(c=>c[0]==='keys'));assert.ok(!sent.some(c=>c[0]==='body'&&c[1]==='stand'))
+  room.h.inside=false;app.refresh();await tick();assert.equal(line.hidden,true)
 })

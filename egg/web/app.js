@@ -1,3 +1,4 @@
+import {createSeatStatus} from './seat-status.js'
 import {publicView} from './public-view.js'
 // The host's studio: the world in the middle, residents on the left, every control on the
 // right and the tools of a god below. Nothing here runs the world. It only sends requests.
@@ -573,14 +574,16 @@ async function grab(){try{await $('world').requestPointerLock()}catch{toast(msg(
 document.addEventListener('pointerlockchange',()=>{const on=document.pointerLockElement===$('world'),p=room?.s.people?.You;turn.on=on;if(on&&p){turn.yaw=p.yaw;turn.pitch=p.pitch||0}$('cross').hidden=!(view==='Walk')})
 document.addEventListener('mousemove',e=>{if(!turn.on)return;turn.yaw+=e.movementX*.0023;turn.pitch=Math.max(-1.4,Math.min(1.4,turn.pitch-e.movementY*.0023));turn.dirty=true})
 const bodyButtons=[['Put down',()=>room.send('body','drop',undefined,'right')],['Use what I hold',()=>room.send('body','fire')],['Take what is offered',()=>{const n=Object.keys(room.s.minds).find(n=>room.s.people[n].offer==='You');return n?room.send('body','accept',n):toast(msg('Nobody is offering you anything.'))}],['Sit',()=>room.send('body','sit')],['Stand up',()=>room.send('body','stand')],['Get off',()=>room.send('body','off')],['Jump',()=>room.send('jump')],['Leave',()=>room.send('inside',false)]]
-for(const [label,run] of bodyButtons)$('body').append(button(msg(label),run))
+let standButton
+for(const [label,run] of bodyButtons){const b=button(msg(label),run);$('body').append(b);if(label==='Stand up')standButton=b}
+const seatStatus=createSeatStatus($('body'),standButton)
 const stepView=button('',toggleStepView,'',{title:msg('Switch player camera (N)')});$('body').append(stepView)
 function updateStepView(){localize(stepView,prefs.thirdPerson?msg('Third person (N)'):msg('First person (N)'));pressed(stepView,!!prefs.thirdPerson);scene.stepCamera?.(prefs.thirdPerson)}
 function toggleStepView(){prefs.thirdPerson=!prefs.thirdPerson;app.keep();updateStepView();redraw()}
 updateStepView()
 let wasInside=false
 function inside(){
-  const on=!!room.h.inside;if(on===wasInside)return
+  const on=!!room.h.inside;seatStatus.update(on,room.s.people.You);if(on===wasInside)return
   wasInside=on;$('body').hidden=!on;$('cross').hidden=!on;look(on?'Walk':'Orbit')
   if(on){const p=room.s.people.You;turn.yaw=p.yaw;turn.pitch=p.pitch||0;toast(msg('Click into the world to look around with the mouse. W A S D walks, Shift runs, Space jumps, Esc lets the mouse go.'))}
 }
@@ -630,7 +633,7 @@ addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return
   if(room?.s&&carKey(e,room,toast))return
   if(room?.s.people?.You?.ride&&['Minus','Equal','PageUp','PageDown'].includes(e.code)){e.preventDefault();held.add(e.code);return}
-  if(moveKeys.has(e.code)){if(e.code.startsWith('Arrow'))e.preventDefault();held.add(e.code);if(room.h.inside)room.send('keys',[...held]);return}
+  if(moveKeys.has(e.code)){if(room.h.inside)seatStatus.key(e);if(e.code.startsWith('Arrow'))e.preventDefault();held.add(e.code);if(room.h.inside)room.send('keys',[...held]);return}
   if(e.repeat)return
   if(e.code==='KeyN'&&room.h.inside){e.preventDefault();return toggleStepView()}
   if(e.code==='Space'){if(e.target.tagName==='BUTTON')return;e.preventDefault();return room.h.inside?room.send('jump'):room.send('pause',!room.s.paused)}
