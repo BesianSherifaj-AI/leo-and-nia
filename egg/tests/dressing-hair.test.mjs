@@ -39,3 +39,47 @@ test('Dressing room explains fixed hair next to every unavailable cut and still 
     }finally{panel.dispose()}
   }
 })
+
+for(const who of ['Leo','Nia','Mira'])test('Dressing room natural colour · '+who,async()=>{
+  globalThis.document=makeDocument('<head><title>Studio</title></head><body></body>')
+  globalThis.IntersectionObserver=class{observe(){} disconnect(){}}
+  const cast={[who]:{look:{...looks[who],hair:'#287bff'}}},sent=[]
+  const panel=dressingRoom({h:{cast},send:async(...a)=>{sent.push(a);Object.assign(cast[who].look,a[3].look);return {ok:true}}},who,false,false)
+  try{
+    const hair=panel.root.querySelector('details'),[dye]=hair.querySelectorAll('input')
+    const restore=[...hair.querySelectorAll('button')].find(b=>b.textContent==='Natural colour')
+    if(who==='Mira'){assert.equal(restore,undefined);return}
+    assert.ok(restore,'missing Natural colour button')
+    const apply=hair.querySelector('button')
+    restore.onclick()
+    assert.equal(dye.value,looks[who].hair)
+    assert.equal(cast[who].look.hair,'#287bff','the edit is a draft until applied')
+    assert.equal(apply.disabled,false)
+    await apply.onclick()
+    assert.deepEqual(sent,[['resident','edit',who,{look:{hair:looks[who].hair}}]])
+    assert.equal(cast[who].look.hair,looks[who].hair)
+  }finally{panel.dispose()}
+})
+
+test('Dressing room explains unavailable roots separately from the cut',()=>{
+  globalThis.document=makeDocument('<head><title>Studio</title></head><body></body>')
+  globalThis.IntersectionObserver=class{observe(){} disconnect(){}}
+  const cast={Leo:{look:{...looks.Leo}},Nia:{look:{...looks.Nia,roots:'#eee1c7'}},Mira:{look:{style:'bob'}}}
+  for(const [who,{look}] of Object.entries(cast)){
+    const panel=dressingRoom({h:{cast}},who,false,false)
+    try{
+      const hair=panel.root.querySelector('details'),[,roots,natural]=hair.querySelectorAll('input')
+      const notice=`${who}'s hair uses the dye from root to tip.`
+      assert.equal(hair.textContent.includes(notice),who==='Nia','stored tint')
+      roots.value='#eee1c7';roots.oninput()
+      assert.equal(hair.textContent.includes(notice),who!=='Mira','draft tint')
+      assert.ok(!hair.textContent.includes('keeps its shape'),'default cut needs no notice')
+      natural.checked=true;natural.onchange()
+      assert.ok(!hair.textContent.includes(notice),'cleared tint needs no notice')
+      if(who==='Mira')continue
+      look.body=who==='Leo'?'woman':'man';panel.refresh()
+      roots.value='#3f5fa8';roots.oninput()
+      assert.ok(!hair.textContent.includes(notice),'a configurable body can show the tint')
+    }finally{panel.dispose()}
+  }
+})

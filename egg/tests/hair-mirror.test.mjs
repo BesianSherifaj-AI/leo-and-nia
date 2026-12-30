@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {createWorld,enqueue,tick,upgrade} from '../web/engine.js'
 import {compile,scene} from '../web/agent.js'
 import {hairColours,hairHelp} from '../web/hair-choice.js'
+import {looks} from '../web/cast.js'
 import {stations} from '../web/places.js'
 import {rig,mind} from './life-rig.js'
 
@@ -122,4 +123,36 @@ test('the mirror accepts every named colour and restores it after save',()=>{
     assert.equal(look.hair,rgb,name)
     assert.equal(look.roots,hairColours.black)
   }
+})
+
+for(const who of ['Leo','Nia'])test(who+' can restore natural hair at the mirror',()=>{
+  const s=createWorld(),p=s.people[who]
+  Object.assign(p,stations.wardrobe?.[0]??stations.chest[0])
+  for(const hair of ['natural','default']){
+    s.cast[who].look.hair=hairColours.blue
+    const request=compile(s,who,{do:'wear',hair})
+    assert.ok(request.ops.length,hair+' should start the mirror action')
+    enqueue(s,who,request.ops)
+    for(let i=0;i<107;i++)tick(s,.05)
+    assert.equal(s.cast[who].look.hair,looks[who].hair)
+    assert.match(s.minds[who].result.result,/saved hair natural/)
+  }
+})
+
+for(const who of ['Leo','Nia'])test(who+' saves fixed-hair choices and gets the actual result at the mirror',()=>{
+  const s=createWorld(),p=s.people[who]
+  Object.assign(p,stations.wardrobe?.[0]??stations.chest[0])
+  for(const choice of [{style:'bald'},{style:'spiky'},{roots:'platinum'}]){
+    enqueue(s,who,compile(s,who,{do:'wear',...choice}).ops)
+    for(let i=0;i<107;i++)tick(s,.05)
+    assert.match(s.minds[who].result.result,/saved/)
+    assert.match(s.minds[who].result.result,/Your own hair keeps its shape\. Only the dye colour shows\./)
+    assert.doesNotMatch(s.minds[who].result.result,/No scalp hair/)
+    if(choice.style)assert.equal(s.cast[who].look.style,choice.style)
+    if(choice.roots)assert.equal(s.cast[who].look.roots,hairColours.platinum)
+  }
+  enqueue(s,who,compile(s,who,{do:'wear',hair:'blue'}).ops)
+  for(let i=0;i<107;i++)tick(s,.05)
+  assert.equal(s.cast[who].look.hair,hairColours.blue)
+  assert.doesNotMatch(s.minds[who].result.result,/No scalp hair/)
 })

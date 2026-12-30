@@ -1,4 +1,7 @@
 // Shared by cast and wardrobe. No renderer or clock needed in the worker.
+import {looks} from './cast.js'
+import {msg} from './lang.js'
+
 export const hairStyles=Object.freeze([
   'short','bob','long','curly','spiky','cap','bald',
   'ponytail','halfup','part','fade','tied','curls'
@@ -16,7 +19,16 @@ export const hairColours=Object.freeze({
 })
 export const hairHelp='At the wardrobe mirror choose style ('+hairStyles.join(', ')+
   '), hair (dye), roots or any combination. Use #RRGGBB or '+Object.keys(hairColours).join(', ')+
-  '. Use roots "default" to remove a root tint. Leave fields blank to keep them. You can decline or do nothing.'
+  '. '+String(msg('Leo and Nia can use "natural" or "default" for hair to restore their own colour.'))+
+  ' Use roots "default" to remove a root tint. Leave fields blank to keep them. You can decline or do nothing.'
+
+// Read the cast defaults at call time. The mirror and Dressing room use the same
+// limits for each resident's approved body, including saved body overrides.
+const castHair=who=>who==='Leo'||who==='Nia'?looks[who]:null
+export function fixedHairLimits(who,look){
+  const base=castHair(who),fixed=!!base&&look.body!==(who==='Leo'?'woman':'man')
+  return {cut:fixed&&look.style!=null&&look.style!==base.style,roots:fixed&&!!look.roots}
+}
 
 const clean=v=>v==null?'':typeof v==='string'?v.trim().toLowerCase():null
 const colour=v=>Object.hasOwn(hairColours,v)?hairColours[v]:/^#[0-9a-f]{6}$/.test(v)?v:null
@@ -33,7 +45,8 @@ export function planHair(s,who,choice){
     return fail('Choose only style, hair or roots for your own hair.')
   const style=clean(choice.style),hair=clean(choice.hair),roots=clean(choice.roots)
   if(style!==''&&!hairStyles.includes(style))return fail('Choose a style from '+hairStyles.join(', ')+'.')
-  if(hair!==''&&!colour(hair))return fail('Use a named hair colour or #RRGGBB.')
+  const restore=hair==='natural'||hair==='default',dye=restore?castHair(who)?.hair:colour(hair)
+  if(hair!==''&&!dye)return fail('Use a named hair colour or #RRGGBB.')
   if(roots!==''&&roots!=='default'&&!colour(roots))return fail('Use a named root colour, #RRGGBB or default.')
   const next={...look},changes=[]
   if(style&&style!==look.style){
@@ -44,9 +57,9 @@ export function planHair(s,who,choice){
     next.style=style
     changes.push('style '+style)
   }
-  if(hair&&colour(hair)!==look.hair){
-    next.hair=colour(hair)
-    changes.push('hair '+hair)
+  if(dye&&dye!==look.hair){
+    next.hair=dye
+    changes.push(restore?String(msg('hair natural')):'hair '+hair)
   }
   if(roots==='default'&&look.roots!=null){
     delete next.roots
@@ -69,7 +82,9 @@ export function hairChoice(s,who,choice,{atMirror=false,elapsed=0}={}){
   if(elapsed<seconds)return {ok:false,pending:true,seconds,text:'Stay at the mirror for '+Math.ceil(seconds-elapsed)+' more seconds.'}
   s.cast[who].look=next
   s.castRev=(s.castRev||0)+1
-  const covered=next.headwear?' Your '+next.headwear+' covers some hair.':next.style==='bald'?' No scalp hair is visible.':''
+  const {cut,roots}=fixedHairLimits(who,next)
+  const covered=cut||roots?' '+String(msg('Your own hair keeps its shape. Only the dye colour shows.')):
+    next.headwear?' Your '+next.headwear+' covers some hair.':next.style==='bald'?' No scalp hair is visible.':''
   return {ok:true,pending:false,seconds,text:'At the mirror, saved '+changes.join(', ')+'.'+covered}
 }
 
