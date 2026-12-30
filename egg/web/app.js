@@ -593,7 +593,12 @@ let standButton
 for(const [label,run] of bodyButtons){const b=button(msg(label),run);$('body').append(b);if(label==='Stand up')standButton=b}
 const seatStatus=createSeatStatus($('body'),standButton)
 const stepView=button('',toggleStepView,'',{title:msg('Switch player camera (N)')});$('body').append(stepView)
-function updateStepView(){localize(stepView,prefs.thirdPerson?msg('Third person (N)'):msg('First person (N)'));pressed(stepView,!!prefs.thirdPerson);scene.stepCamera?.(prefs.thirdPerson)}
+function showStepView(){
+  const third=scene.stepThirdPerson;
+  if(stepView.getAttribute('aria-pressed')===String(third))return;
+  localize(stepView,third?msg('Third person (N)'):msg('First person (N)'));pressed(stepView,third);
+}
+function updateStepView(){scene.stepCamera?.(prefs.thirdPerson);showStepView()}
 function toggleStepView(){prefs.thirdPerson=!prefs.thirdPerson;box(localStorage,stepPreference('studio'),String(prefs.thirdPerson));updateStepView();redraw()}
 updateStepView()
 let wasInside=false
@@ -1005,6 +1010,7 @@ function frame(now){
     repaint=covered||editing
     editing=app.tool.kind!=='select'
     scene.render(covered?s:panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),idle?0:Math.min(.1,(now-lastPicture)/1000),view==='Walk'&&!!room.h.inside)
+    showStepView()
     lastPicture=now
   }
   else if(asleep){scene.render(s,lens,0,view==='Walk'&&!!room.h.inside);lastPicture=now}

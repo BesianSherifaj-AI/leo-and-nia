@@ -1,13 +1,12 @@
 import * as T from './vendor/three.module.min.js'
-import {REACH} from './grid.js'
-
-const ARM=3.4,EYE_ARM=.6,CLEAR=.055
+const ARM=3.4,BODY_ARM=.85,CLEAR=.055
 const ray=new T.Raycaster(),start=new T.Vector3(),end=new T.Vector3(),reverse=new T.Vector3(),hits=[]
 const center=new T.Vector2()
 ray.layers.enable(1)
 export const useStepCamera=(chosen,capture,on,player)=>chosen==='Walk'&&!capture&&on===true&&!!player&&!player.ride&&!player.away
 export const stepPreference=windowName=>`egg-step-camera-${windowName}`
 export const stepAim=(ray,cam)=>ray.setFromCamera(center,cam)
+export const stepBodyVisible=(shown,headReady)=>shown&&headReady===true
 export function stepSolids(root,include,skip=()=>false){
   const objects=[]
   function visit(o){
@@ -17,6 +16,27 @@ export function stepSolids(root,include,skip=()=>false){
   }
   visit(root)
   return objects
+}
+export function stepObstacleCache(root,include,skip=()=>false){
+  let objects,dirty=true
+  const watched=new Set(),invalidate=()=>{dirty=true}
+  const unwatch=o=>{o.removeEventListener('childadded',invalidate);o.removeEventListener('childremoved',invalidate)}
+  return {
+    invalidate,
+    get(){
+      if(!dirty)return objects
+      for(const o of watched)unwatch(o)
+      watched.clear()
+      objects=stepSolids(root,include,o=>{
+        if(skip(o))return true
+        watched.add(o);o.addEventListener('childadded',invalidate);o.addEventListener('childremoved',invalidate)
+        return false
+      })
+      for(const o of objects)o.updateWorldMatrix(true,false)
+      dirty=false;return objects
+    },
+    dispose(){for(const o of watched)unwatch(o);watched.clear();objects=undefined;dirty=true}
+  }
 }
 function surface(objects,from,dir,far){
   if(far<=0)return 0
@@ -28,22 +48,57 @@ function surface(objects,from,dir,far){
   hits.length=0
   return distance
 }
-function terrain(from,dir,far,solid){
-  if(solid)for(let t=0;t<far;t+=.025)if(solid(from.x+dir.x*t,from.y+dir.y*t,from.z+dir.z*t))return t
+function terrain(from,dir,far,solid,step=.125){
+  if(!solid||far<=0)return far
+  const inside=t=>solid(from.x+dir.x*t,from.y+dir.y*t,from.z+dir.z*t)
+  if(inside(0))return 0
+  for(let a=0;a<far;){
+    let b=Math.min(far,a+step)
+    if(inside(b)){
+      for(let i=0;i<4;i++){const m=(a+b)/2;if(inside(m))b=m;else a=m}
+      return a
+    }
+    a=b
+  }
   return far
 }
-export function stepReach(eye,point,objects,solid){
-  const delta=new T.Vector3().subVectors(point,eye),distance=delta.length()
-  if(!Number.isFinite(distance)||distance>REACH)return false
+const delta=new T.Vector3()
+function visible(from,point,objects,solid){
+  delta.subVectors(point,from);const distance=delta.length()
+  if(!Number.isFinite(distance))return false
   if(distance<.02)return true
   delta.multiplyScalar(1/distance)
   const far=distance-.02
-  return terrain(eye,delta,far,solid)>=far&&surface(objects,eye,delta,far)>=far
+  return terrain(from,delta,far,solid,.025)>=far&&surface(objects,from,delta,far)>=far
+}
+export function stepReach(eye,point,objects,solid,cameraRay){
+  if(cameraRay){
+    const {direction:d,origin}=cameraRay
+    if((point.x-eye.x)*d.x+(point.z-eye.z)*d.z<-.001)return false
+    if(!visible(origin,point,objects,solid))return false
+  }
+  return visible(eye,point,objects,solid)
 }
 
-const pivot=new T.Vector3(),back=new T.Vector3(),right=new T.Vector3(),up=new T.Vector3(),at=new T.Vector3(),probe=new T.Vector3()
-const pitch=new T.Euler(0,0,0,'YXZ'),armRotation=new T.Quaternion(),look=new T.Quaternion(),basis=new T.Matrix4(),local=new T.Matrix4()
+const pivot=new T.Vector3(),back=new T.Vector3(),shoulder=new T.Vector3(),side=new T.Vector3(),right=new T.Vector3(),up=new T.Vector3(),at=new T.Vector3(),probe=new T.Vector3()
+const basis=new T.Matrix4(),local=new T.Matrix4()
 const swept=new T.Box3(),bounds=new T.Box3(),single=[]
+const obstacleBounds=new WeakMap()
+function obstacleBox(o){
+  const version=o.instanceMatrix?.version,count=o.count
+  let entry=obstacleBounds.get(o)
+  if(!entry){entry={world:new T.Box3(),matrix:new T.Matrix4()};obstacleBounds.set(o,entry)}
+  if(entry.geometry!==o.geometry||entry.version!==version||entry.count!==count){
+    if(o.isInstancedMesh){o.computeBoundingBox();o.computeBoundingSphere()}
+    else if(!o.geometry.boundingBox)o.geometry.computeBoundingBox()
+    entry.box=o.isInstancedMesh?o.boundingBox:o.geometry.boundingBox
+    Object.assign(entry,{geometry:o.geometry,version,count,moved:true})
+  }
+  if(entry.moved||!entry.matrix.equals(o.matrixWorld)){
+    entry.matrix.copy(o.matrixWorld);entry.world.copy(entry.box).applyMatrix4(entry.matrix);entry.moved=false
+  }
+  return entry
+}
 function clearance(from,dir,length,rotation,near,halfX,halfY,objects,solid){
   if(length<=0)return 0
   right.set(1,0,0).applyQuaternion(rotation);up.set(0,1,0).applyQuaternion(rotation)
@@ -62,10 +117,9 @@ function clearance(from,dir,length,rotation,near,halfX,halfY,objects,solid){
   // its own sample without raycasting every mesh at every corner.
   basis.compose(start,rotation,at.set(1,1,1)).invert()
   for(const o of objects){
-    if(o.isInstancedMesh){if(!o.count)continue;o.computeBoundingBox()}
-    else if(!o.geometry.boundingBox)o.geometry.computeBoundingBox()
-    const box=o.isInstancedMesh?o.boundingBox:o.geometry.boundingBox
-    if(!box||!swept.intersectsBox(bounds.copy(box).applyMatrix4(o.matrixWorld)))continue
+    if(o.isInstancedMesh&&!o.count)continue
+    const {box,world}=obstacleBox(o)
+    if(!swept.intersectsBox(world))continue
     bounds.copy(box).applyMatrix4(local.multiplyMatrices(basis,o.matrixWorld))
     if(bounds.min.x>maxX+halfX||bounds.max.x<minX-halfX||bounds.min.y>maxY+halfY||bounds.max.y<minY-halfY)continue
     single[0]=o
@@ -84,24 +138,24 @@ function clearance(from,dir,length,rotation,near,halfX,halfY,objects,solid){
 
 // Keep inward motion bounded by collision clearance and ease re-extension.
 export function stepCamera(cam,eye,objects,{feet,bodyScale=1,motion,dt=0,solid}={}){
-  const bottom=feet?.y??Math.max(0,eye.y-1.6),top=eye.y+.3*bodyScale
+  const bottom=feet?.y??Math.max(0,eye.y-1.6)
   pivot.set(feet?.x??eye.x,bottom+Math.max(.4,Math.min(1.34*bodyScale,eye.y-bottom-.24*bodyScale)),feet?.z??eye.z)
-  look.copy(cam.quaternion);pitch.setFromQuaternion(look,'YXZ')
-  pitch.x=Math.min(pitch.x,Math.asin(T.MathUtils.clamp((pivot.y-.15)/ARM,0,1)))
-  armRotation.setFromEuler(pitch);back.set(0,0,1).applyQuaternion(armRotation)
-  const fov=cam.fov,wide=Math.max(70,fov),slope=Math.tan(T.MathUtils.degToRad(wide/2)),halfY=cam.near*slope,halfX=halfY*cam.aspect
-  const limit=clearance(pivot,back,ARM,armRotation,cam.near,halfX,halfY,objects,solid)
+  back.set(0,0,1).applyQuaternion(cam.quaternion)
+  shoulder.set(1,0,0).applyQuaternion(cam.quaternion).multiplyScalar(.49*bodyScale);shoulder.y+=.14*bodyScale
+  const slope=Math.tan(T.MathUtils.degToRad(cam.fov/2)),halfY=cam.near*slope,halfX=halfY*cam.aspect
+  const arm=back.y<0?Math.min(ARM,Math.max(0,(pivot.y+shoulder.y-.15)/-back.y)):ARM
+  const reach=sideSign=>{
+    side.set(shoulder.x*sideSign,shoulder.y,shoulder.z*sideSign)
+    const offset=side.length()
+    if(clearance(pivot,side.multiplyScalar(1/offset),offset,cam.quaternion,cam.near,halfX,halfY,objects,solid)<offset)return 0
+    side.multiplyScalar(offset).add(pivot)
+    return clearance(side,back,arm,cam.quaternion,cam.near,halfX,halfY,objects,solid)
+  }
+  const rightLimit=reach(1),leftLimit=rightLimit<arm?reach(-1):0
+  const sign=leftLimit>rightLimit+.08?-1:1,limit=sign<0?leftLimit:rightLimit
   const length=Math.min(limit,(motion?.length??limit)+Math.max(0,dt)*2.8)
   if(motion)motion.length=length
-  const height=Math.max(pivot.y-bottom,top-pivot.y),radius=.36*bodyScale
-  const frame=Math.max(EYE_ARM+.1,radius+height*Math.abs(back.y)+Math.max(radius/(slope*cam.aspect),height*Math.abs(Math.cos(pitch.x))/slope)+.08)
-  const mix=T.MathUtils.smoothstep(length,EYE_ARM,frame)
-  if(!mix){cam.position.copy(eye);return false}
-  cam.quaternion.slerp(armRotation,mix);cam.fov=T.MathUtils.lerp(fov,wide,mix)
-  cam.position.copy(pivot).addScaledVector(back,length).lerp(eye,1-mix)
-  if(mix<1){
-    back.subVectors(cam.position,eye);const travel=back.length()
-    if(travel)cam.position.copy(eye).addScaledVector(back.multiplyScalar(1/travel),clearance(eye,back,travel,cam.quaternion,cam.near,halfX,halfY,objects,solid))
-  }
-  return mix===1
+  if(length<BODY_ARM*bodyScale){cam.position.copy(eye);return false}
+  cam.position.set(pivot.x+shoulder.x*sign,pivot.y+shoulder.y,pivot.z+shoulder.z*sign).addScaledVector(back,length)
+  return true
 }

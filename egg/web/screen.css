@@ -39,14 +39,14 @@ svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:
 #cards.many :is(.name,.doing){align-self:center;font-size:15px}
 #bottom{position:absolute;inset:auto 4px 12px;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:8px;pointer-events:none}
 #bottom .island{display:flex;align-items:center;gap:2px;max-width:100%;flex-wrap:wrap;justify-content:center;pointer-events:auto}
-#bottom #body{position:relative}
-#body button{min-width:0;max-width:100%;text-align:center;white-space:normal;overflow-wrap:anywhere}
+#bottom #body{position:relative;width:max-content;max-height:40dvh;overflow:auto;scrollbar-width:thin;border:1px solid transparent;gap:3px}
+#body button{min-width:0;max-width:100%;min-height:32px;text-align:center;white-space:normal;overflow-wrap:anywhere;font-size:13px;line-height:1.15}
 #seat-status{order:-1;flex:0 0 100%;min-width:0;padding:5px 10px;border-radius:8px;background:var(--ground);color:var(--ink);font-weight:700;line-height:1.25;text-align:center;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
 #seat-status.seat-flash,#body button.seat-flash{background:#ffc533;color:#17191c;box-shadow:0 0 0 3px #ffc533}
-@media(max-width:450px){
-  #bottom #body:not([hidden]){display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:759px){
+  #bottom #body:not([hidden]){display:grid;width:100%;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}
   #body #seat-status{grid-column:1/-1}
-  #body button{padding-inline:4px}
+  #body button{padding-inline:2px;font-size:11px}
 }
 #bars{display:flex;gap:8px;max-width:100%;flex-wrap:wrap;justify-content:center}
 #bars button{position:relative;flex-direction:column;gap:1px;min-width:var(--key);height:48px;padding:0 6px;font-size:13px}
@@ -54,8 +54,8 @@ svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:
 #bars [aria-pressed=true] kbd{color:inherit}
 #brush button{min-width:40px;padding:0 6px}
 #brush hr,#menu hr{border:0;background:var(--lift);align-self:stretch;width:1px;margin:4px}
-#caption{position:absolute;inset:auto auto 84px 50%;translate:-50%;max-width:min(60rem,calc(100% - 24px));margin:0;padding:8px 16px;border-radius:.75rem;background:var(--ground);font-size:19px;text-align:center}
-#stage.tooled #caption{inset-block-end:140px}
+#caption{position:absolute;inset:auto auto var(--step-caption-bottom,84px) 50%;translate:-50%;max-width:min(60rem,calc(100% - 24px));margin:0;padding:8px 16px;border-radius:.75rem;background:var(--ground);font-size:19px;text-align:center}
+#stage.tooled #caption{inset-block-end:var(--step-caption-bottom,140px)}
 #notes{position:absolute;inset:72px 12px auto;display:grid;justify-items:center;gap:8px;pointer-events:none}
 #notes p{margin:0;padding:8px 16px;border-radius:.75rem;background:var(--ground);max-width:44rem;text-align:center}
 #notes #edgeSpeech{min-width:0;overflow-wrap:anywhere;background:rgb(255 252 244/.96);color:#1b2d33;font-size:clamp(14px,2.6vmin,19px);font-weight:600}
@@ -87,5 +87,5 @@ svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:
 #stage.clean :is(#top,#eyes,#cards,#bottom,#hint,#near,#card,#menu,#cross){display:none}
 @media (max-width:1499px){:root{--key:58px}#bars button{padding:0 4px}#cards{inset-block-end:76px}#cards button{width:240px}:is(#egg,#door,#hideAll) .word{display:none}}
 @media (max-width:1279px){:root{--key:40px}#bars span,#top .word{display:none}}
-@media (max-width:899px){#cards button{width:200px}#caption{inset-block-end:240px}}
+@media (max-width:899px){#cards button{width:200px}#caption{inset-block-end:var(--step-caption-bottom,240px)}}
 @media (prefers-reduced-motion:reduce){.name i{animation:none}}

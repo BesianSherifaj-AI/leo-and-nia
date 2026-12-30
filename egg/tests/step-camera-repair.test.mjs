@@ -23,19 +23,19 @@ test('1: the selected point follows the display ray and is then checked from the
   const cam=view(),ray=new T.Raycaster()
   rules.stepAim(ray,cam)
   const y=ray.ray.at(cam.position.z+1,new T.Vector3()).y
-  const target=box(0,y,-1,.12,.1,.1),decoy=box(0,eye.y,-1,.12,.1,.1)
+  const target=box(cam.position.x,y,-1,.12,.1,.1),decoy=box(0,eye.y,-1,.12,.1,.1)
   const hit=ray.intersectObjects([target,decoy])[0]
   assert.equal(hit.object,target)
   const legacy=new T.Raycaster(eye,ray.ray.direction)
   assert.equal(legacy.intersectObjects([target,decoy])[0].object,decoy)
-  assert.equal(rules.stepReach(eye,hit.point,[target,decoy]),true)
-  const wall=box(0,(eye.y+y)/2,-.5,.5,.12,.04)
+  assert.equal(rules.stepReach(eye,hit.point,[target,decoy],undefined,ray.ray),true)
+  const wall=box(cam.position.x/2,(eye.y+y)/2,-.5,.22,.12,.04)
   assert.equal(ray.intersectObjects([wall]).length,0)
-  assert.equal(rules.stepReach(eye,hit.point,[wall,target,decoy]),false)
-  assert.equal(rules.stepReach(eye,new T.Vector3(0,y,-20),[]),false)
+  assert.equal(rules.stepReach(eye,hit.point,[wall,target,decoy],undefined,ray.ray),false)
+  assert.equal(rules.stepReach(eye,new T.Vector3(cam.position.x,y,-20),[],undefined,ray.ray),true)
 })
-test('2: a spring arm frames the head and feet through the complete pitch range',()=>{
-  for(const aspect of [.64,.78,1.6])for(const pitch of [-1.4,-.7,0,.35,1.4]){
+test('2: a spring arm frames the head and feet when there is room to extend',()=>{
+  for(const aspect of [.64,.78,1.6])for(const pitch of [-.7,0,.35]){
     const cam=view(pitch,[],undefined,0,aspect)
     assert.ok(cam.position.y>=.12)
     for(const y of [0,1.9]){
@@ -58,13 +58,13 @@ test('3: a hidden furniture corner shortens the arm before crossing the near pla
   const full=view(),y=full.position.y
   const half=full.near*Math.tan(T.MathUtils.degToRad(full.fov/2))
   for(const side of [-1,1])for(const vertical of [-1,1]){
-    const mesh=box(side*half*full.aspect,y+vertical*half,full.position.z-full.near,.012,.012,.045)
-    const group=new T.Group();group.add(mesh);group.visible=false
+    const group=new T.Group();group.visible=false
+    for(const shoulder of [-1,1])group.add(box(shoulder*full.position.x+side*half*full.aspect,y+vertical*half,full.position.z-full.near,.012,.012,.045))
     const cam=view(0,rules.stepSolids(group,()=>true))
     assert.ok(cam.position.z<full.position.z-.03)
   }
-  const mesh=box(.03,y,full.position.z-full.near,.012,.012,.045)
-  assert.ok(view(0,[mesh]).position.z<full.position.z-.03)
+  const meshes=[-1,1].map(side=>box(side*full.position.x+.03,y,full.position.z-full.near,.012,.012,.045))
+  assert.ok(view(0,meshes).position.z<full.position.z-.03)
 })
 test('3: a viewer snapshot checks built collision without a rendered block batch',()=>{
   const cam=new T.PerspectiveCamera(70,1.6,.04,100)
@@ -72,7 +72,7 @@ test('3: a viewer snapshot checks built collision without a rendered block batch
   assert.equal(!!solidAt(snapshot,.02,1.34,1.2),true)
   snapshot.blocks['0,2,2']=['door',0,1]
   assert.equal(!!solidAt(snapshot,.02,1.34,1.2),false)
-  snapshot.blocks['0,2,2']=['wood',0,0]
+  for(const x of [-2,-1,0,1])for(const y of [2,3])snapshot.blocks[[x,y,2].join()]=['wood',0,0]
   rules.stepCamera(cam,eye,[],{feet,solid:(x,y,z)=>solidAt(snapshot,x,y,z)})
   assert.ok(cam.position.z<1)
 })

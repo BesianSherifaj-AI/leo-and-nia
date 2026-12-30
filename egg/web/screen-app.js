@@ -413,7 +413,11 @@ for(const [label,run] of [[msg('Put down'),()=>gate.send('body','drop',undefined
   [msg('Sit'),()=>gate.send('body','sit')],[msg('Stand up'),()=>gate.send('body','stand')],[msg('Get off'),()=>gate.send('body','off')],[msg('Jump'),()=>gate.send('jump')],[msg('Leave'),()=>gate.send('inside',false)]]){const b=button(label,run);$('body').append(b);if(label.english==='Stand up')standButton=b}
 const seatStatus=createSeatStatus($('body'),standButton)
 const stepView=button('',toggleStepView,'',{title:msg('Switch player camera (N)')});$('body').append(stepView)
-function updateStepView(){localize(stepView,prefs.thirdPerson?msg('Third person (N)'):msg('First person (N)'));press(stepView,prefs.thirdPerson);scene?.stepCamera?.(prefs.thirdPerson)}
+function showStepView(){
+  const third=scene?.stepThirdPerson??false
+  when(stepView,third,()=>{localize(stepView,third?msg('Third person (N)'):msg('First person (N)'));press(stepView,third)})
+}
+function updateStepView(){scene?.stepCamera?.(prefs.thirdPerson);showStepView()}
 function toggleStepView(){prefs.thirdPerson=!prefs.thirdPerson;try{localStorage.setItem(stepPreference('screen'),String(prefs.thirdPerson))}catch{}updateStepView();redraw()}
 function doorMenu(){
   const locked=!!gate.s.locked
@@ -585,6 +589,7 @@ function frame(now){
   if(draw){
     repaint=covered||editing;editing=tool.kind!=='select'
     scene.render(s,carFrame(s,gate,scene,lens,carNote,now,held),idle?0:Math.min(.1,(now-lastPicture)/1000),view==='Walk'&&!!gate.h.inside)
+    showStepView()
     lastPicture=now
     if(!covered){preview();nameNear(s)}
   }
@@ -643,6 +648,13 @@ async function start(){
   if(!initial.ok)tellDetail(initial.asked,initial.drawn)
   applyVolumes()
   updateStepView();scene.ready.then(redraw,redraw);shown.then(redraw)
+  const stage=$('stage'),bar=$('body'),bottom=$('bottom')
+  const captionSpace=new ResizeObserver(()=>{
+    const {top,height}=bar.getBoundingClientRect()
+    stage.style.setProperty('--step-caption-bottom',height?`${stage.getBoundingClientRect().bottom-top+8}px`:'')
+  })
+  for(const node of [stage,bar,bottom])captionSpace.observe(node)
+  addEventListener('pagehide',()=>captionSpace.disconnect(),{once:true})
   new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height);redraw()}).observe($('world'))
   for(const event of ['click','input','change','keydown','keyup','visibilitychange'])document.addEventListener(event,redraw,true)
   window.egg={room:gate,scene,app:{select,look,arm,camera,get view(){return view},get tool(){return tool}}}
