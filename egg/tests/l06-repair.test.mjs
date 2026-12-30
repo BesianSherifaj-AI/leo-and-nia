@@ -288,8 +288,11 @@ test('F4 the Director keys and Studio commands replay the asking editor’s draf
   const director=source('inspectorpanel.js').split('\n').find(line=>line.includes("msg('Undo world edit')"))
   const commands={},directorCommands={}
   Function('app','room','show','msg','add',palette)(app,room,()=>{},v=>v,(name,_,run)=>{commands[name]=run})
-  Function('app','show','msg','actions','row','button','root','return ['+director)(app,()=>{},v=>v,
-    {editorHistory:true},()=>{},(name,run)=>{directorCommands[name]=run},null)
+  const withRow=actions=>Function('app','show','msg','actions','row','button',director+'\nreturn history')(app,()=>{},v=>v,
+    actions,(...buttons)=>buttons,(name,run)=>{directorCommands[name]=run;return name})
+  assert.deepEqual(withRow({}),[],'a page without the undo row adds nothing, not an empty slot')
+  assert.equal(Object.keys(directorCommands).length,0)
+  assert.equal(withRow({editorHistory:true}).length,1)
   const last={source:'wall'}
   for(const [undo,redo] of [
     [()=>keys({code:'KeyZ',ctrlKey:true,preventDefault(){}}),()=>keys({code:'KeyY',ctrlKey:true,preventDefault(){}})],
