@@ -27,6 +27,8 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import decisions
 import archive as memory_archive
+import mindstore
+import context
 import inference
 import providers
 import listen
@@ -97,6 +99,7 @@ class Room(ThreadingHTTPServer):
         self.save_file = self.data / "egg.json"
         self.archive = memory_archive.Archive(self.data / "archive")
         self.vault = memory_archive.Vault(self.data / "vault")
+        self.minds = mindstore.Store(self.data)  # A damaged file only switches task memory off.
         self.host_key = secrets.token_urlsafe(32)
         self.stream_key = self._stream_key()
         self.lock = threading.Lock()
@@ -665,7 +668,7 @@ def archive_request(room, data):
     return room.archive.handle(data)
 
 
-API = {"load": lambda room, d: room.load(), "save": lambda room, d: room.save(d), "archive": archive_request, "turn": turn, "speak": speak, "quit": quit_room,
+API = {"load": lambda room, d: room.load(), "save": lambda room, d: room.save(d), "archive": archive_request, "mind": lambda room, d: context.request(room.minds, d), "turn": turn, "speak": speak, "quit": quit_room,
        "blackbox": blackbox_write,
        "stagefeed": lambda room, d: room.stage.feed(d),
        "life": lambda room, d: life.think(str(d["kind"]), d["context"])}

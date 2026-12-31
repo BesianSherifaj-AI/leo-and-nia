@@ -45,6 +45,8 @@ import {computerReceipt,modelSeparation,printStatus,refused,unmade} from './work
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
+import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,machineOf,mindBatch,mindAck,queueMind,recallView} from './taskcontext.js'
+import {printerStatus} from './printer.js'
 import {upgradeMind,archiveBatch,archiveAck,queueArchive,reviewDue,finishReview,failReview,forgetMemory,rowText} from './keep.js'
 import {pace} from './stagebeat.js'
 import {moveTurn} from './moves.js'
@@ -208,7 +210,7 @@ const privateRoomView=new Set([...roomView,'line','reply','answer','asked','rema
 // This hint only budgets extra captures. It never decides or carries out an order.
 const asksForView=text=>/\b(?:(?:what|can|could|do) you see|what (?:are you|you are) looking at|look around|describe (?:the (?:scene|view|room)|your surroundings)|what(?:'s| is) in front of you)\b/i.test(text)
 
-export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,sampleEyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,archive,hostHeard,random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000,archiveNow=()=>Date.now()}){
+export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,sampleEyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,archive,mind,hostHeard,random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000,archiveNow=()=>Date.now()}){
   const thinking={},hold={},rest={},epoch={},waiting={},heard={},saidSleep={},toldSleep={}
   const quick=createQuick(s,{now:monotonic})
   const places=createPlaces({size:()=>placesOf(model()),now:monotonic,spare:quick.spare})
@@ -775,6 +777,34 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(s.minds[n]===m){m.archiveError=String(e.message||e).slice(0,120);archiveRetry[n]=archiveNow()+5000}
     }).finally(()=>{delete archiving[n]})
   }
+  // Task memory: rows wait in the save until the store has them, and one small recall precedes a turn.
+  const minding={},mindRetry={},resuming={}
+  function flushMind(n){
+    const m=s.minds[n],rows=mindBatch(m)
+    if(!mind||!rows.length)return minding[n]||Promise.resolve()
+    if(minding[n]||archiveNow()<(mindRetry[n]||0))return minding[n]||Promise.resolve()
+    return minding[n]=Promise.resolve(mind('event',{owner:m.residentId,rows})).then(result=>{
+      if(result?.off){if(s.minds[n]===m){mindAck(m,rows.length);m.mindStatus=String(result.off).slice(0,120)}}
+      else if(result?.stored===rows.length&&s.minds[n]===m){mindAck(m,rows.length);delete m.mindStatus;changed()}
+      else throw Error('Task memory did not confirm every row.')
+    }).catch(e=>{
+      if(s.minds[n]===m){m.mindStatus=String(e.message||e).slice(0,120);mindRetry[n]=archiveNow()+5000}
+    }).finally(()=>{delete minding[n];if(s.minds[n]&&mindBatch(s.minds[n]).length&&archiveNow()>=(mindRetry[n]||0))void flushMind(n)})
+  }
+  const bounded=(promise,ms)=>Promise.race([promise,new Promise(resolve=>setTimeout(()=>resolve(null),ms))])
+  async function recallFor(n,c,kind,work){
+    if(!mind||!['hear','act','asked','choose'].includes(kind))return null
+    const m=s.minds[n],row=work&&m.tasks.find(q=>q.id===root(work).row),back=resuming[n]&&row?.id===resuming[n].id?resuming[n]:null
+    const words=[c.text,c.task,c.instruction,row?.text,m.goal].filter(Boolean).join(' ').slice(0,600)
+    try{
+      await bounded(flushMind(n),1500)
+      const stations=(c.stations||[]).map(q=>q.id),near=(c.stations||[]).find(q=>q.near)?.id||''
+      const found=await bounded(Promise.resolve(mind('recall',{owner:m.residentId,words,stations,near,time:Math.round(s.time),...(back?{task:back.id}:{})})),1500)
+      if(s.minds[n]!==m||!found)return null
+      if(back&&--back.turns<=0)delete resuming[n]
+      return recallView(found,found.resume,Object.fromEntries(crew().map(k=>[s.minds[k].residentId,k])))
+    }catch{return null}
+  }
   function forgetMemoryNow(n,word){
     const m=s.minds[n],removed=forgetMemory(m,word)
     m.forgetRevision=(m.forgetRevision||0)+1;m.archiveSearchRev=(m.archiveSearchRev||0)+1
@@ -905,6 +935,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         c.past=m.past||'';c.long=m.long||[];c.pages=m.pages||{};c.today=m.today||[];c.story=(Array.isArray(m.story)?m.story:[]).map(row=>String(row||''))
         c.lastMinutes=c.story.filter((row,i)=>Number.isFinite(m.rowTimes?.[i])&&s.time-m.rowTimes[i]<=900&&!/^— .+ —$/.test(row))
       }
+      const recall=await recallFor(n,c,kind,work)
+      if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
+      if(recall)c.recall=recall
       const notice=thoughtNotices.get(n)?.shift()
       if(notice)c.longThought=notice
       if(!thoughtNotices.get(n)?.length)thoughtNotices.delete(n)
@@ -2486,7 +2519,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const row=s.minds[n]?.tasks.find(r=>r.id===id)
     if(!row)return null
     if(row.sharedOrder)closeSharedConsent(n,row.sharedOrder)
-    row.status=status;row.result=String(result||'').slice(0,200);row.ended=Math.round(s.time);delete row.state;delete row.plan;delete row.saw;delete row.parts;delete row.why;delete row.planRetryAt;delete row.skippedWord;delete row.hand;delete row.handTold;clearBlock(row)
+    row.status=status;row.result=String(result||'').slice(0,200);row.ended=Math.round(s.time);
+    if(mind){if(status==='done')taskSkill(s,n,row);taskClose(s,n,row,status);if(resuming[n]?.id===row.id)delete resuming[n];void flushMind(n)}
+    delete row.state;delete row.plan;delete row.saw;delete row.parts;delete row.why;delete row.planRetryAt;delete row.skippedWord;delete row.hand;delete row.handTold;clearBlock(row)
     if(row.sharedOrder)pruneDrawingOrders(s)
     changed();return row
   }
@@ -2554,8 +2589,19 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     for(let b=state;b;b=b.under){b.sent=undefined;b.fails=0;delete b.failed;delete b.tried;if(b.kind==='draw'){b.owned=false;b.wish=b.board||b.wish}}
     if(row){row.status='paused';row.state=state;row.left=s.time}
     else if(a.ask&&demo())again(n,a)
-    else return addRow(n,{text:catalog[state.kind].label.toLowerCase()+(state.title||state.idea?' “'+(state.title||state.idea)+'”':''),status:'paused',state,left:s.time,secret:root(state).secret,...orderSource(root(state))})
+    else{
+      const made=addRow(n,{text:catalog[state.kind].label.toLowerCase()+(state.title||state.idea?' “'+(state.title||state.idea)+'”':''),status:'paused',state,left:s.time,secret:root(state).secret,...orderSource(root(state))})
+      setAside(n,made,state);return made
+    }
+    setAside(n,row,state)
     return row
+  }
+  // The checkpoint goes to the store. From here on the prompt carries nothing of this work until it returns.
+  function setAside(n,row,state){
+    if(!row||!mind)return
+    taskCheckpoint(s,n,row,state,{station:machineOf(s.minds[n],row,state)==='printer'?printerStatus(s):''})
+    row.ctx=true;if(resuming[n]?.id===row.id)delete resuming[n]
+    void flushMind(n)
   }
   // Two model stops earn one fresh action plan, never another hearing loop.
   // Reuse the panel path without renewing the host's original priority.
@@ -2597,6 +2643,10 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     }
     retireSleeps(n,row)
     row.status='active';delete row.soon;delete row.manual;delete row.voluntary
+    if(row.state&&row.ctx&&mind){
+      queueMind(m,{type:'task',id:row.id,status:'open',at:Math.round(s.time)})
+      resuming[n]={id:row.id,turns:2};void flushMind(n)
+    }
     if(row.state){
       if(row.goal&&row.state.with&&catalog[row.state.kind].duo){
         const goal=row.goal

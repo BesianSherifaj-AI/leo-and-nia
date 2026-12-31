@@ -103,7 +103,7 @@ def help_for(c, target):
         return "Available steps: " + ", ".join(rows) + ". Ask help for one operation to see its parameters."
     if key == "workshop":
         return ("At the computer use ops. list what=parts, pins, library, devices, files, code or limits. Units are metres and degrees."
-                if c.get("workshop") is not None else "Workshop unavailable here.")
+                if c.get("workshop") is not None else "Workshop unavailable here.") + "\n" + knowledge.manual(key)
     att = c.get("attention") or {}
     targets = {x["id"]: x["label"] for x in att.get("targets") or []}
     fact = (c.get("helpByTarget") or {}).get(key)

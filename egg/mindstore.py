@@ -1,0 +1,362 @@
+"""What a resident keeps between tasks: checkpoints, sequences that worked, promises, and what went wrong.
+
+One SQLite file per world. The engine decides what happened and sends rows here; nothing in this file
+is the state of the world. Every read goes through Mind, which belongs to one resident and can only
+return that resident's own rows and the shared rows they took part in."""
+import json
+import re
+import sqlite3
+import threading
+from pathlib import Path
+
+SCHEMA = """
+create table if not exists task_context (
+  owner text not null, task text not null,
+  machine text not null default '', kind text not null default '', title text not null default '',
+  status text not null check (status in ('open', 'suspended', 'done')),
+  summary text not null default '',
+  checkpoint text not null default '{}' check (json_valid(checkpoint)),
+  results text not null default '[]' check (json_valid(results)),
+  version integer not null default 1, opened real not null, at real not null, stale integer not null default 0,
+  primary key (owner, task)
+);
+create table if not exists task_history (       -- earlier versions of a checkpoint
+  owner text not null, task text not null, version integer not null,
+  status text not null, summary text not null, checkpoint text not null, at real not null,
+  primary key (owner, task, version)
+);
+create table if not exists skill_run (          -- a sequence the engine confirmed
+  id integer primary key, owner text not null, machine text not null, intent text not null,
+  steps text not null check (json_valid(steps)), result text not null,
+  uses integer not null default 1, at real not null, stale integer not null default 0,
+  unique (owner, machine, steps)
+);
+create table if not exists social (
+  id text primary key,
+  kind text not null check (kind in ('promise', 'project', 'conversation', 'lesson')),
+  text text not null, made_by text not null, made_to text not null default '',
+  private integer not null default 0 check (private in (0, 1)),
+  status text not null default 'open' check (status in ('open', 'kept', 'broken', 'dropped', 'noted')),
+  source text not null default '', due real, at real not null, closed real,
+  version integer not null default 1, stale integer not null default 0
+);
+create table if not exists social_seen (        -- who may recall a social row
+  id text not null references social, owner text not null, primary key (id, owner)
+);
+create table if not exists observer_event (
+  id integer primary key, owner text not null, cause text not null,
+  evidence text not null check (json_valid(evidence)), advice text not null,
+  outcome text not null default '', at real not null, stale integer not null default 0
+);
+create table if not exists metric (
+  id integer primary key, owner text not null, kind text not null,
+  calls integer not null, chars integer not null, prompt_tokens integer not null, output_tokens integer not null,
+  model_ms real not null, at real not null
+);
+create index if not exists task_by_owner on task_context (owner, status, at);
+create index if not exists skill_by_owner on skill_run (owner, machine, at);
+create index if not exists seen_by_owner on social_seen (owner);
+create index if not exists observer_by_owner on observer_event (owner, at);
+"""
+
+_OWNER = re.compile(r"[0-9a-fA-F-]{8,64}")
+_WORD = re.compile(r"[^\W\d_]{3,}", re.UNICODE)
+_COMMON = frozenset("the and for with from that this then into your you have has are was were not but can will "
+                    "its their them they she him her his our out one two all any get got make made use used".split())
+HISTORY = 8          # versions kept for one task
+SKILLS = 40          # sequences kept for one resident and machine
+SOCIAL_OPEN = 200    # social rows kept in all for one resident
+EVENTS = 400         # observer rows kept for one resident
+
+
+def words(text):
+    return {w for w in (m.group().casefold() for m in _WORD.finditer(str(text or ""))) if w not in _COMMON}
+
+
+def _text(value, limit):
+    return " ".join(str(value or "").split())[:limit]
+
+
+def _number(value, default=0.0):
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value else default
+
+
+def _owner(value):
+    if not isinstance(value, str) or not _OWNER.fullmatch(value):
+        raise ValueError("Unknown resident.")
+    return value
+
+
+def _json(value, limit):
+    raw = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    if len(raw) > limit:
+        raise ValueError("That record is too large to keep.")
+    return raw
+
+
+class Store:
+    """The file of one world. A world without it, or with a damaged one, runs as before."""
+
+    def __init__(self, folder):
+        self.path = Path(folder) / "mind.sqlite"
+        self.lock = threading.RLock()
+        self.off = ""
+        self.db = None
+        try:
+            self._open()
+        except (sqlite3.Error, OSError) as exc:
+            self.off = f"Task memory is off ({type(exc).__name__})."
+
+    def _open(self):
+        db = sqlite3.connect(self.path, timeout=2, isolation_level=None, check_same_thread=False)
+        db.row_factory = sqlite3.Row
+        try:
+            # A rollback journal leaves one file to copy. The world folder is copied while the game runs.
+            db.execute("pragma journal_mode = delete")
+            db.execute("pragma synchronous = normal")
+            db.execute("pragma foreign_keys = on")
+            if db.execute("pragma quick_check").fetchone()[0] != "ok":
+                raise sqlite3.DatabaseError("damaged")
+            db.executescript(SCHEMA)
+        except BaseException:
+            db.close()  # A damaged file is left as it is, and unlocked.
+            raise
+        self.db = db
+
+    def close(self):
+        with self.lock:
+            if self.db:
+                self.db.close()
+                self.db = None
+
+    def mind(self, owner):
+        return Mind(self, _owner(owner))
+
+    def rebase(self, time):
+        """The world was loaded at this time. Whatever was written after it did not happen there."""
+        if self.off:
+            return 0
+        time = _number(time)
+        with self.lock:
+            self.db.execute("begin")
+            count = 0
+            for table in ("task_context", "skill_run", "social", "observer_event"):
+                count += self.db.execute(f"update {table} set stale = 1 where stale = 0 and at > ?", (time,)).rowcount
+            # An earlier version of a checkpoint that is still true comes back.
+            for row in self.db.execute("select owner, task from task_context where stale = 1").fetchall():
+                old = self.db.execute("select * from task_history where owner = ? and task = ? and at <= ? "
+                                      "order by version desc limit 1", (row["owner"], row["task"], time)).fetchone()
+                if old:
+                    self.db.execute("update task_context set stale = 0, status = ?, summary = ?, checkpoint = ?, version = ?, at = ? "
+                                    "where owner = ? and task = ?", (old["status"], old["summary"], old["checkpoint"],
+                                                                    old["version"], old["at"], row["owner"], row["task"]))
+                    self.db.execute("delete from task_history where owner = ? and task = ? and version > ?",
+                                    (row["owner"], row["task"], old["version"]))
+                    count -= 1
+            self.db.execute("commit")
+            return count
+
+    def handle(self, data):
+        """The engine's one door. An unknown request is refused, never guessed."""
+        if not isinstance(data, dict):
+            raise ValueError("Invalid memory request.")
+        if self.off:
+            return {"off": self.off}
+        op = data.get("op")
+        if op == "rebase":
+            return {"hidden": self.rebase(data.get("time"))}
+        mind = self.mind(data.get("owner"))
+        if op == "event":
+            rows = data.get("rows")
+            if not isinstance(rows, list) or len(rows) > 64:
+                raise ValueError("Invalid memory request.")
+            return {"stored": mind.write(rows)}
+        if op == "recall":
+            found = mind.recall(_text(data.get("machine"), 24), _text(data.get("words"), 600), _number(data.get("time")))
+            if data.get("task"):
+                found["resume"] = mind.task(_text(data["task"], 40))
+            return found
+        raise ValueError("Invalid memory request.")
+
+
+class Mind:
+    """One resident's view. There is no way from here to another resident's private rows."""
+
+    def __init__(self, store, owner):
+        self.store, self.owner = store, owner
+
+    # ---------- writing ----------
+    def write(self, rows):
+        db = self.store.db
+        done = 0
+        with self.store.lock:
+            for row in rows:
+                if not isinstance(row, dict):
+                    raise ValueError("Invalid memory row.")
+                kind = row.get("type")
+                write = {"task": self._task, "skill": self._skill, "social": self._social,
+                         "observer": self._observer, "metric": self._metric}.get(kind)
+                if not write:
+                    raise ValueError("Invalid memory row.")
+                db.execute("begin")
+                try:
+                    write(db, row)
+                    db.execute("commit")
+                except BaseException:
+                    db.execute("rollback")
+                    raise
+                done += 1
+        return done
+
+    def _task(self, db, row):
+        task, status = _text(row.get("id"), 40), row.get("status")
+        if not task or status not in ("open", "suspended", "done"):
+            raise ValueError("Invalid task record.")
+        at = _number(row.get("at"))
+        summary = _text(row.get("summary"), 700)
+        checkpoint = _json(row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}, 6000)
+        results = row.get("results") if isinstance(row.get("results"), list) else []
+        results = _json([_text(r, 240) for r in results[-12:]], 4000)
+        old = db.execute("select * from task_context where owner = ? and task = ?", (self.owner, task)).fetchone()
+        if not old:
+            db.execute("insert into task_context (owner, task, machine, kind, title, status, summary, checkpoint, results, opened, at) "
+                       "values (?,?,?,?,?,?,?,?,?,?,?)",
+                       (self.owner, task, _text(row.get("machine"), 24), _text(row.get("kind"), 24), _text(row.get("title"), 160),
+                        status, summary, checkpoint, results, at, at))
+            return
+        db.execute("insert or replace into task_history values (?,?,?,?,?,?,?)",
+                   (self.owner, task, old["version"], old["status"], old["summary"], old["checkpoint"], old["at"]))
+        db.execute("delete from task_history where owner = ? and task = ? and version <= ?",
+                   (self.owner, task, old["version"] - HISTORY))
+        db.execute("update task_context set status = ?, summary = ?, checkpoint = ?, results = ?, machine = ?, title = ?, "
+                   "version = version + 1, at = ?, stale = 0 where owner = ? and task = ?",
+                   (status, summary or old["summary"], checkpoint if "checkpoint" in row else old["checkpoint"],
+                    results if "results" in row else old["results"], _text(row.get("machine"), 24) or old["machine"],
+                    _text(row.get("title"), 160) or old["title"], at, self.owner, task))
+
+    def _skill(self, db, row):
+        steps = row.get("steps")
+        machine = _text(row.get("machine"), 24)
+        if not machine or not isinstance(steps, list) or not 1 <= len(steps) <= 12:
+            raise ValueError("Invalid skill record.")
+        raw = _json(steps, 2400)
+        at = _number(row.get("at"))
+        db.execute("insert into skill_run (owner, machine, intent, steps, result, at) values (?,?,?,?,?,?) "
+                   "on conflict (owner, machine, steps) do update set uses = uses + 1, at = excluded.at, "
+                   "result = excluded.result, intent = excluded.intent, stale = 0",
+                   (self.owner, machine, _text(row.get("intent"), 240), raw, _text(row.get("result"), 240), at))
+        db.execute("delete from skill_run where owner = ? and machine = ? and id not in "
+                   "(select id from skill_run where owner = ? and machine = ? order by at desc limit ?)",
+                   (self.owner, machine, self.owner, machine, SKILLS))
+
+    def _social(self, db, row):
+        ident, kind = _text(row.get("id"), 48), row.get("kind")
+        status = row.get("status", "open")
+        if not ident or status not in ("open", "kept", "broken", "dropped", "noted"):
+            raise ValueError("Invalid social record.")
+        at = _number(row.get("at"))
+        old = db.execute("select made_by, made_to, private from social where id = ?", (ident,)).fetchone()
+        if old:
+            # Only somebody who takes part may close it, and nobody can widen who sees it.
+            if not db.execute("select 1 from social_seen where id = ? and owner = ?", (ident, self.owner)).fetchone():
+                raise ValueError("That record belongs to somebody else.")
+            db.execute("update social set status = ?, closed = ?, version = version + 1, stale = 0 where id = ?",
+                       (status, at if status != "open" else None, ident))
+            return
+        if kind not in ("promise", "project", "conversation", "lesson"):
+            raise ValueError("Invalid social record.")
+        private = 1 if row.get("private") else 0
+        to = row.get("to") or ""
+        seen = {self.owner}
+        if not private:
+            if to:
+                seen.add(_owner(to))
+            for other in row.get("present") or []:
+                seen.add(_owner(other))
+        due = row.get("due")
+        db.execute("insert into social (id, kind, text, made_by, made_to, private, status, source, due, at) values (?,?,?,?,?,?,?,?,?,?)",
+                   (ident, kind, _text(row.get("text"), 300), self.owner, "" if private else to, private, status,
+                    _text(row.get("source"), 120), _number(due) if isinstance(due, (int, float)) else None, at))
+        db.executemany("insert into social_seen values (?, ?)", [(ident, owner) for owner in sorted(seen)])
+        db.execute("delete from social where id in (select s.id from social s join social_seen n on n.id = s.id "
+                   "where n.owner = ? and s.status != 'open' order by s.at desc limit -1 offset ?)", (self.owner, SOCIAL_OPEN))
+        db.execute("delete from social_seen where id not in (select id from social)")
+
+    def _observer(self, db, row):
+        cause = _text(row.get("cause"), 40)
+        if not cause:
+            raise ValueError("Invalid observer record.")
+        db.execute("insert into observer_event (owner, cause, evidence, advice, outcome, at) values (?,?,?,?,?,?)",
+                   (self.owner, cause, _json(row.get("evidence") if isinstance(row.get("evidence"), dict) else {}, 3000),
+                    _text(row.get("advice"), 300), _text(row.get("outcome"), 80), _number(row.get("at"))))
+        db.execute("delete from observer_event where owner = ? and id not in "
+                   "(select id from observer_event where owner = ? order by id desc limit ?)", (self.owner, self.owner, EVENTS))
+
+    def _metric(self, db, row):
+        whole = lambda key: max(0, int(_number(row.get(key))))
+        db.execute("insert into metric (owner, kind, calls, chars, prompt_tokens, output_tokens, model_ms, at) values (?,?,?,?,?,?,?,?)",
+                   (self.owner, _text(row.get("kind"), 24), whole("calls"), whole("chars"), whole("promptTokens"),
+                    whole("outputTokens"), _number(row.get("modelMs")), _number(row.get("at"))))
+
+    # ---------- reading ----------
+    def _rows(self, sql, *values):
+        with self.store.lock:
+            return [dict(row) for row in self.store.db.execute(sql, values)]
+
+    def task(self, task):
+        found = self._rows("select * from task_context where owner = ? and task = ? and stale = 0", self.owner, str(task))
+        return self._shape(found[0]) if found else None
+
+    def tasks(self, status=None):
+        rows = self._rows("select * from task_context where owner = ? and stale = 0 and status != 'done' order by at desc limit 12", self.owner)
+        return [self._shape(r) for r in rows if not status or r["status"] == status]
+
+    @staticmethod
+    def _shape(row):
+        return {"id": row["task"], "machine": row["machine"], "kind": row["kind"], "title": row["title"], "status": row["status"],
+                "summary": row["summary"], "checkpoint": json.loads(row["checkpoint"]), "results": json.loads(row["results"]),
+                "version": row["version"], "at": row["at"]}
+
+    def skills(self, machine, text="", now=0.0, limit=1):
+        rows = self._rows("select machine, intent, steps, result, uses, at from skill_run where owner = ? and machine = ? and stale = 0",
+                          self.owner, machine)
+        want = words(text)
+        ranked = sorted(rows, key=lambda r: (-(len(want & words(r["intent"])) + min(r["uses"], 5) * .2) * _fresh(now, r["at"]), -r["at"]))
+        return [{"machine": r["machine"], "intent": r["intent"], "steps": json.loads(r["steps"]), "result": r["result"], "uses": r["uses"]}
+                for r in ranked[:limit]]
+
+    def social(self, text="", now=0.0, limit=3):
+        """Open promises and projects first, then what shares words with the matter at hand."""
+        rows = self._rows("select s.* from social s join social_seen n on n.id = s.id where n.owner = ? and s.stale = 0 "
+                          "order by s.at desc limit 120", self.owner)
+        want = words(text)
+
+        def score(r):
+            shared = len(want & words(r["text"]))
+            waiting = r["status"] == "open" and r["kind"] in ("promise", "project")
+            return (shared + (1.5 if waiting else 0)) * _fresh(now, r["at"])
+        ranked = [r for r in sorted(rows, key=lambda r: (-score(r), -r["at"])) if score(r) > 0]
+        return [{"id": r["id"], "kind": r["kind"], "text": r["text"], "by": r["made_by"], "to": r["made_to"],
+                 "mine": r["made_by"] == self.owner, "status": r["status"], "at": r["at"], "private": bool(r["private"])}
+                for r in ranked[:limit]]
+
+    def events(self, limit=20):
+        return [{**r, "evidence": json.loads(r["evidence"])} for r in
+                self._rows("select cause, evidence, advice, outcome, at from observer_event where owner = ? and stale = 0 "
+                           "order by id desc limit ?", self.owner, limit)]
+
+    def metrics(self):
+        return self._rows("select kind, sum(calls) calls, sum(chars) chars, sum(prompt_tokens) promptTokens, "
+                          "sum(output_tokens) outputTokens, sum(model_ms) modelMs from metric where owner = ? group by kind", self.owner)
+
+    def recall(self, machine="", text="", now=0.0):
+        """What one turn may carry. Small on purpose: the store is never poured into a prompt."""
+        suspended = self.tasks("suspended")
+        return {"tasks": [{k: t[k] for k in ("id", "machine", "title", "summary", "version", "at")} for t in suspended[:3]],
+                "skills": self.skills(machine, text, now) if machine else [],
+                "social": self.social(text, now)}
+
+
+def _fresh(now, at):
+    """Half as strong after twenty minutes of world time, never nothing."""
+    return 1 / (1 + max(0.0, now - at) / 1200)

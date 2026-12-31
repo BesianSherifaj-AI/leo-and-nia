@@ -1,4 +1,4 @@
-"""How machines are worked, looked up in SQL so that nobody has to find it out again.
+"""How machines and other things are used, looked up in SQL so that nobody has to find it out again.
 
 knowledge.sql is the source and is loaded into a read-only SQLite database in memory at first use.
 It holds instructions, never the state of the world: that stays in the save, and the engine still
@@ -11,6 +11,8 @@ from functools import lru_cache
 from pathlib import Path
 
 SOURCE = Path(__file__).with_name("knowledge.sql")
+MACHINE, TOTAL = (850, 520), 1400  # characters of guide: one subject with a roomy and a small model, all together
+IDLE = set("a an and are at can do for from how i in into is it me my of on or please some that the this to use what with you your".split())
 _lock = threading.Lock()
 
 
@@ -48,11 +50,34 @@ def here(c):
     return {s["id"]: s for s in c.get("stations") or [] if s.get("id") in known}
 
 
-def mentioned(text):
-    """Machines named in an order. print( is Python and says nothing about the printer."""
+def mentioned(text, names=0):
+    """Machines and topics in an order, with names=1 only those called by name. print( is Python and says nothing about the printer."""
     text = str(text or "").lower()
-    return {row["machine"] for row in rows("select word, machine from alias")
+    return {row["machine"] for row in rows("select word, machine from alias where names >= ?", names)
             if re.search(r"(?<!\w)" + re.escape(row["word"]) + r"(?!\w|\s*\()", text)}
+
+
+def lookup(text, here=(), limit=3):
+    """The machines and topics that fit these words, best first. A name counts most, then a word for its work,
+    then words in the instructions. What is in here, by id, wins between equals."""
+    text = str(text or "")
+    score = {id: 1 for id in mentioned(text)} | {id: 2 for id in mentioned(text, 1)}
+    words = [w for w in re.findall(r"\w+(?!\w|\s*\()", text.lower()) if w not in IDLE and len(w) > 1][:40]
+    if words:
+        for row in rows("select id, -bm25(search) as fits from search where search match ?", " OR ".join(f'"{w}"' for w in words)):
+            if row["fits"] > .01:  # Less than that is a word that stands everywhere.
+                score[row["id"]] = score.get(row["id"], 0) + row["fits"] / (1 + row["fits"])
+    known = {row["id"]: row for row in rows("select id, 'machine' as kind, purpose from machine union all select id, kind, purpose from topic")}
+    found = [{**known[id], "score": round(n + (.5 if id in here else 0), 3)} for id, n in score.items()]
+    return sorted(found, key=lambda row: (-row["score"], row["id"]))[:max(0, limit)]
+
+
+def prerequisites(id):
+    return rows("select needs, get from prerequisite where subject = ? order by position", id)
+
+
+def procedure(id):
+    return rows("select step, feedback from procedure where subject = ? order by position", id)
 
 
 def _operations(machine):
@@ -73,8 +98,25 @@ def remedy(machine, result):
     return found[0]["remedy"] if found else ""
 
 
+def after(id, result):
+    """One next move for a topic after its refusal: the remedy, else what was missing, else the step left out."""
+    if not re.search(r"did not work( out)?\.|Workshop error: ", str(result or "")):
+        return ""
+    found = rows("""select move from (
+                      select 1 as rank, says, remedy as move from fault where machine = ?1
+                      union all select 2, says, get from prerequisite where subject = ?1
+                      union all select 3, says, step from procedure where subject = ?1)
+                    where instr(lower(?2), lower(says)) > 0 order by rank, length(says) desc limit 1""", id, str(result))
+    return found[0]["move"] if found else ""
+
+
 def manual(machine):
     """Everything, for wait "help NAME"."""
+    if topic := rows("select purpose, basics from topic where id = ?", machine):
+        return "\n".join([topic[0]["purpose"], topic[0]["basics"]]
+                         + [f"Needed: {row['needs']} {row['get']}" for row in prerequisites(machine)]
+                         + ["Step by step, with what you read when it worked:"]
+                         + [f"{row['step']} → {row['feedback'].strip()}" for row in procedure(machine)])
     head = rows("select purpose, basics from machine where id = ?", machine)
     if not head:
         return ""
@@ -84,11 +126,31 @@ def manual(machine):
     return "\n".join(lines)
 
 
+def _topics(c, order, result, small):
+    """A topic called by name, its open editor while that is empty, or one line after its refusal."""
+    named, out = mentioned(order, 1), []
+    for topic in rows("select * from topic order by rowid"):
+        id = topic["id"]
+        editor = c.get(id) if isinstance(c.get(id), dict) else None  # The engine sends an open editor under its name.
+        if editor is not None and (c.get("app") or id) != id:
+            continue
+        if fix := after(id, result):
+            return ["After that refusal: " + fix]
+        offered = not topic["activity"] or topic["activity"] in c.get("available", [topic["activity"]])
+        if str(c.get("help") or "").startswith(id) or (editor.get("kind") if editor is not None else c.get("app") or not offered or id not in named):
+            continue
+        first = prerequisites(id)[:1] if editor is None else []
+        out.append("\n".join(filter(None, [f"About the {id}: " + topic["purpose"], "" if small else topic["basics"],
+                                           "Example " + (first[0]["get"] if first else topic["example"])])))
+    return out
+
+
 def guide(c, small=False):
-    """Short instructions for the machine somebody stands at or was asked to use. Otherwise nothing."""
+    """Short instructions for what somebody stands at or was asked to use. Otherwise nothing."""
     if c.get("riding"):
         return ""
-    asked = mentioned(" ".join(str(c.get(key) or "") for key in ("text", "task", "instruction")))
+    order = " ".join(str(c.get(key) or "") for key in ("text", "task", "instruction"))
+    asked = mentioned(order)
     result = (c.get("done") or [""])[-1] or c.get("feedback")
     out = []
     for machine, station in here(c).items():
@@ -103,12 +165,20 @@ def guide(c, small=False):
             lines.append(info["basics"])
         lines.append(f"Example {operations[0]['example']} then later op {operations[1]['op']}. Operations: "
                      + ", ".join(row["op"] for row in operations) + f'. Fields: wait "help {machine}".')
-        if station.get("near") and station.get("state"):
-            lines.append("Now: " + str(station["state"])[:200 if small else 500])
-        if fix := remedy(machine, result):
+        fix = remedy(machine, result)
+        if fix:
             lines.append("After that refusal: " + fix)
+        if station.get("near") and station.get("state"):
+            room = MACHINE[small] - len("\n".join(lines)) - len("\nNow: ")
+            lines.insert(-1 if fix else len(lines), "Now: " + str(station["state"])[:max(0, min(room, 200 if small else 500))])
         out.append("\n".join(lines))
-    return "\n".join(out)
+    if not any("After that refusal: " in text for text in out):
+        out += _topics(c, order, result, small)
+    kept = ""
+    for text in out:  # A whole block or none, half an instruction misleads.
+        if len(text) <= MACHINE[small] and len(kept) + len(text) < TOTAL:
+            kept += "\n" * bool(kept) + text
+    return kept
 
 
 def step(c):
@@ -163,4 +233,5 @@ def check(value):
 
 def dump():
     """For the test that holds these rows against the engine."""
-    return {name: rows(f"select * from {name}") for name in ("machine", "operation", "uses", "argument", "fault")}
+    return {name: rows(f"select * from {name}") for name in
+            ("machine", "topic", "alias", "operation", "uses", "argument", "fault", "prerequisite", "procedure")}

@@ -562,6 +562,7 @@ function finish(s,n,ok,why,keepQueue=false){
   if(!m)return
   const row={at:round(s.time),op:a.op,target:a.target,ok,result:why,...(a.joint?{joint:a.joint}:{}),
     ...(a.op==='eat'&&ok&&a.food?{food:a.food}:{}),
+    ...(a.op==='operate'?{machine:a.machine,cmd:a.cmd}:{}),
     ...(a.op==='go'&&ok&&typeof a.to==='string'?{to:a.to,how:a.run||a.runEnded?'run':a.how||'walk'}:{}),
     ...(a.op==='circle'&&ok&&a.orbit?{orbit:a.orbit,laps:Math.floor(a.sum/(2*Math.PI)),run:!!a.run}:{}),
     ...(a.searched?{scanned:true}:{}),...(a.release?{item:a.release.item,support:a.release.confirmed||null}:{}),
@@ -575,6 +576,8 @@ function finish(s,n,ok,why,keepQueue=false){
     ;(r.outcomes??=[]).push(row)
     if(r.outcomes.length>96)r.outcomes.shift()
   }
+  // Which listed work this result belongs to, so a checkpoint counts only its own steps.
+  {let d=m.doing;while(d?.under)d=d.under;if(d?.row)row.task=d.row}
   m.result=row;m.results=(m.results||0)+1
   m.practice.push(row);if(m.practice.length>100)m.practice.shift()
   const counter=s.skills[n][a.op]??={ok:0,fail:0};counter[ok?'ok':'fail']++
