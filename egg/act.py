@@ -201,19 +201,15 @@ def free_time(c):
     lines = ["What caught your attention here? What do you feel like doing?"]
     if recent:
         lines.append("Recent activities, latest last: " + " → ".join(recent) + ".")
-        lines.append("Continue something you care about or follow a new interest. You need no project to fill a quiet moment.")
-    elif kinds.intersection({"wander", "outside", "talk", "highfive", "stretch"}) and not c.get("plan"):
-        lines.append("If you have no plans, favor a little exploration, movement or time with someone before settling down.")
-        if "computer" in kinds:
-            lines.append("Go straight to a computer only when you have a specific reason of your own.")
+        lines.append("You can continue one of these, start something else or do nothing.")
+    elif "computer" in kinds and kinds.intersection({"wander", "outside", "talk", "highfive", "stretch"}) and not c.get("plan"):
+        lines.append("Go straight to a computer only when you have a specific reason of your own.")
     if "wander" in kinds and _targets(c, "wander") and "look around" not in recent:
         lines.append("Choosing 'look around' takes you to a listed spot to see what is there.")
     if not c.get("private") and _partners(c):
-        if "talk" in kinds and "talk" not in recent:
-            lines.append("You can invite someone to talk about what you notice. They can decline.")
         shared = [v for v in options if v in (c.get("sharedActivities") or [])]
         if shared:
-            lines.append("Besides activities that need a partner, you can invite someone with the 'with' field only for " + ", ".join(shared) + ".")
+            lines.append("Besides activities that need a partner, the 'with' field works only for " + ", ".join(shared) + ".")
     return " ".join(lines)
 
 

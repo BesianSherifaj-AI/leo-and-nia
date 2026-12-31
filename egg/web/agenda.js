@@ -89,6 +89,16 @@ export const sleeping=p=>!!p&&(p.asleep||p.action?.op==='nap'||p.queue?.some(q=>
 // Each drawing place by its own name, and the sheet it belongs to.
 export const drawSurfaces={whiteboard:{place:'board',board:'wall'},easel:{place:'easel',board:'wall'},table:{place:'table',board:'wall'},floor:{place:'floor',board:'wall'},tablet:{place:'tablet',board:'wall'},'garden wall':{place:'wall',board:'garden'}}
 export function drawTargets(s,n){return Object.keys(drawSurfaces).filter(k=>{const q=drawSurfaces[k];return boardFor(s,n,{wish:q.board})===q.board})}
+// Only what this resident carries or saw. Where the pens really are is not told.
+function penMemory(s,n){
+  const p=s.people[n],m=s.minds[n]
+  if(['held','heldLeft','belt','pocket'].some(k=>p[k]&&kindOf(p[k])==='pen'))return 'You carry a pen.'
+  const seen=Object.entries(m.map||{}).filter(([id,q])=>kindOf(id)==='pen'&&s.items[id]&&q.at<=s.time).sort((a,b)=>!!a[1].carriedBy-!!b[1].carriedBy||b[1].at-a[1].at)[0]?.[1]
+  if(!seen)return 'You have seen no pen in the last 3 minutes.'
+  const board=boardSpots.find(b=>dist(b,seen)<2.5)
+  const where=seen.carriedBy?'with '+(seen.carriedBy==='You'?'your host':seen.carriedBy):board?'at the '+board.name:Math.hypot(seen.x,seen.z)<7?'inside the Egg':'outside'
+  return 'You last saw a pen '+where+', '+Math.max(0,Math.round(s.time-seen.at))+' s ago.'
+}
 export function drawSurfaceText(s,n){
   const free=drawTargets(s,n),groups={}
   for(const k of Object.keys(drawSurfaces))if(!free.includes(k))(groups[drawSurfaces[k].board]??=[]).push(k)
@@ -97,6 +107,7 @@ export function drawSurfaceText(s,n){
     return keys.join(', ')+' ('+(users.length?users.join(', ')+' draws there':'the door is locked')+')'
   })
   let text='Draw targets: whiteboard is the big board on the wall. tablet is the pen tablet that lies on the desk of Leo’s computer: you draw on it with start draw, not with start computer and not on the whiteboard. easel, table, floor and garden wall are paper or paint in those places.'
+  text+=' Every drawing surface, also the easel, needs a pen from a tray. '+penMemory(s,n)
   if(taken.length)text+=' Not free now: '+taken.join(', ')+'.'
   const who=chairUser(s,'leo',n);if(who)text+=' '+who+' sits at that desk, there is room beside.'
   return text
