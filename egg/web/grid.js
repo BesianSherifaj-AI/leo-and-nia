@@ -74,11 +74,23 @@ export const middle=(x,y,z)=>({x:(x+.5)*B,y:(y+.5)*B,z:(z+.5)*B})
 
 // Fast lookups live beside the state, so a save stays plain data.
 const memory=new WeakMap()
+// The open windows empty this list with every packet. With no window it only grows, so
+// a reader that works every step takes the keys since its own last look instead.
+class Changes extends Set{
+  unread=new Map()
+  add(k){for(const list of this.unread.values())list.add(k);return super.add(k)}
+  take(reader){
+    const list=this.unread.get(reader)
+    if(list&&!list.size)return list
+    this.unread.set(reader,new Set())
+    return list||new Set(this)
+  }
+}
 export function index(s){
   let m=memory.get(s)
   if(!m||m.cells!==s.grid.cells){
     bindTypes(s)
-    m={cells:s.grid.cells,map:new Map(),parts:new Set(),changed:new Set(),dirty:true,falling:new Set(),growing:new Set(),seen:new Set(),all:true}
+    m={cells:s.grid.cells,map:new Map(),parts:new Set(),changed:new Changes(),dirty:true,falling:new Set(),growing:new Set(),seen:new Set(),all:true}
     for(const [k,c] of Object.entries(s.grid.cells)){const [x,y,z]=spot(k);note(m,k,x,y,z,c)}
     memory.set(s,m)
   }

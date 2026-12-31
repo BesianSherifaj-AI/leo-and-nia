@@ -117,10 +117,10 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   function post(audience,data){
     if(!watch||socket.readyState!==1)return
     // Free-form notices and program output belong only to the owner.
-    const packet=audience==='D'||audience==='R'?data:publicView(audience,data)
+    const direct=audience==='D'||audience==='R',packet=direct?data:publicView(audience,data,true)
     if(audience==='H'&&!data.receipt&&!packet?.note)post('D',data)
     if(!packet)return
-    const text=serializeSnapshot(packet)
+    const text=direct?serializeSnapshot(packet):JSON.stringify(packet)
     socket.send(audience+(audience==='A'?veil(s,text):text))
   }
   function cancelQuestion(id,reason){

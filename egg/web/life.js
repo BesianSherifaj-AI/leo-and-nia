@@ -2080,6 +2080,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!demo()&&!ready()){for(const n of residents)pauseSession(n);return}
     // Only time in which the minds could work counts as work.
     for(const n of residents)if(!s.people[n].away)advanceWorkSession(s.minds[n].doing,workSeconds??realSeconds)
+    let day
     for(const n of crew()){
       quick.watch(n)
       const m=s.minds[n],p=s.people[n]
@@ -2094,8 +2095,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         closeRow(n,row.id,'stopped','The request for space at the pen tray expired.')
       }
       if(activeOrder?.must&&activeOrder.status==='active')witness(s,n,activeOrder)
-      const day=dateText(s)
-      if(!demo()&&!thinking[n]&&!listening(n)&&reviewDue(m,day,Date.now(),!!p.asleep)){
+      if(!demo()&&!thinking[n]&&!listening(n)&&reviewDue(m,day??=dateText(s),Date.now(),!!p.asleep)){
         const rows=m.today.slice(-12)
         background(n,'review',()=>ask(n,'review',{rows}),r=>{finishReview(m,day,r);changed()},()=>failReview(m))
       }
@@ -2133,7 +2133,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
           join(n,joining);if(joining&&m.pair)continue
         }
         if(m.doing?.kind==='rest'&&!thinking[n]&&!m.pending.some(q=>q.data?.resting)){
-          const reports=interrupts(s,n),event=reports.find(q=>q.at>=m.doing.at&&!heard[n]?.includes(q.id))
+          const reports=interrupts(s,n,m.doing.at),event=reports.find(q=>q.at>=m.doing.at&&!heard[n]?.includes(q.id))
           if(event){
             heard[n]=[...(heard[n]||[]),...reports.map(q=>q.id)].slice(-16)
             notice(n,{spot:event.text,resting:true,restAt:m.doing.at})
