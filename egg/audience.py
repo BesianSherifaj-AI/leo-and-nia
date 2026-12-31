@@ -7,6 +7,7 @@ import threading
 import time
 
 from safety import allowed, tidy
+from stagechat import safe_wish
 
 COMMANDS = {
     "draw": "draw", "paint": "draw", "sketch": "draw", "build": "build", "make": "build", "play": "music", "music": "music", "song": "music",
@@ -116,6 +117,32 @@ class Audience:
             self.counts["requests"] += 1
         self.deliver("request", {"kind": kind, "idea": idea, "user": user, "who": who, "weight": weight})
         return kind
+
+    def thank(self, user, what):
+        """A gift, follow or subscription that a local bridge reports."""
+        user, what = tidy(user, 26), tidy(what, 60)
+        if not user:
+            return None
+        self.deliver("thanks", {"user": user if allowed(user) else "a viewer", "what": what if allowed(what) else ""})
+        return "thanks"
+
+    def overhear(self, rows, platform="other"):
+        """A few plain chat lines for the residents to read. Nobody asked for them to be passed on, so the stricter filter applies."""
+        kept, now = [], self.clock()
+        for row in rows[:3]:
+            user, text = tidy(row.get("user"), 26), tidy(row.get("text"), 120)
+            if not user or not text:
+                continue
+            safe = safe_wish(text)
+            with self.lock:
+                self.counts["messages"] += 1
+                self.people[platform + user.lower()] = now
+                self.counts["blocked"] += not safe
+            if safe:
+                kept.append({"user": user if allowed(user) else "a viewer", "text": text})
+        if kept:
+            self.deliver("overheard", {"rows": kept})
+        return len(kept)
 
     def line(self, raw, session=None):
         """Handle one raw IRC line. Returns a reply for the server when needed."""

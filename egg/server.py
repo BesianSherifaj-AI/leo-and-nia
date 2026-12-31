@@ -448,7 +448,8 @@ class Handler(BaseHTTPRequestHandler):
             self.respond({"error": f"The operation failed ({type(exc).__name__}: {str(exc)[:120]})."}, 400)
 
     def push(self, url, body):
-        """Chat from a local bridge: {"platform":"youtube","messages":[{"user":"...","text":"..."}]}"""
+        """Chat from a local bridge: {"platform":"youtube","messages":[{"user":"...","text":"..."}]}
+        Also "thanks":[{"user","what"}] for gifts and follows, and "overheard":[{"user","text"}] for up to 3 plain lines."""
         origin = self.headers.get("Origin", "")
         if self._key((parse_qs(url.query).get("view") or [self.headers.get("X-Room-Key", "")])[0]) != "stream" or origin.startswith("http") and origin != self.server.origin:
             return self.respond({"error": "Use the stream key."}, 403)
@@ -460,6 +461,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.audience.handle(row.get("user"), row.get("text"), 0, bool(row.get("supporter")), platform,
                                             row.get("userId"), row.get("id"))
                 done += 1
+        rows = lambda key: [row for row in list(data.get(key) or [])[:20] if isinstance(row, dict)]
+        for row in rows("thanks"):
+            self.server.audience.thank(row.get("user"), row.get("what"))
+            done += 1
+        heard = rows("overheard")
+        if heard:
+            self.server.audience.overhear(heard, platform)
+            done += len(heard)
         self.respond({"received": done})
 
 

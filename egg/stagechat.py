@@ -59,6 +59,9 @@ def _safe(text):
     return not (_UNSAFE.search(words) or _JOINED.search(words.replace(" ", "")))
 
 
+safe_wish = _safe  # Also used for plain chat lines, see audience.py.
+
+
 def _label(name):
     clean = tidy(name.removeprefix("@"), 26)
     if (not clean or not re.fullmatch(r"[\w .'-]+", clean) or not _safe(name)

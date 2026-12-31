@@ -5,6 +5,11 @@ already loaded in LM Studio reads it and decides who should hear it (Leo, Nia or
 what it is (a question, or a wish to draw, build, play music or dance). The comment then goes
 into the running game through its own local chat door (/push), the same door other platforms use.
 
+Also handed over: 1, 2 or 3 as a vote, and two options (tick boxes on the status page, remembered):
+  thanks  gifts, new follows and subscriptions get the game's own thank-you. On at first.
+  chat    now and then a few plain comments (without "!") reach Leo and Nia as news. They may
+          answer, or not. Off at first, because nobody asked for those words to be passed on.
+
     py -3.11 egg/tiktok_chat.py --user yourtiktokname
 
 A small status page shows the queue: http://127.0.0.1:18961
@@ -29,6 +34,8 @@ from safety import allowed, tidy  # noqa: E402
 HOME = Path(__file__).resolve().parent
 KINDS = {"ask": "ask", "draw": "draw", "build": "build", "music": "play", "dance": "dance"}
 NAMES = {"leo": "Leo", "nia": "Nia"}
+OPTIONS = {"thanks": True, "chat": False}
+VOTE = re.compile(r"!?(?:vote\s*)?([123])", re.I)
 ROUTER = (
     "You sort live-stream comments for two residents of a small 3D world: Leo (a man) and Nia (a woman). "
     "Decide who the comment is for and what it is. Answer with JSON only, no other words: "
@@ -119,14 +126,20 @@ class Router:
 class Desk:
     """The queue and its rules. One place, one lock."""
 
-    def __init__(self, send, router, clock=time.monotonic, user_gap=62, pace=6, cap=40, per_user=2):
+    def __init__(self, send, router, clock=time.monotonic, user_gap=62, pace=6, cap=40, per_user=2,
+                 post=None, options=None, thank_gap=5, chat_gap=45):
         self.send, self.router, self.clock = send, router, clock
+        # The extras: votes, thanks and plain chat. post(payload) hands over one /push payload.
+        self.post, self.options = post or (lambda payload: False), {**OPTIONS, **(options or {})}
+        self.thank_gap, self.chat_gap = thank_gap, chat_gap
+        self.votes, self.gifts, self.plain, self.followed = {}, [], deque(maxlen=12), {}
+        self.last_thanks = self.last_chat = -1e9
         self.user_gap, self.pace, self.cap, self.per_user = user_gap, pace, cap, per_user
         self.lock = threading.RLock()
         self.queue, self.done = [], deque(maxlen=40)
         self.last_user, self.recent, self.seen = {}, {}, deque(maxlen=4000)
         self.last_send, self.serial = -1e9, 0
-        self.counts = dict.fromkeys(("comments", "queued", "sent", "blocked", "repeat", "full", "failed"), 0)
+        self.counts = dict.fromkeys(("comments", "queued", "sent", "blocked", "repeat", "full", "failed", "votes", "thanks", "overheard"), 0)
 
     def _note(self, user, text, result):
         self.done.appendleft({"at": time.strftime("%H:%M:%S"), "user": user, "text": text, "result": result})
@@ -140,10 +153,18 @@ class Desk:
                 if message_id in self.seen:
                     return "seen"
                 self.seen.append(message_id)
-            if not text.startswith("!"):
-                return "plain"
-            wish, label, now = text.lstrip("! ").strip(), clean_name(user), self.clock()
+            label, now = clean_name(user), self.clock()
             key = str(viewer or label).casefold()
+            vote = VOTE.fullmatch(text)
+            if vote:  # The game ignores it while no vote is open.
+                if len(self.votes) < 2000 or key in self.votes:
+                    self.votes[key] = vote[1]
+                return "vote"
+            if not text.startswith("!"):
+                if self.options["chat"] and 2 <= len(text) <= 120 and any(c.isalpha() for c in text) and allowed(text):
+                    self.plain.append({"key": key, "user": label, "text": text, "at": now})
+                return "plain"
+            wish = text.lstrip("! ").strip()
             if len(wish) < 2 or not any(c.isalpha() for c in wish):
                 return "empty"
             if len(wish) > 160 or not allowed(wish):
@@ -166,6 +187,74 @@ class Desk:
                                "msg": message_id, "route": None, "to": None})
             self.counts["queued"] += 1
             return "queued"
+
+    def thank(self, user, kind, gift="", count=1, viewer=None, message_id=None):
+        """A gift, a new follow or a subscription. The game shows it and tells Leo and Nia."""
+        with self.lock:
+            if not self.options["thanks"]:
+                return "off"
+            if message_id is not None:
+                if message_id in self.seen:
+                    return "seen"
+                self.seen.append(message_id)
+            label = clean_name(user)
+            key = str(viewer or label).casefold()
+            if kind == "follow":
+                if key in self.followed:  # Off and on again is thanked once.
+                    return "repeat"
+                self.followed[key] = True
+                if len(self.followed) > 5000:
+                    del self.followed[next(iter(self.followed))]
+            gift = tidy(gift, 30)
+            gift = gift if gift and allowed(gift) else "a gift"
+            same = next((r for r in self.gifts if (r["key"], r["kind"], r["gift"]) == (key, kind, gift)), None)
+            if same:
+                same["count"] += max(1, int(count))
+                return "queued"
+            # Many follows at once must not push out a gift, or keep everybody busy for minutes.
+            if len(self.gifts) >= (10 if kind == "follow" else 40):
+                return "full"
+            self.gifts.append({"key": key, "user": label, "kind": kind, "gift": gift, "count": max(1, int(count))})
+            return "queued"
+
+    def set_option(self, name, on):
+        with self.lock:
+            if name not in OPTIONS or type(on) is not bool:
+                raise ValueError("Unknown option.")
+            self.options[name] = on
+            if not on:
+                (self.gifts if name == "thanks" else self.plain).clear()
+            return dict(self.options)
+
+    def extras(self):
+        """Hand over waiting votes, one thank-you and now and then some plain chat. Called about once a second."""
+        with self.lock:
+            now, out = self.clock(), []
+            if self.votes:
+                rows = [{"user": key.split(":", 1)[-1], "text": choice, "userId": key} for key, choice in list(self.votes.items())[:100]]
+                for row in rows:
+                    del self.votes[row["userId"]]
+                out.append(("votes", {"messages": rows}, len(rows)))
+            if self.gifts and now - self.last_thanks >= self.thank_gap:
+                row = min(self.gifts, key=lambda r: r["kind"] == "follow")  # Gifts and subscriptions first.
+                self.gifts.remove(row)
+                self.last_thanks = now
+                what = {"follow": "followed", "subscribe": "subscribed"}.get(row["kind"]) or (
+                    "sent " + row["gift"] + (f' x{row["count"]}' if row["count"] > 1 else ""))
+                out.append(("thanks", {"thanks": [{"user": row["user"], "what": what}]}, 1))
+                self._note(row["user"], what, "thank-you handed over")
+            if self.plain and now - self.last_chat >= self.chat_gap:
+                fresh = {r["key"]: r for r in self.plain if now - r["at"] < 60}  # The newest line of each viewer.
+                rows = sorted(fresh.values(), key=lambda r: r["at"])[-3:]
+                self.plain.clear()
+                if rows:
+                    self.last_chat = now
+                    out.append(("overheard", {"overheard": [{"user": r["user"], "text": r["text"]} for r in rows]}, len(rows)))
+        for name, payload, count in out:
+            ok = self.post(payload)  # Outside the lock: the game may be slow.
+            with self.lock:
+                self.counts[name if ok else "failed"] += count
+        return [name for name, _, _ in out]
 
     def _next(self, now):
         # Fair order: whoever waited longest since their last turn goes first; subscribers and moderators get a small head start.
@@ -208,7 +297,7 @@ class Desk:
     def status(self):
         with self.lock:
             now = self.clock()
-            return {"counts": dict(self.counts), "done": list(self.done), "router": self.router.last, "model": self.router.model,
+            return {"options": dict(self.options), "counts": dict(self.counts), "done": list(self.done), "router": self.router.last, "model": self.router.model,
                     "queue": [{"user": r["user"], "text": r["text"],
                                "wait": max(0, round(self.user_gap - (now - self.last_user.get(r["key"], -1e9))))} for r in self.queue]}
 
@@ -220,10 +309,13 @@ class Game:
         self.url, self.key, self.state = f"http://127.0.0.1:{port}/push", key, "not tried yet"
 
     def send(self, user, text, viewer, message_id):
-        body = json.dumps({"platform": "tiktok", "messages": [{"user": user, "text": text, "userId": viewer, "id": message_id}]}).encode()
+        return self.post({"messages": [{"user": user, "text": text, "userId": viewer, "id": message_id}]})
+
+    def post(self, payload):
+        body, rows = json.dumps({"platform": "tiktok", **payload}).encode(), sum(len(v) for v in payload.values())
         try:
             with urlopen(Request(self.url, body, {"Content-Type": "application/json", "X-Room-Key": self.key}), timeout=6) as reply:
-                ok = json.load(reply).get("received") == 1
+                ok = json.load(reply).get("received") == rows
             self.state = "connected" if ok else "the game answered oddly"
             return ok
         except Exception as exc:
@@ -243,20 +335,25 @@ input{background:#101216;color:#fff;border:1px solid #333;border-radius:8px;padd
 <h1>TikTok chat for Leo and Nia</h1><div id=top class=row></div>
 <div class=box><b>How viewers use it</b><br>Write <b>!</b> and then anything: <i>!leo what do you think about the sea?</i> &nbsp; <i>!nia draw a cat</i> &nbsp; <i>!what are you two doing?</i><br>
 <small>One comment per viewer per minute. Two may wait per viewer. Same text twice is dropped. Rude words and links are dropped.</small></div>
+<div class=box><b>Also handed over</b><br><label><input type=checkbox id=o_thanks> Thank viewers for gifts, follows and subscriptions</label><br>
+<label><input type=checkbox id=o_chat> Let Leo and Nia read some plain comments without <b>!</b></label><br>
+<small>At most three comments every 45 seconds. They decide themselves whether to answer. 1, 2 or 3 always counts as a vote while a vote is open.</small></div>
 <div class=box><b>Try it yourself</b> (goes through the same queue)<br><br><form id=f class=row><input id=u value="tester" size=10><input id=t value="!leo hello from the test box" size=46><button>Send</button></form></div>
 <div class=box><b>Waiting</b><table id=q></table></div><div class=box><b>Last comments</b><table id=d></table></div>
 <script>
 const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))
 async function tick(){try{const s=await (await fetch('/status')).json()
 top.innerHTML=[['TikTok',s.tiktok,s.tiktok.startsWith('live')],['Game',s.game,s.game=='connected'],['Model',s.model||'none loaded',!!s.model]].map(([a,b,ok])=>`<span class=pill>${a}: <b class=${ok?'ok':'bad'}>${esc(b)}</b></span>`).join('')+
-`<span class=pill>comments ${s.counts.comments} · sent ${s.counts.sent} · blocked ${s.counts.blocked}</span>`
+`<span class=pill>comments ${s.counts.comments} · sent ${s.counts.sent} · blocked ${s.counts.blocked} · votes ${s.counts.votes} · thanked ${s.counts.thanks} · read ${s.counts.overheard}</span>`
+for(const k of ['thanks','chat'])document.getElementById('o_'+k).checked=s.options[k]
 q.innerHTML=s.queue.map(r=>`<tr><td>${esc(r.user)}<td>${esc(r.text)}<td><small>${r.wait?'in '+r.wait+'s':'next'}</small>`).join('')||'<tr><td><small>nobody is waiting</small>'
 d.innerHTML=s.done.map(r=>`<tr><td><small>${r.at}</small><td>${esc(r.user)}<td>${esc(r.text)}<td><small>${esc(r.result)}</small>`).join('')}catch(e){top.innerHTML='<span class="pill bad">the bridge is not running</span>'}}
 f.onsubmit=async e=>{e.preventDefault();await fetch('/test',{method:'POST',body:JSON.stringify({user:u.value,text:t.value})});tick()}
+for(const k of ['thanks','chat'])document.getElementById('o_'+k).onchange=async e=>{await fetch('/option',{method:'POST',body:JSON.stringify({name:k,on:e.target.checked})});tick()}
 tick();setInterval(tick,1500)</script>"""
 
 
-def serve(port, desk, game, live):
+def serve(port, desk, game, live, keep=lambda options: None):
     class Page(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -278,9 +375,16 @@ def serve(port, desk, game, live):
             # Only this PC, and only from this page itself.
             size = int(self.headers.get("Content-Length") or 0)
             origin = self.headers.get("Origin") or ""
-            if self.path != "/test" or not 0 < size < 2000 or (origin and origin != f"http://127.0.0.1:{port}"):
+            if self.path not in ("/test", "/option") or not 0 < size < 2000 or (origin and origin != f"http://127.0.0.1:{port}"):
                 return self.send_error(403)
             data = json.loads(self.rfile.read(size))
+            if self.path == "/option":
+                try:
+                    options = desk.set_option(data.get("name"), data.get("on"))
+                except ValueError:
+                    return self.send_error(400)
+                keep(options)
+                return self._out(json.dumps(options))
             self._out(json.dumps({"result": desk.comment(str(data.get("user") or "tester"), str(data.get("text") or ""), "test:" + str(data.get("user")))}))
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Page)
@@ -290,7 +394,7 @@ def serve(port, desk, game, live):
 async def watch(user, desk, live):
     """Stay on the channel. When the stream is off, look again every half minute."""
     from TikTokLive import TikTokLiveClient
-    from TikTokLive.events import CommentEvent, ConnectEvent, DisconnectEvent, LiveEndEvent
+    from TikTokLive.events import CommentEvent, ConnectEvent, DisconnectEvent, FollowEvent, GiftEvent, LiveEndEvent, SubNotifyEvent
     while True:
         client = TikTokLiveClient(unique_id=user)
 
@@ -306,6 +410,25 @@ async def watch(user, desk, live):
             common = getattr(event, "common", None)
             desk.comment(name, event.comment, "tiktok:" + str(getattr(person, "unique_id", name)),
                          getattr(common, "msg_id", None) or None, first)
+
+        def thank(event, kind, gift="", count=1):
+            person = getattr(event, "user", None)
+            handle = getattr(person, "unique_id", "")
+            desk.thank(getattr(person, "nickname", "") or handle, kind, gift, count, "tiktok:" + str(handle) if handle else None,
+                       getattr(getattr(event, "common", None), "msg_id", None) or None)
+
+        @client.on(GiftEvent)
+        async def _gift(event):
+            if not event.streaking:  # A running combo is told once, at its end, with the full number.
+                thank(event, "gift", getattr(event.gift, "name", ""), event.repeat_count or 1)
+
+        @client.on(FollowEvent)
+        async def _follow(event):
+            thank(event, "follow")
+
+        @client.on(SubNotifyEvent)
+        async def _subscribe(event):
+            thank(event, "subscribe")
 
         @client.on(DisconnectEvent)
         async def _off(event):
@@ -358,13 +481,22 @@ def main():
     parser.add_argument("--no-tiktok", action="store_true", help="only the test box, no TikTok connection")
     args = parser.parse_args()
     settings = Path(args.settings)
-    kept = settings / "tiktok.json"
+    kept, saved = settings / "tiktok.json", {}
     user = (args.user or "").strip().lstrip("@")
-    if not user and kept.is_file():
-        user = str(json.loads(kept.read_text(encoding="utf-8")).get("user") or "")
+    try:
+        saved = json.loads(kept.read_text(encoding="utf-8"))
+        saved = saved if isinstance(saved, dict) else {}
+    except (OSError, ValueError):
+        pass
+    user = user or str(saved.get("user") or "")
+
+    def keep(more):
+        saved.update(more)
+        kept.write_text(json.dumps(saved), encoding="utf-8")
+
     if user and re.fullmatch(r"[\w.]{2,30}", user):
         if args.user:
-            kept.write_text(json.dumps({"user": user}), encoding="utf-8")
+            keep({"user": user})
     elif not args.no_tiktok:
         raise SystemExit('Tell me your TikTok name once:  py -3.11 egg/tiktok_chat.py --user yourname')
     if not args.no_tiktok:
@@ -374,8 +506,9 @@ def main():
     except (OSError, ValueError, KeyError):
         raise SystemExit("Start the game once first: its stream address was not found in " + str(settings))
     game, live = Game(args.game_port, key), {"state": "off (test box only)" if args.no_tiktok else "starting"}
-    desk = Desk(game.send, Router(args.lmstudio))
-    serve(args.port, desk, game, live)
+    options = {k: saved[k] if type(saved.get(k)) is bool else v for k, v in OPTIONS.items()}
+    desk = Desk(game.send, Router(args.lmstudio), post=game.post, options=options)
+    serve(args.port, desk, game, live, keep)
     game.check()
     print(f"TikTok chat for Leo and Nia is running.\n  Status page: http://127.0.0.1:{args.port}\n  Game: {game.state}\n  Close this window to stop it.")
 
@@ -390,7 +523,16 @@ def main():
                 print("A comment could not be handed over:", type(exc).__name__, exc)
             time.sleep(1)
 
+    def more():
+        while True:
+            try:
+                desk.extras()
+            except Exception as exc:
+                print("Votes, thanks or chat could not be handed over:", type(exc).__name__, exc)
+            time.sleep(1)
+
     threading.Thread(target=work, daemon=True).start()
+    threading.Thread(target=more, daemon=True).start()  # Its own thread: the model may take long to sort a comment.
     if args.no_tiktok:
         threading.Event().wait()
     asyncio.run(watch(user, desk, live))
