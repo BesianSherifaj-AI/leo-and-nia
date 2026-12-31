@@ -2507,5 +2507,16 @@
     "one": "{count} rezultat",
     "few": "{count} rezultate",
     "other": "{count} de rezultate"
-  }
+  },
+  "Starting soon": "Începem în curând",
+  "The doors will open in a moment.": "Ușile se deschid imediat.",
+  "On a break": "În pauză",
+  "We’ll be right back.": "Revenim imediat.",
+  "Thanks for watching": "Mulțumim pentru vizionare",
+  "See you next time.": "Pe data viitoare.",
+  "Order for {name}": "Ordin pentru {name}",
+  "Wish for {name}": "Dorință pentru {name}",
+  "The Egg · On stage": "The Egg · Pe scenă",
+  "The terrace": "Terasa",
+  "Please keep stage wishes kind, safe and family-friendly.": "Dorințele pentru scenă să fie amabile, sigure și potrivite pentru toată familia."
 }

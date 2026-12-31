@@ -145,15 +145,16 @@ function graphics(){
   for(const el of [left,poll,caption])measure.observe(el)
   function update(s){
     const a=s.stage,chat=a.chat||{},q=chat.current,actors=names(a)
-    set(label,q?(q.mode==='order'?'Order':'Wish')+' for '+billing(q.who):'The Egg · On stage')
-    set(text,q?.text||actors.join(' & ')||'The terrace')
+    set(label,q?msg(q.mode==='order'?'Order for {name}':'Wish for {name}',{name:billing(q.who)}):msg('The Egg · On stage'))
+    set(text,q?.text||actors.join(' & ')||msg('The terrace'))
     text.classList.toggle('long',text.textContent.length>65)
     user.hidden=q?!q.user:!chat.enabled
     set(user,q?msg('From {name}',{name:q.user}):msg('Try !leo wave or !both dance'))
     thanks.hidden=!chat.thanks?.user
     if(chat.thanks?.user)set(thanks,msg('Thank you, {name}!',{name:chat.thanks.user}))
     refusal.hidden=!chat.refusal?.text
-    if(chat.refusal?.text)set(refusal,chat.refusal.text)
+    // public-schema.js lets exactly this one sentence through.
+    if(chat.refusal?.text)set(refusal,msg('Please keep stage wishes kind, safe and family-friendly.'))
     const vote=chat.poll
     poll.hidden=!vote?.options?.length
     if(poll.hidden)return

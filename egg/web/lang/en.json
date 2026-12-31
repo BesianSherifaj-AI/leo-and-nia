@@ -2503,5 +2503,16 @@
   "{count} results": {
     "one": "{count} result",
     "other": "{count} results"
-  }
+  },
+  "Starting soon": "Starting soon",
+  "The doors will open in a moment.": "The doors will open in a moment.",
+  "On a break": "On a break",
+  "We’ll be right back.": "We’ll be right back.",
+  "Thanks for watching": "Thanks for watching",
+  "See you next time.": "See you next time.",
+  "Order for {name}": "Order for {name}",
+  "Wish for {name}": "Wish for {name}",
+  "The Egg · On stage": "The Egg · On stage",
+  "The terrace": "The terrace",
+  "Please keep stage wishes kind, safe and family-friendly.": "Please keep stage wishes kind, safe and family-friendly."
 }

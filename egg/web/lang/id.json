@@ -2499,5 +2499,16 @@
   "Gravity": "Gravitasi",
   "{count} results": {
     "other": "{count} hasil"
-  }
+  },
+  "Starting soon": "Segera dimulai",
+  "The doors will open in a moment.": "Pintu akan dibuka sebentar lagi.",
+  "On a break": "Sedang istirahat",
+  "We’ll be right back.": "Kami segera kembali.",
+  "Thanks for watching": "Terima kasih sudah menonton",
+  "See you next time.": "Sampai jumpa lagi.",
+  "Order for {name}": "Perintah untuk {name}",
+  "Wish for {name}": "Permintaan untuk {name}",
+  "The Egg · On stage": "The Egg · Di panggung",
+  "The terrace": "Teras",
+  "Please keep stage wishes kind, safe and family-friendly.": "Mohon jaga permintaan panggung tetap ramah, aman, dan cocok untuk keluarga."
 }

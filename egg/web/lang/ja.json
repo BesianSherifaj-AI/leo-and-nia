@@ -2499,5 +2499,16 @@
   "Gravity": "重力",
   "{count} results": {
     "other": "{count} 件の結果"
-  }
+  },
+  "Starting soon": "まもなく始まります",
+  "The doors will open in a moment.": "もうすぐドアが開きます。",
+  "On a break": "休憩中",
+  "We’ll be right back.": "すぐに戻ります。",
+  "Thanks for watching": "ご視聴ありがとうございました",
+  "See you next time.": "また次回お会いしましょう。",
+  "Order for {name}": "{name}への命令",
+  "Wish for {name}": "{name}へのお願い",
+  "The Egg · On stage": "The Egg · ステージ上",
+  "The terrace": "テラス",
+  "Please keep stage wishes kind, safe and family-friendly.": "ステージへのお願いは、思いやりがあり安全で家族向けのものにしてください。"
 }

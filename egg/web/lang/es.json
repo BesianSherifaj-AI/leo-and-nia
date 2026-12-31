@@ -2507,5 +2507,16 @@
     "one": "{count} resultado",
     "many": "{count} resultados",
     "other": "{count} resultados"
-  }
+  },
+  "Starting soon": "Empezamos pronto",
+  "The doors will open in a moment.": "Las puertas se abrirán en un momento.",
+  "On a break": "En una pausa",
+  "We’ll be right back.": "Volvemos enseguida.",
+  "Thanks for watching": "Gracias por vernos",
+  "See you next time.": "Hasta la próxima.",
+  "Order for {name}": "Orden para {name}",
+  "Wish for {name}": "Deseo para {name}",
+  "The Egg · On stage": "The Egg · En el escenario",
+  "The terrace": "La terraza",
+  "Please keep stage wishes kind, safe and family-friendly.": "Pide para el escenario solo cosas amables, seguras y aptas para toda la familia."
 }

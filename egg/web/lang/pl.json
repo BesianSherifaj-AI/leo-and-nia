@@ -2511,5 +2511,16 @@
     "few": "{count} wyniki",
     "many": "{count} wyników",
     "other": "{count} wyniku"
-  }
+  },
+  "Starting soon": "Zaraz zaczynamy",
+  "The doors will open in a moment.": "Drzwi otworzą się za chwilę.",
+  "On a break": "Przerwa",
+  "We’ll be right back.": "Zaraz wracamy.",
+  "Thanks for watching": "Dziękujemy za oglądanie",
+  "See you next time.": "Do zobaczenia.",
+  "Order for {name}": "Polecenie dla: {name}",
+  "Wish for {name}": "Życzenie dla: {name}",
+  "The Egg · On stage": "The Egg · Na scenie",
+  "The terrace": "Taras",
+  "Please keep stage wishes kind, safe and family-friendly.": "Życzenia na scenę powinny być miłe, bezpieczne i odpowiednie dla całej rodziny."
 }

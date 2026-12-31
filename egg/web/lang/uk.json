@@ -2511,5 +2511,16 @@
     "few": "{count} результати",
     "many": "{count} результатів",
     "other": "{count} результату"
-  }
+  },
+  "Starting soon": "Скоро почнемо",
+  "The doors will open in a moment.": "Двері ось-ось відчиняться.",
+  "On a break": "Перерва",
+  "We’ll be right back.": "Ми скоро повернемося.",
+  "Thanks for watching": "Дякуємо за перегляд",
+  "See you next time.": "До наступного разу.",
+  "Order for {name}": "Наказ для: {name}",
+  "Wish for {name}": "Побажання для: {name}",
+  "The Egg · On stage": "The Egg · На сцені",
+  "The terrace": "Тераса",
+  "Please keep stage wishes kind, safe and family-friendly.": "Побажання для сцени мають бути добрими, безпечними й придатними для всієї родини."
 }

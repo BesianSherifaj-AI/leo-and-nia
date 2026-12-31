@@ -2499,5 +2499,16 @@
   "Gravity": "중력",
   "{count} results": {
     "other": "결과 {count}개"
-  }
+  },
+  "Starting soon": "곧 시작합니다",
+  "The doors will open in a moment.": "잠시 후 문이 열립니다.",
+  "On a break": "쉬는 시간",
+  "We’ll be right back.": "곧 돌아오겠습니다.",
+  "Thanks for watching": "시청해 주셔서 감사합니다",
+  "See you next time.": "다음에 만나요.",
+  "Order for {name}": "{name}에게 내린 명령",
+  "Wish for {name}": "{name}에게 바라는 소원",
+  "The Egg · On stage": "The Egg · 무대 위",
+  "The terrace": "테라스",
+  "Please keep stage wishes kind, safe and family-friendly.": "무대 소원은 친절하고 안전하며 온 가족에게 알맞은 내용으로 부탁드립니다."
 }

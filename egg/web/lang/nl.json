@@ -2503,5 +2503,16 @@
   "{count} results": {
     "one": "{count} resultaat",
     "other": "{count} resultaten"
-  }
+  },
+  "Starting soon": "We beginnen zo",
+  "The doors will open in a moment.": "De deuren gaan zo open.",
+  "On a break": "Even pauze",
+  "We’ll be right back.": "We zijn zo terug.",
+  "Thanks for watching": "Bedankt voor het kijken",
+  "See you next time.": "Tot de volgende keer.",
+  "Order for {name}": "Opdracht voor {name}",
+  "Wish for {name}": "Wens voor {name}",
+  "The Egg · On stage": "The Egg · Op het podium",
+  "The terrace": "Het terras",
+  "Please keep stage wishes kind, safe and family-friendly.": "Houd podiumwensen vriendelijk, veilig en geschikt voor het hele gezin."
 }

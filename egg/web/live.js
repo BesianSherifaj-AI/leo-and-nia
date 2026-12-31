@@ -210,9 +210,9 @@ text($('hint').firstElementChild,hints[0][0]);text($('hint').lastElementChild,hi
 
 const buffer=replayBuffer()
 const messages={
-  start:['Starting soon','The doors will open in a moment.'],
-  break:['On a break','We’ll be right back.'],
-  end:['Thanks for watching','See you next time.']
+  start:[msg('Starting soon'),msg('The doors will open in a moment.')],
+  break:[msg('On a break'),msg('We’ll be right back.')],
+  end:[msg('Thanks for watching'),msg('See you next time.')]
 }
 let program=production(),mutedProgram=false
 function direct(s){
@@ -295,7 +295,8 @@ function frame(now){
   if(lens==='Scope')text($('tube').firstChild,s.scope.name||msg('Through the telescope'))
   if(ui!=='none'){
     caption(s);showAlert(now)
-    if(!arenaView&&!stage)placeOverlay(s,now)
+    // The stage has a layout of its own. The arena view needs its captions placed like any other.
+    if(!stage)placeOverlay(s,now)
   }
   // The same governor as the studio owns quality and recovery.
   if(now<measureAfter||document.hidden){since=now;frames=0;return}

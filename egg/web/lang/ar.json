@@ -2519,5 +2519,16 @@
     "few": "{count} نتائج",
     "many": "{count} نتيجة",
     "other": "{count} نتيجة"
-  }
+  },
+  "Starting soon": "نبدأ قريبًا",
+  "The doors will open in a moment.": "ستُفتح الأبواب بعد لحظات.",
+  "On a break": "في استراحة",
+  "We’ll be right back.": "سنعود حالًا.",
+  "Thanks for watching": "شكرًا على المشاهدة",
+  "See you next time.": "إلى اللقاء في المرة القادمة.",
+  "Order for {name}": "أمر إلى {name}",
+  "Wish for {name}": "أمنية إلى {name}",
+  "The Egg · On stage": "The Egg · على المسرح",
+  "The terrace": "الشرفة",
+  "Please keep stage wishes kind, safe and family-friendly.": "يرجى أن تكون أمنيات المسرح لطيفة وآمنة ومناسبة للعائلة."
 }

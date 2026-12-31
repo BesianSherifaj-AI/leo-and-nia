@@ -3,6 +3,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {bodyPlan} from '../web/scene.js'
+import {isMessage,msg} from '../web/lang.js'
 
 const live=readFileSync(new URL('../web/live.js',import.meta.url),'utf8')
 const line=start=>live.split('\n').find(l=>l.startsWith(start))
@@ -59,4 +60,36 @@ test('a hidden stream page draws nothing and goes on cleanly when it is seen aga
   run(1000)
   assert.ok(seen.length>=28&&seen.length<=31,'about 30 pictures: '+seen.length)
   assert.ok(seen.every(ms=>ms<60),'the hidden minute is not a slow frame')
+})
+
+// One picture of the page with the given camera, and which overlay steps ran for it.
+function picture(cam){
+  const start=live.indexOf('let lastCast,last='),end=live.indexOf('\nwindow.egg=',start),ran=[]
+  const s={people:{},minds:{},show:{},sky:{}},node=()=>({hidden:true,classList:{toggle(){}}})
+  const document={hidden:false,addEventListener(){},body:node()}
+  let draw
+  const fixture={
+    document,fps:30,cam,ui:'full',upright:false,q:new URLSearchParams('cam='+cam),Vector3:class{},performance:{now:()=>0},measureAfter:Infinity,
+    requestAnimationFrame(fn){draw=fn;return 1},cancelAnimationFrame(){},pixelController:{scale:1,observe(){}},viewerBuffer(){},
+    tiers:{medium:[1,2]},tier:'medium',room:{view:()=>s},buffer:{active:false,update:()=>s},program:{screen:'live'},mutedProgram:false,
+    sound:{set(){},update(){}},scene:{render(){},picture:{}},$:node,onCamera:[],framed(){},director:{},
+    arenaCast:()=>cam==='arena'?{s,view:'Live'}:{s},stageCast:{update:()=>cam==='stage'?'Live':null},
+    usesHostCamera:()=>false,manualDirector:{},directorView:()=>'Live',lensOf:()=>'Live',showOnStream(){},slow(){},text(){},msg:String,
+    caption(){ran.push('caption')},showAlert(){},placeOverlay(){ran.push('place')}
+  }
+  new Function(...Object.keys(fixture),live.slice(start,end))(...Object.values(fixture))
+  draw(1000)
+  return ran
+}
+test('captions and cards get their place in the arena view too. Only the stage has its own layout',()=>{
+  assert.deepEqual(picture('arena'),['caption','place'])
+  assert.deepEqual(picture('auto'),['caption','place'])
+  assert.deepEqual(picture('stage'),['caption'])
+})
+
+test('the start, break and end screens are texts of the chosen language',()=>{
+  const start=live.indexOf('const messages={'),end=live.indexOf('\n}',start)+2
+  const cards=new Function('msg',live.slice(start,end)+'\nreturn messages')(msg)
+  assert.deepEqual(Object.keys(cards),['start','break','end'])
+  for(const card of Object.values(cards))assert.ok(card.length===2&&card.every(isMessage))
 })
