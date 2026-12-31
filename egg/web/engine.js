@@ -27,7 +27,7 @@ export {jointLimits,createStage,hold,release,reviewMove,readMove,moveInfo,setPos
 export {applyImpulse} from './touch.js'
 import {kindOf,h,width,depth,itemHeight,itemWidth,itemDepth} from './item-spec.js'
 import {madeObstacle} from './imports.js'
-import {gravity,massFor,materialBounce,carryPace,liftFacts,heavyCarryOff,heavyCarryReason} from './weight.js'
+import {gravity,massFor,materialBounce,carryPace,carryLoadKg,liftFacts,heavyCarryOff,heavySetDownReason} from './weight.js'
 export {kindOf}
 import {build} from './creative.js'
 import {inkOpacity,layers,ownerInk} from './strokes.js'
@@ -512,6 +512,7 @@ export function enqueue(s,name,actions){
 }
 function finish(s,n,ok,why,keepQueue=false){
   const p=s.people[n],a=p.action,m=s.minds[n]
+  if(a.setDown)why=String(why||'').replace(/[.\s]*$/,'. ')+a.setDown
   if(!ok&&a.op==='take'&&a.target&&!String(why).split(/[^\w-]+/).includes(a.target))why='Taking '+a.target+': '+why
   if(ok&&['draw','erase','wipe','spray','lay','write','cook','type','make'].includes(a.op)){
     const verb={draw:'drawn',erase:'erased',wipe:'wiped',spray:'sprayed',lay:'laid',write:'written',cook:'cooked',type:'typed',make:'made'}[a.op]
@@ -667,6 +668,7 @@ function outdoors(s,n,x,z,y,ghost,escaping){
 export function move(s,n,dx,dz){
   const p=s.people[n],steps=Math.ceil(Math.hypot(dx,dz)/.08)
   if(p.fall){p.touch='Get up before moving';return false}
+  if(p.setDown)return false
   if(p.seated||p.sitProgress){p.touch='Stand before moving';return false}
   if(!Number.isFinite(steps)||steps>300)return false
   const gaitScale=navigationStep(p,dx,dz)
@@ -1056,27 +1058,52 @@ function freeSpace(s,item,t){
     Math.abs(t.x-b.x)<itemWidth(item,a)+itemWidth(id,b)+.008&&Math.abs(t.z-b.z)<itemDepth(item,a)+itemDepth(id,b)+.008&&
     Math.abs(t.y-b.y)<itemHeight(item,a)+itemHeight(id,b))
 }
-const settingDown=new WeakSet()
+const settingDown=new WeakSet(),holding=new Set(['take','throw','give','accept','handover','swap','stow','retrieve'])
+// The load goes down in the hands. The person's action waits, then goes on and its receipt names the set-down.
+function beginSetDown(s,n,p,id,floor){
+  const b=s.items[id],half=itemHeight(id,b)??.12,why=heavySetDownReason(s,id,p.sharedGrip?massFor(s,id):carryLoadKg(s,n)),a=p.action
+  const {hand,left,crouch:bend}=p,low=p.ground||p.seated||p.sitProgress,shared=p.sharedGrip,rise=floor-p.y
+  if(holding.has(a?.op)){finish(s,n,false,why);Object.assign(p,{hand,left,crouch:bend})}
+  else for(const step of [a,...p.queue])if(step&&(step===a||step.op==='place'||holding.has(step.op)))step.setDown=why
+  if(!a&&s.minds[n])feelIt(s,n,why)
+  const slot=p.held===id?'held':'heldLeft',at=slot==='held'?p.hand:p.left
+  p.offer=null;p.walk=0;p.touch=why
+  p.setDown={id,slot,why,t:0,u:0,bend,back:low?bend:0,
+    deep:low?bend:shared?clamp(1.02-half,.1,.78):p.brace?clamp(.78-rise/1.13,0,.8):clamp(1.02-half-rise,0,.8),
+    ...(shared?{from:shared.low,fold:shared.bend||.78,to:half+rise}:p.brace?{}:{origin:{...at},place:pos(b.x,floor+half,b.z)})}
+}
+function stepSetDown(s,p,dt){
+  const g=p.setDown,b=s.items[g.id],held=b&&p[g.slot]===g.id&&!p.away&&!p.ride&&!p.fall
+  if(held){
+    g.t=Math.min(1,g.t+dt/1.2);g.u=ease5(g.t)
+    p.crouch=g.bend+(g.deep-g.bend)*g.u
+    if(p.sharedGrip)Object.assign(p.sharedGrip,{low:g.from+(g.to-g.from)*g.u,bend:g.fold+(g.deep-g.fold)*g.u})
+    rest(p)
+    if(g.place)p[g.slot==='held'?'hand':'left']=mix(g.origin,g.place,g.u)
+    if(g.t<1)return
+    ungrip(s,p,g.slot)
+  }
+  if(b&&!owner(s,g.id)){b.vx=b.vy=b.vz=0;settingDown.add(b)}
+  delete p.setDown;p.touch=g.why
+  if(!p.away&&!p.ride&&!p.fall)p.lower={origin:{...p.hand},bend:p.crouch,returnBend:g.back,at:s.time,placing:true}
+}
 function setDownHeavyLoads(s){
   for(const [n,p] of Object.entries(s.people)){
-    if(!heavyCarryOff(s,n)||p.away||p.air||p.ride||p.fall)continue
+    if(!heavyCarryOff(s,n)||p.setDown||p.away||p.air||p.ride||p.fall)continue
     const slots=['held','heldLeft'].sort((a,b)=>massFor(s,p[b])-massFor(s,p[a]))
     for(const slot of slots){
-      if(!heavyCarryOff(s,n))break
       const id=p[slot],b=s.items[id]
       if(!b)continue
-      const partners=b.carriers?.map(who=>s.people[who])||[p]
-      if(partners.some(q=>!q||q.away||q.air||q.ride||q.fall))continue
+      const names=b.carriers||[n],partners=names.map(who=>s.people[who])
+      if(partners.some(q=>!q||q.away||q.air||q.ride||q.fall||q.lower||q.setDown||['place','drop'].includes(q.action?.op)))continue
       const half=itemHeight(id,b)??.12,w=itemWidth(id,b)??.12,d=itemDepth(id,b)??.12
       const floor=inside(b)?0:propFloor(s,b.x,b.z,b.y-half,.002)
       if(partners.some(q=>Math.abs(q.y-floor)>.04)||!freeSpace(s,id,{x:b.x,y:floor+half,z:b.z}))continue
       if(Object.values(s.people).some(q=>!q.away&&!partners.includes(q)&&q.y<b.y+half&&q.y+1.7>floor&&
         Math.abs(q.x-b.x)<w+.24&&Math.abs(q.z-b.z)<d+.24))continue
       if([[-w,-d],[-w,d],[w,-d],[w,d]].some(([dx,dz])=>blocked(s,n,b.x+dx,b.z+dz,floor,true)))continue
-      ungrip(s,p,slot)
-      b.vx=b.vy=b.vz=0
-      settingDown.add(b)
-      for(const q of partners)q.touch=heavyCarryReason()
+      for(const who of names)beginSetDown(s,who,s.people[who],id,floor)
+      break
     }
   }
 }
@@ -2467,7 +2494,8 @@ export function tick(s,seconds,stage){
         if(p.lower.follow)p.hand=offset(p.hand,p.yaw,-.10*Math.sin(pi*t),-.07*Math.sin(pi*t),.10*Math.sin(pi*t))
         if(t===1)delete p.lower
       }
-      if(!p.lower&&p.fall?.phase!=='falling'){
+      if(p.setDown)stepSetDown(s,p,dt)
+      else if(!p.lower&&p.fall?.phase!=='falling'){
         const bend=p.crouch,hand=p.hand
         act(s,n,p,dt)
         // A completed build can release a deep bend in one tick. Stand

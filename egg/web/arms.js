@@ -232,7 +232,7 @@ function fingers(body,key,sign,f,n,palm){
       if(preview&&command==null)continue
       const override=motor?.fingers?.[d.field]??motor?.fingers?.[d.index]
       const pad=motor?.pads?.[d.field]??motor?.nib?.pads?.[d.field]??motor?.hover?.[d.field]
-      const hover=hoverFit&&motor?.hover?.[d.field]===pad&&pad?.weight>=.98&&pad.pressWeight==null
+      const hover=hoverFit&&motor?.hover?.[d.field]===pad&&pad?.weight>=.98
       const c=clamp(override??motor?.curl?.[d.field]??grip?.curl[d.index]??command??d.relaxed)
       // These local rotations travel with the wrist. World-space contacts
       // must solve every frame and invalidate the first free pose after lift.
@@ -329,13 +329,13 @@ function makeArm(body,side,sign,leg){
   const girdleUp=vec(),girdleBack=vec(),wantedDir=vec(),wantedNormal=vec(),neutral=vec(),ulnar=vec()
   const chestLow=vec(),chestLine=vec(),closest=vec(),clearance=vec(),actualPalm=vec()
   const candidateForearm=vec(),candidateNormal=vec(),candidateUlnar=vec()
-  const contactPalm=vec(),contactQ=quat(),contactScale=vec()
+  const contactPalm=vec(),planned=vec(),contactQ=quat(),contactScale=vec()
   const entry=[clav,upper,lower,hand].map(bone=>({bone,from:quat()}))
   let entering=false,entryTime=0
   let strings,floorSupport,boardGrip,posed=false,poleRate=0
   const hip=vec(),knee=vec(),candidate=vec(),best=vec(),trial=vec()
   let scale,a,b,hint,directed,supination,swing,resting,keys,picking,bellows,quiet,precise,budget,prevRoll=0,prevUpper=0,continuous,roll
-  let contactShape,contactHeld
+  let contactShape,contactHeld,settled
 
   function clearTorso(point,padding=0){
     closest.subVectors(point,chestLow)
@@ -824,6 +824,9 @@ function makeArm(body,side,sign,leg){
       actualPalm.copy(palm).applyQuaternion(handQ).multiplyScalar(scale).add(end)
       const last=motor?.seatedKeys?6:motor?.nib||motor?.musicAim?4:2
       let turned=0
+      // The palm settles between keys at a hand's pace. A lagging finger must not toss the others off the board.
+      const was=motor?.seatedKeys?settled??=vec():null
+      if(was)planned.copy(end)
       for(let i=0;i<=last;i++){
         const {offset:move,turn}=poseDigits(shape,j,held,handQ,actualPalm,scale,false,motor?.seatedKeys&&i<last?predictDigit:undefined)
         if(i===last)break
@@ -845,6 +848,10 @@ function makeArm(body,side,sign,leg){
           const step=motor?.seatedKeys?.027:picking?.009:.015
           if(move.lengthSq()>step*step)move.setLength(step)
           goal.copy(end).addScaledVector(move,motor?.seatedKeys?.5:1)
+          if(was&&dt)for(const [k,speed] of [['x',.7],['y',.3],['z',.7]]){
+            const middle=planned[k]+was[k]
+            goal[k]=clamp(goal[k],middle-speed*dt,middle+speed*dt)
+          }
         }
         solve(goal,b,0,true,retune)
         lastPole.copy(pole)
@@ -853,6 +860,8 @@ function makeArm(body,side,sign,leg){
         bendArm()
         actualPalm.copy(palm).applyQuaternion(handQ).multiplyScalar(scale).add(end)
       }
+      if(was)was.subVectors(end,planned)
+      else settled=null
       if(motor?.nib?.board&&turned){
         centerPalm(target)
         bendArm()

@@ -5,6 +5,7 @@ import {runInNewContext} from 'node:vm'
 import {createWorld,enqueue,tick,upgrade,halt,housing,move,snapPose,restingSurface} from '../web/engine.js'
 import {spend,drain,refund,stepPowers,recoveryRate,applyFood,powerFacts,upgradePowers,refusal,restoreFocus} from '../web/powers.js'
 import {strength} from '../web/focus.js'
+import {liftFacts} from '../web/weight.js'
 
 const room=()=>createWorld()
 test('every up-front and per-second cost is exact',()=>{
@@ -172,6 +173,105 @@ for(const n of ['Leo','You'])test(n+' can only lift a 26 kg cube with Heavy carr
   }
   assert.equal(p.held,null)
   assert.equal(restingSurface(s,'cube'),'floor')
+})
+
+for(const [n,item,massKg,slot] of [['Leo','cube',26,'held'],['Nia','cube',20,'held'],['You','cube',26,'held'],['Nia','apple',15,'held'],['Leo','apple',20,'heldLeft']])
+test(n+' lowers a '+massKg+' kg '+item+' to the floor in '+(slot==='held'?'':'the left hand of ')+'the grip when Heavy carrying goes off',()=>{
+  let s=room()
+  for(const [k,q] of Object.entries(s.people))q.away=k!==n
+  Object.assign(s.people[n],{x:0,z:2,yaw:0})
+  s.items[item].massKg=massKg
+  if(slot==='heldLeft'){s.people[n].heldLeft=item}
+  else{s.people[n].held=item;if(item==='cube')s.people[n].brace='left'}
+  snapPose(s,n)
+  for(let i=0;i<30;i++)tick(s,1/60)
+  s.settings.powers.carry=false
+  const half=item==='cube'?.26:.042,high=s.items[item].y
+  let steps=0,loose=0
+  for(let i=0;i<300&&(s.people[n][slot]||s.people[n].crouch>.001);i++){
+    // A save in the middle of the descent keeps the load in the hands.
+    if(i===40)s=upgrade(JSON.parse(JSON.stringify(s)))
+    const p=s.people[n],b=s.items[item],y=b.y
+    tick(s,1/60)
+    assert.ok(b.y<=y+1e-6&&y-b.y<.035,'the load rose or fell by '+(y-b.y)+' m in one tick')
+    assert.ok(b.y>=half-1e-6)
+    if(p[slot]){
+      steps++
+      const hands=item==='cube'?[p.hand,p.left]:[slot==='held'?p.hand:p.left]
+      const grip=hands.reduce((sum,h)=>({x:sum.x+h.x/hands.length,y:sum.y+h.y/hands.length,z:sum.z+h.z/hands.length}),{x:0,y:0,z:0})
+      assert.ok(Math.hypot(grip.x-b.x,grip.y-b.y,grip.z-b.z)<.005,'the hands left the load at '+b.y)
+    }else{loose=Math.max(loose,b.y);if(!p.lower)assert.equal(p.crouch,0)}
+  }
+  assert.ok(high>.9&&steps>60)
+  assert.ok(loose>0&&loose<half+.03,'the hands let go at '+loose+' m')
+  assert.equal(s.people[n][slot],null)
+  assert.equal(s.people[n].setDown,undefined)
+  assert.equal(restingSurface(s,item),'floor')
+})
+
+test('two carriers lower a shared cube together when Heavy carrying goes off',()=>{
+  const s=room(),{Leo,Nia}=s.people,b=s.items.cube
+  s.people.You.away=true
+  Object.assign(b,{x:0,y:.26,z:2,massKg:40})
+  Object.assign(Leo,{x:0,z:2.54,yaw:0});Object.assign(Nia,{x:0,z:1.46,yaw:Math.PI})
+  snapPose(s,'Leo');snapPose(s,'Nia')
+  enqueue(s,'Leo',[{op:'take',target:'cube',partner:'Nia'}]);enqueue(s,'Nia',[{op:'take',target:'cube',partner:'Leo'}])
+  for(let i=0;i<360&&(Leo.action||Leo.queue.length||Nia.action||Nia.queue.length);i++)tick(s,1/60)
+  assert.ok(Leo.held==='cube'&&Nia.held==='cube'&&b.y>.9,Leo.touch+' '+b.y)
+  s.settings.powers.carry=false
+  let y=b.y,last=9
+  for(let i=0;i<240&&(Leo.held||Leo.lower||Nia.lower);i++){
+    tick(s,1/60)
+    assert.ok(Math.abs(y-b.y)<.035);y=b.y
+    assert.equal(Leo.held,Nia.held)
+    if(Leo.held)last=y
+  }
+  assert.ok(last<.3,'released at '+last)
+  assert.ok(!Leo.held&&!Nia.held&&!Leo.setDown&&!Nia.setDown&&!b.carriers)
+  assert.equal(restingSurface(s,'cube'),'floor')
+  assert.match(Nia.touch,/cube.*40 kg.*Heavy carrying is turned off/)
+})
+
+test('the switch names the load and the reason in a full sentence, also in the receipt of the running order',()=>{
+  const carry=(mass=26)=>{
+    const s=room(),p=s.people.Leo
+    s.people.Nia.away=s.people.You.away=true
+    Object.assign(p,{x:0,z:2,yaw:0,held:'cube',brace:'left'});s.items.cube.massKg=mass
+    snapPose(s,'Leo')
+    return {s,p,m:s.minds.Leo}
+  }
+  const {s,p,m}=carry()
+  s.settings.powers.carry=false
+  const facts=liftFacts(s,'Leo','cube',{both:true})
+  assert.equal(facts.text,'Cannot carry cube: the load is 26 kg, and Heavy carrying is turned off in the host settings.')
+  const note='Set down cube: the load is 26 kg, and Heavy carrying is turned off in the host settings.'
+  tick(s,1/60)
+  assert.equal(p.touch,note)
+  assert.equal(p.sense.felt.at(-1).text,note)
+  const walk=carry()
+  enqueue(walk.s,'Leo',[{op:'go',to:{x:0,z:5}},{op:'place',target:'floor'}])
+  for(let i=0;i<30;i++)tick(walk.s,1/60)
+  walk.s.settings.powers.carry=false
+  const results=[]
+  for(let i=0;i<900&&(walk.p.action||walk.p.queue.length);i++){
+    tick(walk.s,1/60)
+    if(walk.m.result&&results.at(-1)!==walk.m.result)results.push(walk.m.result)
+  }
+  assert.deepEqual(results.map(r=>[r.op,r.ok]),[['go',true],['place',false]])
+  for(const r of results)assert.ok(r.result.endsWith('. '+note),r.result)
+  const lifting=carry()
+  Object.assign(lifting.p,{held:null});delete lifting.p.brace
+  Object.assign(lifting.s.items.cube,{x:0,y:.26,z:1.46});snapPose(lifting.s,'Leo')
+  enqueue(lifting.s,'Leo',[{op:'take',target:'cube'}])
+  for(let i=0;i<240&&!(lifting.p.held&&lifting.p.crouch<.5);i++)tick(lifting.s,1/60)
+  lifting.s.settings.powers.carry=false
+  const bend=lifting.p.crouch
+  tick(lifting.s,1/60)
+  assert.ok(Math.abs(lifting.p.crouch-bend)<.05)
+  assert.deepEqual([lifting.m.result.ok,lifting.m.result.op],[false,'take'])
+  assert.equal(lifting.m.result.result,facts.text)
+  for(let i=0;i<120;i++)tick(lifting.s,1/60)
+  assert.equal(restingSurface(lifting.s,'cube'),'floor')
 })
 
 test('teleport pays distance, lands on a free place, and rejects locked or unseen spots without charging',()=>{
