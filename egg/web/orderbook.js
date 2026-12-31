@@ -273,6 +273,11 @@ export function sleepIntent(n,row){
   if(/^(?:lie down (?:and |to ))?(?:go to sleep|go sleep|go to bed|fall asleep|sleep|nap|(?:take|have) a (?:short |little )?nap)(?: for (?:a|one|\d+) (?:minutes?|hours?))?$/.test(text))return 'sleep'
 }
 
+// Looking alone cannot answer a question or a request to tell something. “Can you look at Nia?”
+// is an order in polite form. Anything else is done when its finished look has succeeded.
+const wantsWords=/[?]|\b(?:tell|say|describe|report|explain|answer|reply|count|read|what|who|whose|which|where|when|why|how|whether|if)\b|(?<!\p{L})(?:trego\p{L}*|thuaj\p{L}*|përshkruaj\p{L}*|përgjigju|numëro|lexo|çfarë|çka|kush|cili|cila|ku|pse|si)(?!\p{L})/iu
+export const asksWords=(n,text)=>wantsWords.test(addressed(n,text).replace(/^(?:can|could|will|would) you (?:please )?((?:look|glance|examine|wait|watch)\b[^?]*)\?+$/,'$1'))
+
 const requestedWord=text=>/^say\s+(?:the\s+word\s+)?["'“]?([\p{L}\p{N}-]+)["'”]?(?:\s+aloud)?$/u.exec(text)?.[1]
 export const orderedWord=(n,text)=>requestedWord(addressed(n,text))
 const spokenWord=text=>typeof text==='string'&&text.replace(/[.!?\s]+$/,'').toLowerCase()

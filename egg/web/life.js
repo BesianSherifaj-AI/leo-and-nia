@@ -59,7 +59,7 @@ import {B} from './grid.js'
 import {siteKit,prepareTurn,finishTurn} from './blockcommands.js'
 import {blockForms} from './blockcatalog.js'
 import {createPlaces,placesOf} from './turnplaces.js'
-import {retryKind,waitingWords,orderParts,witness,judge,patience,hostStop,sleepIntent,deliveredOrder,otherOrderWord,remainingTrip,countedOrder,limitLaps,interruptedLaps} from './orderbook.js'
+import {retryKind,waitingWords,orderParts,witness,judge,patience,hostStop,sleepIntent,deliveredOrder,asksWords,otherOrderWord,remainingTrip,countedOrder,limitLaps,interruptedLaps} from './orderbook.js'
 
 const pick=(list,r=Math.random)=>list[Math.floor(r()*list.length)]
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
@@ -2900,7 +2900,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(r.kind==='order'||r.kind==='yes'||heldReply&&r.kind==='talk'){
         const promoted=!!item.renewed,when=(owner||promoted?overtaken(n,item):ownerOutstanding(n)||must&&overtaken(n,item))?'after':promoted?'now':r.when
         const replyWords=plain_(r.reply)||plain_(data.wordsOnly),onlyLooking=Array.isArray(r.steps)&&r.steps.length>0&&r.steps.every(step=>['look','examine','wait'].includes(step?.do)),
-          finished=!!r.steps?.length&&r.finished&&!(must&&onlyLooking&&!replyWords)
+          finished=!!r.steps?.length&&r.finished&&!(must&&onlyLooking&&!replyWords&&asksWords(n,wish||text))
         settle(n,item)
         const row=order(n,{text:viewer?wish||text:r.task||text,instruction:must?String(wish||text).slice(0,1800):undefined,
           ...provenance,steps:r.steps,fin:finished,when,secret,given:item.given??item.seq,soft:!must,woke,choice:!!viewer&&!must,promoted,

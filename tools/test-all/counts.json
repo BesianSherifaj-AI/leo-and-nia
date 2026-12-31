@@ -228,7 +228,7 @@
  "egg/tests/order-single.test.mjs": {"tests":12},
  "egg/tests/order-sources.test.mjs": {"tests":7},
  "egg/tests/order-stop-recovery.test.mjs": {"tests":22},
- "egg/tests/order-words.test.mjs": {"tests":5},
+ "egg/tests/order-words.test.mjs": {"tests":6},
  "egg/tests/orders-repair.test.mjs": {"tests":10},
  "egg/tests/orders-replay.test.mjs": {"tests":17},
  "egg/tests/orders-review.test.mjs": {"tests":59},
