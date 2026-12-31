@@ -124,14 +124,27 @@ export function arenaPublic(s){
     grid:m.board&&boardGrid(m.board),gear:m.fighters?.map(f=>({side:f.side,blade:f.blade,tech:f.tech}))}
   return view
 }
-export function crowd(s,user,message){
+export const cheerLimit=999
+export function describeCrowd(row){
+  const sums=new Map()
+  for(const [,name,count] of row.lines)sums.set(name,(sums.get(name)||0)+count)
+  const list=[...sums].sort((a,b)=>b[1]-a[1])
+  row.idea=(row.cmd+' '+list.map(([name,count])=>list.length>1||count>1?name+' '+count:name).join(', ')).slice(0,120)
+}
+export function restoreHeldCheers(s){
+  for(const row of s.requests||[])if(row.cmd==='!cheer'&&Array.isArray(row.lines)&&row.lines.some(line=>line[2]>cheerLimit)){
+    for(const line of row.lines)line[2]=Math.min(cheerLimit,line[2])
+    describeCrowd(row)
+  }
+}
+export function crowd(s,user,message,count=1){
   const [cmd,target]=String(message||'').trim().toLowerCase().split(/\s+/)
   if(!['!cheer','!game'].includes(cmd))return false
   if(!user||!target)return true
   const a=s.arena??={}
   if(cmd==='!cheer'){
     const i=a.match?.players.findIndex(n=>n.toLowerCase()===target)??-1
-    if(i>=0&&active(a.match)){a.cheers??=[0,0];a.cheers[i]++}
+    if(i>=0&&active(a.match)){a.cheers??=[0,0];a.cheers[i]+=Math.max(0,Math.min(cheerLimit,Number(count)||0))}
   }else if(games.includes(target)){
     const key=String(user).slice(0,56),rows=a.ballots??=[]
     let row=rows.find(r=>r.user===key)

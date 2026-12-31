@@ -29,7 +29,8 @@ import {deskPC,deskScreens,withDesk} from './deskstations.js'
 import {openApp} from './deskapps.js'
 import {deskDecisions} from './deskdecision.js'
 import {member} from './cast.js'
-import {crowd,crowdLine} from './arena.js'
+import {crowd,crowdLine,cheerLimit,describeCrowd} from './arena.js'
+import {pruneDrawingOrders} from './recovery.js'
 import {drawings,builds,find,beyond,line,chatter,page,seedsFor} from './library.js'
 import {strokes} from './drawing.js'
 import {expand} from './build.js'
@@ -158,7 +159,7 @@ export const named={
   dance:'dance or practise body movements',hoops:'basketball',game:'tic-tac-toe',football:'football',
   garden:'tend the garden',cook:'cook',stargaze:'telescope',talk:'talk',watch:'watch somebody',
   gallery:'visit the gallery',write:'write in the notebook',snack:'eat fruit',nap:'sleep',
-  highfive:'offer a high five',stretch:'stretch',wander:'look around',
+  highfive:'offer a high five',stretch:'stretch',emote:'gesture',wander:'look around',
   lights:'change the lights',outside:'walk outside',task:'own steps',rest:'nothing'
 }
 // Somebody says of itself that it goes to sleep now. Judged sentence by sentence.
@@ -1038,7 +1039,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     }
     background(n,kind,job,r=>{
       if(!valid())return
-      if(r===postponed||!ready()||demo()||generation!==model()?.generation){if(work)work.pending=false;else if(!t.item)(waiting[n]??=[]).push(t);return}
+      if(r===postponed||!ready()||demo()||generation!==model()?.generation){if(work)work.pending=false;else if(!t.item&&!t.original?.sharedOrder)(waiting[n]??=[]).push(t);return}
       if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Invalid decision')
       if((kind==='choose'||kind==='act')&&Object.hasOwn(r,'orderChange')){
         if(work)work.pending=false
@@ -1161,7 +1162,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         suspend(n)
         const row=m.tasks.find(q=>q.state===work)
         if(row){row.manual=true;row.result='Paused by '+n;row.voluntary=true}
-      }else if(mode&&mode!=='pass'&&mode!=='decline'&&mode!=='pause'){
+      }else if(mode&&t.original?.sharedOrder)end(mode)
+      else if(mode&&mode!=='pass'&&mode!=='decline'&&mode!=='pause'){
         const delay=mode==='later'?Math.max(0,Math.min(1800,Number(r.seconds)||0)):0
         const revisit={kind,at:s.time,due:s.time+delay,plan:mode==='think'?plain_(r.text):c.plan,
           help:mode==='help'?plain_(r.text):undefined,feedback:r.cut?c.feedback:m.error||m.notice||c.feedback,unfinished:r.unfinished}
@@ -1285,7 +1287,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       const w=weatherFor(r.idea||'')
       s.sky.weather=w;s.sky.until=w==='clear'?0:s.time+240
       record(s,null,'weather',(r.user||'Chat')+' changed the weather: '+w)
-    }else if(r.lines)for(const [key,target,count] of r.lines)for(let i=0;i<count;i++)crowd(s,key,r.cmd+' '+target)
+    }else if(r.lines)for(const [key,target,count] of r.lines)crowd(s,key,r.cmd+' '+target,count)
     else crowd(s,r.user,r.idea)
   }
   // Held cheers and game votes share one row each. They never take the place of a real request.
@@ -1297,12 +1299,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     else if(row.user!==user.slice(0,40))row.user=null
     // A cheer counts for its name. A vote counts once for each viewer, the latest one.
     const key=cmd==='!cheer'?target:user,line=row.lines.find(q=>q[0]===key)
-    if(line){line[1]=target;if(cmd==='!cheer')line[2]++}
+    if(line){line[1]=target;if(cmd==='!cheer')line[2]=Math.min(cheerLimit,line[2]+1)}
     else if(row.lines.length<256)row.lines.push([key,target,1])
-    const sums=new Map()
-    for(const [,name,count] of row.lines)sums.set(name,(sums.get(name)||0)+count)
-    const list=[...sums].sort((a,b)=>b[1]-a[1])
-    row.idea=(cmd+' '+list.map(([name,count])=>list.length>1||count>1?name+' '+count:name).join(', ')).slice(0,120)
+    describeCrowd(row)
     changed()
     return row
   }
@@ -1369,7 +1368,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     return null
   }
   // What viewers wish for. The resident reads it and decides.
-  const wishes=n=>demo()?[]:queue().filter(r=>r.kind!=='ask'&&!r.own&&(!r.who||r.who===n)&&!r.no?.includes(n)&&!clash(n,r.kind,r.idea)).slice(0,3)
+  const wishEmote=r=>r?.kind==='emote'&&emotes.includes(r.idea)
+  const wishes=n=>demo()?[]:queue().filter(r=>r.kind!=='ask'&&!r.own&&(!r.who||r.who===n)&&!r.no?.includes(n)&&
+    (r.kind!=='emote'||wishEmote(r))&&!clash(n,r.kind,r.idea)).slice(0,3)
   // Promised work goes back in line instead of being forgotten.
   function again(n,a,failed){
     if(!a||a.under||a.row||a.guest||!a.host&&!a.ask||a.finished||a.cheered||a.left||a.kind==='music'&&(a.step||a.then))return
@@ -1380,8 +1381,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   function answer(){
     const row=queue().find(r=>r.kind==='ask');if(!row||s.time<(hold.ask||0)||!demo()&&!ready())return
-    const n=row.who||crew().find(k=>!thinking[k]&&!s.people[k].asleep)
-    if(!n||thinking[n]||engaged(n)||s.people[n].asleep)return
+    const available=n=>s.people[n]&&!s.people[n].away&&!s.people[n].asleep&&!thinking[n]&&!engaged(n)&&!ownerOutstanding(n)
+    const n=row.who?(available(row.who)?row.who:null):crew().find(available)
+    if(!n)return
     drop(row.id);hold.ask=s.time+4
     record(s,n,'ask',row.user+' asks: '+row.idea)
     if(demo())tell(n,canned(n,'unsure',{ask:row.user}),row.user)
@@ -1514,7 +1516,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(wish&&r.accept===false){
         wish.no=[...(wish.no||[]),n]
         live(s,n,'You turned down a wish of '+(wish.user||'a viewer')+': '+named[wish.kind]+' '+wish.idea)
-        if(crew().every(k=>wish.no.includes(k)))drop(wish.id)
+        if(wish.who===n||crew().every(k=>wish.no.includes(k)))drop(wish.id)
       }
       const accepted=wish&&r.accept===true,kind=accepted?wish.kind:can.find(k=>named[k]===r.do)
       const row=old.find(q=>'go on with: '+q.text===r.do),make=open_.find(q=>'go on building “'+(q.name||q.idea)+'”'===r.do)
@@ -1522,8 +1524,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(!accepted&&row&&m.tasks.includes(row)&&ripe(row))return perform(n,row)
       if(!accepted&&putDown&&r.do===putDown)return start(n,goalFor('task',putDown,{data:{jobs:[{do:'drop'}],fin:true}}))
       if(!accepted&&make&&options.includes(r.do))return start(n,goalFor('site',make.name||make.idea,{data:{join:make.id}}))
-      if(!kind||!possible(s,n).includes(kind)){rest[n]=s.time+45;return}
-      const args=selection(n,kind,r),idea=accepted?wish.idea:r.idea||''
+      const gesture=accepted&&wishEmote(wish)
+      if(!kind||!gesture&&!possible(s,n).includes(kind)){rest[n]=s.time+45;return}
+      const args=selection(n,kind,gesture?{...r,target:wish.idea}:r),idea=accepted?wish.idea:r.idea||''
       const goal=goalFor(kind,idea,{data:args,...(accepted?{ask:wish.user,request:wish.id,...streamSource(wish.user)}:{})})
       if(accepted)drop(wish.id)
       if(catalog[kind].duo)return pair(n,goal)
@@ -1950,6 +1953,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       events.reset();previous.clear()
     }
     world();pollStep();answer();utter()
+    if(pruneDrawingOrders(s))changed()
     if(!demo()&&!ready()){for(const n of residents)pauseSession(n);return}
     // Only time in which the minds could work counts as work.
     for(const n of residents)if(!s.people[n].away)advanceWorkSession(s.minds[n].doing,workSeconds??realSeconds)
@@ -1989,8 +1993,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
             if(w.valid())resumeQuestion(n,w.retry)
           }else if(nextOrder(n,planning));
           else if(later>=0)resumeQuestion(n,m.pending.splice(later,1)[0])
-          else if(!listening(n)&&waiting[n]?.some(q=>eligibleHearing(n,q.retry))){
-            const [w]=waiting[n].splice(waiting[n].findIndex(q=>eligibleHearing(n,q.retry)),1)
+          else if(!listening(n)&&waiting[n]?.some(q=>eligibleHearing(n,q.retry||q))){
+            const [w]=waiting[n].splice(waiting[n].findIndex(q=>eligibleHearing(n,q.retry||q)),1)
             if(w.retry){if(w.valid())resumeQuestion(n,w.retry)}
             else if(w.resumeThought)void w.resumeThought()
             else if(w.job)background(n,'memo',w.job,w.use,w.fallback)
@@ -2325,9 +2329,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function closeRow(n,id,status,result){
     const row=s.minds[n]?.tasks.find(r=>r.id===id)
     if(!row)return null
-    const group=s.drawingOrders?.[row.sharedOrder]
-    if(group&&group.consent[n]!=='finished')group.consent[n]='declined'
+    if(row.sharedOrder)closeSharedConsent(n,row.sharedOrder)
     row.status=status;row.result=String(result||'').slice(0,200);row.ended=Math.round(s.time);delete row.state;delete row.plan;delete row.saw;delete row.parts;delete row.why;delete row.planRetryAt;delete row.skippedWord;clearBlock(row)
+    if(row.sharedOrder)pruneDrawingOrders(s)
     changed();return row
   }
   // The worker calls this before publishing a new isolated route. Invalidate
@@ -2535,7 +2539,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       m.doing.sharedOrder=row.sharedOrder
       if(!group.consent[n]){
         group.consent[n]='asking'
-        m.asks.push({from:'You',at:s.time,text:'Your host asked you and '+group.members.filter(k=>k!==n).join(' and ')+' for one shared picture. Will you take part? The order: “'+(row.instruction||row.text)+'”',sharedOrder:row.sharedOrder})
+        queueSharedAsk(n,row,group)
       }
     }else if(data.with&&shared.has(kind))invite(n,data.with,kind,idea)
   }
@@ -2963,17 +2967,43 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     }
     quick.begin(n,text,row,r.steps)
   }
+  function queueSharedAsk(n,row,group){
+    const {asks}=s.minds[n],sharedOrder=row.sharedOrder
+    if(!asks.some(q=>q.sharedOrder===sharedOrder))
+      asks.push({from:'You',at:s.time,text:'Your host asked you and '+group.members.filter(k=>k!==n).join(' and ')+' for one shared picture. Will you take part? The order: “'+(row.instruction||row.text)+'”',sharedOrder})
+  }
+  function clearSharedAsk(n,id){
+    const m=s.minds[n]
+    m.asks=m.asks.filter(q=>q.sharedOrder!==id)
+    m.pending=m.pending.filter(q=>q.data?.sharedOrder!==id)
+    waiting[n]=waiting[n]?.filter(q=>q.retry?.data?.sharedOrder!==id)
+  }
+  function closeSharedConsent(n,id){
+    const group=s.drawingOrders?.[id]
+    if(group&&group.consent[n]!=='finished')group.consent[n]='declined'
+    clearSharedAsk(n,id)
+  }
   function asked(n,resuming,thread){
     const m=s.minds[n],p=s.people[n]
     const waitingAtTray=q=>trayOpen(q.from,q.trayWait)
-    if(!resuming)m.asks=m.asks.filter(q=>s.people[q.from]&&(q.trayWait?waitingAtTray(q):q.text||s.time-q.at<16))
+    if(!resuming){
+      const id=m.doing?.sharedOrder,group=s.drawingOrders?.[id]
+      if(group?.consent[n]==='asking'){
+        const row=m.tasks.find(q=>q.sharedOrder===id&&(q.status==='active'||ripe(q)))
+        if(row)queueSharedAsk(n,row,group)
+        else group.consent[n]='declined'
+      }
+      m.asks=m.asks.filter(q=>q.sharedOrder||s.people[q.from]&&(q.trayWait?waitingAtTray(q):q.text||s.time-q.at<16))
+    }
     const q=resuming||m.asks[0]
     if(!q||p.asleep||thinking[n]&&thinking[n].key!=='choose')return
+    const sharedGroup=s.drawingOrders?.[q.sharedOrder]
+    if(q.sharedOrder&&!resuming&&(m.pending.some(t=>t.data?.sharedOrder===q.sharedOrder)||waiting[n]?.some(t=>t.retry?.data?.sharedOrder===q.sharedOrder)))return
     const valid=()=>{
+      if(q.sharedOrder)return sharedGroup?.consent[n]==='asking'&&m.tasks.some(row=>row.sharedOrder===q.sharedOrder&&(row.status==='active'||ripe(row)))
       const giver=s.people[q.from],sender=s.minds[q.from]
-      if(!sender&&!q.sharedOrder||!giver||q.pair&&sender.pair?.id!==q.pair)return false
+      if(!sender||!giver||q.pair&&sender.pair?.id!==q.pair)return false
       if(q.trayWait&&!waitingAtTray(q))return false
-      if(q.sharedOrder&&s.drawingOrders?.[q.sharedOrder]?.consent[n]!=='asking')return false
       if(q.talk){
         const room=roomFor(s,q.from)
         if(room?.id!==q.talk||room.then||room.leaving||room.members.length>=6||room.members.includes(n)||!present(s,n,room))return false
@@ -2982,8 +3012,15 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(q.offer&&giver.offer!==n&&giver.action?.op!=='handover')return false
       return true
     }
-    if(!resuming)m.asks.shift()
-    if(!valid())return
+    // A shared question stays in the save until a decision closes it.
+    if(!resuming&&!q.sharedOrder)m.asks.shift()
+    if(!valid()){
+      if(q.sharedOrder){
+        if(sharedGroup?.consent[n]==='asking')sharedGroup.consent[n]='declined'
+        clearSharedAsk(n,q.sharedOrder);changed()
+      }
+      return
+    }
     const end=(why,error)=>{
       const other=s.minds[q.from],a=other?.doing
       if(q.goal&&a?.mate===n){a.mate=null;if(!a.turn)a.side=null}
@@ -2991,14 +3028,17 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         if(q.goal||q.pair)root(a)?.log?.push('- '+n+' spoke about it, but has not joined.')
         live(s,n,'The invitation from '+(q.sharedOrder?'your host':q.from)+' closed without an answer. You spoke about it and did not join.')
       }
-      if(q.sharedOrder&&s.drawingOrders?.[q.sharedOrder]?.consent[n]==='asking')s.drawingOrders[q.sharedOrder].consent[n]='declined'
+      if(q.sharedOrder){
+        sharedGroup.consent[n]='declined';clearSharedAsk(n,q.sharedOrder);changed()
+      }
       if(q.pair&&other?.pair?.id===q.pair)leavePair(q.from,why==='decline'?n+' declined the invitation.':'No agreement to start together.')
     }
     if(thinking[n])preempt(n)
     const data={from:q.sharedOrder?'Your host':q.from,greeting:q.kind,offer:!!q.offer,pair:!!q.pair,talk:!!q.talk,text:q.offer?'Here, take the '+itemName(s,q.offer)+'.':q.text,doing:m.doing?doingText(s,n):'',orderActive:!!ownerOutstanding(n),said:q.said}
+    if(q.sharedOrder)data.sharedDrawingConsent=true
     offer(n,'asked',data,r=>{
       const now=r.answer==='yes, now'||r.answer==='yes',yes=now||r.answer==='yes, after this',busy=ownerOutstanding(n)
-      if(q.sharedOrder){s.drawingOrders[q.sharedOrder].consent[n]=yes?'accepted':'declined';changed()}
+      if(q.sharedOrder){sharedGroup.consent[n]=yes?'accepted':'declined';clearSharedAsk(n,q.sharedOrder);changed()}
       else if(!yes){end(r.answer==='no'?'decline':'pass')}
       else if(q.kind||q.offer){
         if(!now||busy||q.offer&&p.held){live(s,n,'Could not accept now: '+(p.held?'right hand occupied.':'busy.'));return}
@@ -3017,7 +3057,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       }
       const a=!q.sharedOrder&&root(s.minds[q.from].doing)
       if(q.text&&a?.log&&r.answer)a.log.push('- '+n+' answered: '+r.answer+(r.say?' “'+r.say+'”':''))
-    },{source:q.sharedOrder?'host':'peer',thread,original:q,valid,end})
+    },{source:q.sharedOrder?'host':'peer',thread,original:q,valid,end,prepare:q.offer?()=>{data.handFull=!!p.held}:undefined})
   }
   function interject(n,ops){
     const p=s.people[n],m=s.minds[n]
@@ -3083,6 +3123,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       closeRow(n,row.id,'stopped','Stopped')
     }
     s.minds[n].orders=[]
+    pruneDrawingOrders(s)
     changed()
   }
   function direct(n,goal){
@@ -3152,7 +3193,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(what==='now'&&value==null&&orderItem.renewed)return
       const i=m.orders.indexOf(orderItem)
       if((thinking[n]?.item===id||batch?.includes(id))&&(what==='drop'||what==='edit'&&value))preempt(n)
-      if(what==='drop'){m.pending=m.pending.filter(q=>q.item!==id);waiting[n]=(waiting[n]||[]).filter(q=>q.retry?.item!==id);settle(n,orderItem)}
+      if(what==='drop'){m.pending=m.pending.filter(q=>q.item!==id);waiting[n]=(waiting[n]||[]).filter(q=>q.retry?.item!==id);settle(n,orderItem);if(orderItem.sharedOrder&&pruneDrawingOrders(s))changed()}
       else if(what==='now'){m.orders.splice(i,1);m.orders.unshift(orderItem);playHearing(n,orderItem);changed()}
       else if(what==='up'||what==='down'){
         const rows=m.orders.filter(q=>q.must===orderItem.must),peer=rows[rows.indexOf(orderItem)+(what==='up'?-1:1)]
@@ -3171,10 +3212,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     }
     if(what==='add')return void hearOrder(n,String(value||'').slice(0,300),'after',!!extra?.secret)
     if(what==='clear'){
+      for(const row of m.tasks)if(ripe(row)&&row.sharedOrder)closeSharedConsent(n,row.sharedOrder)
       m.tasks=m.tasks.filter(r=>r.status==='active')
       const gone=m.orders.filter(q=>q.must&&thinking[n]?.item!==q.id),kept=id=>!gone.some(q=>q.id===id)
       if(batch&&gone.some(q=>batch.includes(q.id)))preempt(n)
       m.orders=m.orders.filter(q=>!gone.includes(q));m.pending=m.pending.filter(q=>kept(q.item));waiting[n]=(waiting[n]||[]).filter(q=>kept(q.retry?.item))
+      pruneDrawingOrders(s)
       return changed()
     }
     if(what==='drop'&&row){
@@ -3191,6 +3234,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         else stopCurrent(n,30)
       }
       m.tasks=m.tasks.filter(r=>r!==row)
+      if(row.sharedOrder){if(ripe(row))closeSharedConsent(n,row.sharedOrder);pruneDrawingOrders(s)}
       changed()
       return 'Order removed.'
     }

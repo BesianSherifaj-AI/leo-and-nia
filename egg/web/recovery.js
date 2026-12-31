@@ -30,6 +30,23 @@ export function validLook(o){
   return o&&typeof o==='object'&&!Array.isArray(o)&&['hair','skin','shirt','pants','tag'].every(k=>o[k]==null||typeof o[k]==='string'&&/^#[a-f0-9]{6}$/i.test(o[k]))&&
     (o.style==null||typeof o.style==='string')&&(o.size==null||Number.isFinite(o.size)&&o.size>0)
 }
+export function pruneDrawingOrders(s){
+  if(!s.drawingOrders)return false
+  const groups=Object.keys(s.drawingOrders)
+  if(!groups.length)return false
+  const used=new Set(),keep=id=>{if(id!=null)used.add(String(id))}
+  function work(a){for(;a;a=a.under)keep(a.sharedOrder)}
+  for(const m of Object.values(s.minds||{})){
+    work(m.doing)
+    for(const row of m.tasks||[])if(['active','waiting','paused'].includes(row.status)){keep(row.sharedOrder);work(row.state)}
+    for(const row of m.orders||[])keep(row.sharedOrder)
+    for(const q of m.asks||[])keep(q.sharedOrder)
+    for(const q of m.pending||[])keep(q.data?.sharedOrder)
+  }
+  let removed=false
+  for(const id of groups)if(!used.has(id)){delete s.drawingOrders[id];removed=true}
+  return removed
+}
 export function recoverSaved(s){
   function aside(label,value,error=Error('invalid saved data')){
     const bad=s.damaged??={}

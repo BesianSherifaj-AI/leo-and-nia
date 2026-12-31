@@ -17,17 +17,27 @@ export function jointGroup(key){
   return ''
 }
 
+function taskRow(mind,a){
+  const id=a.row??a.data?.row
+  return id==null?undefined:mind.tasks?.find(row=>row.id===id)
+}
+function taskSource(mind){
+  for(let a=mind?.doing;a;a=a.under){
+    const source=taskRow(mind,a)?.sourceKind||a.sourceKind
+    if(source)return source
+  }
+}
+
 // Is the resident carrying out the host's word right now? Only that makes or ends a hold.
 export function byHost(s,n){
   const mind=s.minds?.[n]
   if(mind?.aside)return false
   const a=mind?.doing
   if(!a)return false
+  const source=taskSource(mind)
+  if(source)return source==='owner'
   if(a.host||a.must||a.data?.must)return true
-  const id=a.row??a.data?.row
-  if(id==null)return false
-  const row=(s.minds?.[n]?.tasks||[]).find(task=>task.id===id)
-  return row?.from==='You'
+  return taskRow(mind,a)?.from==='You'
 }
 
 // Identify actions that occupy or briefly use a resident's arm.
@@ -253,7 +263,8 @@ export function heldJoints(p,side){
 
 // Settle arm hold and finger changes on the last frame of a body action.
 export function settleArms(s,n,p,a){
-  if(!byHost(s,n)&&!a.host)return
+  const source=taskSource(s.minds?.[n])
+  if(!byHost(s,n)&&!(a.host&&!source))return
   const names={}
   for(const side of sides){
     const last=[...a.frames].reverse().find(frame=>frame.named?.[side]!=null)
