@@ -115,6 +115,7 @@ for (const {code} of languages) {
   assert.ok(worldSpeed, code + ': ' + translated)
   assert.equal(worldSpeed.display, String(msg('World speed')))
   assert.ok(search('World speed', index).some(row => row.id === 'world.speed'), code)
+  for (const word of ['Physics', 'Gravity']) assert.ok(search(String(msg(word)), index).length, code+': '+word)
   for (const row of index) for (const part of row.menu_path?.split(/\s*(?:>|\/)\s*/) ?? []) {
     for (const token of searchText(msg(part)).split(/\s+/).filter(Boolean))
       assert.ok(row.search[2].includes(token), code + ' ' + row.id + ' ' + token)

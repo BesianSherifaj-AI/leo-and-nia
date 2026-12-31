@@ -1,5 +1,11 @@
 # Spatial HUD: hand-over
 
+Update of 2026-12-31: the HUD is merged into the current main line on branch `aiw/hud`. Closed since the text below was
+written: the inspector badges are one Tab stop (arrows, Home and End move), Settings says why "Name tags here" shows
+nothing while the HUD draws its own names, and the HUD's own texts are in all 21 language files, so "Physik" and
+"Schwerkraft" find entries. The option names and effects inside the catalogue are still mostly English.
+Still never run in a browser after the merge.
+
 Written by the lead on 2026-12-31. Everything here is in an isolated copy. The game the owner plays, its saves and
 its models were not touched, and nothing was deployed.
 
@@ -117,10 +123,9 @@ the desktop list in `docs/hud/bench/shots/desktop.json`) needs a start that may 
 ## Limits
 
 - Never tried inside the running game, with a real language model, or on the owner's graphics card.
-- HUD texts are English. The search knows the translated names the game already has; German words such as
-  "Physik" or "Schwerkraft" find nothing yet.
-- Twelve low points stay open (list in `docs/hud/REPAIR-2.md`): keyboard order inside the inspector, a hint at the
-  game's own name-tag switch, the cost of the cover test for labels on each picture, start-up cost of the HUD
+- Option names and effects inside the catalogue are mostly English. The HUD's own texts are translated.
+- Low points that stay open (list in `docs/hud/REPAIR-2.md`):
+  the cost of the cover test for labels on each picture, start-up cost of the HUD
   code while it is off, no long-run test for kept listeners, and parts of the benchmark kit's own tests.
 - 200 % zoom was checked as window geometry only.
 - The dock's result list is narrow (140 px): long option names are cut off there and show in full on hover.
