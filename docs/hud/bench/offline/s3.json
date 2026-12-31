@@ -1,0 +1,97 @@
+{
+  "scenario": "S3",
+  "evidence": "measured offline, synthetic fixture",
+  "metrics": {
+    "steps": 5,
+    "inventedSuccesses": 0,
+    "inventedIntent": 0,
+    "forcedMovement": 0,
+    "faceGaps": 1,
+    "missingParents": 1,
+    "leaks": 0,
+    "studioOperatorLeaks": 0,
+    "studioPackets": 4,
+    "byteMismatches": 0,
+    "comparedPairs": 84
+  },
+  "baseline": {
+    "leaks": 0,
+    "studioOperatorLeaks": 0,
+    "studioPackets": 0
+  },
+  "samples": {
+    "steps": [
+      {
+        "step": "attempted reach",
+        "outcome": null,
+        "intent": 0,
+        "invented": 0,
+        "missingFace": 0,
+        "missingParent": 0
+      },
+      {
+        "step": "miss",
+        "outcome": false,
+        "intent": 0,
+        "invented": 0,
+        "missingFace": 0,
+        "missingParent": 0
+      },
+      {
+        "step": "successful contact",
+        "outcome": true,
+        "intent": 0,
+        "invented": 0,
+        "missingFace": 0,
+        "missingParent": 1
+      },
+      {
+        "step": "silence",
+        "outcome": null,
+        "intent": 0,
+        "invented": 0,
+        "missingFace": 1,
+        "missingParent": 0
+      },
+      {
+        "step": "explicit refusal",
+        "outcome": null,
+        "intent": 0,
+        "invented": 0,
+        "missingFace": 0,
+        "missingParent": 0
+      }
+    ],
+    "pairs": [
+      {
+        "feed": "A",
+        "packets": 75,
+        "byteMismatches": 0
+      },
+      {
+        "feed": "S",
+        "packets": 6,
+        "byteMismatches": 0
+      },
+      {
+        "feed": "P",
+        "packets": 1,
+        "byteMismatches": 0
+      },
+      {
+        "feed": "T",
+        "packets": 1,
+        "byteMismatches": 0
+      },
+      {
+        "feed": "resident eye input",
+        "packets": 1,
+        "byteMismatches": 0
+      }
+    ]
+  },
+  "notes": [
+    "Refusal is visible only as the supported failed request state. Face weights and parent links are unavailable in Studio.",
+    "Studio settings packets were checked separately for selection and search markers. The byte comparison checks worker determinism with a synthetic renderer, model and transport."
+  ]
+}

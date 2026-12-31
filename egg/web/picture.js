@@ -257,7 +257,14 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
       if(warming===job){warming=null;bufferKey=key}
     }
   }
-  function render(scene,camera,dt=1/60,dest=null){
+  function displayRect(){
+    const canvas=gl.domElement,rect=canvas.getBoundingClientRect()
+    const viewport=gl.getViewport(new T.Vector4())
+    const x=rect.width/lastW,y=rect.height/lastH
+    return {left:rect.left+viewport.x*x,top:rect.top+(lastH-viewport.y-viewport.w)*y,
+      width:viewport.z*x,height:viewport.w*y}
+  }
+  function render(scene,camera,dt=1/60,dest=null,presented=null){
     if(opening&&!dest)warmBuffers()
     if(prep.initial(scene,camera,dest)||opening&&!dest&&warming)return
     const began=opening&&performance.now()
@@ -293,8 +300,11 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
           gl.setRenderTarget(input)
           main=true
           grow=!dest&&n>1?ih/h:1
-          try{light.draw(camera,()=>gl.render(scene,camera))}finally{main=false;grow=1}
-          renderStats={...gl.info.render}
+          try{light.draw(camera,()=>{
+            gl.render(scene,camera)
+            if(presented&&!dest)presented(()=>gl.renderLists.get(scene,0),displayRect)
+          })}finally{main=false;grow=1}
+          if(!dest)renderStats={...gl.info.render}
         })
         post.finish(input,camera,q,exposure,dest,timer.run,light.focusDistance(camera,q),n>1?{w,h}:null,
           light.focusStrength?.(camera),light.focusManual?.(camera))
@@ -306,6 +316,7 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
     }
     if(!dest)pictures++
     if(opening)opening.frame(performance.now()-began,prep.settledNow)
+    return true
   }
   function info(){
     const q=pictureTier(tiers,control.tier,control.ceiling,choice)

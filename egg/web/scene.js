@@ -134,6 +134,148 @@ export function sceneCrowdCounter(exact=false){
   }
 }
 
+// Retain the beauty pass's render items, including its temporary visibility and
+// per-group material choices. Standalone queries can supply an ordinary scene.
+const ownerOf = object => {
+  for(let node=object;node;node=node.parent)if(node.userData.name)return node.userData.name
+  return null
+}
+const covers = m => m?.visible&&m.colorWrite&&m.opacity>0&&
+  !(m.transmission>0)&&(!m.transparent||m.opacity>=.999)&&(m.blending===T.NormalBlending||m.blending===T.NoBlending)
+const imagePixels=new WeakMap()
+function textureChannel(texture,uv,channel,cost){
+  if(!texture||!uv)return 1
+  const image=texture.image
+  if(!image?.width||!image.height)return null
+  const {width,height}=image
+  let pixels=image.data,channels=pixels?.length/(width*height)
+  if(!pixels){
+    let saved=imagePixels.get(texture)
+    if(!saved||saved.version!==texture.version||saved.image!==image){
+      if(cost)cost.alphaMisses++
+      try{
+        const canvas=document.createElement('canvas')
+        if(cost)cost.alphaCanvases++
+        canvas.width=width;canvas.height=height
+        const reader=canvas.getContext('2d',{willReadFrequently:true})
+        reader.drawImage(image,0,0,width,height)
+        saved={version:texture.version,image,pixels:reader.getImageData(0,0,width,height).data}
+      }catch{saved={version:texture.version,image,pixels:null}}
+      imagePixels.set(texture,saved)
+    }
+    pixels=saved.pixels;channels=4
+  }
+  if(!pixels)return null
+  if(channel===3&&channels!==4)return 1
+  if(channel>=channels)return 0
+  const at=texture.transformUv(uv.clone())
+  const x=at.x*width-.5,y=at.y*height-.5
+  const wrap=(i,n,mode)=>{
+    if(mode===T.RepeatWrapping)return T.MathUtils.euclideanModulo(i,n)
+    return Math.max(0,Math.min(n-1,i))
+  }
+  const divisor=pixels instanceof Uint8Array||pixels instanceof Uint8ClampedArray?255:
+    pixels instanceof Uint16Array&&texture.type!==T.HalfFloatType?65535:1
+  const read=(u,v)=>{
+    const value=pixels[(wrap(v,height,texture.wrapT)*width+wrap(u,width,texture.wrapS))*channels+channel]
+    return texture.type===T.HalfFloatType?T.DataUtils.fromHalfFloat(value):value/divisor
+  }
+  if(texture.magFilter===T.NearestFilter)return read(Math.round(x),Math.round(y))
+  const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy
+  return (read(ix,iy)*(1-fx)+read(ix+1,iy)*fx)*(1-fy)+(read(ix,iy+1)*(1-fx)+read(ix+1,iy+1)*fx)*fy
+}
+function coversAt(material,hit,cost){
+  if(!covers(material))return false
+  if(!material.alphaTest&&!material.transparent&&!material.alphaHash)return true
+  const uv=texture=>texture?.channel===1?hit.uv1:hit.uv
+  const map=textureChannel(material.map,uv(material.map),3,cost)
+  const alpha=textureChannel(material.alphaMap,uv(material.alphaMap),1,cost)
+  if(map===null||alpha===null)return false
+  const opacity=material.opacity*map*alpha
+  return opacity>=material.alphaTest&&(!(material.transparent||material.alphaHash)||opacity>=.999)
+}
+export function sceneOcclusion(scene,cam,ray,aim,items,cost,labelWork){
+  const hits=[],matrix=cam.matrixWorld.elements
+  let candidates
+  return (name,{nx,ny,depth})=>{
+    if(!candidates){
+      candidates=new Map()
+      if(cost)cost.candidateMaps++
+      const add=(mesh,material)=>{
+        if(cost)cost.candidateVisits++
+        if(!mesh.isMesh||!mesh.layers.test(cam.layers)||mesh.userData.sky||!covers(material))return
+        let entry=candidates.get(mesh)
+        if(!entry){
+          let sphere
+          if(mesh.isInstancedMesh){
+            const original=mesh.boundingSphere
+            try{mesh.boundingSphere=null;mesh.computeBoundingSphere();sphere=mesh.boundingSphere}
+            finally{mesh.boundingSphere=original}
+          }
+          if(cost)cost.meshCandidates++
+          candidates.set(mesh,entry={owner:ownerOf(mesh),sphere,materials:new Set()})
+        }
+        entry.materials.add(material)
+      }
+      if(items)for(const {object,material} of items)add(object,material)
+      else scene.traverseVisible(mesh=>{
+        for(const material of Array.isArray(mesh.material)?mesh.material:[mesh.material])add(mesh,material)
+      })
+    }
+    aim(nx,ny)
+    const d=ray.ray.direction,forward=-(d.x*matrix[8]+d.y*matrix[9]+d.z*matrix[10])
+    if(forward<=0)return false
+    const {near,far}=ray
+    ray.near=cam.near/forward;ray.far=depth/forward-.001
+    try{
+      for(const [mesh,{owner,sphere,materials}] of candidates){
+        if(owner===name)continue
+        hits.length=0
+        if(cost)cost.raycasts++
+        if(labelWork)labelWork.raycasts++
+        if(sphere){
+          const original=mesh.boundingSphere
+          try{mesh.boundingSphere=sphere;mesh.raycast(ray,hits)}
+          finally{mesh.boundingSphere=original}
+        }else mesh.raycast(ray,hits)
+        if(hits.some(hit=>{
+          const material=Array.isArray(mesh.material)?mesh.material[hit.face?.materialIndex]:mesh.material
+          return materials.has(material)&&coversAt(material,hit,cost)
+        }))return true
+      }
+      return false
+    }finally{ray.near=near;ray.far=far}
+  }
+}
+
+export function renderedObserverPicture({items,cam,people,bodies,eye,viewport,current,cost,labelWork}){
+  const heads=new Map()
+  const roots=new Map()
+  if(cost)cost.pictures++
+  for(const [name,avatar] of Object.entries(people)){
+    const root=bodies?bodies.drawnRoot(name,avatar.root):avatar.root
+    if(root)roots.set(root,{name,avatar})
+  }
+  for(const {object,material} of items){
+    if(heads.size===roots.size)break
+    if(cost)cost.headItemVisits++
+    if(!object.isMesh||!object.layers.test(cam.layers)||!material?.visible||!material.colorWrite||material.opacity<=0)continue
+    for(let node=object;node;node=node.parent){
+      const row=roots.get(node)
+      if(!row)continue
+      const {name,avatar}=row
+      if(!heads.has(name)){
+        const m=avatar.head.matrixWorld.elements
+        heads.set(name,bodies?.headPose(name)||{x:m[12],y:m[13]+.17*avatar.size,z:m[14],size:.25*avatar.size})
+      }
+      break
+    }
+  }
+  const ray=new T.Raycaster(),aim=new T.Vector2()
+  return {eye,viewport,current,view:cam.matrixWorldInverse.elements.slice(),projection:cam.projectionMatrix.elements.slice(),
+    head:name=>heads.get(name)||null,blocked:sceneOcclusion(null,cam,ray,(x,y)=>ray.setFromCamera(aim.set(x,y),cam),items,cost,labelWork)}
+}
+
 export function bodyPlan({eyes,people,studioBodies,quality,assetHeaders}){
   return {factory:eyes?null:people,headers:!eyes&&studioBodies&&quality!=='low'?assetHeaders:null,
     quality:eyes||quality==='low'?'low':'high'}
@@ -1167,6 +1309,10 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     if(right||forward)follow=null;
     pan.x=clamp(pan.x+right*Math.cos(azimuth)-forward*Math.sin(azimuth),-panLimit,panLimit);pan.z=clamp(pan.z-right*Math.sin(azimuth)-forward*Math.cos(azimuth),-panLimit,panLimit);pan.y=clamp(pan.y+up,-1.05,14);
   }
+  function saveObserverCamera(){ // bench
+    const saved=[azimuth,elevation,distance,topScale,eyeYaw,eyePitch,eyeZoom,follow],position=pan.clone()
+    return ()=>{[azimuth,elevation,distance,topScale,eyeYaw,eyePitch,eyeZoom,follow]=saved;pan.copy(position);invalidate()}
+  }
   function resetCamera(){
     azimuth=studio.visible?PI:.047;
     elevation=studio.visible?.105:.4;
@@ -1322,7 +1468,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   // Ignore the simulation clock and chat traffic for idle frames. A resident
   // can keep thinking without making the GPU redraw the same image at 60 Hz.
   let prevFrame,prevLines,prevPaint;
-  let probe,displayed=null,serial=0;
+  let probe,displayed=null,observed=null,serial=0;
   const relief=clothingPreview();
   let variant='B',displayedVariant='B',displayedOwner=null;
   function invalidate(){
@@ -1331,7 +1477,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   }
   function clearFrame(){
     prevFrame=undefined;
-    displayed=null;
+    displayed=observed=null;
     probe?.stale();
   }
   if(practiceOnly)picture.ready.then(invalidate);
@@ -1385,14 +1531,14 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   const screen=viewport(canvas,options.redraw||((state,chosen)=>{invalidate();render(state,chosen)}))
   const viewer={picture,viewportSize:screen.size}
   function syncViewport(){const size=screen.sync();invalidate();return size}
-  function render(state,chosen='Orbit',dt=0,onFoot=false){
+  function render(state,chosen='Orbit',dt=0,onFoot=false,observe=null){
     if(!screen.frame(state,chosen)||!picture.due())return
     const {width:w,height:h}=screen.size
     const resized=viewerBuffer(viewer,options.ratio||1.65,options.pixels||3200000)
     if(mode!==chosen)picture.changeView()
     if(mode!==chosen){eyeYaw=eyePitch=0;eyeZoom=1}
     const key=decor?'live '+(++serial):signature(state,chosen);
-    if(!decor&&!resized&&w===width&&h===height&&key===prevFrame&&state.lines===prevLines&&state.paint===prevPaint){
+    if(!decor&&!resized&&(!observe||observed)&&w===width&&h===height&&key===prevFrame&&state.lines===prevLines&&state.paint===prevPaint){
       // Only publish after the next animation tick agrees that the rendered
       // scene is still current. Continuous motion keeps measurements disabled.
       if(displayed)probe?.confirm(displayed);
@@ -1421,15 +1567,26 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
         w===canvas.clientWidth&&h===canvas.clientHeight&&canvas.width===ticket.width&&canvas.height===ticket.height&&
         state.lines===prevLines&&state.paint===prevPaint&&key===signature(state,chosen)
     });
-    relief.during(displayedOwner,lastCam,displayedVariant,()=>{
-      if(!probe?.draw(lastCam,state,chosen,eyeYaw,eyePitch,eyeZoom,ticket))reduceInterior(lastCam,()=>picture.render(scene,lastCam,dt));
-    });
+    const presented=observe&&((renderList,rectangle)=>observe((cost,labelWork)=>{
+      const eye=chosen!=='Live'&&chosen!=='Top'&&!(chosen==='Scope'&&state.scope)&&
+        state.people[who]&&!state.people[who].away?who:null;
+      const viewport=rectangle();
+      const current=()=>displayed===ticket&&canvas.width===ticket.width&&canvas.height===ticket.height&&
+        Object.entries(rectangle()).every(([key,value])=>viewport[key]===value);
+      const list=renderList();
+      observed=renderedObserverPicture({items:[...list.opaque,...list.transmissive,...list.transparent],
+        cam:lastCam,people,bodies,eye,viewport,current,cost,labelWork});
+    }));
+    const drawn=relief.during(displayedOwner,lastCam,displayedVariant,()=>
+      probe?.draw(lastCam,state,chosen,eyeYaw,eyePitch,eyeZoom,ticket)||
+      reduceInterior(lastCam,()=>presented?picture.render(scene,lastCam,dt,null,presented):picture.render(scene,lastCam,dt)));
     if(!decor&&!waitingForPaint&&picture.info().preparing){
       waitingForPaint=true;
       picture.settled().then(()=>{waitingForPaint=false;invalidate()});
     }
     displayed=ticket;
     prevFrame=key;prevLines=state.lines;prevPaint=state.paint;
+    return drawn;
   }
   // Render directly into isolated framebuffers. The display never enters their image.
   const frame=keep(new T.WebGLRenderTarget(512,360,{samples:0,colorSpace:T.SRGBColorSpace}));
@@ -1600,11 +1757,17 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   listen('webglcontextlost',invalidate);
   listen('webglcontextrestored',invalidate);
   window.addEventListener('resize',invalidate,{signal:input.signal});
+  function aimNdc(x,y){ray.setFromCamera(at2.set(x,y),lastCam)}
   function aim(e){
     const bounds=canvas.getBoundingClientRect();
     if(stepWalking)stepAim(ray,lastCam);
-    else ray.setFromCamera(at2.set((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2),lastCam);
+    else aimNdc((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2);
     return bounds;
+  }
+  // The ticket belongs to the beauty pass. Captures and eye renders cannot replace it.
+  function observerPicture(){
+    if(!observed?.current())return null;
+    return observed;
   }
   const reachable=hit=>!stepActive||hit&&stepReach(walkEye,hit.point,stepObjects,stepTerrain,ray.ray)?hit:null;
   // The block cell or the spot on the ground under the mouse. Cheap enough for every movement.
@@ -1638,7 +1801,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     if(chip&&chip.distance<=(first?.distance??Infinity)+.001&&chip.distance<(under?.far??Infinity))return reachable(chip);
     if(first&&(!under||(stepActive?first.distance<=under.far+.001:under.kind==='ground'||first.distance<under.far))){
       const o=first.object,data=o.userData;
-      if(data.name&&people[data.name])return reachable({kind:'resident',name:data.name,point:first.point});
+      if(data.name&&people[data.name])return reachable({kind:'resident',name:data.name,point:first.point,body:o.isMesh===true});
       if(data.thing||data.thingIds)return reachable({kind:'thing',id:data.thing||data.thingIds[first.instanceId],point:first.point,next:under?.next});
       for(const [id,{g}] of Object.entries(objects)){let q=o;while(q&&q!==g)q=q.parent;if(q)return reachable({kind:'item',id,point:first.point,next:under?.next})}
       if(data.board)return reachable({kind:'board',id:data.board,uv:first.uv,point:first.point});
@@ -1659,13 +1822,16 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     }
     return name?{kind:'resident',name,point:people[name].root.position.clone()}:under;
   }
-  listen('contextmenu',e=>e.preventDefault());
+  const observerEvent=options.observerEvent
+  listen('contextmenu',e=>{if(observerEvent?.(e))return;e.preventDefault()});
   listen('pointerdown',e=>{
+    if(observerEvent?.(e))return;
     if(e.button>2)return;
-    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY,button:e.button,pan:e.shiftKey||e.button>0,moved:false};
+    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY,button:e.button,pan:e.shiftKey||e.button>0,moved:false,at:e.timeStamp,plain:!e.ctrlKey&&!e.altKey&&!e.metaKey};
     canvas.setPointerCapture(e.pointerId);
   });
   listen('pointermove',e=>{
+    if(observerEvent?.(e))return;
     if(pointer?.id!==e.pointerId){if(!pointer)options.hover?.(e);return}
     const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;
     if(Math.hypot(dx,dy)>4)pointer.moved=true;
@@ -1678,16 +1844,20 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       adjustCamera(0,0,1,-x*scale,y*scale);
     }else adjustCamera(x*-.34,y*.29);
   });
-  listen('pointercancel',()=>{pointer=null});
+  listen('pointercancel',e=>{if(observerEvent?.(e))return;pointer=null});
+  listen('lostpointercapture',e=>{if(observerEvent?.(e))return;if(options.observerActive?.()&&pointer?.id===e.pointerId)pointer=null});
   listen('pointerup',e=>{
+    if(observerEvent?.(e))return;
     if(pointer?.id!==e.pointerId)return;
-    const {moved,button}=pointer;pointer=null;
+    const {moved,button,pan,at,x,y,plain}=pointer;pointer=null;
     if(!lastCam||moved)return;
     const bounds=canvas.getBoundingClientRect();
     if(probe?.pick((e.clientX-bounds.left)/bounds.width,(e.clientY-bounds.top)/bounds.height))return;
-    onPick?.(pick(e),{button,shift:e.shiftKey,ctrl:e.ctrlKey,x:e.clientX,y:e.clientY});
+    const short=plain&&!pan&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&e.timeStamp-at<=500&&Math.hypot(e.clientX-x,e.clientY-y)<=4;
+    onPick?.(pick(e),{button,short,shift:e.shiftKey,ctrl:e.ctrlKey,x:e.clientX,y:e.clientY});
   });
   listen('wheel',e=>{
+    if(observerEvent?.(e))return;
     e.preventDefault();
     const f=Math.exp(clamp(e.deltaY,-200,200)*.0013);
     adjustCamera(0,0,f);
@@ -1710,7 +1880,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     for(const r of resources)r.dispose();
     disposeMaterials();picture.dispose();
   }
-  return {render,capture,captureResult,focusEyes,stepCamera(on){thirdPerson=!!on;invalidate()},get stepThirdPerson(){return stepActive},ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,tags:()=>Object.values(people).filter(o=>o.tag?.visible&&o.root?.visible!==false).map(o=>({at:o.tag.position.toArray(),height:o.tag.scale.y,ratio:o.tag.userData.ratio})),sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,frameBody,decor,track,lookAt,goToLandmark,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
+  return {render,capture,captureResult,focusEyes,stepCamera(on){thirdPerson=!!on;invalidate()},get stepThirdPerson(){return stepActive},ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,tags:()=>Object.values(people).filter(o=>o.tag?.visible&&o.root?.visible!==false).map(o=>({at:o.tag.position.toArray(),height:o.tag.scale.y,ratio:o.tag.userData.ratio})),sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,frameBody,decor,track,lookAt,goToLandmark,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,observerPicture,saveObserverCamera, // bench
     prepareEyes:gather,sleep:screen.sleep,syncViewport,viewportSize:screen.size,get asleep(){return screen.asleep},
     built:()=>arena.ready()&&stageView.ready()&&decor?.built()!==false,
     prepareStage:()=>stageView.prime(picture.prepare),

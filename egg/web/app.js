@@ -29,12 +29,14 @@ import {kinds,dirs,B} from './grid.js'
 import {gadgets,machines,machineSize} from './kits.js'
 import {boardSpots} from './places.js'
 import {createHud} from './hud.js'
+import {createObserver,observerError} from './hud/index.js'
+import {observerEvent} from './hud/input.js'
 import {createPictureGate} from './picture-gate.js'
 import {bindLiveMic,createMic} from './mic.js'
 import {openWords} from './micguard.js'
 import {checkForm,frameOf} from './forms.js'
 import {Vector3} from './vendor/three.module.min.js'
-import {resolveGraphics,startQuality,createGraphics,adopt,sizes as quality} from './graphics.js'
+import {resolveGraphics,startQuality,createGraphics,readGraphics,adopt,sizes as quality} from './graphics.js' // dock
 import {graphicsPanel} from './graphicspanel.js'
 import {createLayout,createRefreshGate} from './layout.js'
 import {saveMessage,showSaveWarning,closeFailure} from './save-status.js'
@@ -64,7 +66,8 @@ let mindMode='pending',status=null,view='Orbit',loading=false,room,toastTimer
 const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),4200)}
 let repaint=true,editing=false,brakes=true
 function redraw(){repaint=true}
-const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:startQuality(prefs),people,studioBodies:true,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:{'X-Room-Key':key},hover:e=>{mouse=e}})
+const dockActiveWorld=readGraphics(prefs).world // dock
+const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:startQuality(prefs),people,studioBodies:true,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:{'X-Room-Key':key},observerEvent,observerActive:()=>!!observerFrame,hover:e=>{mouse=e}})
 const shown=curtain(building,()=>room?.s,$('stage'))
 const scene=await building
 const pixelController=createPixelController()
@@ -76,11 +79,20 @@ let mouse=null
 
 // ---------- What the panels may use ----------
 const app={
+  observerEvent,
   who:null,tool:{kind:'select'},brush:{block:'red',data:0,face:'away',shape:'one',high:3,corner:null},form:{shape:'box',w:2,h:1,d:1,turn:0,tilt:0,roll:0,color:'cream',mat:'plain'},prefs,toast,
   get room(){return room},
   eggPc:'leo',pickEggPc(pc,switchInput=true){app.eggPc=pc;if(switchInput)room.send('pcInput',pc,'egg');show('code')},
   scene,get view(){return view},
-  keep(){box(localStorage,'egg',JSON.stringify(publicView('preferences',prefs)))},
+  keep(){
+    const saved=publicView('preferences',prefs)
+    try{
+      const record=JSON.parse(localStorage.getItem('egg'))
+      if(record&&Object.hasOwn(record,'observer'))saved.observer=record.observer
+    }catch{}
+    box(localStorage,'egg',JSON.stringify(saved))
+    observe('dockPage') // dock
+  },
   layoutRepair(){if(prefs.guiRepair===true)document.documentElement.dataset.gui='2';else document.documentElement.removeAttribute('data-gui');app.keep();layout.apply(false)},
   async copyStream(options={}){
     if(!status?.liveUrl)return toast(msg('The stream link is not ready yet.'))
@@ -98,7 +110,7 @@ const app={
   openGraphics(){show('graphics')},
   voiceClipURL:id=>'/voice/'+encodeURIComponent(id)+'.wav?k='+encodeURIComponent(key),
   tone(n){const l=room?.s.cast?.[n]?.look;return n==='You'?'#7d97e0':l?.tag||l?.shirt||'#7d97e0'},
-  select(n,open=true){app.who=n;scene.select(n);if(!$('say').value.trim()){if(n)$('to').value=n;else if(!['','everyone'].includes($('to').value))$('to').value='';secret()}if(open&&(n||current==='person'))show('person');else if(current==='person')show('person');refresh()},
+  select(n,open=true){app.who=n;scene.select(n);if(!$('say').value.trim()){if(n)$('to').value=n;else if(!['','everyone'].includes($('to').value))$('to').value='';secret()}if(open&&(n||current==='person'))show('person');else if(current==='person')show('person');refresh();observe('follow',n)},
   renamed(old,name){if(app.who===old){app.who=name;setTimeout(()=>app.select(name),700)}},
   draft(n){
     const message=$('say')
@@ -167,12 +179,49 @@ const app={
   liveMicDelay(value){if(value===0)parkLive('Press Send.');liveMic.delay(value)},
   refresh:()=>refresh()
 }
+let observer, observerFrame, observerDraw
+function stopObserver(error){
+  observerFrame=observerDraw=null
+  try{
+    if(observer)observer.stop(error)
+    else observerError($('help'),error)
+  }catch{}
+}
+function observe(method,...args){
+  try{return observer?.[method](...args)}
+  catch(error){stopObserver(error)}
+}
+try{
+  observer=createObserver({root:$('observer'),canvas:$('world'),before:$('help'),
+    controls:()=>{
+      const eyes=$('hud')
+      const stage=$('stage')
+      return [$('top'),$('crew'),$('side'),$('guide'),$('menu'),$('toast'),$('cover'),
+        ...document.querySelectorAll('.layout-edge,dialog'),
+        ...Array.from(stage.children).flatMap(node=>node.matches('.stage-grips')?Array.from(node.children):
+          ['world','observer','dock','hud'].includes(node.id)?[]:[node]),
+        ...$('dock').children,...(eyes.hidden?[]:eyes.querySelectorAll('.eye-toggle,.eye-details,.left,.right,.mind'))]
+    },
+    controlRoots:[document.body,$('stage'),$('dock'),$('hud')],
+    storage:localStorage,redraw,state:()=>room?.s,
+    dockWindow:()=>({prefs,view,following:view==='Orbit'?scene.following:null,who:app.who,brush:app.brush,form:app.form,clean:document.body.classList.contains('clean'),speaker:$('sound').getAttribute('aria-pressed')==='true',recipient:$('to').value,pinned:status?.pinned,crew:layout.state('crew'),side:layout.state('side'),picture:scene.picture?.info?.()}), // dock
+    dockStudio:()=>({settings:panels?.make.settings,graphics:app.graphics,picture:()=>scene.picture?.info?.(),activeWorld:()=>dockActiveWorld,namesOverridden:()=>!!observerDraw,layout, // dock
+      clean:{get:()=>document.body.classList.contains('clean'),set:clean}, // dock
+      sound:{get:()=>$('sound').getAttribute('aria-pressed')==='true',set:on=>{if(on!==($('sound').getAttribute('aria-pressed')==='true'))$('sound').onclick()}}, // dock
+      show:id=>{if(!Object.hasOwn(panels.make,id)||!room?.live)return null;show(id);return $('panel')}}), // dock
+    dockRelease:()=>releaseInputs(), // dock
+    picture:()=>scene.observerPicture(),connection:()=>room,renderer:()=>scene.picture?.info?.(),
+    setFrame:(frame,draw)=>{observerFrame=frame;observerDraw=draw}})
+}catch(error){
+  // A failed mount cannot prevent Studio from starting.
+  stopObserver(error)
+}
 function tellDetail(asked,drawn){toast(msg('Picture detail ×{asked} does not fit this window. Drawn at ×{drawn}.',{asked,drawn}))}
 app.graphics=createGraphics({prefs,save:()=>app.keep(),apply:()=>app.quality()})
 let panels,health
 // ---------- Frame of the page ----------
 let current=null
-const layout=createLayout({prefs,keep:app.keep,scene,getPanel:()=>$('panel'),getActivePanel:()=>current,onSide:on=>panels?.visible(on&&room.live)})
+const layout=createLayout({prefs,keep:app.keep,scene,observerEvent,getPanel:()=>$('panel'),getActivePanel:()=>current,onSide:on=>panels?.visible(on&&room.live)})
 function show(id,reveal=true){
   if(!Object.hasOwn(panels.make,id))id='chat'
   const root=$('panel'),full=layout.state('side')==='full'
@@ -202,7 +251,7 @@ const output=button([icon('stream'),h('span',null,msg('Stream'))],()=>show('stre
 $('brand').after(output)
 const stopBarFit=watchBar($('top'))
 function speaker(on){$('sound').replaceChildren(icon(on?'sound':'mute'));$('sound').setAttribute('aria-pressed',on);localize($('sound'),on?msg('Sound on'):msg('Sound off'),'aria-label')}
-speaker(false);$('sound').style.cssText='background:none;color:inherit';$('sound').onclick=()=>{const on=$('sound').getAttribute('aria-pressed')!=='true';speaker(on);if(on)sound.start();app.volumes()}
+speaker(false);$('sound').style.cssText='background:none;color:inherit';$('sound').onclick=()=>{const on=$('sound').getAttribute('aria-pressed')!=='true';speaker(on);if(on)sound.start();app.volumes();observe('dockPage')} // dock
 let closing=false
 const saveWarning=h('div',{id:'saveWarning',role:'alert',hidden:true})
 document.body.append(saveWarning)
@@ -316,7 +365,7 @@ function showListening(now){
   head.replaceChildren(...openWords(now).map(words=>{const part=document.createElement('span');text(part,words);return part}))
   $('spoken-live').hidden=$('live-send').hidden=atOnce
 }
-const liveMic=bindLiveMic({key,room:()=>room,prefs,save:app.keep,refresh:()=>{refresh();line?.showLive(prefs.liveMic)},notify:toast,caption:()=>sound.captions(room?.s||{}),
+const liveMic=bindLiveMic({key,room:()=>room,prefs,observerEvent,save:app.keep,refresh:()=>{refresh();line?.showLive(prefs.liveMic)},notify:toast,caption:()=>sound.captions(room?.s||{}),
   box:$('spoken-live'),form:{requestSubmit:submitLive},button:$('live-mic'),preview:$('mic-partial'),countdown:$('mic-countdown'),
   route:speechRoute,names:()=>Object.keys(room?.s?.minds||{}),paused:()=>!!room?.s?.paused,sound:()=>sound.tap(),
   say:(words,told)=>sendSpoken(words,{live:true,...told}),show:(words,why,told)=>sendSpoken(words,{live:true,...told,show:why}),
@@ -570,7 +619,7 @@ function menu(x,y,title,items){
   const m=$('menu');m.replaceChildren(h('b',null,title),...items.map(([label,run])=>button(label,()=>{m.hidden=true;run()},'',{role:'menuitem'})));m.hidden=false
   m.style.left=Math.max(6,Math.min(innerWidth-m.offsetWidth-6,x))+'px';m.style.top=Math.max(6,Math.min(innerHeight-m.offsetHeight-6,y))+'px';m.children[1]?.focus({preventScroll:true})
 }
-addEventListener('pointerdown',e=>{if(!$('menu').contains(e.target))$('menu').hidden=true},true)
+addEventListener('pointerdown',e=>{if(observerEvent(e))return;if(!observe('ownsDock',e.target)&&!$('menu').contains(e.target))$('menu').hidden=true},true) // dock
 // The box or block under the mouse, drawn before anything is placed.
 function preview(){
   const t=app.tool,b=app.brush,walk=view==='Walk'
@@ -590,7 +639,7 @@ const aimed=()=>{const hit=scene.pick(middle());return hit?.name==='You'?scene.g
 const turn={yaw:0,pitch:0,on:false,sent:0,dirty:false}
 async function grab(){try{await $('world').requestPointerLock()}catch{toast(msg('Click into the world once more to look around with the mouse.'))}}
 document.addEventListener('pointerlockchange',()=>{const on=document.pointerLockElement===$('world'),p=room?.s.people?.You;turn.on=on;if(on&&p){turn.yaw=p.yaw;turn.pitch=p.pitch||0}$('cross').hidden=!(view==='Walk')})
-document.addEventListener('mousemove',e=>{if(!turn.on)return;turn.yaw+=e.movementX*.0023;turn.pitch=Math.max(-1.4,Math.min(1.4,turn.pitch-e.movementY*.0023));turn.dirty=true})
+document.addEventListener('mousemove',e=>{if(observerEvent(e))return;if(!turn.on)return;turn.yaw+=e.movementX*.0023;turn.pitch=Math.max(-1.4,Math.min(1.4,turn.pitch-e.movementY*.0023));turn.dirty=true})
 const bodyButtons=[['Put down',()=>room.send('body','drop',undefined,'right')],['Use what I hold',()=>room.send('body','fire')],['Take what is offered',()=>{const n=Object.keys(room.s.minds).find(n=>room.s.people[n].offer==='You');return n?room.send('body','accept',n):toast(msg('Nobody is offering you anything.'))}],['Sit',()=>room.send('body','sit')],['Stand up',()=>room.send('body','stand')],['Get off',()=>room.send('body','off')],['Jump',()=>room.send('jump')],['Leave',()=>room.send('inside',false)]]
 let standButton
 for(const [label,run] of bodyButtons){const b=button(msg(label),run);$('body').append(b);if(label==='Stand up')standButton=b}
@@ -613,14 +662,31 @@ function inside(){
 
 // ---------- Keys ----------
 const held=new Set(),moveKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','KeyQ','KeyE'])
+const shortcutText=e=>e.target.isContentEditable||e.target.matches('textarea,select,[contenteditable]')||
+  e.target.tagName==='INPUT'&&!['radio','checkbox','range','color','button','submit','reset'].includes(e.target.type)
 const typing=e=>/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)&&!['range','checkbox','color'].includes(e.target.type)
 addEventListener('keydown',e=>{
+  const hudEvent=!!e.target.closest?.('#observer')
+  if(hudEvent&&!e.defaultPrevented&&e.key==='Escape'){e.preventDefault();observe('escape',true);return}
+  if((e.code==='KeyY'||e.code==='KeyH'&&observe('enabled'))&&!e.defaultPrevented&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.repeat&&
+     !shortcutText(e)&&!e.target.shadowRoot&&!document.querySelector('dialog[open]')){
+    if(e.code==='KeyH')return clean(!document.body.classList.contains('clean'))
+    if(e.code==='KeyY'&&!e.shiftKey&&!document.pointerLockElement&&observe('toggle')){e.preventDefault();return}
+  }
   if(!e.defaultPrevented&&e.key==='Escape'&&liveMic.escape()){$('spoken-live').value='';e.preventDefault();return}
   // The offer of voices stands beside the game and does not close it, so V and T still work then.
   // V also records while the line to the world is down: the words then wait on the screen instead of being lost.
   const always=e.code==='KeyV'||e.code==='KeyT'
   if(e.defaultPrevented||document.querySelector(always?'dialog:modal':'dialog[open]')||e.target.shadowRoot||!room||!always&&!room.live)return
-  if(e.key==='Escape'){if(line.hasHeld()){line.dismissHeld();e.preventDefault();return}if(!$('menu').hidden){$('menu').hidden=true;return}if(document.body.classList.contains('clean'))return clean(false);if(typing(e))return e.target.blur();if(app.brush.corner){app.brush.corner=null;return hint()}return app.arm({kind:'select'})}
+  if(e.key==='Escape'){
+    if(line.hasHeld()){line.dismissHeld();e.preventDefault();return}
+    if(!$('menu').hidden){$('menu').hidden=true;return}
+    if(document.body.classList.contains('clean'))return clean(false)
+    if(typing(e))return e.target.blur()
+    if(app.brush.corner){app.brush.corner=null;return hint()}
+    if(!document.pointerLockElement&&app.tool.kind==='select'&&observe('escape')){e.preventDefault();return}
+    return app.arm({kind:'select'})
+  }
   const textFocus=e.target.tagName==='TEXTAREA'||e.target.tagName==='SELECT'||(e.target.tagName==='INPUT'&&!['checkbox','radio','range'].includes(e.target.type))||e.target.isContentEditable
   if(e.code==='KeyT'&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!textFocus){e.preventDefault();return $('stopAll').click()}
   if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&e.code==='KeyV'){
@@ -643,6 +709,12 @@ addEventListener('keydown',e=>{
     }
   }
   if(typing(e)||e.target.matches('input,select,textarea,[contenteditable]'))return
+  if(hudEvent){
+    if(e.code==='Space'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.repeat&&e.target.tagName!=='BUTTON'){
+      e.preventDefault();return room.send('pause',!room.s.paused)
+    }
+    return
+  }
   if(e.target.closest('#tabs,#menu')&&['ArrowUp','ArrowDown','Home','End'].includes(e.key)){
     e.preventDefault()
     // The rail keeps its buttons in groups. The arrows cross them in the order they are drawn.
@@ -669,13 +741,17 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyH')return clean(!document.body.classList.contains('clean'))
 })
 let speaking=0,swallowV=false,draftV=null
-addEventListener('keyup',e=>{if(e.code==='KeyV'){draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop()}}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
-addEventListener('blur',()=>{draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop(false)}if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
+const releaseKey=e=>{if(e.code==='KeyV'){draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop()}}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])} // dock
+addEventListener('keyup',releaseKey,true) // dock: the owner of a held key sees releases before dock handlers
+const releaseInputs=()=>{draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop(false)}if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}} // dock
+addEventListener('blur',releaseInputs) // dock
 const repeatKeys=setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
 let aspect=1,cleanFrame=false
 function clean(on){
   layout.clean(on)
   const {width,height}=scene.syncViewport();aspect=width/Math.max(1,height);cleanFrame=true
+  observe('clean',on)
+  observe('dockPage') // dock
   if(on)toast(msg('Press H to bring the panels back.'))
 }
 function drive(dt){
@@ -783,7 +859,7 @@ function showStatus(next){
     next.ready!==(next.provider!=='manual')))return unknownStatus()
   if(!isolated&&mindMode==='providers')return unknownStatus()
   mindMode=isolated?'providers':'legacy'
-  status=next;chatGuide()
+  status=next;chatGuide();observe('dockPage') // dock
   if(isolated&&generation!==next.generation){generation=next.generation;holdDraft()}
   const key=panelStatus(status),panelsChanged=key!==lastPanelStatus;lastPanelStatus=key
   voiceOffer(status.voiceSetup,room,toast)
@@ -842,6 +918,7 @@ function renderRefresh(){
 window.addEventListener('drawing-error',e=>toast(e.detail))
 let phonePanel
 room=connect(key,{
+  snapshot(s){observe('snapshot',s);observe('dockSync',true)}, // dock
   studio:shown,redraw,
   ready(){
     // Open on the people when they are together. Free restores the wide shot.
@@ -850,8 +927,9 @@ room=connect(key,{
       scene.lookAt((crew[0].x+crew[1].x)/2,(crew[0].z+crew[1].z)/2,5.9,-.13)
       scene.adjustCamera(24,-11)
     }
-    show(current||prefs.panel,prefs.side);refresh()},
+    show(current||prefs.panel,prefs.side);refresh();observe('sync',room.s)},
   change(kind,data){
+    if(kind==='host'){observe('host',data);observe('dockSync',true)} // dock
     if(kind==='host'&&data?.heard)line.result(data.heard)
     liveMic.world()
     if(kind==='host'){
@@ -879,6 +957,8 @@ room=connect(key,{
   },
   note:message=>toast(message==='Saved.'?msg('Saved.'):message),
   state(v,why){
+    observe('link')
+    observe('dockSync') // dock
     closing=false
     // Full snapshots can repeat on one socket. A replacement engine swaps room.h.
     if(v!=='live'||attachment!==room.connection||hostSnapshot!==room.h){
@@ -894,7 +974,7 @@ room=connect(key,{
     if(v==='live'){if(current)panels?.visible(layout.visible('side'));poll()}
     else panels?.visible(false)
   },
-  closed(){resetMind();liveMic.connection(false);line.showLive(false);$('cover').className='';text($('coverText'),msg('Everything is saved. You can close this window.'));setTimeout(()=>window.close(),1500)}
+  closed(){observe('link');observe('dockSync');resetMind();liveMic.connection(false);line.showLive(false);$('cover').className='';text($('coverText'),msg('Everything is saved. You can close this window.'));setTimeout(()=>window.close(),1500)} // dock
 })
 // His Stop wins, whatever button or word it comes from: an order said before it is shown and not sent.
 const originalSend=room.send.bind(room)
@@ -981,15 +1061,19 @@ const initialGraphics=app.quality();if(!initialGraphics.ok)tellDetail(initialGra
 const worldSize=new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height);redraw()})
 worldSize.observe($('world'))
 const hud=createHud($('hud'),scene),field_=v=>(v<1?v.toFixed(1):Math.round(v))+'° wide'
-const pictures=createPictureGate()
+const picturePacing={fps:60,maxInputSkips:2} // bench
+const pictures=createPictureGate(picturePacing.fps,picturePacing.maxInputSkips)
 const paintEvents=new AbortController()
 for(const event of ['click','input','change','keydown','keyup','visibilitychange'])
-  document.addEventListener(event,e=>{if(e.target!==$('say'))redraw()},{capture:true,signal:paintEvents.signal})
+  document.addEventListener(event,e=>{
+    if(e.target!==$('say')&&!observe('ownsDock',e.target))redraw() // dock
+    if(event==='visibilitychange'&&document.hidden)observe('interrupt')
+  },{capture:true,signal:paintEvents.signal})
 scene.ready.then(redraw,redraw)
 shown.then(redraw)
-function resumeHud(){redraw();hud.resume();panels.visible(layout.visible('side')&&room.live);window.addEventListener('pagehide',suspendHud,{once:true})}
+function resumeHud(){redraw();hud.resume();observe('resume');panels.visible(layout.visible('side')&&room.live);window.addEventListener('pagehide',suspendHud,{once:true})}
 function suspendHud(e){
-  hud.dispose();panels.visible(false)
+  hud.dispose();observe('dispose');panels.visible(false)
   if(e.persisted){window.addEventListener('pageshow',resumeHud,{once:true});return}
   paintEvents.abort();cancelAnimationFrame(animation)
   selection?.abort();selection=null;cancelPoll();clearInterval(repeatKeys);clearInterval(statusTimer);clearTimeout(toastTimer)
@@ -1011,7 +1095,7 @@ function frame(now){
     s={...s,people:{...s.people,You:{...s.people.You,yaw:turn.yaw,pitch:turn.pitch}}}
     if(turn.dirty&&now-turn.sent>40){turn.sent=now;turn.dirty=false;room.send('face',turn.yaw,turn.pitch)}
   }
-  if(!prefs.tags&&s.show)s={...s,show:{...s.show,names:false}}
+  if(observerDraw||!prefs.tags&&s.show)s={...s,show:{...s.show,names:false}} // look
   if(app.who&&!s.people[app.who])scene.select(null)
   if(view==='Stage')scene.setShot(stageShot(s,aspect))
   if(view==='Arena'){
@@ -1028,11 +1112,12 @@ function frame(now){
     (view==='Orbit'||view==='Top'||s.minds?.[view])
   const draw=(!idle||repaint)&&(pictures(now,!!navigator.scheduling?.isInputPending?.())||cleanFrame)&&!document.hidden&&!asleep
   cleanFrame=false
+  let drawn
   if(draw){
     // Placement previews clear after the draw, so paint the cleared frame too.
     repaint=covered||editing
     editing=app.tool.kind!=='select'
-    scene.render(covered?s:panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),idle?0:Math.min(.1,(now-lastPicture)/1000),view==='Walk'&&!!room.h.inside)
+    drawn=scene.render(covered?s:panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),idle?0:Math.min(.1,(now-lastPicture)/1000),view==='Walk'&&!!room.h.inside,covered?null:observerDraw)
     showStepView()
     lastPicture=now
   }
@@ -1043,6 +1128,7 @@ function frame(now){
   if(draw&&!covered)preview()
   if(view==='Walk'&&now-looked>220&&app.tool.kind==='select'){looked=now;const a=aimed(),c=a?.kind==='block'&&room.s.blocks?.[a.cell.join()];hint(!turn.on?'Click to look around':a?.kind==='resident'?a.name:a?.kind==='thing'?room.s.things.find(t=>t.id===a.id)?.name:a?.kind==='item'?nameOf(a.id):c&&kinds[c[0]]?.use?cap(blockLabel(c[0])):'')}
   const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.3;if(on)text($('caption'),[c,c.other].filter(Boolean).map(r=>r.who+': '+(r.part||r.text)).join('   ·   '));if(on!==captionOn){captionOn=on;$('caption').classList.toggle('on',on)}
+  observerFrame?.(now,!!drawn&&!covered,idle,asleep||covered,dt*1000)
 }
 animation=requestAnimationFrame(frame)
-window.egg={room,scene,app}
+window.egg={room,scene,app,get observer(){return observer},get picturePacing(){return {...picturePacing}}} // bench

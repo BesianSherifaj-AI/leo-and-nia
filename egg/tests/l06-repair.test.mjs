@@ -148,7 +148,7 @@ test('H4 the actual Egg tabletop ray keeps its support through the New screen co
   const {shadeMat,ringMat,ghostMat,samples}=Object.create(null)
   const fixture={T,scene,ray,groundHit,shadeMat,ringMat,ghostMat,samples,people:{},objects:{},
     lastCam:{},aim:()=>({}),relief:{during:(...args)=>args.at(-1)()},displayedOwner:null,displayedVariant:null,
-    latest:s,furnitureRoots:new Map([[table,'table']]),stepWalking:false,stepActive:false,reachable:hit=>hit,...placement}
+    latest:s,furnitureRoots:new Map([[table,'table']]),stepWalking:false,stepActive:false,reachable:hit=>hit,options:{},...placement}
   const choose=Function(...Object.keys(fixture),pick+'\nreturn step=>{stepWalking=stepActive=step;return pick({})}')(...Object.values(fixture))
   const hit=choose(false)
   assert.equal(hit.kind,'scenery');assert.deepEqual(hit.support,{x:3.1,y:.78,z:1.22})

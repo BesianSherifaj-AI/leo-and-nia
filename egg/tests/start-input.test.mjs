@@ -75,7 +75,7 @@ let draws=0,updates=0,now=0,pending=false
 const fixture={
   pixelController:{observe(){},scale:1},pixelBase:[1,1300000],viewerBuffer:()=>false,
   scene,room:{view:()=>s,h:{}},view:'Orbit',app:{tool:{kind:'select'}},held:new Set(),
-  sound:{update(){updates++}},pictures:createPictureGate(),drive(){},preview(){},panels:{preview:v=>v},showStepView(){},
+  sound:{update(){updates++}},pictures:createPictureGate(),drive(){},preview(){},panels:{preview:v=>v},showStepView(){},readGraphics:()=>({}),observerDraw:null,observerFrame:null,
   carFrame(){},lensOf(){},director:{},toast(){},prefs:{tags:true},$:()=>({hidden:true}),document:{hidden:false},
   navigator:{scheduling:{isInputPending:()=>pending}},requestAnimationFrame(){},performance:{now:()=>0}
 }
