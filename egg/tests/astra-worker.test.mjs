@@ -11,7 +11,7 @@ import {createWorld} from '../web/engine.js'
 // Send real host commands to worker.js. Only the browser, transport, storage
 // and rendering boundaries are fixtures. No model answers are required.
 let serial=0
-async function worker(t,{legacy=false,saveReply,stageFeed}={}){
+async function worker(t,{legacy=false,saveReply,stageFeed,title}={}){
   const url=new URL('../web/worker.js?astra='+(++serial),import.meta.url).href
   const stubs={
     './scene.js':'export const createSceneAsync=()=>new Promise(()=>{})',
@@ -26,6 +26,7 @@ async function worker(t,{legacy=false,saveReply,stageFeed}={}){
   if(legacy){
     record.state=JSON.parse(JSON.stringify(createWorld()))
     delete record.state.arenaSite
+    if(title)record.state.settings={...record.state.settings,title}
   }
   let socket,frame,now=0
   const globals={
@@ -304,4 +305,11 @@ test('Stage delivery enters Orders once as stream and private owner orders stay 
   assert.doesNotMatch(JSON.stringify(stage),new RegExp(privateText))
   assert.ok(snapshots('A').some(p=>p.snap?.stage?.active))
   assert.doesNotMatch(r.packets.filter(p=>/^[ASPH]/.test(p)).join(''),new RegExp(privateText))
+})
+
+test('an untouched old stream title takes the new name and a title the host wrote stays',async t=>{
+  const old=await (await worker(t,{legacy:true,title:'Leo & Nia · Live from the Egg'})).boot()
+  assert.equal(old.settings.title,'AI World · Live with Leo & Nia')
+  const own=await (await worker(t,{legacy:true,title:'Leo & Nia at home'})).boot()
+  assert.equal(own.settings.title,'Leo & Nia at home')
 })

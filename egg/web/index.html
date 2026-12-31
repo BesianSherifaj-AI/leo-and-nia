@@ -11,7 +11,7 @@
 <link rel="modulepreload" href="/head.js">
 <link rel="modulepreload" href="/hair.js">
 <link rel="modulepreload" href="/skin.js">
-<title data-i18n="text">The Egg · Studio</title>
+<title data-i18n="text">AI World · Studio</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/stagepanel.css">
 <link rel="stylesheet" href="/studio.css">
@@ -24,11 +24,11 @@
   <button id="toolbarStop" data-i18n="text title aria-label" title="Stop everyone" aria-label="Stop everyone">Stop</button>
   <button id="quit" data-i18n="text">Save and close</button>
   <button id="toggleCrew" class="bare" data-i18n="title aria-label" title="Show or hide residents" aria-label="Toggle residents"></button>
-  <strong id="brand">The Egg</strong>
+  <strong id="brand">AI World</strong>
   <span id="language"></span>
   <button id="layouts" data-i18n="text title" title="Switch layouts or save your own">Layouts</button>
   <span id="clock" data-i18n="title" title="Time in the world"></span>
-  <button id="door" class="bare" data-i18n="title" title="Lock or open the door of the Egg"></button>
+  <button id="door" class="bare" aria-haspopup="menu" data-i18n="title" title="Lock or open the door of the Egg"></button>
   <button id="find" data-i18n="title" title="Find people, places, tools and actions"><span data-i18n="text">Search</span><kbd>Ctrl K</kbd></button>
   <button id="mind" class="bare" aria-controls="panel" data-i18n="title" title="The model they think with"><i class="dot"></i><span id="mindText" aria-live="polite" aria-atomic="true" data-i18n="text">Connecting…</span></button>
   <button id="sound" class="bare" aria-pressed="false" data-i18n="title" title="Sound in this window"></button>
@@ -86,14 +86,14 @@
     </form>
 </section>
 <aside id="side" data-i18n="aria-label" aria-label="Controls">
-  <nav id="tabs" role="tablist" aria-orientation="vertical"></nav>
+  <nav id="tabs" role="tablist" data-i18n="aria-label" aria-label="Controls" aria-orientation="vertical"></nav>
   <div id="directing" hidden></div>
   <div id="panel" role="tabpanel"></div>
 </aside>
 <div id="menu" role="menu" hidden></div>
 <dialog id="join-box"></dialog>
 <div id="toast" role="alert"></div>
-<div id="cover"><p id="coverText" data-i18n="text">Waking up the Egg…</p></div>
+<div id="cover"><p id="coverText" data-i18n="text">AI World is waking up</p></div>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

@@ -14,12 +14,12 @@ const keys=Object.keys(english).sort()
 const placeholders=value=>[...value.matchAll(/\{(\w+)\}/g)].map(([,name])=>name).sort()
 const invariant={
   // Product names, loanwords and identically spelled words in the target language.
-  sq:'Auto|Arena',de:'The Egg · Studio|Layouts|Leo & Nia · Live|Chat|Stream|Name|Computer|Garage|Block|Links|Orbit|Terminal|Album|Arena|Hand|Outfit|Radio|Tempo|Form|Material',
-  es:'Chat|No|Piano|Terminal|Base|Arena|Idea|Inventor|Radio|Tempo|Material',fr:'Message…|Message|Pause|Piano|Garage|Votes|Habitat|Terminal|Conversations|Base|Auto|Gadgets|Messages|Album|Application|Copies|Imagination|Latitude|Longitude|Radio|Tempo|Source|Machines|Relations',
-  id:'Chat|Model|Piano|Program|Orbit|Habitat|Terminal|Keyboard|Album|Arena|Radio|Target|Tempo|Material',it:'The Egg · Studio|Chat|No|Computer|Garage|Habitat|Password|Base|Album|Arena|Idea|Mix|Radio|Tempo',
-  nl:'The Egg · Studio|Camera|Leo & Nia · Live|Chat|Stream|Model|Piano|Computer|Garage|Focus|Links|Open {panel}|Computers|Terminal|Model offline|High five|Album|Arena|Hand|Object|Outfit|Radio|Tempo|Machines|Code|Database|Wiki|Printer',
-  pl:'The Egg · Studio|Model|Program|Terminal|Model offline|Auto|Album|Arena|Radio|Tempo',pt:'Chat|Piano|Habitat|Terminal|Base|Arena|Inventor|Latitude|Longitude|Material',
-  ro:'Model|Program|Habitat|Terminal|Model offline|Auto|Album|Fabricator|Radio|Tempo|Material',tr:'Model|Program|Terminal|Arena|Tempo',vi:'Album'
+  sq:'Auto|Arena',de:'AI World · Studio|Layouts|AI World · Live|Chat|Stream|Name|Computer|Garage|Block|Links|Orbit|Terminal|Album|Arena|Hand|Outfit|Radio|Tempo|Form|Material',
+  es:'Chat|No|Piano|Terminal|Base|Arena|Idea|Inventor|Radio|Tempo|Material',fr:'AI World · Studio|Message…|Message|Pause|Piano|Garage|Votes|Habitat|Terminal|Conversations|Base|Auto|Gadgets|Messages|Album|Application|Copies|Imagination|Latitude|Longitude|Radio|Tempo|Source|Machines|Relations',
+  id:'AI World · Studio|Chat|Model|Piano|Program|Orbit|Habitat|Terminal|Keyboard|Album|Arena|Radio|Target|Tempo|Material',it:'AI World · Studio|Chat|No|Computer|Garage|Habitat|Password|Base|Album|Arena|Idea|Mix|Radio|Tempo',
+  nl:'AI World · Studio|Camera|AI World · Live|Chat|Stream|Model|Piano|Computer|Garage|Focus|Links|Open {panel}|Computers|Terminal|Model offline|High five|Album|Arena|Hand|Object|Outfit|Radio|Tempo|Machines|Code|Database|Wiki|Printer',
+  pl:'AI World · Studio|Model|Program|Terminal|Model offline|Auto|Album|Arena|Radio|Tempo',pt:'Chat|Piano|Habitat|Terminal|Base|Arena|Inventor|Latitude|Longitude|Material',
+  ro:'AI World · Studio|Model|Program|Habitat|Terminal|Model offline|Auto|Album|Fabricator|Radio|Tempo|Material',tr:'Model|Program|Terminal|Arena|Tempo',vi:'AI World · Studio|Album'
 }
 // Read by hand: the same word is used in that language.
 const sameWords={
@@ -70,7 +70,7 @@ test('all catalogs have matching safe messages and fit the transfer and panel bu
         assert.ok(typeof value==='string'&&value.trim()&&!value.includes('\uFFFD'),`${code}: ${key} text`)
         assert.doesNotMatch(value,/<\/?[a-z!][^>]*>/i,`${code}: ${key} markup`)
         assert.deepEqual(placeholders(value),placeholders(key),`${code}: ${key} placeholders`)
-        assert.ok(code==='en'||value!==key||key==='The Egg'||technical(key)||terms.has(key),`${code}: unchanged English ${key}`)
+        assert.ok(code==='en'||value!==key||key==='The Egg'||key==='AI World'||technical(key)||terms.has(key),`${code}: unchanged English ${key}`)
       }
     }
     for(const key of buttonKeys)assert.ok(width(data[key])+32<=244,`${code}: ${key} panel width`)
@@ -176,10 +176,10 @@ test('browser choice, lazy loading, plural rules, fallback, live text and RTL',a
 const literal=String.raw`(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")`
 const direct=new RegExp(String.raw`\b(?:button|group|field|note|sure|toast|alert|confirm|slider|toggle|pick|line)\(\s*(${literal})(?=\s*[,\)])`,'g')
 const exception={
-  'The Egg':'product name','PRIVATE Director':'window name, the same in every language','LM Studio':'product name',Leo:'resident name',Nia:'resident name',
+  'The Egg':'name of the house','AI World':'product name','PRIVATE Director':'window name, the same in every language','LM Studio':'product name',Leo:'resident name',Nia:'resident name',
   'GPU':'hardware abbreviation','RAM':'hardware abbreviation','Ctrl K':'keyboard shortcut',
   'PNG':'file type','SVG':'file type','GLB':'file type','STL':'file type','OBJ':'file type','JSON':'file type',
-  'Leo & Nia · Engine':'hidden simulation worker page',
+  'AI World · Engine':'hidden simulation worker page',
   'zinc or #496981':'material syntax example with a required English input name'
 }
 const internal={
@@ -358,5 +358,29 @@ test('resident hand labels bind complete messages and substitute the item name',
     for(const status of ['free','working','posed','holding {item}'])
       assert.ok(messages.includes(hand+' hand is '+status),hand+' hand '+status)
     assert.match(english[hand+' hand is holding {item}'],/\{item\}/)
+  }
+})
+
+// Icon buttons have no visible words: their name is all a screen reader gets.
+test('icon buttons and fixed aria labels are localized',async()=>{
+  const findings=[]
+  for(const file of await readdir(web))if(file.endsWith('.js')){
+    const code=await read(new URL(file,web))
+    if(!code.includes("'./ui.js'"))continue
+    for(const call of code.matchAll(/(?<![\w.])small\('/g)){
+      const title=parts(code,call.index+6)[2]
+      if(/^'/.test(title||''))findings.push(`${file}: ${title}`)
+    }
+    for(const [,value] of code.matchAll(/'aria-label':('[A-Z][^']+')/g))findings.push(`${file}: ${value}`)
+  }
+  assert.deepEqual(findings,[])
+})
+
+test('every page carries the product name AI World',async()=>{
+  for(const page of ['index','live','screen','journal','worker'])
+    assert.match(await read(new URL(page+'.html',web)),/<title[^>]*>AI World/,page)
+  for(const code of codes){
+    const data=JSON.parse(await read(new URL(`${code}.json`,dir)))
+    for(const key of keys.filter(key=>key.includes('AI World')))assert.ok(data[key].includes('AI World'),`${code}: ${key}`)
   }
 })

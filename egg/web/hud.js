@@ -9,7 +9,7 @@ export function createHud(root,scene){
   const rows={hear:['sound','Hears'],smell:['smell','Smells'],touch:['hand','Feels'],taste:['taste','Tastes'],body:['person','Body']}
   const senses=h('dl');for(const [k,[pic,label]] of Object.entries(rows)){const dd=h('dd');rows[k]=dd;senses.append(h('dt',{title:msg(label)},icon(pic),msg(label)),dd)}
   const bars={};const body=h('div.bars',null,[['energy','Energy'],['food','Food'],['warm','Warmth'],['wet','Wet']].map(([k,label])=>{const u=h('u'),b=h('b');bars[k]={u,b};return h('div',null,h('span',null,msg(label),b),h('i',null,u))}))
-  const details=h('div.eye-details',{id:'eye-details',role:'region','aria-label':'Eye details'},
+  const details=h('div.eye-details',{id:'eye-details',role:'region','aria-label':msg('Details')},
     h('div.left',null,h('div.head',null,clock,date),senses),
     h('div.right',null,h('div.head',null,who,feel),body,hands,bag),
     h('div.mind',null,thought,goal))

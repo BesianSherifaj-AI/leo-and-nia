@@ -82,13 +82,13 @@ export function mindPicker(c,app){
     return {p,b,summary}
   })
   const check=button('',refresh,'mind-check quiet')
-  const info=h('p.note',{role:'status'}),rows=h('div.mind-options',{role:'radiogroup','aria-label':'Loaded models'})
+  const info=h('p.note',{role:'status'}),rows=h('div.mind-options',{role:'radiogroup','aria-label':msg('Loaded models')})
   const selected=h('strong.mind-picked',{id:'mind-picked',dir:'auto'}),warning=note()
   warning.id='mind-warning'
   const apply=button('',()=>commit(false),'main',{'aria-describedby':'mind-picked mind-warning'})
   const feedback=h('p.mind-feedback',{role:'status'})
   const picker=group(msg('Model selection'),
-    h('div.mind-sources',{role:'group','aria-label':'Provider'},tabs.map(t=>t.b)),
+    h('div.mind-sources',{role:'group','aria-label':msg('Provider')},tabs.map(t=>t.b)),
     check,info,rows,selected,warning,apply,feedback)
   picker.classList.add('mind-picker')
   const help=note()

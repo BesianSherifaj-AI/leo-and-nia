@@ -450,7 +450,7 @@ function roomState(value,why){
   if(room)room.speech=prefs.speech
   $('cover').className=value==='live'?'off':''
   const coverText=value==='denied'?
-    msg('This window belongs to an earlier session. Close it and start the Egg again.'):
+    msg('This window belongs to an earlier session. Close it and start AI World again.'):
     value==='live'?'':why||msg('Reconnecting…')
   text($('coverText'),coverText)
   if(value==='live'){

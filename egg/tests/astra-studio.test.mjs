@@ -294,3 +294,14 @@ test('a delayed private Ask stays in the box after a change of recipient and Sto
     assert.deepEqual([$('say').value,$('to').value,$('private').checked],[text,'Leo',true])
   }finally{room.api=api}
 })
+
+test('a menu gives the keyboard back to the button that opened it',async()=>{
+  $('door').getBoundingClientRect=()=>({left:0,bottom:0});$('door').isConnected=true;globalThis.innerHeight??=800
+  $('door').focus();$('door').click()
+  const items=[...$('menu').querySelectorAll('button')]
+  assert.ok(items.length);items[0].focus()
+  assert.equal(document.activeElement,items[0])
+  items[0].click()
+  assert.equal($('menu').hidden,true)
+  assert.equal(document.activeElement,$('door'))
+})

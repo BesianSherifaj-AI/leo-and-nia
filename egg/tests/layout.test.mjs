@@ -120,6 +120,18 @@ assert.equal(fakeDocument.documentElement.style.getPropertyValue('--layout-crew'
 assert.equal(savedPrefs.crewWidth,300)
 assert.equal(kept>0,true)
 grip.ondblclick({preventDefault(){}});assert.equal(fakeDocument.documentElement.style.getPropertyValue('--layout-crew'),'216px')
+// The keyboard moves the same edge, and a screen reader hears the new width.
+{
+  const key=(node,key,more={})=>{let used=false;node.onkeydown({key,...more,preventDefault(){used=true}});return used}
+  const sideGrip=fakeDocument.body.children.find(n=>n.className?.includes('side')).children[2]
+  assert(key(grip,'ArrowRight'));assert.equal(savedPrefs.crewWidth,240);assert.equal(grip.getAttribute('aria-valuenow'),'240')
+  assert(key(grip,'ArrowLeft'));assert.equal(savedPrefs.crewWidth,216)
+  assert(key(sideGrip,'ArrowLeft'));assert.equal(savedPrefs.sideWidth,394);assert.equal(sideGrip.getAttribute('aria-valuenow'),'394')
+  assert(!key(grip,'Enter'));assert(!key(grip,'ArrowRight',{altKey:true}));assert.equal(savedPrefs.crewWidth,216)
+  globalThis.getComputedStyle=()=>({direction:'rtl'})
+  assert(key(grip,'ArrowLeft'));assert.equal(savedPrefs.crewWidth,240,'right to left mirrors the edge')
+  globalThis.getComputedStyle=()=>({direction:'ltr'})
+}
 layout.dispose()
 assert.equal((docListeners.get('pointermove')||[]).length,0)
 

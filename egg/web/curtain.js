@@ -27,7 +27,7 @@ export function curtain(build,state,place,fps){
   bar.style.cssText='width:180px;height:3px;border-radius:2px;background:#33464e;overflow:hidden'
   fill.style.cssText='display:block;height:100%;background:#f4b942;transform-origin:left;transform:scaleX(0);transition:transform .15s'
   line.style.cssText='font:400 14px/1.4 system-ui;color:#d7e2e4'
-  localize(title,msg('The Egg is waking up'));localize(line,msg('World'))
+  localize(title,msg('AI World is waking up'));localize(line,msg('World'))
   bar.append(fill);box.append(title,bar,line);place.append(box)
   const fast=streak(fps),start=performance.now()
   let world=false,scene,finishing=false,gone=false,release,remove
