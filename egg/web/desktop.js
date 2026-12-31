@@ -29,7 +29,7 @@ import files from './apps/files.js'
 import workshop from './apps/workshop.js'
 import {sky,calculator,notes,camera,printer} from './apps/utilities.js'
 import {t,getLanguage} from './lang.js'
-import {localizeDeskglance,printerDocument,printerSummary} from './deskglance.js'
+import {deskConsole,localizeDeskglance,printerDocument,printerSummary} from './deskglance.js'
 export {drawingKit,colors,openDesk}
 import {openDesk} from './deskstate.js'
 import {activeDesk} from './deskstations.js'
@@ -248,8 +248,8 @@ export function portrait(canvas,s){
   panel(0,720,540,240,'#0a1521',0)
   const printing=s.desk?.app==='printer'
   text(printing?t('PRINTER'):m?.error?t('ERROR'):s.printer?t('PRINTER'):t('CONSOLE'),30,779,25,m?.error?c.error:c.muted,{weight:700})
-  const message=printing?printerSummary(s).replace(/\. (?=Fabricator)/g,'.\n'):m?.error||s.printer?.name||s.desk?.summary||m?.out||q.text||t('Ready')
-  localizeDeskglance(message).split('\n').slice(0,4).forEach((str,i)=>text(str,30,819+i*35,27,c.accent,{mono:true,max:476}))
+  const message=printing?localizeDeskglance(printerSummary(s).replace(/\. (?=Fabricator)/g,'.\n'),'printer'):deskConsole(s,m,q.text||t('Ready'))
+  message.split('\n').slice(0,4).forEach((str,i)=>text(str,30,819+i*35,27,c.accent,{mono:true,max:476}))
 }
 let crop,cropDesk
 // Drawn at once. The promise is only for packing the finished picture.
