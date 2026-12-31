@@ -1380,10 +1380,16 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     request({kind:a.kind,idea:plot?'':a.idea,user:a.ask,who:n,weight:a.host?100:60,host:true,own:!!a.host,secret:a.secret,tries,credited:true,plot})
   }
   function answer(){
-    const row=queue().find(r=>r.kind==='ask');if(!row||s.time<(hold.ask||0)||!demo()&&!ready())return
+    if(s.time<(hold.ask||0)||!demo()&&!ready())return
     const available=n=>s.people[n]&&!s.people[n].away&&!s.people[n].asleep&&!thinking[n]&&!engaged(n)&&!ownerOutstanding(n)
-    const n=row.who?(available(row.who)?row.who:null):crew().find(available)
-    if(!n)return
+    // A question for somebody who is busy with the owner's order waits. It does not hold up the questions behind it.
+    let row,n
+    for(const r of queue()){
+      if(r.kind!=='ask')continue
+      n=r.who?(available(r.who)?r.who:null):crew().find(available)
+      if(n){row=r;break}
+    }
+    if(!row)return
     drop(row.id);hold.ask=s.time+4
     record(s,n,'ask',row.user+' asks: '+row.idea)
     if(demo())tell(n,canned(n,'unsure',{ask:row.user}),row.user)

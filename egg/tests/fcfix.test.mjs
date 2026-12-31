@@ -273,3 +273,20 @@ test('FC-10 a tablet finish archives the drawing without hanging it',async()=>{
   assert.equal(s.gallery.length,0)
   assert.equal(s.showOnReplace,true)
 })
+
+test('FC-03 a question for a resident busy with owner work does not hold up the next question',async()=>{
+  let finishFirst
+  const model=mind({quick:{way:'think'},hear:()=>new Promise(resolve=>{finishFirst=resolve}),answer:{say:'Viewer answer.'}})
+  const {s,life,run}=rig({brain:model.brain})
+  s.settings.auto=false
+  life.hear('Leo','Room','Say the first word.')
+  for(let i=0;i<120&&!finishFirst;i++)await run(.05)
+  assert.equal(typeof finishFirst,'function')
+  const forLeo=life.request({kind:'ask',idea:'Leo, how is the room?',user:'Sam',who:'Leo'})
+  const forNia=life.request({kind:'ask',idea:'Nia, how is the room?',user:'Kim',who:'Nia'})
+  await run(10)
+  assert.ok(s.requests.includes(forLeo),'the question for Leo still waits behind his owner order')
+  assert.ok(!s.requests.includes(forNia),'the question for Nia was taken')
+  assert.deepEqual(model.asked.filter(([kind])=>kind==='answer').map(([,c])=>c.question),['Nia, how is the room?'])
+  finishFirst({kind:'talk',reply:'First.',finished:true})
+})
