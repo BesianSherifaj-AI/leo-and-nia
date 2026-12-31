@@ -38,8 +38,9 @@ import {resolveGraphics,startQuality,createGraphics,adopt,sizes as quality} from
 import {graphicsPanel} from './graphicspanel.js'
 import {createLayout,createRefreshGate} from './layout.js'
 import {saveMessage,showSaveWarning,closeFailure} from './save-status.js'
-import {statusLabel,clearMessage,dateMessage,languagePicker,localize,msg,startLanguage} from './lang.js'
+import {clearMessage,dateMessage,languagePicker,localize,msg,startLanguage} from './lang.js'
 import {watchBar} from './topfit.js'
+import {activityText,drawingText} from './activitylabels.js'
 import {arrowTarget,fitText,navigationMap,rememberPanel} from './panel-nav.js'
 import {createPixelController,viewerBuffer} from './render29/pixel-controller.js'
 import {stopping,stopTargets} from './spoken.js'
@@ -241,7 +242,7 @@ function crew(){
     pressed(r.b,app.who===n);const thinking=!!m.thinking;if(r.face.classList.contains('think')!==thinking)r.face.classList.toggle('think',thinking)
     pressed(r.follow,view==='Orbit'&&scene.following===n);pressed(r.eyes,view===n)
     text(r.jobs,open?msg('{count} ›',{count:open}):'›');if(r.open!==open){r.open=open;localize(r.jobs,open?msg('{count} on the list',{count:open}):msg('Inspect {name}',{name:n}),'title')}
-    const activity=(d?.kind==='draw'&&statusLabel(m.label))||d?.title||m.label||msg('Free');text(r.what,activity);localize(r.what,activity,'title')
+    const activity=(d?.kind==='draw'&&drawingText(m.label))||d?.title||activityText(m.label)||msg('Free');text(r.what,activity);localize(r.what,activity,'title')
     const energy=Number.isFinite(m.mood?.energy)?Math.round(m.mood.energy):null,focus=Number.isFinite(m.mood?.focus)?Math.round(m.mood.focus):null,feeling=h_[n]?.feeling||m.feeling||''
     if(r.energyValue!==energy||r.focusValue!==focus||r.feeling!==feeling){
       r.energyValue=energy;r.focusValue=focus;r.feeling=feeling

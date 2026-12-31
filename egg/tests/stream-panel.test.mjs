@@ -21,7 +21,8 @@ test('the on-air screens and themes have their names in the dictionary of every 
     const words=JSON.parse(read('lang/'+file))
     for(const name of names){
       assert.equal(typeof words[name],'string',file+': '+name)
-      if(file!=='en.json')assert.notEqual(words[name],name,file+': '+name+' is still English')
+      // German says “Live” for a live broadcast: the same word, read by hand.
+      if(file!=='en.json'&&!(file==='de.json'&&name==='Live'))assert.notEqual(words[name],name,file+': '+name+' is still English')
     }
   }
   // The button on the top bar names the screen that is on air with the same word.

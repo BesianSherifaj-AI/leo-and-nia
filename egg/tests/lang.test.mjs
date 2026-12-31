@@ -23,9 +23,9 @@ const invariant={
 }
 // Read by hand: the same word is used in that language.
 const sameWords={
-  de:"Position (m)|Normal|Engine|Bob|Layout|Studio|Position|Radius|Gujarati|Hindi|Internet|Kannada|Malayalam|Marathi|Odia|Tagalog|Tamil|Telugu|Urdu|Journal|Neon|Countdown|Details",
+  de:"Position (m)|Normal|Engine|Bob|Layout|Studio|Position|Radius|Gujarati|Hindi|Internet|Kannada|Malayalam|Marathi|Odia|Tagalog|Tamil|Telugu|Urdu|Journal|Neon|Countdown|Details|Live",
   es:"Internet|Local (m)|ERROR|Panel|Normal",
-  fr:"Local (m)|Position (m)|CONSOLE|Direct|Normal|2 minutes|24 minutes|48 minutes|8 minutes|96 minutes|10 minutes|20 minutes|30 minutes|5 minutes|Long|Gadget|Machine|Studio|Dimensions|Position|Rotation|code|imports|table|Internet|Match|Angle|Journal|Neon|Table",
+  fr:"Local (m)|Position (m)|CONSOLE|Direct|Normal|2 minutes|24 minutes|48 minutes|8 minutes|96 minutes|10 minutes|20 minutes|30 minutes|5 minutes|Long|Gadget|Machine|Studio|Dimensions|Position|Rotation|code|imports|table|Internet|Match|Angle|Journal|Neon|Table|Question",
   id:"Internet|Edit {name}|Folder|Normal|PRINTER|Bob|Neon|Panel|Studio|Radius|Transfer|orbit|Bengali|Hindi|Kannada|Malayalam|Marathi|Odia|Punjabi|Tagalog|Tamil|Telugu|Thai|Urdu",
   it:"Internet|CONSOLE|Studio|Neon|Spray",
   nl:"CONSOLE|Later|PRINTER|Man|Close-up|Neon|Machine|Studio|west|code|hand|Gujarati|Hindi|Internet|Kannada|Malayalam|Marathi|Odia|Punjabi|Tagalog|Tamil|Telugu|Urdu|Details",

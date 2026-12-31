@@ -13,6 +13,7 @@ import {voiceControls} from './voicepanel.js'
 // refreshes what changed. Every control is one command to the worker or one local request.
 import {h,text,button,controls,field,group,row,note,cap,small,sure,cube,icon,busy,fill} from './ui.js'
 import {catalog} from './agenda.js'
+import {activityText,drawingText} from './activitylabels.js'
 import {kinds,palette,B} from './grid.js'
 import {studioBlocks} from './blockstudio.js'
 import {blockLabel} from './blockkit.js'
@@ -213,7 +214,7 @@ export function createPanels(app){
     title.onchange=()=>{const v=title.value.trim();if(v&&v!==n){app.renamed(n,v);send('resident','rename',n,v)}}
     title.onkeydown=e=>{if(e.key==='Enter')title.blur()}
     c.bind(()=>{
-      const d=pub().doing,q=m();text(now,(q.thinking?'Thinking… ':'')+(q.label||pub().label||'')+(d?.title?': '+d.title:'')+(d?.thought?'. “'+d.thought+'”':''))
+      const d=pub().doing,q=m();const label=q.label||pub().label||'';text(now,(q.thinking?msg('Thinking')+'… ':'')+(d?.kind==='draw'?drawingText(label):activityText(label))+(d?.title?': '+d.title:'')+(d?.thought?'. “'+d.thought+'”':''))
       text(blockage,q.blocked?blockLine(q.blocked):'');blockage.hidden=!q.blocked
       text(last,q.error?'Last problem: '+q.error:q.last?.text?(q.last.ok?'Last result: ':'Did not work: ')+q.last.text:'');last.hidden=!last.textContent
       const p=s().people[n],l=q.heldLeft||(p?.brace==='left'&&q.held),r=q.held,a=q.handActivity
@@ -249,7 +250,7 @@ export function createPanels(app){
         open(t)&&t.status!=='active'&&[small('play',()=>send('task',n,'now',t.id,t.given),'Do this now'),orderArrow(t,current[i-1],'up','Earlier'),orderArrow(t,current[i+1],'down','Later')],small('close',()=>send('task',n,'drop',t.id,t.given),t.status==='active'?'Stop and remove':'Remove')))
     },()=>JSON.stringify(m().tasks))
     // A direct start of one activity.
-    const what=h('select',{'aria-label':msg('Activity')},Object.entries(catalog).filter(([k])=>k!=='task').map(([k,v])=>h('option',{value:k},v.label))),idea=h('input',{placeholder:msg('Idea (optional)'),maxLength:160,'aria-label':msg('Idea')}),mate=h('select',{'aria-label':msg('With')})
+    const what=h('select',{'aria-label':msg('Activity')},Object.entries(catalog).filter(([k])=>k!=='task').map(([k,v])=>h('option',{value:k},activityText(v.label)))),idea=h('input',{placeholder:msg('Idea (optional)'),maxLength:160,'aria-label':msg('Idea')}),mate=h('select',{'aria-label':msg('With')})
     let mates='';c.bind(()=>{const list=crew().filter(k=>k!==n);if(mates!==list.join()){mates=list.join();mate.replaceChildren(h('option',{value:''},msg('Alone or anyone')),...list.map(k=>h('option',{value:k},'With '+k)))}})
     const go=h('form',{style:{display:'grid',gap:'6px'}},row(what,mate),row(idea,h('button.main',null,msg('Start'))));go.onsubmit=e=>{e.preventDefault();return submitOrder(idea,'direct',n,what.value,idea.value,mate.value?{with:mate.value}:undefined)}
     const mood=(k,label)=>c.slider(label,{min:0,max:100,get:()=>m().mood?.[k],set:v=>edit({mood:{[k]:v}}),show:v=>Math.round(v)})
@@ -540,7 +541,8 @@ export function createPanels(app){
     const channel=h('input',{placeholder:msg('Your channel name'),autocomplete:'off','aria-label':msg('Twitch channel')}),join=h('button',null,msg('Connect')),form=h('form.row',null,channel,join),state=h('p.note')
     form.onsubmit=async e=>{e.preventDefault();try{await room.api('chat',{channel:a().state!=='off'?'':channel.value})}catch(x){app.toast(x.message)}app.poll()}
     c.bind(()=>{const q=a(),on=q.state!=='off';text(join,msg(on?'Disconnect':'Connect'));channel.disabled=on;if(on)channel.value=q.channel;text(state,{off:msg('Read only. No password or login is used.'),connecting:msg('Connecting to {channel}…',{channel:q.channel}),reconnecting:msg('Lost the connection. Trying again…'),live:msg('Reading {channel}. Chatting in the last 10 minutes: {active}. Requests: {requests}. Blocked: {blocked}.',{channel:q.channel,active:q.active||0,requests:q.requests||0,blocked:q.blocked||0})}[q.state]||'')})
-    const queue=c.list(()=>{const rows=[...H().requests||[]].sort((x,y)=>(x.status==='held'?0:1)-(y.status==='held'?0:1)||y.weight-x.weight||x.at-y.at);return rows.length?rows.map(r=>h('li',null,h('div',null,r.idea||catalog[r.kind]?.label||r.kind,h('small',null,r.kind==='arena'?/^!game\b/i.test(r.idea)?msg('Game vote'):msg('Cheer'):r.kind==='weather'?msg('Weather'):catalog[r.kind]?.label||'Question',r.user?' for '+r.user:''),r.status==='held'&&h('small',{'data-held':''},msg('Held until you allow it.'))),r.status==='held'&&button(msg('Allow'),()=>send('approve',r.id),'main'),small('close',()=>send('drop',r.id),msg('Remove')))):h('li.empty',null,msg('Requests from your viewers appear here.'))},()=>JSON.stringify((H().requests||[]).map(r=>[r.id,r.status,r.idea,r.user])))
+    const requestKind=r=>r.kind==='arena'?/^!game\b/i.test(r.idea)?msg('Game vote'):msg('Cheer'):r.kind==='weather'?msg('Weather'):activityText(catalog[r.kind]?.label||'Question')
+    const queue=c.list(()=>{const rows=[...H().requests||[]].sort((x,y)=>(x.status==='held'?0:1)-(y.status==='held'?0:1)||y.weight-x.weight||x.at-y.at);return rows.length?rows.map(r=>h('li',null,h('div',null,r.idea||activityText(catalog[r.kind]?.label)||r.kind,h('small',null,r.user?msg('{activity} for {request}',{activity:requestKind(r),request:r.user}):requestKind(r)),r.status==='held'&&h('small',{'data-held':''},msg('Held until you allow it.'))),r.status==='held'&&button(msg('Allow'),()=>send('approve',r.id),'main'),small('close',()=>send('drop',r.id),msg('Remove')))):h('li.empty',null,msg('Requests from your viewers appear here.'))},()=>JSON.stringify((H().requests||[]).map(r=>[r.id,r.status,r.idea,r.user])))
     // The explanation is a line of its own that may wrap. Inside the field only two words have to fit.
     const test=h('input',{placeholder:msg('Test message'),'aria-label':msg('Test message')}),trying=h('form.row.try',null,test,h('button',null,msg('Try'))),tryHint=note(msg('Try a viewer message, like !draw a fox'))
     trying.onsubmit=async e=>{e.preventDefault();const v=test.value.trim();if(!v)return;const say={cooldown:msg('Too soon after the last one from the same viewer.'),blocked:msg('The filter stopped that message.'),vote:msg('Vote counted.')};try{const {result}=await room.api('try',{user:'Test viewer '+Math.ceil(Math.random()*900),text:v});app.toast(result?say[result]||(result.includes(' ')?result:msg('Added to the requests.')):msg('That is not a command, so nothing happens.'));test.value=''}catch(x){app.toast(x.message)}}
