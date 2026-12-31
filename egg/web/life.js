@@ -2282,7 +2282,10 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         if(activeOrder&&!(a===root(a)&&a.kind==='task'&&a.then==='cannot')){
           const tries=stepResult?.ok===false&&activeOrder.block?.reason===r.fail?
             activeOrder.block.tries:markBlocked(activeOrder,r.fail,'activity:'+a.kind)
-          if(tries>=3){pauseBlocked(n,activeOrder);continue}
+          // Trying the same again at once cannot help here. The order rests and the resident knows why.
+          const stuck=r.stuck&&!a.under
+          if(stuck){if(!a.secret)m.lastFail=r.fail;live(s,n,catalog[a.kind].label+' did not work out. '+r.fail,420,!!a.secret)}
+          if(stuck||tries>=3){pauseBlocked(n,activeOrder);continue}
           if(!a.under){delete a.failure;hold[n]=s.time+1;continue}
         }
         const row=m.tasks.find(q=>q.id===a.row);a.why=r.fail;if(!a.secret)m.lastFail=r.fail;remembered(n,a,false);finishDoing(s,n,false);hold[n]=s.time+(m.doing?.2:1)
