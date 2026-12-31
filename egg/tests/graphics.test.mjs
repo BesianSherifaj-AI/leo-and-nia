@@ -364,8 +364,9 @@ test('Settings keeps the legacy picture quality list and opens Graphics',()=>{
   globalThis.document={createElement:tag=>new Node(tag),activeElement:null}
   try{
     let opened=0
-    const app={room:{s:{},h:{settings:{}},send(){},live:false},prefs:{quality:'mid',tags:true},keep(){},quality(){},openGraphics(){opened++},openVoices(){}}
-    const panels=createPanels(app),nodes=panels.make.settings(controls([])),all=[]
+    let hud=false
+    const app={room:{s:{},h:{settings:{}},send(){},live:false},prefs:{quality:'mid',tags:true},keep(){},quality(){},openGraphics(){opened++},openVoices(){},hudNames:()=>hud}
+    const updates=[],panels=createPanels(app),nodes=panels.make.settings(controls(updates)),all=[]
     const walk=n=>{if(n.tagName==='BUTTON'||n.tagName==='SELECT')all.push(n);for(const child of n.children||[])walk(child)}
     walk({children:nodes})
     const graphics=all.find(n=>n.tagName==='BUTTON'&&n.attrs['data-en-label']==='Graphics settings')
@@ -373,5 +374,8 @@ test('Settings keeps the legacy picture quality list and opens Graphics',()=>{
     graphics.onclick()
     assert.equal(opened,1)
     assert.ok(all.some(n=>n.tagName==='SELECT'&&n.children.map(o=>o.value).join(',')==='low,mid,high'))
+    // Name tags says why it shows nothing while the HUD draws its own names.
+    const find=n=>n.id==='tags-hud-note'?n:(n.children||[]).map(find).find(Boolean),hint=find({children:nodes})
+    for(const on of [false,true,false]){hud=on;for(const update of updates)update();assert.equal(hint.hidden,!on)}
   }finally{if(prior===undefined)delete globalThis.document;else globalThis.document=prior}
 })

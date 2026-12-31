@@ -156,6 +156,7 @@ const app={
     look('Test');if(result==='blocked')toast(msg('No clear angle found. Using the usual view.'))
   },
   join:joinBox,
+  hudNames:()=>!!observerDraw,
   async load(arg){
     if(mindMode!=='legacy'||!status||loading||!room.live)return
     const epoch=mindEpoch
