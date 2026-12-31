@@ -407,7 +407,8 @@ export function createPrivateEyeMemory(s,eyes,{now=()=>performance.now(),stitch=
   function nextFrame(r){
     // Allow 300 ms of picture age before a further 1.7 s in the model queue.
     const ms=now(),limit=120,start=r.pending?.ms??r.due
-    if(!(r.person.walk||r.person.speaking)||ms-r.rows.at(-1).ms<300||
+    const age=ms-r.rows.at(-1).ms
+    if(age<(r.person.walk||r.person.speaking?300:1200)||
        !(took>0&&took<limit)||r.waiting!==undefined||ms<r.retry||
        !Number.isFinite(start)||ms-start>=limit||start+took>ms+limit)return
     if(!r.wake){
@@ -427,30 +428,32 @@ export function createPrivateEyeMemory(s,eyes,{now=()=>performance.now(),stitch=
       await ready
       if(current(n)!==r||!r.rows.length)return {}
     }
-    const seen=new Set(),rows=[]
+    const seen=new Set(),rows=[],ms=now()
     for(let i=r.rows.length-1;i>=0;i--){
       const f=r.rows[i]
-      if(f.at<since||seen.has(f.image))continue
+      if(f.at<since||ms-f.ms>=1500||seen.has(f.image))continue
       rows.unshift(f);seen.add(f.image)
     }
     if(!rows.length)return {}
-    const last=rows.at(-1),valid=()=>current(n)===r&&r.rows.includes(last)
+    const last=rows.at(-1),valid=()=>current(n)===r&&r.rows.includes(last)&&now()-last.ms<1700
     const latest=()=>valid()?{image:last.image,capturedAt:last.capturedAt,...(last.stamp?{legend:'Eye view at '+last.stamp+'.'}:{})}:{}
     if(typeof document==='undefined'&&stitch===stitchEyes)return latest()
     // Keep the four-frame private camera default for older worlds. The
     // selected limit never extends the two-second window or repeats a view.
     const selected=rows.slice(-(s.settings?.motion?.tiles==null?4:o.tiles))
     let result=latest()
-    try{
-      if(selected.length>1)result=await stitch(selected,o)
-      // The moment camera returns raw pixels. Restore the resident's normal
-      // instrument border once, around the complete decision picture.
-      if(stitch===stitchEyes&&typeof createImageBitmap==='function'&&valid()){
-        const image=await frameImage(result.image,eyeInfo(s,n),s.settings?.eyes)
-        if(jpeg(image))result={...result,image}
-      }
-    }catch{errors++}
-    return valid()&&selected.every(f=>r.rows.includes(f))?{...result,capturedAt:last.capturedAt}:latest()
+    try{if(selected.length>1)result=await stitch(selected,o)}catch{errors++}
+    if(!valid())return {}
+    // An older tile can leave the ring while decoding. Keep the sheet
+    // while its newest sample is still recent and belongs to this resident.
+    if(stitch===stitchEyes&&typeof createImageBitmap==='function'){
+      try{
+        const image=await frameImage(result.image||last.image,eyeInfo(s,n),s.settings?.eyes)
+        if(!jpeg(image))return {}
+        result={...result,image}
+      }catch{errors++;return {}}
+    }
+    return valid()?{...result,capturedAt:last.capturedAt}:{}
   }
   function stats(){
     for(const n of rings.keys())current(n)

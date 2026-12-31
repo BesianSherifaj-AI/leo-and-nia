@@ -49,7 +49,7 @@ import {homePlace,clockText,dateText,airTemperature,skyText} from './clock.js'
 import {saveFailure,closeFailure,building} from './save-status.js'
 import {zone} from './nav.js'
 import {contents} from './store.js'
-import {inView} from './agent.js'
+import {sightLine} from './senses.js'
 import {veil,live} from './mind.js'
 import {restHands,step as express} from './express.js'
 import {follow} from './cues.js'
@@ -130,12 +130,15 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     for(const [id,q] of asked)if(name===undefined||q.name===name)
       cancelQuestion(id,name===undefined?'The model changed during this decision.':'Superseded decision')
   }
-  const brain=(kind,context,first,timeout,generation=model.generation,eyeCapturedAt,onRequest)=>new Promise((resolve,reject)=>{
+  const brain=(kind,context,first,timeout,generation=model.generation,eyeCapturedAt,onRequest,signal)=>new Promise((resolve,reject)=>{
     if(socket.readyState!==1)return reject(Error('Not connected'))
     if(isolated&&(!model.ready||generation!==model.generation))return reject(Error('Superseded decision'))
-    const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);onRequest?.(false);if(nextAnswer){nextAnswer.resolve();nextAnswer=null}times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();recorder.questionEnd(id,v);f(v)}
+    if(signal?.aborted)return reject(Error('Superseded decision'))
+    const id=++number,at=performance.now(),abort=()=>cancelQuestion(id,'Superseded decision')
+    const done=f=>v=>{signal?.removeEventListener('abort',abort);clearTimeout(timer);asked.delete(id);onRequest?.(false);if(nextAnswer){nextAnswer.resolve();nextAnswer=null}times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();recorder.questionEnd(id,v);f(v)}
     const timer=setTimeout(()=>cancelQuestion(id,'The model took too long.'),Math.max(1,timeout!=null?timeout+2000:(kind==='deepthink'?150000:model.provider==='local'?480000:180000)))
     asked.set(id,{kind,name:context.name,first,ok:done(resolve),no:done(reject)})
+    signal?.addEventListener('abort',abort,{once:true})
 
     try{
       recorder.questionStart(id,context.name,kind,context)
@@ -394,14 +397,13 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   }
   // Names and distances of whatever a resident can see from where they stand.
   function nearOf(n){
-    const p=s.people[n],near=[]
-    const see=(name,q,kind,h=1)=>{const d=Math.hypot(q.x-p.x,q.z-p.z);if(d>.5&&d<26&&inView(s,p,{x:q.x,y:(q.y||0)+h,z:q.z}))near.push({name,kind,d:Math.round(d*10)/10,x:q.x,y:(q.y||0)+h,z:q.z})}
-    for(const [k,q] of Object.entries(s.people))if(k!==n&&!q.away)see(k==='You'?'Host':k,q,'person',1.85)
-    for(const t of s.things){const q=t.big?t:s.items[t.id];if(q&&!q.hidden)see(t.name,q,'thing',.35)}
-    for(const q of s.grid.makes)if(q.name)see(q.name,{x:(q.x+q.w/2)*.5,z:(q.z+q.d/2)*.5},'building',2.6)
-    // A name never covers somebody who stands in front of the thing.
-    const people=near.filter(q=>q.kind==='person'),covered=q=>people.some(k=>{const t=((k.x-p.x)*(q.x-p.x)+(k.z-p.z)*(q.z-p.z))/(q.d*q.d||1);return t<.95&&Math.hypot(p.x+(q.x-p.x)*t-k.x,p.z+(q.z-p.z)*t-k.z)<.42})
-    return near.filter(q=>q.kind==='person'||!covered(q)).sort((a,b)=>a.d-b.d).slice(0,12)
+    const p=s.people[n],lens=sightLine(s,n),near=[]
+    if(!lens.open)return near
+    const see=(id,name,q,kind,h)=>{const d=Math.hypot(q.x-p.x,q.z-p.z),at={x:q.x,y:(q.y||0)+h,z:q.z};if(d>.5&&d<26&&lens.sees(at,kind==='person'?id:null,kind==='building'))near.push({id:kind+':'+id,name,kind,d:Math.round(d*10)/10,...at})}
+    for(const [k,q] of Object.entries(s.people))if(k!==n&&!q.away)see(k,k==='You'?'Host':k,q,'person',1.85)
+    for(const t of s.things){const q=t.big?t:s.items[t.id];if(q&&!q.hidden)see(t.id,t.name,q,'thing',.35)}
+    for(const q of s.grid.makes)if(q.name)see(q.id??q.x+','+q.z,q.name,{x:(q.x+q.w/2)*.5,z:(q.z+q.d/2)*.5},'building',2.6)
+    return near.sort((a,b)=>a.d-b.d).slice(0,12)
   }
   // The display in the eyes of the resident that the host is looking through.
   let peek=null,shown=null

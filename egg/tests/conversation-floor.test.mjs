@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,tick} from '../web/engine.js'
 import {createLife} from '../web/life.js'
-import {floor,roomFor} from '../web/conversation.js'
+import {depart,floor,heardName,roomFor} from '../web/conversation.js'
 
 // An established two-person conversation, long after Leo passed in silence.
 // Only the orphaned invitation differs between the two runs.
@@ -55,3 +55,24 @@ async function play(orphan){
 }
 test('the guest takes the open floor in an ordinary two-person conversation',()=>play(false))
 test('a stale outgoing invitation cannot block the guest in an existing conversation',()=>play(true))
+
+test('hearing a name treats punctuation literally',()=>{
+  const room={listeners:{'Nia (Jr.)':{until:20}}}
+  heardName(room,'Nia (Jr.)','Nia Jr, did you hear?')
+  assert.equal(room.listeners['Nia (Jr.)'].until,20)
+  heardName(room,'Nia (Jr.)','Nia (Jr.), did you hear?')
+  assert.equal(room.listeners['Nia (Jr.)'].until,0)
+})
+
+test('the floor follows a remaining guest when the host has already left',()=>{
+  const room={kind:'talk',mine:true,id:9,members:['Leo','Nia','Mira','Sol'],turn:4}
+  const work={kind:'draw'},guest={kind:'talk',mine:true,guest:true,with:'Leo'}
+  const s={minds:{Leo:{doing:null},Nia:{doing:work},Mira:{doing:guest}}}
+  depart(s,'Leo',room)
+  assert.equal(s.minds.Nia.doing,work)
+  assert.deepEqual(guest.members,['Mira'])
+  assert.equal(guest.turn,4)
+  assert.equal(roomFor(s,'Mira'),guest)
+  s.minds.Mira.doing=null
+  assert.doesNotThrow(()=>depart(s,'Mira',guest))
+})

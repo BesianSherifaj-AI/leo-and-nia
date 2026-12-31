@@ -195,7 +195,7 @@ export function planLook(s,n,command,seen,enqueue){
     }
     if(op==='glance'){
       f.until=s.time+1.25;f.returnTo=m.focus
-      if(prev?.goal&&!prev.until)f.resume={goal:prev.goal,track:prev.track,hold:prev.hold,previous:prev.previous,since:prev.since}
+      if(prev?.goal&&!prev.until)f.resume={goal:prev.goal,track:prev.track,hold:prev.hold,zoom:prev.zoom,label:prev.label,previous:prev.previous,since:prev.since}
     }
     if(op==='stare')f.hold=true
     if(op==='back'){
@@ -284,7 +284,7 @@ export function stepFocus(s,n,dt){
   if(f?.goal&&g?.byEyes&&!g.reflex){
     if(f.track){
       const q=eyesOpen(s,n)&&movingTarget(s,f.track)
-      if(q&&sightLine(s,n).sees(q,f.track.slice(7))){
+      if(q&&sightLine(s,n).sees(q,f.track.slice(f.track.indexOf(':')+1))){
         Object.assign(g,q);f.goal=q
       }else{delete f.track;delete g.peer;f.result='Lost sight. Holding the last visible point.'}
     }

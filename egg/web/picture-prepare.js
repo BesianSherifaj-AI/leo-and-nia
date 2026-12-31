@@ -480,8 +480,8 @@ export function createPreparation(gl,light,post,eyes=false){
     if(disposed||focusing)return focusing
     const leaves=missing(scene,camera)
     if(started&&primed&&!leaves.length)return
-    const opening=!started
-    if(opening){started=true;first=clock()}
+    const opening=!primed
+    if(!started){started=true;first=clock()}
     return focusing=startJob(leaves,opening).then(()=>{if(opening){primed=true;full=clock()}}).finally(()=>{focusing=undefined})
   }
   let force=false

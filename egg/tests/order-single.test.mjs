@@ -31,6 +31,15 @@ test('finished false after arriving at the bench does not invite another trip',a
   assert.equal(row.status,'done')
   assert.match(row.result,/bench/i)
 })
+
+test('a measured run closes both a run request and an ordinary trip',async()=>{
+  for(const text of ['Run to the bench.','Go to the bench.']){
+    const {row,acts,did}=await replay('Nia',text,{...bench,run:true})
+    assert.equal(did.find(q=>q.op==='go')?.how,'run')
+    assert.equal(acts,0)
+    assert.equal(row.status,'done')
+  }
+})
 test('finished false after one lap around the table does not invite another lap',async()=>{
   const {row,acts,did}=await replay('Leo','Walk around the table once.',lap)
   assert.deepEqual(did.filter(q=>q.op==='circle').map(q=>q.laps),[1])

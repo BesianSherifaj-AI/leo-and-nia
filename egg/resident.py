@@ -255,6 +255,8 @@ def _evidence(c, kind, labels):
             lines.append("Program output is text. print() has no effect on machines, blocks, the printer or your body.")
     if kind == "act" and c.get("must") and c.get("noWords"):
         lines.append("Your host has heard no words from you in this task.")
+    if kind == "hear" and c.get("orderObstacle"):
+        lines.append(act.excerpt(c["orderObstacle"], 180) + " Use kind cannot with a spoken reply.")
     if kind == "act" and c.get("linuxDone"):
         lines.append("Already done at your Linux computer for this task, latest last:\n" + act._rows(c, "linuxDone", 3 if small else 6, 250))
     if kind == "code" and c.get("typed"):
@@ -336,6 +338,7 @@ def _control(raw):
     seconds = 0
     if mode == "remember":
         slot, _, text = arg.partition(" ")
+        text = " ".join(text.split())
         if slot not in ("1", "2", "3", "4") or not text.isprintable():
             raise ValueError("Use a working slot from 1 to 4 with up to 120 characters.")
         # A long note keeps its beginning. They see in the slot what was kept.
@@ -612,9 +615,10 @@ def turn(kind, c, voice, ask, said, identity=""):
             quick = (short, aliases, work[0])
             if "reply" in fields:
                 # A question about a past event needs no physical step or task.
-                answer = obj(answer=fields["reply"], **{k: fields[k] for k in ("focus", "remember")})
+                answer = obj(answer={**fields["reply"], **({"minLength": 1} if c.get("wordsRequired") else {})}, **{k: fields[k] for k in ("focus", "remember")})
                 schema["anyOf"].append({**answer, "required": ["answer"]})
-                task += '\nanswer holds your actual words, silent expression in brackets, or "" for silence.'
+                task += ('\nanswer holds your actual words.' if c.get("wordsRequired") else
+                         '\nanswer holds your actual words, silent expression in brackets, or "" for silence.')
             if order:
                 # A sequence can open with its first operation, including speech.
                 # Immediate steps have exact targets and no scheduling fields. The full
@@ -717,7 +721,7 @@ def turn(kind, c, voice, ask, said, identity=""):
     if v2:
         # A note never competes with an action for a required field. Waiting
         # has its own alternative, including in hear, asked and every editor.
-        note, wait = words(206), words(206)
+        note, wait = {**words(206), "minLength": 1}, words(206)
         if schema.get("required") and "anyOf" not in schema:
             schema["anyOf"] = [dict(schema)]
         if "anyOf" in schema:
@@ -756,6 +760,10 @@ def turn(kind, c, voice, ask, said, identity=""):
             task += "\n" + ability_together.BRIEF.partition("Timed steps")[0].rstrip()
         if "timed" in extra:
             task += ' For timed speech give timed with words and one of at, in, when.'
+    if kind == "hear" and order and c.get("orderObstacle") and "reply" in fields:
+        schema = {**obj(kind=one(["cannot"]), reply={**fields["reply"], "minLength": 1},
+                        steps={**fields["steps"], "maxItems": 0}), "required": ["kind", "reply"]}
+        quick = None
     order_rows = c.get("orderRows") if v2 and kind in ("choose", "act") else None
     if order_rows and c.get("private") and c.get("source") == "host":
         order_rows = [row for row in order_rows if row.get("sourceKind") != "stream"]
@@ -1040,6 +1048,9 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
             value = raw.pop("steps", raw.pop("step", None))
             pc_steps = ability_computer.parse_steps(value, secret, default_wait=5 if raw["do"] == "linux" else 0)
     raw = ability_computer.scrub(raw, secret)
+    if (kind == "hear" and c.get("must") and c.get("orderObstacle")
+            and (raw.get("kind") != "cannot" or raw.get("steps") or any(k in raw for k in ("timed", "together", "wait")))):
+        raise ValueError("The requested object is absent. Use kind cannot with your own spoken reply.")
     if "orderChange" in raw:
         shape = schema["properties"].get("orderChange")
         if raw.keys() != {"orderChange"} or not shape or not _fits(raw["orderChange"], shape):
@@ -1085,6 +1096,8 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
             note = argument
         else:
             wait = old
+    if note is not None and not note.strip():
+        raise ValueError("A private note needs words.")
     if quick and c.get("must"):
         if raw.get("steps") and raw.keys() == {"steps", "finished"}:
             raw["kind"] = "order"
@@ -1186,6 +1199,7 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         raw["mind"] = wait
     mode, text, seconds, edits = _control(raw)
     if note is not None:
+        note = " ".join(note.split())
         prefix = note.partition(" ")[0]
         if prefix in ("1", "2", "3", "4") or old is not None and prefix.isdigit():
             edits.extend(_control({"mind": "remember " + note})[3])
@@ -1241,6 +1255,10 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         else:
             out = dict(do="workshop", workshop={"rev": result["rev"], "ops": ops}, say=line)
     else:
+        if kind == "hear" and c.get("must"):
+            if (raw.get("kind") == "cannot" or c.get("wordsRequired") and raw.get("kind") == "talk"
+                    and not c.get("wordsOnly")) and not act._worded(line):
+                raise act.NoWords("Your host has heard no words. Give your answer in reply.")
         if kind == "phrase" and "rows" in raw:
             if raw.get("abc") or raw.get("notes") or raw.get("action") not in ("studio","play","write","append","layer","voice","edit"):
                 raise ValueError("Use rows alone with a score action, e.g. studio, play or write.")

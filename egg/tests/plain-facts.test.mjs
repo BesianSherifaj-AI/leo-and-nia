@@ -66,8 +66,9 @@ test('a second call tells who is still ringing, and who already answered',()=>{
   s.calls[0].live.push('Nia');s.calls[0].ringing=[]
   assert.match(call(s,'You','call',['Nia']).text,/Already connected with Nia/)
 })
-test('a turn with only a note about a picture comes back with the fact that nothing was drawn',async()=>{
+for(const full of [false,true])test(full?'a full note book reports a dropped picture note':'a saved picture note reports that nothing was drawn',async()=>{
   const s=createWorld(),calls=[]
+  if(full)s.minds.Leo.working=['First','Second','Third','Fourth']
   s.settings={auto:false,manner:'ask',wishes:'always'}
   const life=createLife(s,{brain:async(kind,c)=>{
       calls.push([kind,c])
@@ -79,7 +80,8 @@ test('a turn with only a note about a picture comes back with the fact that noth
   for(let i=0;i<2400&&calls.filter(q=>q[0]==='stroke').length<2;i++){tick(s,.05);life.step();await null;await null}
   const strokes=calls.filter(q=>q[0]==='stroke')
   assert.equal(strokes.length,2)
-  assert.match(strokes[1][1].feedback,/Only your private words were saved/);assert.match(strokes[1][1].feedback,/Nothing was drawn/)
+  if(full){assert.match(strokes[1][1].feedback,/All four private slots are full/);assert.doesNotMatch(strokes[1][1].feedback,/were saved/)}
+  else{assert.match(strokes[1][1].feedback,/Only your private words were saved/);assert.match(strokes[1][1].feedback,/Nothing was drawn/)}
   assert.equal(s.lines.length,0)
 })
 test('a machine tells its battery, generator, wheel and motor in measured words',()=>{

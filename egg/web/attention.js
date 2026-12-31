@@ -171,7 +171,8 @@ export function applyAttention(s,n,edits,offered,enqueue,tell){
         // tracking the person but keep the last point in space.
         const g=s.people[n].face?.gaze
         if(g?.byEyes)delete g.peer
-        m.fixation={since:s.time,seen:m.fixation.seen,previous:m.fixation.previous,twist:m.fixation.twist}
+        const {seen,previous,twist,zoom,goal,hold}=m.fixation
+        m.fixation={since:s.time,seen,previous,twist,zoom,goal,hold}
       }
     }
     plan?.apply?.()

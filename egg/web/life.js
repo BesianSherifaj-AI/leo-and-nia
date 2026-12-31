@@ -43,7 +43,7 @@ import {computerReceipt,modelSeparation,printStatus,refused,unmade} from './work
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
-import {upgradeMind,archiveBatch,archiveAck,queueArchive,reviewDue,finishReview,failReview,forgetMemory} from './keep.js'
+import {upgradeMind,archiveBatch,archiveAck,queueArchive,reviewDue,finishReview,failReview,forgetMemory,rowText} from './keep.js'
 import {pace} from './stagebeat.js'
 import {moveTurn} from './moves.js'
 import {muscleInfo} from './muscles.js'
@@ -59,7 +59,8 @@ import {B} from './grid.js'
 import {siteKit,prepareTurn,finishTurn} from './blockcommands.js'
 import {blockForms} from './blockcatalog.js'
 import {createPlaces,placesOf} from './turnplaces.js'
-import {retryKind,waitingWords,orderParts,witness,judge,patience,hostStop,sleepIntent,deliveredOrder,asksWords,otherOrderWord,remainingTrip,countedOrder,limitLaps,interruptedLaps,handOver,notHanded,replacesOrder} from './orderbook.js'
+import {retryKind,waitingWords,orderParts,witness,judge,patience,hostStop,sleepIntent,deliveredOrder,orderNeedsWords,missingOrderThing,otherOrderWord,remainingTrip,countedOrder,limitLaps,interruptedLaps,handOver,notHanded,replacesOrder} from './orderbook.js'
+import {msg} from './lang.js'
 
 const pick=(list,r=Math.random)=>list[Math.floor(r()*list.length)]
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
@@ -612,8 +613,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(eyesUnavailable(s))self.eyesUnavailable=true
     const story=(Array.isArray(m.story)?m.story:[]).map(row=>String(row||''))
     const rows=story.map((text,i)=>({text,at:m.rowTimes?.[i],private:m.rowPrivate?.[i]})).filter(row=>!row.private&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row.text))
-    const privateText=new Set(story.filter((row,i)=>m.rowPrivate?.[i]).map(row=>row.replace(/^\d{1,2}:\d{2}(?::\d{2})? /,'').replace(/ \(x\d+, last \d{1,2}:\d{2}\)$/,'')))
-    const today=(Array.isArray(m.today)?m.today:[]).map(row=>String(row||'')).filter(row=>!privateText.has(row.replace(/^\d{1,2}:\d{2}(?::\d{2})? /,'').replace(/ \(x\d+, last \d{1,2}:\d{2}\)$/,''))&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row))
+    const privateText=new Set(story.filter((row,i)=>m.rowPrivate?.[i]).map(rowText))
+    const today=(Array.isArray(m.today)?m.today:[]).map(row=>String(row||'')).filter(row=>!privateText.has(rowText(row))&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row))
     const uncertain=!!m.privateHistoryUncertain
     const recent=(m.recent||[]).filter(q=>Number.isFinite(q.at)&&s.time-q.at<=540&&!q.secret)
     const activityCounts=new Map()
@@ -628,7 +629,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       const [op,target]=key.split('|');return 'The same step '+op+(target?' on '+target:'')+' failed '+value.count+' times in the last 9 minutes'+(value.result?'; latest result: '+value.result:'')+'.'
     })
     const repeat=[...(m.repeatFacts||[]).filter(q=>s.time-q.at<=540&&!q.private).map(q=>q.text),...activityRepeat,...failedRepeat]
-    return {name:n,persona:s.cast[n]?.persona,cast:others(s,n),peer:peer||'nobody',language:s.settings.language||undefined,heat:(m.heat||1)*(s.settings.heat||1),guidance:m.guidance||'',self,where:whereText(s,n),powerFacts:powerFacts(s,n),roomy:roomy(),
+    return {name:n,persona:s.cast[n]?.persona,cast:others(s,n),peer:peer||'nobody',language:s.settings.language||undefined,heat:(m.heat||1)*(s.settings.heat||1),guidance:m.guidance||'',self,where:whereText(s,n),powerFacts:powerFacts(s,n),roomy:roomy(),memoryDay:m.day||m.todayDay||undefined,
       past:uncertain?'':m.past||'',privacyUncertain:uncertain,crew:others(s,n).length+1,story:rows.map(row=>row.text),
       lastMinutes:rows.filter(row=>Number.isFinite(row.at)&&s.time-row.at<=900&&!/^— .+ —$/.test(row.text)).map(row=>row.text),
       today,long:uncertain?[]:m.long||[],pages:uncertain?{}:m.pages||{},archive:(m.archiveRecall||[]).filter(row=>!row.private&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row.text||'')),
@@ -687,8 +688,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!m||!model()?.sees||m.vision===false)throw Error('The loaded model cannot see pictures. No focus was spent.')
     if(source==='eyes'){
       const request=eyeRequest(s,n)||{view:'wide'}
-      const capturedAt=Date.now(),image=await eyes?.(n,request.scope,request,true)
-      return image?{image,capturedAt}:null
+      const image=await eyes?.(n,request.scope,request,true)
+      return image?{image,capturedAt:Date.now()}:null
     }
     if(source==='board')return await picture?.(s.lines||[])||null
     if(source==='easel')return await picture?.((s.lines||[]).filter(line=>line[7]?.place==='easel'))||null
@@ -719,12 +720,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   const deepThoughts=createDeepThoughts({s,model,ready,canSee:(n,current)=>!!current?.ready&&current.sees!==false&&s.minds[n]?.vision!==false,
     defer:(n,resumeThought)=>(waiting[n]??=[]).push({resumeThought}),
     capture:thoughtPicture,reserve:reserveThought,
-    send:async(n,request,image,timeout,onRequest)=>{
+    send:async(n,request,image,timeout,onRequest,signal)=>{
       const m=s.minds[n],base=facts(n)
       const view=request.picture==='eyes'?image:null
       const result=await brain('deepthink',{name:n,persona:base.persona,cast:base.cast,language:base.language,where:base.where,powerFacts:base.powerFacts,private:true,timeout:Math.max(.001,timeout/1000),
         question:request.question,picture:request.picture,image:view?.image??image,canSee:!!model()?.sees&&m?.vision!==false,
-        mood:Object.fromEntries(Object.entries(m?.mood||{}).filter(([key,value])=>['energy','focus','fun','social','create'].includes(key)&&Number.isFinite(value)))},undefined,timeout,undefined,view?.capturedAt,onRequest)
+        mood:Object.fromEntries(Object.entries(m?.mood||{}).filter(([key,value])=>['energy','focus','fun','social','create'].includes(key)&&Number.isFinite(value)))},undefined,timeout,undefined,view?.capturedAt,onRequest,signal)
       return result?.answer
     },
     busy:()=>Object.values(thinking).map(q=>q.realAt).filter(Number.isFinite),spend,refund,
@@ -1095,6 +1096,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(!valid())return
       if(r===postponed||!ready()||demo()||generation!==model()?.generation){if(work)work.pending=false;else if(!t.item&&!t.original?.sharedOrder)(waiting[n]??=[]).push(t);return}
       if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Invalid decision')
+      if(kind==='hear'&&data.orderObstacle&&(r.kind!=='cannot'||!plain_(r.reply)||r.steps?.length||r.together||r.timed||r.mode))throw Error('Invalid decision')
       if((kind==='choose'||kind==='act')&&Object.hasOwn(r,'orderChange')){
         if(work)work.pending=false
         if(ownerOutstanding(n)){
@@ -1224,8 +1226,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         if(mode==='recall')revisit.thoughtRecall=thoughtRecall(n)||'You have no longer thoughts saved.'
         // A note about a picture is not the picture. They hear what that turn did and did not do.
         if(work&&mode==='attend'&&!r.cut&&!m.error&&unmade[kind]){
-          const noteOnly=!r.say&&!r.express?.length&&r.edits?.some(e=>e.note)
-          revisit.feedback=(noteOnly?'Only your private words were saved in that turn. ':'')+unmade[kind]
+          const noteOnly=!unkept.length&&!r.say&&!r.express?.length&&r.edits?.some(e=>e.note)
+          revisit.feedback=[...unkept,(noteOnly?'Only your private words were saved in that turn. ':'')+unmade[kind]].join(' ')
         }
         if(work){
           revisit.considered=true
@@ -1636,9 +1638,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // a plain record, because that is all they can remember of it.
   const sheet=a=>a.board&&a.board!=='wall'?s.boards[a.board].lines:s.lines
   const cut=list=>Array.from({length:Math.ceil(list.length/200)},(_,i)=>({op:'blocks',list:list.slice(i*200,i*200+200),force:true}))
+  const needsWords=(n,row)=>row?.must&&orderNeedsWords(s,n,row.check||row.instruction||row.text)
   const turns={
     act:(n,a)=>[{linuxDone:typedSoFar({did:linuxDone.get(root(a))},true),task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n),stepSucceeded:!a.lastFailed&&!!(a.good||a.recorded||a.timed?.length),
-      noWords:!root(a).voiced,onlyLooked:!root(a).acted&&!a.timed?.length},r=>{
+      noWords:!root(a).voiced,onlyLooked:!root(a).acted&&!a.timed?.length,
+      wordsRequired:needsWords(n,s.minds[n].tasks.find(q=>q.id===root(a).row))},r=>{
       if(!Array.isArray(r.steps))throw Error('No checked steps')
       if(r.say&&a.row){
         const row=s.minds[n].tasks.find(q=>q.id===a.row)
@@ -1647,7 +1651,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(!r.keepSteps)a.jobs=r.steps
       if(r.closeFromRecord){
         a.log.push('Two closing answers were invalid. Previous results stand. You can finish with empty steps, continue or stop.')
-      }else if(r.then==='cannot'){a.reason=r.think;a.jobs=[]}
+      }else if(r.then==='cannot'){a.reason=r.think||r.say;a.jobs=[]}
       else if(r.then==='finished'){
         a.fin=true
         if(r.unmeasured)a.told='closed without a measured result'
@@ -2057,7 +2061,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
           const planning=planningTurn(m)
           // What the host said goes first: an open question about it, then the next order in the line.
           const ripeQ=q=>ripeQuestion(n,q,planning)
-          const due=m.pending.findIndex(q=>ripeQ(q)&&(q.item||q.must)),again=orderRetry(n)
+          const due=m.pending.findIndex(q=>q.must&&ripeQ(q)),again=orderRetry(n)
           const later=listening(n)?-1:m.pending.findIndex(ripeQ)
           if(due>=0){if(a&&m.pending[due].must)heardDuringWork.add(a);resumeQuestion(n,m.pending.splice(due,1)[0])}
           else if(again>=0){
@@ -2238,13 +2242,14 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         let missed='',receipt,confirmed=row?.received
         if(row?.must&&!row.goal&&!a.under){
           witness(s,n,row)
-          const found=judge(s,n,row.check?{...row,instruction:row.check}:row)
+          let found=judge(s,n,row.check?{...row,instruction:row.check}:row)
+          if(!found.miss&&!a.voiced&&needsWords(n,row))found={miss:true,why:String(msg('The order needed a spoken answer.')),fact:'Your host has heard no words from you in this task.'}
           confirmed=confirmed||found.sure
           if(row.block&&!confirmed){pauseBlocked(n,row);continue}
           if(found.miss&&!row.again){
             row.again=true;row.why=found.why
             a.fin=false;a.then=null;a.jobs=[];delete a.told;a.windowStart=a.turn||0
-            ;(a.log??=[]).push('- '+found.fact+(row.check?' If he took that back himself, it is finished.':''));a.lines=(a.lines||0)+1
+            if(found.fact){(a.log??=[]).push('- '+found.fact+(row.check?' If he took that back himself, it is finished.':''));a.lines=(a.lines||0)+1}
             hold[n]=s.time+.2;changed();continue
           }
           missed=found.miss?found.why:''
@@ -2837,7 +2842,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     return eligibleHearing(n,q)&&!(q.must&&(planning?.given>age||behindMovement(n,age)))&&s.time>=q.due&&
       (q.kind!=='choose'||!m.doing)&&!(q.kind==='hear'&&!q.must&&sleeping(s.people[n]))
   }
-  const orderRetry=n=>(waiting[n]||[]).findIndex(q=>q.retry?.item&&eligibleHearing(n,q.retry))
+  const orderRetry=n=>(waiting[n]||[]).findIndex(q=>q.retry?.item&&q.retry.must&&eligibleHearing(n,q.retry))
   // The next one in the order given. An Ask waits until no order is left.
   function eligibleOrder(n,planning,preferred,inProgress){
     const list=s.minds[n]?.orders
@@ -2948,9 +2953,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       row.manual=true;row.result=failed?'No decision: '+(retryKind(why)==='void'?'the model gave no usable answer.':why):noPlan
       if(!failed)row.planRetryAt=why==='Model stop'&&!viewer?s.time+planDelay:null
     }
-    const data={text,to,free:!must,doing:m.doing?doingText(s,n):'',history:history(n,channel),queue:queued(n),wordsOnly:item.wordsOnly,stopped:item.stopped,...(woke?{woke:true}:{})}
+    const orderObstacle=must&&owner&&missingOrderThing(s,n,wish||text),wordsRequired=must&&orderNeedsWords(s,n,wish||text)
+    const data={text,to,free:!must,doing:m.doing?doingText(s,n):'',history:history(n,channel),queue:queued(n),wordsOnly:item.wordsOnly,stopped:item.stopped,
+      ...(orderObstacle?{orderObstacle:orderObstacle.fact}:{}),...(wordsRequired?{wordsRequired}:{}),...(woke?{woke:true}:{})}
     // A short spoken sentence is decided from the words and the body alone, without the picture.
-    const short=source==='host'&&!thread.help&&!thread.considered&&quick.fits(n,item)?quick.batch(n,item):null
+    const short=source==='host'&&!orderObstacle&&!thread.help&&!thread.considered&&quick.fits(n,item)?quick.batch(n,item):null
     const target=short&&(root(m.doing)||s.people[n].action)
     offer(n,'hear',data,r=>{
       if(short)return quickly(n,short,r,target)
@@ -2965,6 +2972,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(r.forget)forgetMemoryNow(n,r.forget)
       const heldReply=r.reply&&otherOrderWord(s,n,item,null,r.reply)
       if(heldReply){r.reply='';delete r.express;delete r.tone}
+      if(must&&r.kind==='cannot'&&!plain_(r.reply)||
+         wordsRequired&&r.kind==='talk'&&!heldReply&&!plain_(r.reply)&&!plain_(data.wordsOnly))throw Error('Invalid decision')
       if(r.kind==='stop'){
         if(!must)return
         if(!owner)return end('No plan')
@@ -2997,8 +3006,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       }
       if(r.kind==='order'||r.kind==='yes'||heldReply&&r.kind==='talk'){
         const promoted=!!item.renewed,when=(owner||promoted?overtaken(n,item):ownerOutstanding(n)||must&&overtaken(n,item))?'after':promoted?'now':r.when
-        const replyWords=plain_(r.reply)||plain_(data.wordsOnly),onlyLooking=Array.isArray(r.steps)&&r.steps.length>0&&r.steps.every(step=>['look','examine','wait'].includes(step?.do)),
-          finished=!!r.steps?.length&&r.finished&&!(must&&onlyLooking&&!replyWords&&asksWords(n,wish||text))
+        const replyWords=plain_(r.reply)||plain_(data.wordsOnly)
+        const finished=!!r.steps?.length&&r.finished&&(!wordsRequired||replyWords||r.steps.some(step=>step.do==='say'&&plain_(step.text)))
         settle(n,item)
         const row=order(n,{text:viewer?wish||text:r.task||text,instruction:must?String(wish||text).slice(0,1800):undefined,
           ...provenance,steps:r.steps,fin:finished,when,secret,given:item.given??item.seq,soft:!must,woke,choice:!!viewer&&!must,promoted,
@@ -3042,6 +3051,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     }
     // The free way is measured, so an obstacle that is not there never ends his order.
     if(r.way==='cannot'&&must&&!quick.hindered(n,r))return unsaid()
+    if(r.way==='talk'&&must&&!plain_(r.reply))return unsaid()
     // Words are no way out of a movement. The full turn asks again and shows it when nothing is done.
     if(r.way==='talk'&&must&&(r.wants!=='words'||orderParts(s,n,text).parts.length)){last.moves=true;return unsaid()}
     // A word from a different order cannot answer this one. Rehear the
@@ -3075,7 +3085,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(r.way==='ask')receipt('stopped','Asked you back')
       return quick.told(n,text,secret,plain_(r.reply))
     }
-    let when=(must?overtaken(n,last):root(m.doing)?.must)?'after':r.when
+    let when=(must?overtaken(n,last):ownerOutstanding(n))?'after':r.when
     // A private order that the mind was not told about in this question is done to its end first.
     const unseen=quick.runs(n)
     if(unseen&&!quick.known(n).has(unseen.id))when='after'

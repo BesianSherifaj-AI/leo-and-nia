@@ -33,12 +33,7 @@ UNREADABLE = "Invalid model decision."
 
 def system(c):
     persona = tidy(c.get("persona"), 400)
-    out = f"You are {c['name']}." + (" " + persona if persona else "") + "\n" + RULES
-    if c.get("language"):
-        out += "\nLanguage for any words: " + tidy(c["language"], 24) + "."
-    if c.get("guidance"):
-        out += "\nPrivate host guidance (a suggestion): " + tidy(c["guidance"], 600)
-    return out
+    return f"You are {c['name']}." + (" " + persona if persona else "") + "\n" + RULES
 
 
 def _names(q, key, most, size=40):
@@ -57,6 +52,11 @@ def _free(q, side):
 
 def user(c):
     q = c["quick"]
+    preferences = []
+    if c.get("language"):
+        preferences.append("Language for any words: " + tidy(c["language"], 24) + ".")
+    if c.get("guidance"):
+        preferences.append("Private host guidance (a suggestion): " + tidy(c["guidance"], 600))
     # The last two sentences are enough for "a little more" and "the other hand". Older ones led the real model astray.
     just = [f'Host: "{tidy(r.get("said"), 160)}" You: {tidy(r.get("did"), 160)}. Result: {tidy(r.get("result"), 200)}, {int(r.get("ago") or 0)} s ago.'
             for r in (q.get("just") or [])[-2:]]
@@ -92,7 +92,7 @@ def user(c):
     def text(others, places, orders=4, small=12, last=2, size=1.0):
         told = just[-last:] if last else []
         return "\n".join([
-            "NAMED PLACES: " + (", ".join(_names(q, "places", places)) or "none") + ".",
+            *preferences, "NAMED PLACES: " + (", ".join(_names(q, "places", places)) or "none") + ".",
             f"BODY: {tidy(q.get('body'), int(400 * size))} Energy {int(q.get('energy') or 0)}, focus {int(q.get('focus') or 0)}. Mood: {tidy(q.get('mood') or 'easy', 40)}.",
             f"PLACE: {tidy(q.get('place'), 80)}. Ahead {_free(q, 'ahead')}. Behind {_free(q, 'behind')}. Left {_free(q, 'left')}. Right {_free(q, 'right')}.",
             "HOST: " + tidy(q.get("host"), int(160 * size)),

@@ -19,10 +19,11 @@ export function notice(s,m,text,sound=''){
 function record(s,m){
   const a=s.arena
   a.history=[...(a.history||[]).slice(-29),{game:m.game,players:m.players,score:m.score,winner:m.winner,reason:m.reason,rounds:m.results}]
-  if(!m.league)return
   const l=a.league
+  if(!m.league||!l)return
   for(const [i,n] of m.players.entries()){
     const row=l.rows.find(r=>r.name===n)
+    if(!row)continue
     row.played++
     row.points+=m.winner===i?3:m.winner==null?1:0
     row.diff+=m.score[i]-m.score[1-i]
@@ -53,13 +54,13 @@ export function nextRound(s,m){
   m.phase='break';m.left=12
   return notice(s,m,'Round '+m.round+' complete. '+scores(m)+'. Twelve seconds rest.','gong')
 }
-export function atCourt(s,m,i){
+export function atCourt(s,m,i,pad=0){
   const p=s.people[m.players[i]]
   if(!p||p.away||p.asleep)return false
   if(m.game==='cars')return Math.abs(Math.hypot(p.x,p.z)-47.5)<1.8&&!!p.ride&&s.things.some(t=>t.id===p.ride&&t.vehicle&&t.rider===m.players[i])
   if(m.game==='robots')return !!m.robots?.[i]
   if(p.ride||p.seated||p.ground||p.air||p.held||p.heldLeft)return false
-  return distance(p,siteOf(s))<(boards.includes(m.game)?1.75:4.15)&&Math.abs(p.y)<.12
+  return distance(p,siteOf(s))<(boards.includes(m.game)?1.75:4.15)+pad&&Math.abs(p.y)<.12+pad
 }
 function league(s,n,cmd,args){
   const a=s.arena,l=a.league
@@ -177,8 +178,8 @@ export function clock(s,m,dt){
   if(!active(m))return
   const absent=m.players.map(n=>!s.people[n]||!!s.people[n].away)
   if(absent.some(Boolean))return m.started&&absent[0]!==absent[1]?finish(s,m,'Player unavailable',absent[0]?1:0):close(s,m,'Player unavailable')
-  if(m.phase==='paused')return
-  if(m.phase==='countdown'&&m.players.some((n,i)=>!atCourt(s,m,i))){
+  if(m.phase==='paused'||m.phase==='setup'&&m.accepted?.every(Boolean)&&m.ready.every(Boolean)&&inPlace(s,m))return
+  if(m.phase==='countdown'&&m.players.some((_,i)=>!atCourt(s,m,i,.02))){
     m.ready=[false,false];m.phase='setup';m.left=300
     return notice(s,m,'Start cancelled. Both must be in place.')
   }

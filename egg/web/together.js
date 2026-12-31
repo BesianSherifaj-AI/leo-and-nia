@@ -55,7 +55,10 @@ export function createTogether(s,{ask,perform,failed,prepare,publish,say,capture
   // callbacks out of the save, along with invitations and free choices.
   const bodies=new WeakMap()
   let pending=(s.timedOrders||[]).filter(q=>q.priority&&s.people[q.n])
-  for(const q of pending)bodies.set(q,s.people[q.n])
+  for(const q of pending){
+    bodies.set(q,s.people[q.n])
+    if(q.due===undefined&&q.clock!==undefined&&s.sky.sync)q.previous=mod(clockSeconds(s),days)
+  }
   function saveOrders(){
     const orders=pending.filter(q=>q.priority&&!q.valid)
     if(orders.length)s.timedOrders=orders
@@ -126,8 +129,8 @@ export function createTogether(s,{ask,perform,failed,prepare,publish,say,capture
     running.set(s,controller)
     return null
   }
-  function shift(r,due){
-    if(due<=r.due+epsilon)return
+  function shift(r,due,settled=false){
+    if(Math.abs(due-r.due)<=epsilon||!settled&&due<r.due)return
     r.due=due
     if(r.frame){
       r.frame=0;r.watch=createMotionWatch(s)
@@ -144,15 +147,10 @@ export function createTogether(s,{ask,perform,failed,prepare,publish,say,capture
     const plan=planFor(mine,r.beats.length)
     if(!plan){close(r,n+' did not provide '+r.beats.length+' valid beats.');return false}
     r.plans.set(n,plan)
-    if(r.plans.size===r.people.size&&s.time>=r.original-epsilon){
-      const slow=Math.max(.4,...[...r.people.keys()].map(k=>estimates.get(k)||0))
-      shift(r,Math.max(r.due,s.time+slow*1.3))
-    }
     if(r.plans.size===r.people.size){
       r.leads=r.beats.map((_,b)=>contactLeads(r,b))
       const lead=Math.max(readyLead,...r.leads.map((rows,i)=>Math.max(0,...rows.map(cue=>cue.lead))-r.beats[i]))
-      shift(r,s.time+lead+(lead>readyLead?1/60:0))
-      if(!r.frame&&r.due+r.beats.at(-1)<s.time+.4)shift(r,s.time+.4)
+      shift(r,Math.max(r.original,s.time+lead+(lead>readyLead?1/60:0),s.time+.4-r.beats.at(-1)),true)
     }
     return true
   }
@@ -259,7 +257,7 @@ export function createTogether(s,{ask,perform,failed,prepare,publish,say,capture
     const names=[...r.people.keys()],focus=r.due+r.beats.at(-1),at=s.time,time=clockStamp(s,1)
     r.watch.sample(names,names,[...r.objects],true)
     for(const n of names){
-      const row={time,offset:Math.round((at-focus)*10)/10,expected:offset,image:null}
+      const row={time,offset:Math.round((at-focus)*10)/10||0,expected:offset,image:null}
       r.frames.get(n).push(row)
       if(!capture)continue
       try{
@@ -333,7 +331,7 @@ export function createTogether(s,{ask,perform,failed,prepare,publish,say,capture
     })
     spoken.clear()
     for(const r of rounds.values()){
-      if(r.finishing||r.frame>=offsets.length||r.frame>0&&r.plans.size<r.people.size)continue
+      if(r.finishing||r.frame>=offsets.length||r.plans.size<r.people.size)continue
       const focus=r.due+r.beats.at(-1),offset=offsets[r.frame]
       if(s.time+epsilon<focus+offset)continue
       snap(r,offset);r.frame++

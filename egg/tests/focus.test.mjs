@@ -60,6 +60,18 @@ test('eye contact follows measured poses, stops at cover, and recalls only dated
   assert.ok(m.fixation.seen.length<=16)
   reset(s,'Environment');assert.ok(!m.fixation)
 })
+test('glancing and clearing a thought focus preserve physical lens zoom',()=>{
+  const {s,m,p,see,advance,view}=room()
+  see('look Nia zoom 3');see('stare Nia');advance(.5)
+  const {label,zoom}=m.fixation
+  assert.equal(zoom,3)
+  see('glance Nia');advance(1.5)
+  assert.equal(m.fixation.zoom,3);assert.equal(m.fixation.label,label)
+  const {goal,hold}=m.fixation
+  assert.deepEqual(applyAttention(s,'Leo',[{focus:''}],view(),enqueue),[])
+  assert.equal(m.fixation.goal,goal);assert.equal(m.fixation.hold,hold)
+  assert.equal(m.fixation.zoom,3);assert.ok(!p.face.gaze.peer)
+})
 test('a vertical look misses the ball, closed eyes drop labels, a note cannot smuggle a command',()=>{
   const {s,m,p,b,see,act,view}=room()
   b.away=true;Object.assign(s.items.ball,{x:.1,y:.16,z:-.5})

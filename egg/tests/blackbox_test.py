@@ -106,11 +106,11 @@ class BlackboxTests(unittest.TestCase):
         rows = [
             *[{"event": "question", "phase": "end", "name": "Nia", "kind": "choose", "refused": True, "at": at(i)} for i in (12, 10, 8)],
             {"event": "question", "phase": "start", "name": "Leo", "kind": "reply", "at": at(90)},
-            {"event": "pose", "name": "Nia", "op": "draw", "x": 1, "y": 0, "z": 2, "world": 1, "at": at(25)},
-            {"event": "pose", "name": "Nia", "op": "draw", "x": 1, "y": 0, "z": 2, "world": 22, "at": at(1)},
-            {"event": "speech", "phase": "start", "name": "Leo", "hash": "1234abcd", "at": at(5)},
-            {"event": "speech", "phase": "start", "name": "Nia", "hash": "1234abcd", "at": at(4)},
-            {"event": "speech", "phase": "start", "name": "Leo", "hash": "1234abcd", "at": at(3)},
+            {"event": "pose", "name": "Nia", "op": "walk", "x": 1, "y": 0, "z": 2, "world": 1, "at": at(25)},
+            {"event": "pose", "name": "Nia", "op": "walk", "x": 1, "y": 0, "z": 2, "world": 22, "at": at(1)},
+            {"event": "speech", "phase": "start", "name": "Leo", "hash": "1234abcd", "characters": 23, "at": at(5)},
+            {"event": "speech", "phase": "start", "name": "Nia", "hash": "1234abcd", "characters": 23, "at": at(4)},
+            {"event": "speech", "phase": "start", "name": "Leo", "hash": "1234abcd", "characters": 23, "at": at(3)},
             {"event": "viewer", "page": "studio", "fps": 30, "memoryMB": 100, "at": at(3)},
             {"event": "viewer", "page": "studio", "fps": 38, "memoryMB": 205, "at": at(2)},
             {"event": "limit", "kind": "joint", "op": "reach", "at": at(1)},
@@ -127,6 +127,26 @@ class BlackboxTests(unittest.TestCase):
             self.assertIn("diagnosis.txt", archive.namelist())
             self.assertIn("limits hit", archive.read("diagnosis.txt").decode("utf-8"))
             self.assertTrue(any(name.startswith("blackbox/") for name in archive.namelist()))
+
+    def test_pairs_concurrent_questions_and_ignores_expected_stillness_and_old_echoes(self):
+        now = dt.datetime.now(dt.timezone.utc)
+        def row(event, seconds, **values):
+            return {"event": event, "at": (now - dt.timedelta(seconds=seconds)).isoformat(), "name": "Leo", **values}
+        self.write([
+            row("question", 180, phase="start", kind="asked", id=1),
+            row("question", 120, phase="start", kind="asked", id=2),
+            row("question", 115, phase="end", kind="asked", id=2, waitMs=5000),
+            row("pose", 110, op="walk", world=1), row("action", 109, phase="end", op="walk"),
+            row("pose", 90, op="walk", world=30),
+            row("speech", 85, phase="start", id=7, characters=18, hash="fedc1234"),
+            row("pose", 80, op="draw", world=31), row("pose", 45, op="draw", world=60),
+            row("speech", 15, phase="start", id=8, characters=18, hash="fedc1234"),
+            row("speech", 7, phase="start", id=9, characters=3, hash="dead1234"),
+            row("speech", 5, phase="start", id=10, characters=3, hash="dead1234"),
+        ])
+        issues = self.recorder.diagnose(1)
+        self.assertEqual([item["rule"] for item in issues], ["no answer over 60 s"])
+        self.assertEqual(issues[0]["rows"][0]["id"], 1)
 
 
 if __name__ == "__main__":

@@ -113,6 +113,24 @@ test('a final sentence survives closing its microphone',async t=>{
   assert.equal(heard[0][1],'kept final sentence')
 })
 
+test('closing the microphone keeps queued PCM under the final request limit',async t=>{
+  const browser=audio(t),sizes=[]
+  let checks=0,release
+  const capture=createLiveCapture({early:false,
+    async request(phase,body){
+      if(phase==='activity')return ++checks===48?new Promise(resolve=>{release=resolve}):{speech:true}
+      sizes.push(body.size);return {text:'final sentence'}
+    },
+    caption:()=>[],onSpeech:()=>1,onWords(){},onQuiet(){},state(){},fail:assert.fail
+  })
+  await capture.start()
+  for(let i=0;i<56;i++)await browser.frame(1)
+  capture.stop()
+  release({speech:true})
+  await idle()
+  assert.deepEqual(sizes,[48*8192])
+})
+
 test('a failed final after closing gets a plain message',async t=>{
   const browser=audio(t),heard=[],issues=[]
   let reject

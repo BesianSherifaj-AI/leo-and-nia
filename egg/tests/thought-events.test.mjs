@@ -21,6 +21,12 @@ function room(){
 const step=(do_,args={})=>({steps:[{do:do_,...args}]})
 const lines=r=>r.lines.join('\n')
 
+test('overlapping captions record the resident’s own speech onset once',()=>{
+  const {s,mark,after,sample}=room(),at=mark()
+  s.caption={who:'Nia',at:s.time,text:'First',other:{who:'Leo',at:s.time+.1,text:'Second'}}
+  sample(.1);sample(.1);s.caption=s.caption.other;sample(.1)
+  assert.equal(after(at).lines.filter(line=>line.endsWith('You started speaking.')).length,1)
+})
 test('a visible pickup, release and fall use observed hand, time and distance',()=>{
   const {s,q,apple,mark,sample,after}=room(),at=mark()
   q.heldLeft='apple';apple.y=1+h.apple;sample(.5)

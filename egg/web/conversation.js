@@ -23,10 +23,15 @@ export function floor(room,now=0,available=()=>true){
 // Hearing a name offers a turn. Only the listener can decide to speak.
 export function heardName(room,n,text){
   const l=room.listeners?.[n]
-  if(l&&new RegExp('(?<![\\p{L}\\p{N}_])'+n+'(?![\\p{L}\\p{N}_])','iu').test(text))l.until=0
+  const name=n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
+  if(l&&new RegExp('(?<![\\p{L}\\p{N}_])'+name+'(?![\\p{L}\\p{N}_])','iu').test(text))l.until=0
 }
 export function depart(s,n,room){
-  const at=room.members.indexOf(n),members=room.members.filter(k=>k!==n),next=s.minds[members[0]].doing
+  const at=room.members.indexOf(n),host=room.members[0],members=room.members.filter(k=>{
+    const a=s.minds[k]?.doing
+    return k!==n&&(a===room||a?.kind==='talk'&&a.mine&&a.guest&&a.with===host)
+  }),next=s.minds[members[0]]?.doing
+  if(!next)return
   // Transfer only the shared floor. Orders, pending questions and work
   // underneath the conversation belong to the individual.
   if(next!==room){

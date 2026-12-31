@@ -13,6 +13,19 @@ import {whereIs} from '../web/open.js'
 import {spawnThing} from '../web/kits.js'
 import {compile} from '../web/agent.js'
 
+test('a long straight order sees and verifies a boundary beyond six metres',()=>{
+  const s=createWorld(),p=s.people.Nia
+  Object.assign(p,{x:21,z:16,y:0,yaw:Math.PI/2})
+  for(const n of ['Leo','You'])s.people[n].away=true
+  s.open=true
+  s.stageControls={people:{Nia:{keep:{x:p.x,z:p.z,radius:8}}}}
+  const q=createQuick(s)
+  assert.equal(q.facts('Nia',[{text:'Walk 10 metres forward.',at:0}]).ahead.m,8)
+  assert.equal(q.facts('Nia',[{text:'Walk 5 metres forward.',at:0}]).ahead.m,6)
+  assert.equal(q.hindered('Nia',{side:'forward',metres:10}),true)
+  assert.equal(q.hindered('Nia',{side:'forward',metres:7}),false)
+})
+
 const flush=async()=>{for(let i=0;i<4;i++)await new Promise(resolve=>setImmediate(resolve))}
 const walk=(forward,right=0)=>({do:'walk',forward,right}),body=(...poses)=>({do:'body',poses})
 const act=(steps,when='now')=>({way:'do',kind:'order',finished:true,reply:'',steps,when})

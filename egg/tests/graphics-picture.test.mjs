@@ -1,8 +1,32 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createPicture} from '../web/picture.js'
+import {readTarget} from '../web/eye-read.js'
 import {tiers} from '../web/frame-governor.js'
 import * as T from '../web/vendor/three.module.min.js'
+
+test('an eye read restores the target and cleans up on a failed fence or a later render',async()=>{
+  const target={width:1,height:1},before={},buffer={},sync={},calls=[]
+  let current=before,fence=null,frame=0
+  const ctx={createBuffer:()=>buffer,bindBuffer:(_,value)=>calls.push(value),bufferData(){},
+    readPixels:()=>assert.equal(current,target),fenceSync:()=>fence,flush(){},TIMEOUT_EXPIRED:1,WAIT_FAILED:2,
+    clientWaitSync:()=>frame?3:1,isContextLost:()=>false,deleteSync:value=>calls.push(['sync',value]),
+    getBufferSubData:(_target,_offset,bytes)=>bytes.set([1,0,0,255]),deleteBuffer:value=>calls.push(['buffer',value])}
+  const gl={getContext:()=>ctx,properties:{get:()=>({__webglFramebuffer:{}})},
+    info:{render:{frame}},getRenderTarget:()=>current,setRenderTarget:value=>{current=value}}
+  await assert.rejects(readTarget(gl,target,new Uint8Array(4)),/Eye frame unavailable/)
+  assert.equal(current,before)
+  assert.deepEqual(calls,[buffer,null,['buffer',buffer]])
+  calls.length=0
+  fence=sync
+  const bytes=new Uint8Array(4),stats={}
+  await readTarget(gl,target,bytes,{wait:()=>{gl.info.render.frame=++frame},stats})
+  assert.equal(frame,1)
+  assert.equal(current,before)
+  assert.deepEqual(Array.from(bytes),[1,0,0,255])
+  assert.deepEqual(stats,{path:'gpu-fence',nonBlack:1})
+  assert.deepEqual(calls,[buffer,null,['sync',sync],buffer,null,['buffer',buffer]])
+})
 
 function card({width=96,height=64,limit=Infinity,side=4096}={}){
   const records={allocations:[],errors:0,checks:0,limit,side,pending:false}
@@ -166,7 +190,7 @@ test('an eye capture stays at destination size and keeps the low shadow tier',as
   }finally{globalThis.fetch=oldFetch;console.warn=oldWarn;console.error=oldError;globalThis.document=oldDocument;globalThis.window=oldWindow}
 })
 
-test('the final pass links for the screen and capture before drawing at detail x1',async t=>{
+test('the final pass retries a failed first eye preparation and links for screen and capture',async t=>{
   t.mock.method(globalThis,'fetch',async()=>{throw Error('no fetch in test')})
   t.mock.method(console,'warn',()=>{})
   const {canvas}=card(),oldDocument=globalThis.document,oldWindow=globalThis.window,oldSelf=globalThis.self
@@ -177,8 +201,10 @@ test('the final pass links for the screen and capture before drawing at detail x
     const scene=new T.Scene(),camera=new T.PerspectiveCamera(),{gl,light,post}=picture
     light.prepare(scene,camera,0,tiers.low,()=>{})
     const targets=[],compile=gl.compile,final=post.passes.at(-1).mesh
+    let failed=false
     gl.compile=function(group,cam,world){
       if(group.children.includes(final)){
+        if(!failed){failed=true;throw Error('mock failed first prepare')}
         assert.equal(world.children.length,0,'the final pass uses the empty scene')
         assert.equal(world.fog,null)
         targets.push(this.getRenderTarget()?'capture':'screen')
@@ -186,7 +212,10 @@ test('the final pass links for the screen and capture before drawing at detail x
       return compile.call(this,group,cam,world)
     }
     await picture.ready
+    await assert.rejects(picture.focus(scene,camera),/mock failed first prepare/)
+    assert.equal(picture.linking(scene,camera),true)
     await picture.focus(scene,camera)
+    assert.equal(picture.linking(scene,camera),false)
     assert.deepEqual(targets.sort(),['capture','screen'])
   }finally{picture.dispose();globalThis.document=oldDocument;globalThis.window=oldWindow;globalThis.self=oldSelf}
 })

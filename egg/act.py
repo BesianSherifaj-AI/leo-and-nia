@@ -963,10 +963,12 @@ def checked(kind, c, r, said):
                     r["unmeasured"] = True
                 else:
                     raise NoReading("No successful step is recorded. Give steps, cite a current observation, stop, or confirm finished to close without a measured result.")
-            if (c.get("must") and c.get("noWords") and c.get("onlyLooked") and r.get("then") == "finished"
-                    and _only_watches(r.get("steps")) and not c.get("_voiced") and not c.get("_silent")):
-                raise NoWords("So far you only looked, and your host has heard no words from you in this task. "
-                              "If it asks for an answer, give it in say. If looking is all that was asked, confirm finished.")
+            if (c.get("must") and c.get("noWords") and r.get("then") == "finished" and not c.get("_voiced")):
+                if c.get("wordsRequired") and not any(step.get("do") == "say" and _worded(said(step.get("text", ""))) for step in r.get("steps", ())):
+                    raise NoWords("Your host has heard no words from you in this task. Give the answer in say, or keep going to collect it.")
+                if c.get("onlyLooked") and _only_watches(r.get("steps")) and not c.get("_silent"):
+                    raise NoWords("So far you only looked, and your host has heard no words from you in this task. "
+                                  "If it asks for an answer, give it in say. If looking is all that was asked, confirm finished.")
         for step in r.setdefault("steps", []):
             if c.get("clock"):
                 ability_together.clock(step, [*(c.get("people") or []), *(c.get("cast") or []), str(c.get("name") or ""), "You"])

@@ -220,6 +220,63 @@ class LongThought(Local):
         self.assertIsNone(inf._server)
         self.assertEqual(self.router.status()["provider"], "manual")
 
+    def test_only_long_thought_enables_vast_reasoning_and_returns_the_answer(self):
+        model = p.Model("vast", "cloud-key", "cloud-id", "Cloud", 2, 16384, False, Bag())
+        server = p.Borrowed(self.router, self.room, model)
+        self.router.vast = Bag(session=Bag(tracked=lambda turn: nullcontext()), check=lambda: None)
+        inf._server = server
+        data = {"model": "cloud-id", "choices": [{"finish_reason": "stop",
+                "message": {"role": "assistant", "content": "<think>Hidden.</think> The answer."}}]}
+        self.router._vast_exchange = Mock(return_value=data)
+        _, sent = self.run_turn("Leo")
+        self.assertEqual(sent[2], {"answer": "The answer."})
+        body = self.router._vast_exchange.call_args.args[2]
+        self.assertEqual(body["reasoning_effort"], "high")
+        with self.assertRaises(p.Rejected):
+            p.checked_choice(data, remote_decision=True)
+        data["choices"][0]["message"]["content"] = "<analysis>Private.</analysis> The answer."
+        with self.assertRaises(p.Rejected):
+            p.checked_choice(data, allow_thinking=True)
+
+    def test_delivery_releases_the_model_control_lock(self):
+        router = self.router
+        observed = []
+        conn = Mock(send=lambda packet: observed.append(inf._control._is_owned()))
+        turn = p.Turn()
+        packet = [1, "deepthink", self.context("Leo", "deepthink"), router.generation]
+        turn.run(router.think, conn, json.dumps(packet), lambda *_: {"answer": "A clear answer."})
+        self.assertEqual(observed, [False])
+
+    def test_expired_eye_retires_the_waiting_client(self):
+        turn = p.Turn()
+        conn = Mock()
+        packet = [1, "hear", {"name": "Leo"}, self.router.generation]
+        turn.run(self.router.think, conn, json.dumps(packet), Mock(side_effect=p.Superseded))
+        self.assertEqual(json.loads(conn.send.call_args.args[0]),
+                         ["thought", 1, None, "Eye picture expired before inference."])
+
+    def test_vast_keeps_the_prefix_when_the_turn_format_changes(self):
+        model = p.Model("vast", "cloud-key", "cloud-id", "Cloud", 2, 16384, False, Bag())
+        server = inf._server = p.Borrowed(self.router, self.room, model)
+        schema = {"type": "object", "properties": {"steps": {}, "then": {}}, "required": ["steps", "then"]}
+        memory = {"role": "user", "content": "Memory page"}
+        picture = {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,fixture"}}
+        base = [{"role": "system", "content": "Think with a language model on your host's PC."},
+                memory, {"role": "user", "content": [picture]}]
+        turn = p.Turn()
+        def prepare():
+            self.assertIs(turn.server, server)
+            turn.kind = "hear"
+            hear, _, _ = self.router.prepare(base, schema, 300)
+            turn.kind = "act"
+            act, _, _ = self.router.prepare(base, schema, 300)
+            self.assertEqual(hear[:2], act[:2])
+            self.assertIn("supervised language model on Vast", hear[0]["content"])
+            self.assertEqual(hear[-1]["content"][0], picture)
+            self.assertIn("For a body decision", act[-1]["content"][-1]["text"])
+            self.assertEqual(base[-1]["content"], [picture])
+        turn.run(prepare)
+
 
 if __name__ == "__main__":
     unittest.main()

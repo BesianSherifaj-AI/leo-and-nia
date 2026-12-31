@@ -59,9 +59,21 @@ test('a place that stays taken ends the attempt, names who stands there and leav
   assert.equal(p.seated,null);assert.equal(p.touch,'Standing on both feet')
 })
 
-test('a thing in the way is not waited for, and it is named',()=>{
+test('blocked standing feet can use a nearby clear space',()=>{
   const {s,p,spot}=seated()
   Object.assign(s.items.cube,{x:spot.x,y:.2,z:spot.z})
+  enqueue(s,'Leo',[{op:'stand'}])
+  run(s,1.5)
+  assert.equal(p.touch,'Standing on both feet')
+  assert.equal(p.seated,null)
+  assert.ok(Math.hypot(p.x-spot.x,p.z-spot.z)>.51)
+})
+
+test('a thing in the way with no clear nearby space is named',()=>{
+  const {s,p,q,spot}=seated()
+  Object.assign(s.items.cube,{x:spot.x,y:.2,z:spot.z})
+  Object.assign(q,{x:spot.x-.58,y:0,z:spot.z+.15})
+  Object.assign(s.people.You,{away:false,x:spot.x+.58,y:0,z:spot.z+.15})
   enqueue(s,'Leo',[{op:'stand'}])
   run(s,.3)
   assert.equal(p.action,null)

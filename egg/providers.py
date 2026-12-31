@@ -179,7 +179,7 @@ def reasoning_tag(text):
                      r"|\[\s*/?\s*(?:analysis|reasoning|think)\b", text, re.I)
 
 
-def checked_choice(result, *, local_decision=False, remote_decision=False):
+def checked_choice(result, *, local_decision=False, remote_decision=False, allow_thinking=False):
     """Return a new envelope with only final answer text. Never forward reasoning."""
     choice = primary(result)
     message = choice and choice.get("message")
@@ -203,11 +203,13 @@ def checked_choice(result, *, local_decision=False, remote_decision=False):
         raise failure("empty")
     if not isinstance(content, str) or not content.strip():
         raise Rejected("No usable cloud answer.")
-    if reasoning_tag(content):
+    if allow_thinking:
+        content = re.sub(r"<think>[\s\S]*?(?:</think>|\Z)", "", content, flags=re.I).strip()
+    if not content or reasoning_tag(content):
         if local_decision:
             raise LocalDecisionError("invalid")
         raise Rejected("No usable cloud answer.")
-    return dict(choices=[dict(message=dict(content=message["content"]), finish_reason="stop")],
+    return dict(choices=[dict(message=dict(content=content), finish_reason="stop")],
                 usage={k: usage[k] for k in counts if k in usage})
 
 
@@ -513,7 +515,7 @@ class Borrowed(inf._Studio):
         if "response_format" in payload:
             body["response_format"] = payload["response_format"]
         if self.choice.provider == "vast":
-            body["reasoning_effort"] = "none"
+            body["reasoning_effort"] = "high" if turn.kind == "deepthink" and payload.get("_allow_thinking") is True else "none"
         raw = json.dumps(body, allow_nan=False).encode()
         require(len(raw) <= 24_000_000)
         try:
@@ -592,41 +594,53 @@ class Router:
             if head["role"] == "system" and isinstance(head["content"], str):
                 text = head["content"].replace("with a language model on your host's PC.",
                                                "with a supervised language model on Vast.", 1)
+                hint = ""
                 if turn.kind == "choose":
                     import mind
                     activity = rule["anyOf"][0]["properties"].get("activity")
-                    text = mind.choice_guide(text, nested=bool(activity))
+                    hint = mind.choice_format(nested=bool(activity))
                     if activity and any("targetIndex" in b["properties"] for b in activity["anyOf"]):
-                        text += " Where offered, targetIndex counts from 1 in that activity’s target list."
+                        hint += " Where offered, targetIndex counts from 1 in that activity’s target list."
                 elif turn.kind in ("hear", "act"):
-                    text += (f"\nReturn one short, complete JSON object within {tokens} tokens. "
+                    hint = (f"\nReturn one short, complete JSON object within {tokens} tokens. "
                              "Omit unused fields. All offered forms remain available. "
                              "Avoid repeating recent speech or promising action. Keep private details private. ")
                     if turn.kind == "hear":
                         fields = schema.get("properties", {})
-                        if any(b.get("required") == ["answer"] for b in schema.get("anyOf", [])):
-                            text += "For a direct question, put your own brief words in answer. "
+                        kinds = fields.get("kind", {}).get("enum", [])
+                        if kinds == ["cannot"]:
+                            hint += "Explain the obstacle briefly in reply."
+                        elif any(b.get("required") == ["answer"] for b in schema.get("anyOf", [])):
+                            hint += "For a direct question, put your own brief words in answer. "
                         elif "reply" in fields:
-                            text += "For a direct question use kind talk with a brief reply. "
-                        if "order" in fields.get("kind", {}).get("enum", []):
-                            text += "For Order work use kind order with steps and finished."
-                        else:
-                            text += "For Ask work you accept use kind yes with steps and finished."
+                            hint += "For a direct question use kind talk with a brief reply. "
+                        if "order" in kinds:
+                            hint += "For Order work use kind order with steps and finished."
+                        elif "yes" in kinds:
+                            hint += "For Ask work you accept use kind yes with steps and finished."
                     else:
-                        text += ("For a body decision include steps and then. Prefer one concrete next step "
+                        hint += ("For a body decision include steps and then. Prefer one concrete next step "
                                  "when useful. Use keep going if you need its result. Answer direct questions, "
                                  "report actual results or ask a necessary question briefly.")
                 elif turn.kind == "asked":
                     answers = schema.get("properties", {}).get("answer", {}).get("enum")
                     if answers:
-                        text += (f"\nReturn one brief JSON object within {tokens} tokens. "
+                        hint = (f"\nReturn one brief JSON object within {tokens} tokens. "
                                  "For a decision use answer with one exact string from "
                                  + json.dumps(answers) + ". Speech in say is optional. "
                                  "You may instead use another offered form. Omit unused fields.")
                 if turn.kind in ("act", "hear", "choose"):
-                    text += (" Put required keys first. Close the object as soon as your choice is complete. "
+                    hint += (" Put required keys first. Close the object as soon as your choice is complete. "
                              "Skip optional commentary, notes and plans unless needed. Use compact JSON.")
                 messages = [{**head, "content": text}, *messages[1:]]
+                if hint and messages[-1]["role"] == "user":
+                    user = messages[-1]
+                    content = user["content"]
+                    if isinstance(content, list):
+                        content = [*content, {"type": "text", "text": hint}]
+                    else:
+                        content += hint
+                    messages[-1] = {**user, "content": content}
         elif turn.kind == "choose":
             tokens = 512
         return messages, rule, tokens
@@ -967,7 +981,8 @@ class Router:
             require(len(data["choices"]) == 1)
             remote = provider == "vast"
             try:
-                answer = checked_choice(data, local_decision=local_decision, remote_decision=remote)
+                answer = checked_choice(data, local_decision=local_decision, remote_decision=remote,
+                                        allow_thinking=turn.kind == "deepthink")
             except Rejected:
                 # Only final-answer rejection, after transport, lease and
                 # identity verification, is recoverable on this connection.
@@ -1029,8 +1044,10 @@ class Router:
                 elif isinstance(exc, TimeoutError):
                     reason = "The model took too long."
                 result = ["thought", number, None, reason]
+            deliver = False
             with inf._control:
                 if not turn.cancelled and turn.server is inf._server and generation == self.generation:
+                    deliver = True
                     if expired:
                         # Retire the worker promise even though inference was cancelled.
                         turn.cancel()
@@ -1061,7 +1078,8 @@ class Router:
                                 self.detail.startswith("Three answers in a row failed.")):
                             self.failed.pop(name, None)
                             self._tell()
-                    conn.send(json.dumps(result, allow_nan=False))
+            if deliver and (expired or not turn.cancelled):
+                conn.send(json.dumps(result, allow_nan=False))
         finally:
             with inf._control:
                 self.turns.discard(turn)

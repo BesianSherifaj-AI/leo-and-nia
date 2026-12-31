@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {createWorld,upgrade} from '../web/engine.js'
 import {eyeInfo,eyeLayout,eyeText,paintEyeFrame,zoomFov,zoomValue} from '../web/eyeframe.js'
 import {captureField,verticalField,eyeSheet} from '../web/sight.js'
-import {readEyeTile} from '../web/eye-read.js'
+import {readEyeTile,readTarget} from '../web/eye-read.js'
 import {PerspectiveCamera} from '../web/vendor/three.module.min.js'
 import {residentInspector} from '../web/residentpanel.js'
 import {makeDocument} from './screen-dom.mjs'
@@ -93,6 +93,34 @@ test('zoom math changes the projection and respects wide and tele limits',()=>{
   assert.equal(zoomFov(70,.7),100)
   assert.equal(eyeLayout('large').width,896)
   assert.deepEqual(eyeLayout('unknown').width,640)
+})
+
+test('a framed panel sheet encodes once at full size',async()=>{
+  const old=globalThis.document,created=[],drawn=[]
+  globalThis.document={createElement(){
+    const ctx=Object.assign(context(),{createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData(){}})
+    const canvas={getContext:()=>ctx,toDataURL(){drawn.push([this.width,this.height,ctx.calls]);return 'data:image/jpeg;base64,AA=='}}
+    created.push(canvas)
+    return canvas
+  }}
+  try{
+    const camera=new PerspectiveCamera(70,1,.025,80),target={width:300,height:300}
+    const gl={getContext:()=>({isContextLost:()=>false}),readRenderTargetPixelsAsync:async()=>({})}
+    await captureField(gl,{},{render(){}},camera,{view:'around',frameInfo:info,frameSize:'small'},target,{worker:true})
+    assert.equal(created.length,2)
+    assert.equal(drawn.length,1)
+    const [[width,height,calls]]=drawn,source=created[0]
+    assert.ok(width>source.width&&height>source.height)
+    assert.deepEqual(calls.find(c=>c.name==='drawImage').args.slice(3),[source.width,source.height])
+  }finally{globalThis.document=old}
+})
+
+test('an eye readback releases its buffer if fence creation fails',async()=>{
+  let deleted=0
+  const c={fenceSync:()=>null,createBuffer:()=>({}),deleteBuffer:()=>deleted++,readPixels(){},bindBuffer(){},bufferData(){}}
+  const gl={getContext:()=>c,properties:{get:()=>({__webglFramebuffer:true})},getRenderTarget:()=>null,setRenderTarget(){}}
+  await assert.rejects(readTarget(gl,{width:1,height:1},new Uint8Array(4)),/Eye frame unavailable/)
+  assert.equal(deleted,1)
 })
 
 test('every configured size reads back each pixel row into a real picture',async()=>{

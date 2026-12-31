@@ -31,15 +31,11 @@ SMALL_MOVEMENT = "Steps run in order. go uses names, walk metres forward/right, 
 THINK = 'For a longer thought use think with question and picture: none, eyes, board, easel, phone, screen, photo:NAME, drawing:NAME or model:NAME.'
 
 
-def choice_guide(text, *, nested=False):
-    """Keep the controls, without repeated help examples in short decisions."""
+def choice_format(*, nested=False):
     start = ("Use activity containing do and its optional target or computer screen. "
              "Put minutes inside activity for nothing. Keep with, idea, say and other fields outside. "
              if nested else "Use do for a listed activity with only its own target and screen only for computer. ")
-    return (text.replace(MOVEMENT, MOVEMENT.split(" Use wait help")[0])
-            .replace(CUES, CUES.split(" Use wait")[0])
-            .replace(ability_look.MENU, ability_look.MENU.replace(' or "help eyes"', ''))
-            + "\nChoose one brief JSON object within 192 tokens. " + start
+    return ("\nChoose one brief JSON object within 192 tokens. " + start
             + "Alternatively use wait for a control, or another offered decision. Omit unused fields. "
               "Speech and gestures are optional. Controls work directly. Request instructions "
               "only if you need details. Topics include eyes and expression.")
@@ -73,7 +69,7 @@ def _stale_memory_claim(value, where):
     if not isinstance(value, str) or not isinstance(where, str) or not where:
         return False
     row = re.sub(r"^\d{1,2}:\d{2}(?::\d{2})?\s+", "", value)
-    row = re.sub(r"\s+\(x\d+, last \d{1,2}:\d{2}\)$", "", row).strip()
+    row = _REPEAT.sub("", row).strip()
     current_hands = {(name.strip().casefold(), side.casefold()) for name, side in
                      re.findall(r"\bthe (.+?) in your (right|left) hand\b", where, re.IGNORECASE)}
     row_hands = {(name.strip().casefold(), side.casefold()) for name, side in
@@ -136,7 +132,7 @@ def motion(c, picture, room):
 _DAY = re.compile(r"^\u2014 (.+) \u2014$")
 _STAMP = re.compile(r"^\d{1,2}:\d{2}(?::\d{2})?\s+")
 _PRIVATE = re.compile(r"^(?:Your host told only you, private|You answered your host, private):", re.I)
-_REPEAT = re.compile(r" \(x\d+, last \d{1,2}:\d{2}(?::\d{2})?\)$")
+_REPEAT = re.compile(r"(?: \(x\d+, last \d{1,2}:\d{2}(?::\d{2})?\))+$")
 _BROKEN = re.compile(r"\u00e2[\x80-\xbf\u20ac-\u2122]{1,2}|[\u00c3\u00c2][\x80-\xbf\u20ac-\u2122]")
 _PAGE_COUNT = 64
 _DELTA_LIMIT = 2400

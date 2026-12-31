@@ -953,7 +953,13 @@ function seatMotion(s,n,p,a,dt,end){
   }
   const spot=p.seatAnchor
   if(!spot)return end(false,'No measured seating anchor')
-  const stop=!want&&blocked(s,n,spot.x,spot.z,0)
+  let foot=a.standAt||spot,stop=!want&&blocked(s,n,foot.x,foot.z,0)
+  if(stop&&!s.people[stop]&&!a.transfer){
+    const options=[-.58,.58].map(dx=>pos(spot.x+dx,0,spot.z+.1))
+    const clear=options.find(q=>Math.abs(q.x-bench.x)<=bench.rx&&
+      !blocked(s,n,q.x,q.z,0)&&[.33,.66].every(t=>!residentObstacle(s,n,p.x+(q.x-p.x)*t,p.z+(q.z-p.z)*t,0,true)))
+    if(clear){foot=a.standAt=clear;stop='';a.standFrom=pos(p.x,0,p.z)}
+  }
   if(stop){
     // Somebody walking past is gone in a moment, and anyone waits for that before getting
     // up. Only a place that stays taken ends the attempt, and it says who or what is there.
@@ -966,7 +972,9 @@ function seatMotion(s,n,p,a,dt,end){
   a.startBend??=p.sitProgress
   const t=clamp((a.transfer=(a.transfer||0)+dt)/.88,0,1)
   p.sitProgress=a.startBend+((want?1:0)-a.startBend)*ease(t)
-  p.z=spot.z-.485*p.sitProgress;p.x=spot.x;p.yaw=pi
+  const blend=ease(t)
+  p.z=a.standFrom?a.standFrom.z+(foot.z-a.standFrom.z)*blend:spot.z-.485*p.sitProgress
+  p.x=a.standFrom?a.standFrom.x+(foot.x-a.standFrom.x)*blend:spot.x;p.yaw=pi
   p.crouch=(.91-(bench.top+.10))*p.sitProgress
   p.seated=null;p.seatContact=null
   rest(p)

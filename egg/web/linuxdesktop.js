@@ -235,8 +235,8 @@ export function createLinuxDesktop(s,{api,canSee=()=>true,changed=()=>{},notify=
           request={op:'export',...await exportImported(s,n,step,{headers,modelRoot})}
           check()
         }
-        switchInput(pc,'linux')
-        hands(pc,n,step)
+        const onLinux=s.pcs[pc].input==='linux',monitor=inputRevision.get(pc)
+        if(onLinux)hands(pc,n,step)
         const sendStep=async()=>{
           const answer=await send(pc,{...request,guest:n.toLowerCase()!==pc})
           if(!closed&&step.op==='run'){
@@ -258,6 +258,10 @@ export function createLinuxDesktop(s,{api,canSee=()=>true,changed=()=>{},notify=
         if(!r.ok){
           if(paid?.cost)refund?.(s,n,paid)
           fail(r.why||'Computer request failed.')
+        }
+        if(!onLinux&&monitor===inputRevision.get(pc)){
+          switchInput(pc,'linux')
+          hands(pc,n,step)
         }
         if(step.op==='bring'){
           const {placeImported}=await import('./imports.js')

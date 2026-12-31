@@ -542,10 +542,14 @@ export function open(s,n,p,a,dt,end,k){
           a.ring=[wish,wish-.25,wish+.3,wish+.7,wish-.4,wish+1.2].filter(r=>r>=.72).map((r,i)=>({r,cost:Array.from({length:24},(_,j)=>shut(j*PI/12,r)?1:0).reduce((x,y)=>x+y)+i*.6})).sort((x,y)=>x.cost-y.cost)[0].r
           const base=Math.atan2(p.x-t.x,p.z-t.z);a.from0=[0,.5,-.5,1,-1,1.6,-1.6,2.4,-2.4,PI].map(o=>base+o).find(q=>!shut(q,a.ring,false))??base
         }
-        const there=walk(s,n,p,a,at(a.from0,a.ring),.2,dt,k,run)
+        const entry=at(a.from0,a.ring),there=walk(s,n,p,a,entry,.2,dt,k,run)
         if(there===false)return fail('Could not get to '+t.name)
         if(!there){
           a.entryLimit??=30+a.walkAllowance
+          if(a.runEnded&&!a.walkEntry){
+            a.walkEntry=true
+            a.entryLimit=Math.max(a.entryLimit,a.t+8+1.3*tripDistance(p,entry)/walkPace)
+          }
           if(a.t<=a.entryLimit)return
           const blocker=shut(a.from0,a.ring,false)
           return fail('Timed out reaching the circle around '+t.name+(blocker?'. Blocked by '+blocker:''))

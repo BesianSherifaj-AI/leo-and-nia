@@ -62,6 +62,7 @@ export function eyeSheet(camera,request,draw){
       if(tile?.then)jobs.push(tile.then(paste))
       else paste(tile)
     }
+    if(request.frameInfo)return jobs.length?Promise.all(jobs).then(()=>result):result
     if(!jobs.length)return result.toDataURL('image/jpeg',.93)
     return Promise.all(jobs).then(()=>new Promise((resolve,reject)=>{
       result.toBlob(blob=>{

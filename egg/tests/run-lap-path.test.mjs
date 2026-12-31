@@ -80,6 +80,26 @@ test('a run bypasses a standing resident before using the destination stopping r
   assert.deepEqual([q.x,q.z],[0,17])
 })
 
+test('energy loss extends the circle approach once to allow finishing on foot',()=>{
+  const s=createWorld(),p=s.people.Leo
+  s.people.You.away=s.people.Nia.away=true
+  enqueue(s,'Leo',[{op:'circle',to:'table',times:1,run:true}])
+  tick(s,.05)
+  const a=p.action,limit=a.entryLimit
+  assert.ok(limit>0&&!a.on)
+  a.t=limit-.01
+  s.minds.Leo.mood.energy=0
+  tick(s,.05)
+  assert.equal(p.action,a)
+  assert.equal(a.run,false)
+  assert.ok(a.entryLimit>limit)
+  const walkingLimit=a.entryLimit
+  tick(s,.05)
+  assert.equal(a.entryLimit,walkingLimit)
+  for(let i=0;i<600&&p.action;i++)tick(s,.05)
+  assert.ok(s.minds.Leo.result?.ok,s.minds.Leo.result?.result)
+})
+
 test('collision probes share the piano placement within a tick and refresh it the next tick',()=>{
   const s=createWorld()
   let lookups=0

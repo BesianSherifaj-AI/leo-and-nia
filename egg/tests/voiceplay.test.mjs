@@ -86,7 +86,7 @@ test('second clause scheduled on the same audio clock, all buses restore on canc
 function player(t,{seconds=1,next,failAt,never,manual=false,words}={}){
   let now=0,settled=false
   const sources=[]
-  const requests=[]
+  const requests=[],ducks=[]
   const param=()=>({value:1,cancelScheduledValues(){},setTargetAtTime(v){this.value=v}})
   const gain=()=>({gain:param(),connect(){}})
   const ac={state:'running',get currentTime(){return now},set currentTime(v){now=v},createGain:gain,
@@ -100,7 +100,7 @@ function player(t,{seconds=1,next,failAt,never,manual=false,words}={}){
     return new Promise(resolve=>requests.push({id,url,resolve}))
   }
   t.mock.method(globalThis,'fetch',fetcher)
-  const level={master:1,voice:1},bus={voice:gain(),duck(){}}
+  const level={master:1,voice:1},bus={voice:gain(),duck:(on,channel)=>ducks.push([on,channel])}
   const voice=createVoice('key',level,()=>ac,bus)
   const release=async(index=0)=>{
     if(typeof index==='string')index=requests.findIndex(request=>request.id===index)
@@ -138,7 +138,7 @@ function player(t,{seconds=1,next,failAt,never,manual=false,words}={}){
     }
     return heard
   }
-  return {voice,ac,sources,level,tick,heard,release,flush,requests}
+  return {voice,ac,sources,level,tick,heard,release,flush,requests,ducks}
 }
 
 test('a stalled caption keeps playing each sample once while its clock catches up',async t=>{
@@ -248,6 +248,19 @@ test('a phone note at half world speed plays every 10 ms once',async t=>{
   }
   assert.equal(p.sources.length,1)
   assert.ok([...p.heard('clip')].every(n=>n===1))
+})
+
+test('clearing the phone caption releases its duck without taking the room voice',async t=>{
+  const p=player(t,{seconds:.4}),s={session:'x',time:0,people:{Leo:{},Nia:{}},caption:{key:'room',id:2,who:'Nia',at:0,until:4}}
+  const note={key:'note',id:1,who:'Leo',at:0,until:60,phone:'Nia'}
+  p.voice.speech(s,note);await settle();p.voice.speech(s,note);await settle();await p.flush()
+  for(let i=0;i<100;i++){
+    p.ac.currentTime=s.time=i/100
+    p.voice.speech(s,i<3?note:null)
+  }
+  assert.deepEqual(p.ducks.map(([on])=>on),[true,false])
+  assert.deepEqual(p.sources.map(source=>source.buffer.key),['note'])
+  assert.equal(p.requests.length,0)
 })
 
 for(const who of ['Nia','Leo'])test(`a slow clip finishes before the next ${who} line begins`,async t=>{

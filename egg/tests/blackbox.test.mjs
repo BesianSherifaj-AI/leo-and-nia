@@ -27,23 +27,27 @@ test('worker rows contain bounded metadata and no private answer text',async()=>
   assert.ok(rows.some(row=>row.event==='speech'&&row.phase==='end'))
 })
 
-test('close sends at most one bounded batch without holding up ticks',async()=>{
+test('close drains retained rows in bounded batches without dropping starts',async()=>{
   const batches=[],recorder=createRecorder(async(path,data)=>{batches.push(data.rows);return {}},()=>({time:0}))
   for(let i=0;i<300;i++)recorder.host('setting','speed-'+i)
   await recorder.close()
-  assert.deepEqual(batches.map(batch=>batch.length),[128])
-  assert.ok(batches[0].every(row=>row.event==='host'&&row.field.startsWith('speed-')))
-  assert.equal(batches[0].at(-1).field,'speed-299')
+  assert.deepEqual(batches.map(batch=>batch.length),[128,128,44])
+  assert.deepEqual(batches.flat().map(row=>row.field),Array.from({length:300},(_,i)=>'speed-'+i))
 })
 
 test('public refusal detection stores a redacted answer',async()=>{
   const sent=[],recorder=createRecorder(async(path,data)=>{sent.push(...data.rows);return {}},()=>({time:1}))
+  for(const [id,say] of ['No problem!','I can’t wait!'].entries()){
+    recorder.questionStart(id,'Leo','choose',{private:false})
+    recorder.questionEnd(id,{say})
+  }
   recorder.questionStart(2,'Leo','choose',{private:false})
-  recorder.questionEnd(2,{say:'I cannot take that action because the surface is blocked.'})
+  recorder.questionEnd(2,{kind:'cannot',reply:'I cannot take that action because the surface is blocked.'})
   await recorder.close()
   assert.equal(sent.at(-1).refused,true)
   assert.match(sent.at(-1).answer,/cannot/)
   assert.equal(Object.hasOwn(sent.at(-1),'refused'),true)
+  assert.deepEqual(sent.filter(row=>row.phase==='end').map(row=>[row.id,row.refused]),[[0,false],[1,false],[2,true]])
 })
 
 test('eight residents at speed ten record cancelled actions and old sparse saves',async()=>{

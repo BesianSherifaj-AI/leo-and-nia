@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {referee,clock,point} from '../web/arenaMatch.js'
+import {referee,clock,hostMatch,point} from '../web/arenaMatch.js'
 import {arenaSite,trees,treeHidden} from '../web/places.js'
 const player=x=>({...arenaSite,x:arenaSite.x+x,y:0})
 const s={arenaSite,people:{Lee:player(-.5),Kay:player(.5),Sol:player(2)},time:0}
@@ -34,3 +34,35 @@ act('Kay','fixture','Lee');act('Lee','accept');act('Lee','ready');act('Kay','rea
 assert.equal(s.arena.league.rows[0].points,3)
 assert.ok(!act('Lee','fixture','Kay').ok)
 console.log('Concession, voluntary league, points and duplicate fixture checks passed.')
+
+s.minds={Lee:{},Kay:{}}
+assert.ok(hostMatch(s,{op:'invite',players:['Lee','Kay'],game:'boxing'}).ok)
+const h=s.arena.match
+for(const n of ['Lee','Kay'])act(n,'accept')
+for(const n of ['Lee','Kay'])act(n,'ready')
+run(301)
+assert.equal(h.phase,'setup')
+assert.equal(h.left,300)
+assert.ok(hostMatch(s,{op:'start',id:h.id}).ok)
+s.people.Kay.y=.13
+run(1)
+assert.equal(h.phase,'countdown')
+s.people.Kay.y=.2
+run(1)
+assert.equal(h.phase,'setup')
+assert.deepEqual(h.ready,[false,false])
+s.people.Kay.y=0
+hostMatch(s,{op:'end',id:h.id})
+tournamentWithMissingRow()
+console.log('Ready guests can wait for the host. A departed league player cannot break result recording.')
+
+function tournamentWithMissingRow(){
+  assert.ok(act('Lee','endleague').ok)
+  assert.ok(act('Lee','league','duel').ok)
+  for(const n of ['Lee','Kay'])act(n,'join')
+  assert.ok(act('Kay','fixture','Lee').ok)
+  act('Lee','accept');act('Lee','ready');act('Kay','ready');run(3)
+  s.arena.league.rows=s.arena.league.rows.filter(q=>q.name==='Lee')
+  assert.ok(act('Kay','quit').ok)
+  assert.equal(s.arena.league.rows[0].points,3)
+}

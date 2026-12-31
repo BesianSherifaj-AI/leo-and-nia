@@ -180,7 +180,7 @@ export async function trimGain(buffer){
   return Math.min(6,.97/peak,Math.sqrt(10**((-16+.691)/10)/mean(windows.filter(v=>v>=gate))))
 }
 
-export function createVoice(key,level,context,bus,quiet=()=>false){
+export function createVoice(key,level,context,bus,quiet=()=>false,duckChannel='speech'){
   const maxLag=1.2 // seconds a ready line may wait for an older one
   let ducked=false
   let session,since=Infinity
@@ -188,7 +188,7 @@ export function createVoice(key,level,context,bus,quiet=()=>false){
     const ac=context()
     if(!ac||ducked===on)return
     ducked=on
-    if(bus.duck)return bus.duck(on)
+    if(bus.duck)return bus.duck(on,duckChannel)
     for(const k of ['piano','music','effects']){
       const param=bus[k]?.gain
       if(!param)continue
@@ -198,10 +198,11 @@ export function createVoice(key,level,context,bus,quiet=()=>false){
   }
   const lanes=[]
   let serial=0
-  function speech(s){
+  function speech(s,caption=s.caption){
     if(session!==s.session){session=s.session;since=s.time}
     else since=Math.min(since,s.time)
-    const rows=[s.caption,s.caption?.other].filter(row=>row&&!cut(row.who,row.id,s))
+    if(!caption&&!lanes.length)return
+    const rows=[caption,caption?.other].filter(row=>row&&!cut(row.who,row.id,s))
     for(const l of lanes)if(l.current&&cut(l.current.who,l.current.id,s))l.drop()
     for(const l of lanes)if(l.current&&!rows.some(row=>matches(l.current,row,s)))l.leave(s,rows)
     for(const row of rows){

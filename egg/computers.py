@@ -379,7 +379,14 @@ class Bridge:
             try:
                 return future.result(timeout=max(0, deadline - time.monotonic()))
             except TimeoutError:
-                self._drop(proc, 'The Linux bridge stopped replying. The last operation may have reached the computer.')
+                if packet.get('op') in ('shot', 'watch'):
+                    with self.lock:
+                        if future.done():
+                            return future.result()
+                        self.pending.pop(request['id'], None)
+                        self.deadlines.pop(request['id'], None)
+                else:
+                    self._drop(proc, 'The Linux bridge stopped replying. The last operation may have reached the computer.')
                 return failure(f'The Linux bridge did not reply within {timeout:g} s. The operation may still have run.'), b''
         except ComputerError as exc:
             return failure(str(exc)), b''

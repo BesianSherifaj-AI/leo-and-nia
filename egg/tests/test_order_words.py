@@ -23,13 +23,14 @@ LOOKED = ["- look at home: Looked at the middle of the room", "- look at Leo: Lo
 
 class OrderWords(unittest.TestCase):
     def setUp(self):
-        self.calls, self.answers = [], []
+        self.calls, self.answers, self.schemas = [], [], []
         mock = patch.object(life, "inference", SimpleNamespace(room=lambda: 16384, decide=self.decide))
         mock.start()
         self.addCleanup(mock.stop)
 
     def decide(self, messages, schema, **options):
         self.calls.append(messages)
+        self.schemas.append(schema)
         return self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
 
     def text(self, i=-1):
@@ -115,6 +116,16 @@ class OrderWords(unittest.TestCase):
         self.assertTrue(act._worded("[smile] Leo and the dog."))
         self.assertFalse(act._worded(""))
         self.assertFalse(act._worded(None))
+
+    def test_missing_object_rejects_a_substitute_timed_action(self):
+        result = self.hear(dict(timed=dict(after=1, words="I found it.")),
+                           dict(kind="cannot", reply="There is no dragon here."),
+                           text="Bring me a dragon.", orderObstacle="No object named dragon exists in the room.")
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("The requested object is absent.", self.text())
+        self.assertEqual(self.schemas[0]["required"], ["kind", "reply"])
+        self.assertEqual(self.schemas[0]["properties"]["kind"]["enum"], ["cannot"])
+        self.assertEqual((result["kind"], result["reply"]), ("cannot", "There is no dragon here."))
 
 
 if __name__ == "__main__":

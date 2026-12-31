@@ -32,6 +32,11 @@ export function guardSend(room,{isPrivate,ask,giveBack,cancelDraft}){
   return original
 }
 
+export function stageCaption(s){
+  return [s?.caption,s?.caption?.other].filter(line=>line&&s.time>=line.at-.1&&s.time<line.until+.3)
+    .map(line=>line.text).filter(Boolean)
+}
+
 export function createTalk({room,mind,prefs,keep,toast,refresh,show,key,chosen,kept,saveDraft}){
   const command=$('command'),to=$('to'),say=$('say'),privateBox=$('private'),mannerBox=$('manner')
   let recording,edit=0,sending=null,savedWords=kept?.words?.trim()||''
@@ -256,7 +261,8 @@ export function createTalk({room,mind,prefs,keep,toast,refresh,show,key,chosen,k
     guide()
   }
   const livePrefs={get liveMic(){return prefs.liveMic},set liveMic(v){prefs.liveMic=v},get speech(){return prefs.speech},get liveMicDelay(){return prefs.liveMicDelay},set liveMicDelay(v){prefs.liveMicDelay=v}}
-  const liveMic=bindLiveMic({key,room,prefs:livePrefs,save:()=>{},refresh,notify:toast,caption:()=>[],box:say,
+  const liveMic=bindLiveMic({key,room,prefs:livePrefs,save:()=>{},refresh,notify:toast,caption:()=>stageCaption(room()?.s),box:say,
+    names:residents,paused:()=>!!room()?.s?.paused,show:(_,why)=>toast(why),
     onDraft:edited,onReview:()=>toast(msg('Draft changed. Review it before sending.')),button:$('live-mic'),preview:$('mic-partial'),countdown:$('mic-countdown'),route:speechRoute})
   prefs.liveMic=false
   function liveMicrophone(on){liveMic.set(!!on)}

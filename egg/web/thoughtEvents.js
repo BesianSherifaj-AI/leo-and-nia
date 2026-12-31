@@ -45,9 +45,8 @@ function changed(s,n,before,m,reply,{targetsOnly=false,repositioned=targetsOnly,
   if(!p||p.away||p.asleep||!before||before.actor!==p)return 'The previous observation is no longer current.'
   const rev=s.work?.drafts?s.work.drafts[n]?.rev??0:s.work?.rev
   if(reply?.workshop&&Number.isInteger(rev)&&reply.workshop.rev!==rev)return 'The workbench changed.'
-  const focus=reply?.edits?.find(e=>e?.focus)?.focus||reply?.focus
-  if(focus){
-    const id=focus.split(':')[1]
+  for(const focus of [reply?.focus,...(reply?.edits||[]).map(e=>e?.focus)].filter(Boolean)){
+    const id=focus.slice(focus.indexOf(':')+1)
     if(focus.startsWith('person:')&&before.visible.has(id)&&(!m.people.has(id)||before.people.get(id)!==s.people[id]))return 'That person is no longer in view.'
     if(focus.startsWith('thing:')&&before.items.some(t=>t.id===id&&m.items.get(id)?.source!==t.source))return 'The focus target is no longer available.'
   }
@@ -142,10 +141,11 @@ function signals(s,m,p,n){
     if(r.what&&m.mind.hearing!==false)record(m,r.at,'Heard '+clean(r.what),'sound',3)
     else if(r.text)record(m,r.at,'Felt '+clean(r.text),'body',3)
   }
-  const clip=s.caption
-  if(clip&&clip!==m.clip&&clip.who===n&&m.last!==-Infinity&&clip.at>=m.last&&clip.at<=s.time)
-    record(m,clip.at,'You started speaking.','body',3)
-  m.clip=clip
+  for(const clip of [s.caption,s.caption?.other]){
+    if(!clip||clip.who!==n||m.seen.has(clip))continue
+    m.seen.add(clip)
+    if(m.last!==-Infinity&&clip.at>=m.last&&clip.at<=s.time)record(m,clip.at,'You started speaking.','body',3)
+  }
   const last=m.mind.result
   if(last&&m.last!==-Infinity&&m.results!==m.mind.results&&last.ok===false)
     record(m,s.time,'Your '+clean(last.op)+' action failed.','body',4)

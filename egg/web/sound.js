@@ -29,7 +29,14 @@ export function createSound(key,levels={},floor){
     const limit=ending=limiter(ac)
     out=ac.createGain();out.connect(limit)
     duck=ac.createGain();duck.connect(out)
-    bus.duck=on=>duck.gain.setTargetAtTime(on?.36:1,ac.currentTime,on?.018:.28)
+    const ducks=new Set()
+    bus.duck=(on,channel)=>{
+      const before=ducks.size>0
+      if(on)ducks.add(channel)
+      else ducks.delete(channel)
+      const after=ducks.size>0
+      if(before!==after)duck.gain.setTargetAtTime(after?.36:1,ac.currentTime,after?.018:.28)
+    }
     for(const k of ['voice','piano','effects','music']){
       bus[k]=ac.createGain();bus[k].connect(k==='voice'?out:duck)
     }
@@ -80,7 +87,7 @@ export function createSound(key,levels={},floor){
   const chime=(notes,gap=.11)=>notes.forEach((m,i)=>note(ac.currentTime+.02+i*gap,m,.3,.5,bus.effects,true))
   const voice=createVoice(key,level,()=>ac,bus,()=>!!floor&&!floor.mine())
   function mouth(name,camera){world?.move(camera);return voice.mouth(name,camera)}
-  const phoneNotes=createVoice(key,level,()=>ac,bus,()=>!!floor&&!floor.mine())
+  const phoneNotes=createVoice(key,level,()=>ac,bus,()=>!!floor&&!floor.mine(),'phone')
   // Call once per animation frame with the current state.
   let lastTone=-1
   let madeEvent,madeLoad,madeVoice
@@ -89,7 +96,7 @@ export function createSound(key,levels={},floor){
     floor?.want(!!ac&&ac.state==='running'&&level.master>0&&level.voice>0)
     voice.speech(s)
     const noteClip=s.phoneClip
-    if(noteClip)phoneNotes.speech({...s,caption:{...noteClip,key:noteClip.id,until:noteClip.at+60}})
+    phoneNotes.speech(s,noteClip?{...noteClip,key:noteClip.id,until:noteClip.at+60}:null)
     if(!started||ac.state!=='running'||!s.people)return
     const made=s.madeSoundEvent
     if(made&&madeEvent!==s.session+'/'+made.id){

@@ -1,10 +1,11 @@
 """Framing, restarts, bounded concurrency, privacy and role-specific HTTP routes."""
 import base64
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 import http.client
 from io import BytesIO
 import json
 from pathlib import Path
+from queue import Queue
 import struct
 import sys
 import tempfile
@@ -50,6 +51,22 @@ class ShortWrites(BytesIO):
 
 
 class FramingTest(unittest.TestCase):
+    def test_capture_timeout_only_removes_its_own_request(self):
+        bridge = Bridge(probe=lambda: True)
+        proc = bridge.proc = object()
+        bridge.queue = Queue()
+        other = bridge.pending[90] = Future()
+        bridge.deadlines[90] = ('nia', time.monotonic() + 20)
+        with patch.object(bridge, '_drop', side_effect=AssertionError('The bridge must stay up.')):
+            for op in ('shot', 'watch'):
+                answer, _ = bridge.call({'op': op, 'pc': 'leo'}, timeout=0, proc=proc)
+                self.assertFalse(answer['ok'])
+                self.assertIn('did not reply', answer['why'])
+                self.assertEqual(bridge.pending, {90: other})
+                self.assertEqual(set(bridge.deadlines), {90})
+                self.assertIs(bridge.proc, proc)
+                self.assertFalse(other.done())
+
     def test_all_cut_points_and_partial_writes(self):
         req, content = {'id': 7, 'ok': True, 'text': '桜'}, b'\x00\xffblob'
         buf = ShortWrites()
