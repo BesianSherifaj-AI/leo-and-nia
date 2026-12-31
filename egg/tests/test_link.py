@@ -328,7 +328,7 @@ class Link(unittest.TestCase):
                 raise FileNotFoundError(path)
             return disk[path.name]
         with patch.object(Path, "read_text", read), \
-                patch.object(Path, "write_text", lambda path, text, **_: disk.__setitem__(path.name, text)):
+                patch.object(server, "write_json", lambda path, value: disk.__setitem__(path.name, json.dumps(value))):
             folder = Path("mock-data")
             self.assertTrue(server.read_again(folder))
             room = Bag(data=folder, providers=self.router, status=self.router.status)
@@ -407,7 +407,7 @@ class Link(unittest.TestCase):
     def test_switch_off_stops_the_try_when_the_file_cannot_be_written(self):
         self.router.lose(self.first, "test")
         room = Bag(data=Path("mock"), providers=self.router, status=self.router.status)
-        with patch.object(Path, "write_text", Mock(side_effect=OSError("disk"))), self.assertRaises(OSError):
+        with patch.object(server, "write_json", Mock(side_effect=OSError("disk"))), self.assertRaises(OSError):
             server.relink(room, {"again": False})
         self.assert_manual("switched off")
         self.assertEqual(self.requests, [])
