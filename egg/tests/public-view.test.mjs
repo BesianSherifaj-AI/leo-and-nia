@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {publicActivity,publicView} from '../web/public-view.js'
 import {residentLook,residentSize} from '../web/bodies.js'
+import {createWorld} from '../web/engine.js'
 import {catalog} from '../web/agenda.js'
 import {readFileSync} from 'node:fs'
 import {connect} from '../web/remote.js'
@@ -194,6 +195,23 @@ test('the height and build of a resident reach every window as bounded numbers',
   assert.deepEqual(residentLook('Kim',send(look)).build,-.4)
   assert.equal(residentSize('nia',send(look)),1.9/1.68)
   for(const bad of ['Orchid778',{name:'Orchid778'},9,NaN,true])assert.deepEqual(send({height:bad,build:bad}),{})
+})
+
+test('a new world shows no goal until the host names one',t=>heard(t,()=>{},async(a,d,r)=>{
+  assert.equal(a.show.goal.label,'')
+  const goal={label:'Fill the valley together',target:5,mode:'manual',now:2}
+  await r.input('setting','goal',goal);await r.tick(120)
+  assert.deepEqual(JSON.parse(r.packets.findLast(p=>p[0]==='A'&&p.includes('"show"')).slice(1)).snap.show.goal,goal)
+}))
+
+test('a goal that an older world saved keeps working',t=>{
+  const state=createWorld()
+  state.settings.goal={label:'Ten towers',target:10,mode:'manual',now:4}
+  return realWorker(t,async r=>{
+    await r.input('pause',true);await r.input('attach');await r.tick(120)
+    const sent=JSON.parse(r.packets.findLast(p=>p[0]==='A'&&p.includes('"show"')).slice(1)).snap.show.goal
+    assert.deepEqual(sent,{label:'Ten towers',target:10,mode:'manual',now:4})
+  },{state:JSON.parse(JSON.stringify(state))})
 })
 
 test('every catalog activity has a public name and the stream page never prints the kind',()=>{
