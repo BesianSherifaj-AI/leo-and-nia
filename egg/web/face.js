@@ -209,6 +209,11 @@ function eyelids(name,available){
 
 // Newer rigs split some broad pulls into distinct muscle groups. Share
 // their load instead of doubling the displacement on the same vertices.
+const studioPulls=Object.entries({
+  lowerLid:['eyeSquint',.62],eyeCorner:['eyeSquint',.64],eyeSmile:['eyeSquint',.72],
+  eyeStartle:['eyeWide',.78],browKnit:['browDown',.66],noseWrinkle:['noseSneer',.66],
+  mouthLaugh:['mouthSmile',.82],mouthSorrow:['mouthFrown',.78]
+})
 function detail(v,f,available,sample){
   if(v.browInnerUpLeft!=null||v.browInnerUpRight!=null){
     const left=Math.max(unit(v.browInnerUpLeft),unit(v.browInnerUp))
@@ -258,6 +263,10 @@ function detail(v,f,available,sample){
       const pull=(.12*unit(f.laugh)+.09*unit(f.pulse))*(1-unit(v.mouthClose))*(1-unit(sample?.viseme_PP))
       v[laugh]=Math.max(unit(v[laugh]),pull)
       if(v[smile])v[smile]*=1-pull
+    }
+    if(available)for(const [source,[fallback,gain]] of studioPulls){
+      const from=source+side,to=fallback+side
+      if(v[from]&&!available.has(from)&&available.has(to))v[to]=Math.max(unit(v[to]),gain*unit(v[from]))
     }
   }
 }

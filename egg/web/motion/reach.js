@@ -260,7 +260,7 @@ export function contactChains(body,joints,extension,twistRange){
         // Reaching for a door is still free motion until the seat takes over.
         const boarding=p.action?.op==='ride'&&!p.ride
         if(m?.busy&&!boarding||m?.keyed||m?.nib||p.motor?.instrument||p.motor?.close||
-          p.goals?.[side]||p.gesture?.[side]||p[side==='left'?'heldLeft':'held'])continue
+          p.goals?.[side]||p.gesture?.[side]?.at||p[side==='left'?'heldLeft':'held'])continue
         if((p.fall||p.motor?.fall)&&!p.motor?.approach){
           if(dt)recover(chain,outsideRibs(chain,target),dt,budget,false,project)
           continue

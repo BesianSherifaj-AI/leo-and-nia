@@ -8,6 +8,8 @@ import {residentInspector,testPose} from '../web/residentpanel.js'
 import {jointLimits as controls} from '../web/limits.js'
 import {adultJoints,jointLimits} from '../web/joints.js'
 import {makeDocument} from './screen-dom.mjs'
+import {compile} from '../web/agent.js'
+import {start,step} from '../web/express.js'
 
 globalThis.self=globalThis
 globalThis.ProgressEvent??=class{constructor(type,args){Object.assign(this,args,{type})}}
@@ -41,6 +43,35 @@ for(const paused of [false,true])test('Studio drives all ten detailed fingers '+
       frame()
       const angles=structuredClone(p.joints),curl=structuredClone(p.motor.left.curl)
       assert.ok(curl.index>0)
+      if(!paused)for(const [side,suffix] of [['left','L'],['right','R']]){
+        const profile=label=>mesh.skeleton.bones.find(b=>b.userData.profileName===label+'.'+suffix)
+        const palm=profile('Hand')
+        const chains=digits.map(d=>[1,2,3].map(i=>profile((d==='Pinky'?'Little':d)+'.0'+i)))
+        const draw=fingers=>{
+          start(s,name,compile(s,name,{do:'express',[side]:{fingers,spread:0},seconds:0}).expression.express)
+          for(let i=0;i<36;i++){step(s,1/30);tick(s,1/30)}
+          frame()
+          const local=b=>palm.worldToLocal(b.getWorldPosition(new Vector3()))
+          return chains.map(chain=>({turns:chain.map(b=>b.quaternion.clone()),base:local(chain[0]),tip:local(chain[2])}))
+        }
+        const open=draw([0,0,0,0,0])
+        const across=open[1].base.clone().sub(open[4].base).normalize()
+        const forward=open[2].tip.clone().sub(open[2].base).normalize()
+        const inward=across.cross(forward).normalize().multiplyScalar(side==='left'?1:-1)
+        const bends=[]
+        for(let d=0;d<digits.length;d++){
+          const curls=digits.map((_,i)=>i===d?.55:0),bent=draw(curls)
+          for(let j=0;j<digits.length;j++)for(let k=0;k<3;k++){
+            const theta=bent[j].turns[k].angleTo(open[j].turns[k])
+            assert.ok(d===j?theta>.06:theta<.002,
+              name+' '+side+' '+digits[d]+' input '+digits[j]+' joint '+(k+1)+' turned '+theta.toFixed(4)+' rad')
+          }
+          const moved=bent[d].tip.clone().sub(open[d].tip)
+          bends.push(Math.round(moved.dot(inward)*1000))
+        }
+        t.diagnostic(name+' '+side+' commanded inward distal motion (thumb through pinky): '+bends.join(', ')+' mm')
+        assert.ok(bends.every(mm=>mm>=5),name+' '+side+' must curl toward the palm: '+bends)
+      }
       for(const [side,suffix] of [['left','L'],['right','R']])for(const digit of digits){
         const key=side+digit,label=digit==='Pinky'?'Little':digit
         const chain=[1,2,3].map(i=>mesh.skeleton.bones.find(b=>b.userData.profileName===label+'.0'+i+'.'+suffix))

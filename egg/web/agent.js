@@ -16,7 +16,7 @@ import {formsIn,frameOf} from './forms.js'
 import {availableControls,controlOf,gear} from './workshop.js'
 import {senses,feelIt,sightLine,eyePoint} from './senses.js'
 import {partFact} from './machineFacts.js'
-import {seenText,selfText,faceMemory} from './express.js'
+import {seenText,selfText,faceMemory,expressionStep} from './express.js'
 import {outfits} from './cast.js'
 import {wardrobeView,wardrobeAction,outfitRefusal} from './garmentState.js'
 import {hairHelp} from './hair-choice.js'
@@ -520,6 +520,7 @@ export function compile(s,n,step){
     case 'examine':{if(!p.ride)up();return job('examine '+step.what,[{op:'examine',to:ref(step.what),name:named(step.what)}])}
     case 'put in chest':case 'take from chest':up();return job(step.do+': '+(step.count||'all')+' '+step.what,[{op:step.do==='put in chest'?'store':'fetch',what:named(step.what),count:step.count||0}])
     case 'set text':{up();const f=find(step.what);return f.part?job('write on '+step.what,[{op:'label',at:f.part.at,text:String(step.text||'').slice(0,4000),name:'Program'}]):{text:'write on '+step.what,ops:[],result:'There is no '+step.what+' here',bad:true}}
+    case 'express':return {expression:expressionStep(step)}
     case 'say':return {say:text(step.text,300),show:{express:step.express,tone:step.tone,unknown:step.unknown}}
     case 'ask':return {ask:text(step.text,200),who:named(step.who),show:{express:step.express,tone:step.tone,unknown:step.unknown}}
     case 'wardrobe':
@@ -604,6 +605,7 @@ function work(s,n,a,k){
   }
   const j=step.do?compile(s,n,step):step
   if(step.do)j.tool=step.do
+  if(j.expression)return {expression:j.expression,wait:.6}
   if(j.show&&!j.say&&!j.ask)return note(a,j.show.express?.length?'- answered with face or hands, without words':'- said nothing'),{show:j.show,wait:.6}
   if(j.say){
     const t=orderOf(a);t.voiced=(t.voiced||0)+1;t.voicedLast=j.say

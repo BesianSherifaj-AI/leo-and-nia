@@ -14,7 +14,7 @@ export function startApproach(p,g,dt){
   const a=p.action,task=a?.op
   if(!(task==='scope'||task==='blocks'||task==='ride')||!dt||!p.feet?.left||!p.feet.right||
       !p.hand||!p.left||p.ride||p.air||p.fall||p.held||p.heldLeft||
-      p.goals&&Object.keys(p.goals).length||p.gesture?.left||p.gesture?.right){
+      p.goals&&Object.keys(p.goals).length||p.gesture?.left?.at||p.gesture?.right?.at){
     histories.delete(p)
     if(p.motor.approach)delete p.motor.approach
     return
@@ -32,7 +32,7 @@ export function startApproach(p,g,dt){
 function hand(p,h,side,dt,w){
   const busy=p.motor[side]?.busy,slot=side==='left'?'left':'hand'
   h[side]=Math.min(.2,Math.max(0,(h[side]||0)+(busy?dt:-dt)))
-  if(p.elbows?.[side]||p.goals?.[side]||p.gesture?.[side])return
+  if(p.elbows?.[side]||p.goals?.[side]||p.gesture?.[side]?.at)return
   const follow=1-smooth(h[side]/.2),from=h.poses.at(-2)?.[slot]
   const b=p[slot],out={...b}
   if(follow){

@@ -611,11 +611,11 @@ function makeArm(body,side,sign,leg){
     precise=!!(motor?.keyed||motor?.nib||motor?.support)
     budget=dt>0&&posed?dt*(boardGrip?7:strings?6:12):Infinity
     // A freely swinging elbow tracks near the ribs, with room for the loaded arm.
-    swing=held||motor?.busy||hint||p.gesture?.[side]||p.goals?.[side]?0:clamp(p.motor?.drive||0)
+    swing=held||motor?.busy||hint||p.gesture?.[side]?.at||p.goals?.[side]?0:clamp(p.motor?.drive||0)
     bellows=p.motor?.instrument==='accordion'?motor?.keyed:0
     picking=sign>0&&strings?motor?.keyed||0:0
     keys=motor?.keyNormal?.y===-1?motor.keyed||0:0
-    resting=held||motor?.busy||hint||p.gesture?.[side]||p.goals?.[side]?0:1
+    resting=held||motor?.busy||hint||p.gesture?.[side]?.at||p.goals?.[side]?0:1
     supination=clamp(motor?.normal?.y||0)
     const yaw=(p.yaw||0)+(p.motor?.approach?.yaw||0)+(j?.torsoYaw||0)*rad+(p.motor?.turn||0)
     right.set(Math.cos(yaw)*sign,0,Math.sin(yaw)*sign);back.set(-Math.sin(yaw),0,Math.cos(yaw))

@@ -3,15 +3,16 @@
 import {mass,h as halfHeight} from './item-spec.js'
 import {writingPose} from './motion/nib.js'
 import {recorded} from './gait.js'
-import {neighbours,capsuleHit,obstacles,intersects,guardTrunk,jointCurl} from './limits.js'
+import {neighbours,capsuleHit,obstacles,intersects,guardTrunk,jointCurl,relaxedFingers as relaxed} from './limits.js'
 import {stirGrip} from './motion/stir.js'
 import {grasp} from './motion/grip.js'
 import {finishApproach} from './motion/approach.js'
 import {trunkPose,spineAngle} from './motion/posture.js'
 import {adultJoints,limbDistance,shoulderExtension} from './joints.js'
+import {heldHand} from './heldarms.js'
 
 const histories=new WeakMap(),rad=Math.PI/180
-const fingers=['thumb','index','middle','ring','pinky'],relaxed=[.26,.19,.25,.31,.37]
+const fingers=['thumb','index','middle','ring','pinky']
 const v=(x=0,y=0,z=0)=>({x,y,z}),dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z
 const add=(a,b,k=1)=>v(a.x+k*b.x,a.y+k*b.y,a.z+k*b.z)
 const length=a=>Math.sqrt(dot(a,a)),unit=a=>scale(a,1/(length(a)||1))
@@ -66,7 +67,7 @@ function working(p,side){
   const right=side==='right',a=p.action
   if(right?p.held||p.lower||p.offer:p.heldLeft||p.brace==='left')return true
   if(p.motor?.[side]?.keyed!=null)return true
-  if(p.ride&&!p.goals?.[side]&&!p.gesture?.[side])return true
+  if(p.ride&&!p.goals?.[side]&&!p.gesture?.[side]?.at)return true
   if(!a)return false
   if(a.op==='phone'&&a.state?.reach)return a.state.key===(right?'hand':'left')
   if(a.op==='take'||a.op==='drop')return a.both||a.release?.item==='cube'||(a.hand||'right')===side
@@ -392,7 +393,10 @@ export function solveHands(s,n,dt){
     const world=p.goals?.[side],pole=p.goals?.[side+'Elbow'],requested=world!=null||pole!=null
     const posed=!world&&(j[side+'Shoulder']||j[side+'ShoulderOut']||j[side+'Elbow'])
     const work=working(p,side),busy=!!(work||posed&&!pole)
-    const g=busy?null:world??(!posed?p.gesture?.[side]:null)
+    const bodyHand=p.action?.op==='body'&&p.action.frames?.[p.action.i??0]?.keep?.includes(side+'Hand')===false
+    const gesture=p.gesture?.[side],held=gesture?.independent&&heldHand(p,side)
+    const expression=gesture?.independent&&(bodyHand||held&&!(gesture.owner&&gesture.started>=held.at))?null:gesture
+    const g=busy?null:world??(!posed&&expression?.at?expression:null)
     const h=m[side]??={curl:{},effort:0}
     if(h.gripAxis)delete h.gripAxis
     h.load=id?(mass[id]||0)/(p.brace?2:1):0;h.busy=busy;h.blocked=null;h.part=null
@@ -509,11 +513,12 @@ export function solveHands(s,n,dt){
     else if(h.salute)delete h.salute
     h.pressing=shove
     const cooking=stirGrip(p,side)
+    const shapeCue=!work&&!p.recline&&!m.fall&&expression?.independent?expression:null
     const normal=cooking?f.turn(cooking.normal):salute?arc(v(-sign),directions.forward,salute):shove?arc(v(-sign),directions.forward,shove):h.nib?f.turn(h.nib.normal):h.keyNormal?f.turn(h.keyNormal):p.brace?v(-sign):cradle?directions.up:
-      arc(f.rotate(direction(g,j,side,sign)),directions.down,support)
+      arc(f.rotate(direction(g??(!posed?shapeCue:null),j,side,sign)),directions.down,support)
     const knob=action?.op==='scope'?action.bowed||0:0
     const handle=h.rung??(p.ride&&busy?1:null)
-    let curl=cooking?cooking.curl:h.nib?[.57,.46,.52,.47,.56]:grip?.pose.curl??g?.fingers??fingers.map((d,i)=>{
+    let curl=cooking?cooking.curl:h.nib?[.57,.46,.52,.47,.56]:grip?.pose.curl??g?.fingers??shapeCue?.fingers??fingers.map((d,i)=>{
       if(knob&&!id){
         const grip=side==='right'?[.64,.58,.38,.26,.23]:[.49,.36,.46,.51,.56]
         return relaxed[i]+knob*(grip[i]-relaxed[i])
@@ -533,10 +538,11 @@ export function solveHands(s,n,dt){
         curl=shape
       }
     }
-    const spread=g?.spread??grip?.pose.spread??.12
+    const spread=g?.spread??grip?.pose.spread??shapeCue?.spread??.12
     // A moving world target is one continuous reach, including sampled
     // keyframes. Re-starting the easing clock on each sample would freeze it.
-    const stamp=busy?id||(grip?'reach':'work'):requested?'goal':g?.beat?'beat':g?[...g.at,...(Array.isArray(g.palm)?g.palm:[g.palm]),...curl,spread,ease].join('/'):'free'
+    const stamp=busy?id||(grip?'reach':'work'):requested?'goal':g?.beat?'beat':g?
+      [...g.at,...(Array.isArray(g.palm)?g.palm:[g.palm]),...(g.independent?[]:[...curl,spread]),ease].join('/'):'free'
     if(stamp!==c.key){
       c.key=stamp;c.elapsed=0;c.origin=c.point;c.initial=c.velocity
       c.fromNormal=c.normal;c.fromCurl=c.curl;c.fromSpread=c.spread
@@ -553,7 +559,8 @@ export function solveHands(s,n,dt){
     const close=preparing?smooth((phase-.53)/.47):1
     c.normal=arc(c.fromNormal,normal,preparing?smooth(phase/.78):u);h.normal=f.turn(c.normal)
     const aperture=spread+(1-close)*.23*(1-spread)
-    c.spread=h.spread=c.fromSpread+(aperture-c.fromSpread)*shape
+    const freeShape=!work&&(shapeCue||c.shape),shapeRate=clamp(dt*8,0,1)
+    c.spread=h.spread=freeShape?c.spread+shapeRate*(aperture-c.spread):c.fromSpread+(aperture-c.fromSpread)*shape
     let bend=shape,fromCurl=c.fromCurl
     if(g?.beat){
       if(c.accent!==curl){
@@ -570,8 +577,10 @@ export function solveHands(s,n,dt){
         const start=.56-.035*i
         a*=1-(i<2?.73:.48)*(1-smooth((phase-start)/(1-start)))
       }
-      return h.curl[fingers[i]]=fromCurl[i]+(a-fromCurl[i])*bend
+      const from=freeShape?c.curl[i]:fromCurl[i]
+      return h.curl[fingers[i]]=from+(a-from)*(freeShape?shapeRate:bend)
     })
+    c.shape=!!shapeCue||!!freeShape&&(t<1||Math.abs(c.spread-aperture)>.004||c.curl.some((value,i)=>Math.abs(value-curl[i])>.004))
     // Start a chosen cue at the shoulder. The fingers finish at the stroke.
     h.prepare=g&&!requested?.023*Math.sin(Math.PI*smooth(t/.64)):0
     c.active=busy||!!g||requested||t<1

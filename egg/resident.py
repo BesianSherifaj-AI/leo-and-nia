@@ -247,6 +247,12 @@ def _evidence(c, kind, labels):
         lines.append("Requested help:\n" + (ability_look.HELP if c["help"] == "eyes" else express.RULES if c["help"] == "expression" else help_for(c, c["help"])))
     if c.get("thoughtRecall"):
         lines.append("Your last longer thoughts, newest last:\n" + speech(mind.clip(c["thoughtRecall"], 2100 if small else 6500), 6500))
+    if c.get("expressionState"):
+        lines.append(act.excerpt(c["expressionState"], 260))
+    if c.get("expressionResult"):
+        lines.append(act.excerpt(c["expressionResult"], 2000))
+    if c.get("expressionChoices") and kind in ("act", "hear"):
+        lines.append(act.excerpt(c["expressionChoices"], 560))
     lines.append(act.scene({**c, "goal": ""} if kind=="play" else c))
     if c.get("done"):
         results = "\n".join(act.excerpt(str(t), 900) for t in c["done"][-8:])

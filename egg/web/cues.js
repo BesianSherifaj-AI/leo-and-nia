@@ -45,10 +45,10 @@ export function whereIs(s,n,name){
 
 // The same cues with real places. `missed` names what does not exist here, so it can be told.
 // `busy` names the hands that hold something, their gestures are left out.
-export function resolve(s,n,cues){
+export function resolve(s,n,cues,owner=false){
   const p=s.people[n],missed=[],busy=new Set,out=[]
   for(const cue of cues){
-    const q={...cue,moves:[...(cue.moves||[])],look:[...(cue.look||[])],right:[...(cue.right||[])],left:[...(cue.left||[])]}
+    const q={...cue,...(owner?{owner}:{}),moves:[...(cue.moves||[])],look:[...(cue.look||[])],right:[...(cue.right||[])],left:[...(cue.left||[])]}
     const look=q.look[0]
     if(typeof look?.at==='string'&&look.at){
       const at=whereIs(s,n,look.at)?.()
@@ -56,7 +56,7 @@ export function resolve(s,n,cues){
     }else if(look?.turn!==undefined)q.look=[{yaw:wrap(p.yaw+look.turn),pitch:look.pitch}]
     for(const side of ['right','left']){
       const hand=q[side][0]
-      if(hand&&hand!=='release'&&(side==='right'?p.held:p.heldLeft)){
+      if(hand&&hand!=='release'&&(side==='right'?p.held:p.heldLeft||p.brace==='left'&&p.held)){
         busy.add(side);q[side]=[];continue
       }
       if(!hand?.point)continue

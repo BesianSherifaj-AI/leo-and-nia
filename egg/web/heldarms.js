@@ -3,6 +3,7 @@ import {feelIt} from './senses.js'
 
 const sides=['right','left']
 const suffixes=['Shoulder','ShoulderOut','Elbow','Wrist','Hand','Thumb','Index','Middle','Ring','Pinky']
+const handJoints=suffixes.slice(4)
 
 // Return the arm side named by an arm or hand joint.
 export function armKey(key){return sides.find(side=>suffixes.some(end=>key===side+end))||null}
@@ -259,6 +260,11 @@ export function heldJoints(p,side){
     if(h&&!h.drop&&!h.wait)Object.assign(out,h.goal)
   }
   return out
+}
+
+export function heldHand(p,side){
+  const h=p.armsHeld?.[side]
+  return h&&!h.drop&&!h.wait&&handJoints.some(key=>h.goal?.[side+key]!=null)?h:null
 }
 
 // Settle arm hold and finger changes on the last frame of a body action.

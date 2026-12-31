@@ -1,8 +1,9 @@
 import {solidAt} from './grid.js'
 import {roomFurniture,trees,boardSpots,treeHidden} from './places.js'
 import {stepComplexion} from './complexion.js'
-import {createFaceMuscles,muscleChannels} from './facemuscle.js'
+import {createFaceMuscles,faceMuscles,muscleChannels} from './facemuscle.js'
 import {h as half} from './item-spec.js'
+import {relaxedFingers} from './limits.js'
 
 // The worker and renderer use the same anatomical limits and direction conventions.
 const rad=Math.PI/180, clamp=(x,limit)=>Math.max(-limit,Math.min(limit,x))
@@ -105,9 +106,29 @@ const parts=new Map(Object.entries(single).map(([word,key])=>[word,[key]]))
 for(const [word,keys] of muscleChannels)parts.set(word,keys)
 for(const [both,one,key] of [...paired,...aliases]){
   parts.set(both,[key+'Left',key+'Right'])
+  parts.set(one,parts.get(both))
   parts.set('left '+one,[key+'Left'])
   parts.set('right '+one,[key+'Right'])
 }
+
+const facePresets={
+  smile:{'mouth corners up':.65,'cheeks up':.26},
+  frown:{'mouth corners down':.68,'inner brows up':.28,'brows down':.20},
+  surprise:{'brows up':.72,'inner brows up':.48,'eyes wide':.68,'jaw open':.52},
+  doubt:{'right brow up':.66,'left squint':.34,'left lips pressed':.32,tilt:9},
+  wink:{'right eye closed':1,'right mouth corner up':.36},
+  pout:{'lips pushed out':.69,'lower lip raised':.52,'mouth corners down':.23}
+}
+const handShapes={
+  fist:[.90,1,1,1,1],point:[.70,0,1,1,1],open:[0,0,0,0,0],
+  'thumbs up':[0,1,1,1,1],peace:[.76,0,0,1,1],pinch:[.59,.54,.10,.13,.18],
+  'count 1':[.70,0,1,1,1],'count 2':[.76,0,0,1,1],'count 3':[.72,0,0,0,1],
+  'count 4':[.65,0,0,0,0],'count 5':[0,0,0,0,0]
+}
+const shapeAliases={'open hand':'open','thumb up':'thumbs up'}
+const palmFor={point:'down','thumbs up':'in',beckon:'up'}
+const handSpread={fist:0,point:.10,open:.62,'thumbs up':.55,peace:.68,pinch:.08,'count 1':.10,'count 2':.68,
+  'count 3':.53,'count 4':.52,'count 5':.62,beckon:.12}
 
 // UTF-16 intervals match the plain caption offsets published by voice.py.
 function wordTimes(voice){
@@ -142,6 +163,68 @@ export function retime(s,caption,timeline){
 const ease=.16, sides=['right','left'], axes=['turn','nod','tilt']
 const skin=['blush','pale','sweat','tears','watery','pupil']
 const controls=['lids','blink','breath','breathDepth','breathRate','gaze','steady','focus',...skin]
+const extraParts=['relax','release lids','release gaze','laugh','lean','bend',...axes,...controls.filter(k=>k!=='gaze')]
+const partNames=[...Object.keys(facePresets),...extraParts,...paired.map(([both])=>both),...Object.keys(single),
+  ...Object.values(faceMuscles).map(m=>m.plain)]
+const knownPart=part=>parts.has(part)||Object.hasOwn(facePresets,part)||extraParts.includes(part)
+const missingPart=part=>'no such part: '+part+'; parts are '+partNames.join(', ')+' (left/right variants for paired parts)'
+export const expressionChoices='steps do express: moves [{part, amount?}] combine smile, frown, surprise, doubt, wink, pout or raw parts. Face 0–1; head/lean in degrees. '+
+  'right/left: fist, point, open, thumbs up, peace, pinch, count 1–5, beckon, release, or {shape, at:[right,up,forward], palm, fingers:[thumb,index,middle,ring,pinky], spread}. '+
+  'At is in metres from the chest; omit it to keep the arm free. Curls and spread: 0–1. look: {at:name}, {turn,pitch} in radians, or release. '+
+  'seconds defaults to 1.5 (wink 0.4); 0 holds static cues. Wave: body right_arm or left_arm "wave".'
+const expressionResults=new WeakMap()
+export function expressionResult(p, lines){
+  if(lines){if(lines.length)expressionResults.set(p,lines.join('\n'));else expressionResults.delete(p)}
+  return expressionResults.get(p)
+}
+
+// The schema bounds the number and magnitude of all raw controls.
+export function expressionStep(step){
+  const moves=[], partsMissing=new Set(), unknown=[], tail=[]
+  const seconds=step.seconds??(step.moves?.some(m=>m.part==='wink')?.4:1.5)
+  const cue={at:'start',direct:true,seconds,moves}
+  for(const move of step.moves||[]){
+    const part=move.part.trim().replace(/\s+/g,' ')
+    if(!knownPart(part)){partsMissing.add(part||'(empty)');continue}
+    const fallback=['blink','breath','steady','lids','laugh'].includes(part)||parts.has(part)||Object.hasOwn(facePresets,part)?1:0
+    const limit=axes.includes(part)||part==='lean'||part==='bend'?75:part==='focus'?75:1
+    moves.push({part,amount:Math.max(-limit,Math.min(limit,move.amount??fallback))})
+  }
+  if(partsMissing.size)unknown.push(missingPart([...partsMissing].join(', ')))
+  const look=step.look
+  if(look==='release'||look?.at?.trim()||look?.turn!=null||look?.pitch!=null)
+    cue.look=[look==='release'?look:look.at?.trim()?{at:look.at.trim()}:{turn:look.turn??0,pitch:look.pitch??0}]
+  for(const side of sides){
+    const value=step[side]
+    if(value==null)continue
+    const hand=typeof value==='string'?{shape:value}:value
+    const given=hand.shape?.trim().toLowerCase(),name=Object.hasOwn(shapeAliases,given)?shapeAliases[given]:given
+    if(name==='release'){cue[side]=['release'];continue}
+    if(given&&!Object.hasOwn(handShapes,name)&&name!=='beckon'){
+      unknown.push('no such hand shape: '+given+'; shapes are '+Object.keys(handShapes).join(', ')+', beckon, release; wave uses body')
+      continue
+    }
+    if(!name&&!hand.at&&!hand.fingers&&hand.spread==null&&hand.palm==null)continue
+    const pose={independent:true,at:hand.at,palm:hand.palm??(hand.at&&Object.hasOwn(palmFor,name)?palmFor[name]:undefined),
+      fingers:hand.fingers??(name&&Object.hasOwn(handShapes,name)?handShapes[name]:undefined),spread:hand.spread??handSpread[name]}
+    cue[side]=[pose]
+    if(name==='beckon'&&!hand.fingers){
+      const time=Math.max(.65,Math.min(2,seconds||1.5))
+      const sign=side==='right'?1:-1
+      pose.at??=[.23*sign,.03,.37]
+      pose.palm??='up'
+      pose.fingers=handShapes.point
+      cue[side]=[]
+      for(const [fraction,fingers] of [[0,handShapes.point],[.27,[.70,.86,1,1,1]],[.52,handShapes.point],[.77,[.70,.86,1,1,1]]]){
+        const after=fraction*time
+        tail.push({at:'start',after,seconds:time-after,handCycle:side,[side]:[{...pose,fingers}]})
+      }
+    }
+  }
+  const active=moves.length||cue.look?.length||cue.left?.length||cue.right?.length
+  if(!active&&!tail.length&&!unknown.length)unknown.push('express needs moves, look, right or left')
+  return {express:[...(active?[cue]:[]),...tail],expressionErrors:[...new Set(unknown)]}
+}
 const destination=(p,key)=>sides.includes(key)?p.gesture:axes.includes(key)?p.face.head:
   controls.includes(key)||key==='laugh'?p.face:p.face.v
 const mix=(a,b,t)=>a+(b-a)*t
@@ -186,7 +269,7 @@ function putFace(m,key,clip){
 
 function activeLayers(track){
   const layers=new Set()
-  for(const c of Object.values(track.channels||{}))for(const a of c.stack||[])if(a.end!=null)
+  for(const [key,c] of Object.entries(track.channels||{}))if(recordable.has(key))for(const a of c.stack||[])if(a.end!=null)
     layers.add(a.layer==null?'old:'+a.end:'layer:'+a.layer)
   for(const e of [...(track.pending||[]),...(track.row?.pending||[])])if(e.cue.layer!=null)layers.add('layer:'+e.cue.layer)
   return layers
@@ -307,8 +390,8 @@ function render(p,key,c,now){
   else if(sides.includes(key)){
     // The engine owns reach and contact. Snapshots cannot interpolate finger arrays.
     const hand=value||c.from
-    target[key]=hand?{...hand,spread:mix(c.from?.spread??0,value?.spread??0,t),
-      fingers:hand.fingers.map((_,i)=>mix(c.from?.fingers[i]??0,value?.fingers[i]??0,t))}:null
+    target[key]=hand?.independent?value:hand?{...hand,spread:mix(c.from?.spread??0,value?.spread??0,t),
+      fingers:hand.fingers?.map((_,i)=>mix(c.from?.fingers?.[i]??0,value?.fingers?.[i]??0,t))}:null
   }else target[key]=mix(c.from,value,t)
 }
 
@@ -330,7 +413,9 @@ function advance(p,track,now){
 
 function apply(s,n,p,track,{cue,turn}){
   if(cue.use)recall(s,n,track,cue,turn)
-  const at=track.time, relax=cue.moves.some(m=>m.part==='relax')
+  const moves=(cue.moves||[]).flatMap(move=>Object.hasOwn(facePresets,move.part)?
+    Object.entries(facePresets[move.part]).map(([part,gain])=>({part,amount:gain*Math.max(0,Math.min(1,move.amount??1))})):move)
+  const at=track.time, relax=moves.some(m=>m.part==='relax')
   const seconds=relax?0:cue.seconds, fade=cue.ease>0?cue.ease:ease
   const changes=new Map()
   function set(key,value){
@@ -356,17 +441,21 @@ function apply(s,n,p,track,{cue,turn}){
   if(cue.targets)for(const [key,value] of Object.entries(cue.targets))if(recordable.has(key))set(key,value)
   // Activate the torso on the same word boundary as the face and hands.
   if(cue.lean)p.lean={...cue.lean,left:cue.seconds||null,wait:0}
-  for(const {part,amount} of cue.moves){
+  for(const {part,amount} of moves){
     if(parts.has(part))for(const key of parts.get(part))set(key,amount)
     else if(part==='release lids')set('lids',null)
     else if(part==='release gaze')set('gaze',null)
     else if(part==='blink'||part==='breath'||part==='steady')set(part,!!amount)
     else if(part==='focus'||skin.includes(part)||part==='breathDepth'||part==='breathRate')set(part,amount<0?null:amount)
     else if(part==='lids'||part==='laugh'||axes.includes(part))set(part,amount)
+    else if(!knownPart(part))expressionResult(p,[missingPart(part)])
   }
   for(const slot of ['look',...sides])if(cue[slot]?.length){
     const value=cue[slot][0]
-    set(slot==='look'?'gaze':slot,value==='release'?null:slot==='look'?featureTarget(s,n,value,cue.feature):value)
+    if(slot!=='look'&&track.pending.length)
+      track.pending=track.pending.filter(e=>e.turn>=turn||e.cue.handCycle!==slot)
+    set(slot==='look'?'gaze':slot,value==='release'?null:slot==='look'?featureTarget(s,n,value,cue.feature):
+      value.independent&&cue.owner?{...value,owner:true,started:s.time}:value)
   }
   const faceKeys=[...changes.keys()].filter(key=>recordable.has(key))
   let refused=false,layer=cue.layer
@@ -378,16 +467,21 @@ function apply(s,n,p,track,{cue,turn}){
   }
   for(const [key,value] of changes){
     if(skin.includes(key))p.face.skinEase=cue.ease||0
-    const target=destination(p,key),from=target[key]===undefined?(controls.includes(key)?null:0):target[key]
-    const stack=seconds?(track.channels[key]?.stack||[{value:from}]):[]
-    stack.push(seconds?{value,end:at+seconds,...(recordable.has(key)&&layer?{layer}:{})}:{value})
-    const duration=seconds?Math.min(fade,seconds*(cue.ease ? .95 : .5)):fade
+    const target=destination(p,key),from=target[key]===undefined?(controls.includes(key)||sides.includes(key)?null:0):target[key]
+    const time=cue.direct&&value===null&&['gaze','lids',...sides].includes(key)?0:seconds
+    const stack=time?(track.channels[key]?.stack||[{value:from}]):[]
+    stack.push(time?{value,end:at+time,...(recordable.has(key)&&layer?{layer}:{})}:{value})
+    const duration=time?Math.min(fade,time*(cue.ease ? .95 : .5)):fade
     const c=track.channels[key]={at,from,duration,release:fade,stack}
     render(p,key,c,at)
     if(track.recording&&recordable.has(key))recordChanges(track,at,{[key]:value},duration)
   }
   if(cue.record||cue.save||cue.end||cue.share)rememberFace(s,n,track,cue)
-  if(refused&&s.minds?.[n])s.minds[n].faceNote='Three quick face layers are already active; this face movement was not added.'
+  if(refused){
+    const result='Three quick face layers are already active; this face movement was not added.'
+    if(s.minds?.[n])s.minds[n].faceNote=result
+    expressionResult(p,[expressionResult(p),result].filter(Boolean))
+  }
 }
 
 // A word that has already sounded can have a beat after the end of the clip.
@@ -445,6 +539,14 @@ export function start(s,n,cues,voice=null){
   queueNote(s,n,missed)
   trackFeature(s,p)
   return {estimatedWords:[...estimated].filter(i=>cues.some(c=>c.at===i))}
+}
+
+export function stopExpression(s,n){
+  const p=s.people[n]
+  if(!p?.face&&!s.expressions?.[n])return
+  const track=s.expressions?.[n]
+  if(track)track.row=null
+  start(s,n,['release'])
 }
 
 // A chosen laugh exhales in short groups. Move the thorax through the same
@@ -571,6 +673,32 @@ const observed=paired.concat([
 ])
 
 const handOps=new Set(['take','give','accept','place','throw','push','drop','draw','erase','spray','wipe','stow','retrieve','build'])
+const digits=['thumb','index','middle','ring','pinky']
+export function expressionState(p){
+  if(!p)return ''
+  const v=measured(p)||{}
+  const smile=Math.min(v.mouthSmileLeft||0,v.mouthSmileRight||0)
+  const face=smile>=.12?(smile<.35?'slight smile':'smile'):
+    movements(p,.12,2).join(', ')||'at rest'
+  const hands=sides.map(side=>{
+    const motor=p.motor?.[side],held=side==='right'?p.held:p.heldLeft||(p.brace==='left'&&p.held)
+    const curls=digits.map((digit,i)=>motor?.fingers?.[digit]??motor?.fingers?.[i]??motor?.curl?.[digit])
+    let state='unmeasured'
+    if(held)state='holding '+held
+    else if(motor?.pads||motor?.nib)state='in contact motion'
+    else if(motor?.hover)state='hovering'
+    else if(curls.every(Number.isFinite)){
+      const close=target=>target.every((curl,i)=>Math.abs(curl-curls[i])<=.085)
+      const match=Object.entries(handShapes).find(([,target])=>close(target))
+      const restScale=Math.min(1,curls[0]/relaxedFingers[0])
+      const rest=relaxedFingers.every((curl,i)=>Math.abs(curl*restScale-curls[i])<=.065)
+      state=match?.[0]||(rest?'relaxed':'curls '+curls.map(x=>x.toFixed(1)).join('/'))
+      if(motor?.blocked)state+=', arm blocked'
+    }
+    return side+' hand: '+state
+  })
+  return 'your face: '+face+'; '+hands.join('; ')
+}
 export function selfText(s,n,includeMemory=true){
   const p=s.people[n]
   if(!p)return ''

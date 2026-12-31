@@ -124,6 +124,26 @@ def seen(label, messages):
 
 
 class TurnFacts(unittest.TestCase):
+    def test_direct_expression_accepts_decimals_and_keeps_model_facts_in_the_question(self):
+        step = dict(do="express", moves=[dict(part="smile", amount=.35), dict(part="unknown_part")],
+                    right=dict(shape="peace", at=[.23, 0, .31], fingers=[.4, 0, 0, 1, 1], spread=.62),
+                    left="open", look=dict(turn=.2, pitch=-.15), seconds=.8)
+        measurements = dict(expressionState="your face: slight smile; right hand: fist; left hand: relaxed",
+                            expressionResult="no such part: unknown_part; parts are smile, frown",
+                            expressionChoices="steps do express: moves [{part, amount?}]")
+        captured = []
+
+        def decide(messages, schema, **options):
+            captured.extend(messages)
+            return {"steps": [step], "then": "keep going"}
+
+        with patch.object(life, "inference", SimpleNamespace(room=lambda: 4096, decide=decide)):
+            answer = life.think("act", {**BASE, **measurements, "task": "Try a look and a hand shape."})
+        self.assertEqual(answer["steps"], [step])
+        for value in measurements.values():
+            self.assertIn(value, prompt_text(captured[-1:]))
+            self.assertNotIn(value, prompt_text(captured[:-1]))
+
     def test_baseline_facts_survive_in_all_thirty_situations(self):
         recorded = json.loads(FIXTURE.read_text(encoding="utf-8"))
         self.assertEqual(len(recorded), 30)
