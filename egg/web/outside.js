@@ -7,7 +7,7 @@ import {createHearth} from './hearth.js'
 import {surface} from './fieldstone.js'
 import {createPitch,createDetails} from './park.js'
 import {pattern,craft} from './crafted.js'
-import {modelBatch,finishesFor} from './model-batch.js'
+import {modelBatch,finishesFor,lensesFor} from './model-batch.js'
 import {vehicleKit,vehicleMounts} from './vehiclekit.js'
 import {vehicleView} from './vehicleview.js'
 import {roadView} from './vehicleroadview.js'
@@ -127,7 +127,7 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
   const names=new Set(kit);let ready=null;loadModel('/models/parts.glb',keep).then(({nodes})=>{ready=Object.fromEntries(kit.map(k=>[k,pieces(nodes[k==='mask'?'skull_free_mask':k])]))}).catch(e=>console.warn(e.message))
   const labels=createLabels(site,{keep})
   const tones=new Map(),paint=(c,glow)=>{const k=c+glow;if(!tones.has(k))tones.set(k,keep(glow?new T.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:.9,roughness:.5}):new T.MeshStandardMaterial({color:c,roughness:.55,metalness:/^#(b9c1c7|d9a93a|8b949a)$/i.test(c)?.45:.02})));return tones.get(k)}
-  const finishes=finishesFor(keep)
+  const finishes=finishesFor(keep),lenses=lensesFor(finishes,keep)
   function assemble(t){
     const root=group(gear),body=group(root),still=group(body),spinning=[],scale=thingSize(t)/10
     body.scale.setScalar(scale)
@@ -253,14 +253,8 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
         else if(q.moves==='bob')h.position[a==='x'||a==='z'?a:'y']=home[a==='x'||a==='z'?a:'y']+(on?.6*wave:0)
         if(q.moves==='blink'||q.glow){
           const lit=(on||!t.does?.includes('light'))&&(q.moves!=='blink'||Math.sin(o.turn*3+k*2)>0)
-          if(lens){
-            if(!m.userData.lit){
-              const mat=keep(m.material.clone())
-              mat.emissive.set(q.color);mat.emissiveIntensity=.9
-              m.userData.lit=mat
-            }
-            m.material=lit?m.userData.lit:finishes('plastic')
-          }else m.material=paint(q.color,lit)
+          if(lens)m.material=lit?lenses(q.color):finishes('plastic')
+          else m.material=paint(q.color,lit)
         }
       }
     }catch(e){

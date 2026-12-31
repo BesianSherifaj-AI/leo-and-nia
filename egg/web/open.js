@@ -1285,7 +1285,7 @@ function drive(s,t,dt,k){
   const powered=t.on&&t.does.includes('drive'),fly=t.does.includes('fly')
   if(!t.big){
     // A small one rolls or flies by itself while it is switched on and nobody holds it.
-    const b=s.items[t.id];if(!b||k.owner(s,t.id)||!t.on)return
+    const b=s.items[t.id];if(!b||!t.on||k.owner(s,t.id))return
     if(powered){t.yaw=wrap(t.yaw+(Math.sin(s.time*.7+t.id.length)*.9)*dt);const v=(t.speed||2)*.5;b.vx=Math.sin(t.yaw)*v;b.vz=-Math.cos(t.yaw)*v;t.px??=b.x;t.pz??=b.z;if((t.check=(t.check||0)+dt)>.5){if(Math.hypot(b.x-t.px,b.z-t.pz)<v*.12)t.yaw=wrap(t.yaw+2.3);t.px=b.x;t.pz=b.z;t.check=0}}
     if(fly){const up=1.6+.3*Math.sin(s.time*1.7),f=floorAt(s,b.x,b.z,b.y);b.vy=clamp((f+up-b.y)*3,-2,2.4)+9.81*dt;t.yaw=wrap(t.yaw+dt*.6);b.vx=Math.sin(t.yaw)*.6;b.vz=-Math.cos(t.yaw)*.6}
     return

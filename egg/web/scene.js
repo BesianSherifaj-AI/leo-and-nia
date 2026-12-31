@@ -7,6 +7,7 @@ import {copyShot,easeFollow} from './camera.js'
 import {createPhones} from './phoneview.js'
 import {createClothView} from './cloth-view.js'
 import {drawingError,validLook} from './recovery.js'
+import {printShown} from './contact-prints.js'
 /* The Egg. All scenery, character meshes and materials are procedural.
    Metres, Y up, zero yaw looks down -Z. The display never advances the simulation. */
 import {createWeather} from './weather.js';
@@ -412,10 +413,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     let n=0,first=Infinity,last=-1;
     const attr=contacts.instanceMatrix,data=attr.array;
     for(const m of prints){
-      let p=m;
-      while(p&&p!==scene&&p.visible)p=p.parent;
-      if(!p){prints.delete(m);continue}
-      if(p!==scene)continue;
+      if(!printShown(prints,m,scene))continue;
       const matrix=m.matrixWorld.elements,at=n++*16;
       for(let i=0;i<16;i++){
         const value=Math.fround(matrix[i]);

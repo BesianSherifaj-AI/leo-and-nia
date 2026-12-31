@@ -4,6 +4,8 @@ import {joints} from './integrated-rig.js'
 import {createBridge,correspondence} from './__ln_retarget.mjs'
 export const check=(ok,reason)=>{if(!ok)throw Error(reason)}
 const finite=v=>Number.isFinite(v.x)&&Number.isFinite(v.y)&&Number.isFinite(v.z)
+// Runs for every bone matrix in every matrix pass, so no callback per number.
+const allFinite=list=>{for(let i=0;i<list.length;i++)if(!Number.isFinite(list[i]))return false;return true}
 const tips=['hand_l','hand_r','foot_l','foot_r']
 const v1=new T.Vector3(),v2=new T.Vector3()
 const validQ=q=>Math.abs(q.lengthSq()-1)<.00005
@@ -31,13 +33,13 @@ export function poseDriver(body,scene,skin,{floor=0,scale=1}={}){
   function sync(){
     // Caller has propagated the original model. Keep the world transform on the shared root.
     const w=root.matrixWorld
-    check(w.determinant()>0&&w.elements.every(Number.isFinite),'source world')
+    check(w.determinant()>0&&allFinite(w.elements),'source world')
     relative.multiplyMatrices(inv.copy(w).invert(),bones.Root.parent.matrixWorld)
     check(relative.elements.every((v,i)=>Math.abs(v-yaw.elements[i])<.00005),'model placement')
     for(const [k,b] of Object.entries(source)){
       const live=bones[k],p=joints[k]
       check(live?.isBone&&live.name===k&&(p?live.parent===bones[p]:!live.parent?.isBone)&&
-        finite(live.position)&&finite(live.scale)&&Math.min(...live.scale.toArray())>0&&
+        finite(live.position)&&finite(live.scale)&&live.scale.x>0&&live.scale.y>0&&live.scale.z>0&&
         validQ(live.quaternion),'invalid game pose')
       b.quaternion.copy(live.quaternion).normalize()
       if(k==='Root'||k==='pelvis')b.position.copy(live.position)
@@ -49,7 +51,7 @@ export function poseDriver(body,scene,skin,{floor=0,scale=1}={}){
     bridge.toEdited()
     scene.updateMatrixWorld(true)
     skin.update()
-    check(skin.boneMatrices.every(Number.isFinite),'pose palette')
+    check(allFinite(skin.boneMatrices),'pose palette')
     const offsets={}
     for(const k of tips){
       v1.setFromMatrixPosition(bones[k].matrixWorld)
