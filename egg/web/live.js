@@ -23,6 +23,7 @@ import {Vector3} from './vendor/three.module.min.js'
 import {createPixelController,viewerBuffer} from './render29/pixel-controller.js'
 import {clearMessage,isMessage,localize,msg,startLanguage} from './lang.js'
 import {activityText,drawingText} from './activitylabels.js'
+import {hints} from './chathints.js'
 
 void startLanguage()
 
@@ -82,7 +83,6 @@ function edgeSpeech(line){
 }
 const el=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)text(n,value);if(cls)n.className=cls;return n}
 const sky={clear:'Clear',rain:'Rain',snow:'Snow',fireflies:'Fireflies',aurora:'Aurora'}
-const hints=[['!draw a fox',msg('Suggest a drawing')],['!build a castle',msg('Suggest a build')],['!make a flying machine',msg('Share an invention')],['!football',msg('Suggest a match')],['!play something calm',msg('Request music')],['!ask anything',msg('Ask a question')],['!weather snow',msg('Change the sky')],['!plant tulips',msg('Suggest a flower')],['!dance',msg('Request a dance')],['!game',msg('Suggest a game')]]
 const plates=Object.create(null)
 let shown=[],chosenAt=-99
 // With a big crew only four of them fit. The camera's subject and whoever speaks come first.
@@ -101,9 +101,9 @@ function choose(s,now){
 }
 const tone=(s,n)=>{const l=s.cast?.[n]?.look;return l?.tag||l?.shirt||'#4e6db6'}
 function plate(n){
-  const root=el('div',null,'plate'),head=el('header'),name=el('b',n),label=el('span'),title=el('p'),mind=el('em'),bar=el('i'),fill=el('u')
-  head.append(name,label);bar.append(fill);root.append(head,title,mind,bar);$('cast').append(root)
-  return {root,name,label,title,mind,bar,fill}
+  const root=el('div',null,'plate'),head=el('header'),name=el('b',n),label=el('span'),title=el('p'),bar=el('i'),fill=el('u')
+  head.append(name,label);bar.append(fill);root.append(head,title,bar);$('cast').append(root)
+  return {root,name,label,title,bar,fill}
 }
 const alerts=[];let alertUntil=0,seen=null,trayId
 function showAlert(now){
@@ -122,6 +122,8 @@ function slow(s){
   const h=Math.floor(s.sky.hour),m=Math.floor(s.sky.hour%1*60)
   text($('when'),msg('{time}, {weather}{paused}',{time:String(h).padStart(2,'0')+':'+String(m).padStart(2,'0'),weather:msg(sky[s.sky.weather]||s.sky.weather),paused:s.paused?String(msg(' · paused')):''}))
   text($('mind'),nowPlaying(s)||'')
+  // A command is only worth reading while somebody listens to the chat.
+  $('hint').hidden=s.show.chatLive!==true
   const g=s.show.goal
   $('goal').hidden=!g?.label||!(g.target>0)||!Number.isFinite(g.now)
   if(!$('goal').hidden){text($('goalName'),g.label);text($('goalCount'),g.now+' / '+g.target);$('goalBar').style.width=Math.min(100,100*g.now/g.target)+'%'}
@@ -130,23 +132,19 @@ function slow(s){
   // A plot has one plan and one completion fraction, even with several makers.
   const workId=n=>{
     const d=s.minds[n].doing
-    if(d?.kind==='build'&&s.plot?.name&&(!d.on||d.on===s.plot.at))return 'plot'
-    if(d?.kind==='site'&&d.make!=null)return 'site/'+d.make
+    if(d?.kind==='build'&&s.plot?.name&&d.on===s.plot.at)return 'plot'
+    if(d?.kind==='site'&&Number.isFinite(d.make))return 'site/'+d.make
   }
   now.forEach((n,i)=>{
     const m=s.minds[n],p=plates[n]??=plate(n);p.root.style.order=i;p.root.style.setProperty('--who',tone(s,n))
-    const d=m.doing,building=d?.kind==='build'&&s.plot
-    const id=workId(n),crew=id?now.filter(k=>workId(k)===id):[n]
+    const d=m.doing,id=workId(n),building=id==='plot'
+    const crew=id?now.filter(k=>workId(k)===id):[n]
     p.root.hidden=n!==crew[0]
     if(p.root.hidden)return
     const shared=crew.length>1
     text(p.name,shared?crew.join(' & '):n)
-    text(p.label,m.thinking&&!d?msg('Thinking'):m.label==='Free'?msg('Free time'):(d?.kind==='draw'?drawingText(m.label):activityText(m.label))||d?.kind||msg('Free time'))
+    text(p.label,m.thinking&&!d?msg('Thinking'):m.label==='Free'?msg('Free time'):(d?.kind==='draw'?drawingText(m.label):activityText(m.label))||(d?activityText('Busy'):msg('Free time')))
     text(p.title,d?.ask?msg('{activity} for {request}',{activity:building?s.plot.name:d?.title||'',request:d.ask}):(building?s.plot.name:d?.title||'')||'')
-    // What they think of their own work, in their own words.
-    const speaker=shared?crew.find(n=>n===director.subject)||crew[0]:n,voice=s.minds[speaker]
-    const thought=voice.doing?.thought||voice.thought||''
-    text(p.mind,shared&&thought?speaker+'  '+thought:thought);p.mind.hidden=!p.mind.textContent
     const share=building&&!s.plot.open?s.plot.done/s.plot.cells.length:building?null:d?.progress
     p.bar.hidden=!Number.isFinite(share);p.fill.style.width=100*Math.min(1,share||0)+'%'
   })

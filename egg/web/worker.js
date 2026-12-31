@@ -1,5 +1,5 @@
 import {mindDetails} from './mind-details.js'
-import {publicView} from './public-view.js'
+import {publicActivity,publicView} from './public-view.js'
 import {flightRows,refreshPrinterWindows} from './deskglance.js'
 import {phoneBridge} from './phonebridge.js'
 import {production,receiveParts} from './studiowire.js'
@@ -95,7 +95,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   let scene
   for(const p of Object.values(s.people))p.speaking=false
   const isolated=first.isolated===true
-  let model=first,paused=!!s.paused,recorder=createRecorder(api,()=>s)
+  let model=first,chatLive=first.audience?.state==='live',paused=!!s.paused,recorder=createRecorder(api,()=>s)
   let revision=record.revision,dirty=!record.state,writing=null,watch=false,quitting=false,conflict=false,wasPaused=false
   let saveError='',saveStatus=dirty?'Saving…':'Loaded',lastTick=performance.now(),connectedAt=lastTick,savedAt=lastTick
   let full=true,changed=true,nextSlow=0,prev={},keys=new Set(),heldUntil=0
@@ -298,7 +298,8 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   const stage=createStageRoom(s,life,api,ready,touch)
   s.place??=homePlace();s.pantry??=larder();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false;s.settings.freeEnergy??=false;s.settings.powers??={}
   s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.bodies??='real';s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
-  s.settings.goal??={label:'Fill the valley together',target:lots.length,mode:'builds',now:0};s.settings.title??='Leo & Nia · Live from the Egg'
+  s.settings.goal??={label:'',target:lots.length,mode:'builds',now:0};s.settings.title??='Leo & Nia · Live from the Egg'
+  // No goal is shown until the host names one.
   // The valley has grown since older saves. A goal the host wrote stays as it is.
   if(s.settings.goal.mode==='builds'&&s.settings.goal.label==='Fill the valley together')s.settings.goal.target=lots.length
 
@@ -374,7 +375,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       let bottom=a;while(bottom?.under)bottom=bottom.under
       const stream=bottom?.sourceKind==='stream'||m.tasks.some(t=>t.id===bottom?.row&&t.sourceKind==='stream')
       return [n,{residentId:m.residentId,mood:m.mood,feeling:m.feeling||'',feelingHost:!!m.feeling&&m.hostFeeling===m.feeling,...(s.settings.thoughts?{thought:m.thought||''}:{}),label:life.label(n),icon:k?.icon||'·',thinking:life.thinking(n),host:life.listening(n,true)||m.tasks.some(t=>t.must&&t.status==='active'&&t.sourceKind==='owner'),
-        doing:a?{kind:a.kind,title:activityTitle(a),ask:a.ask,by:a.by,thought:a.secret?'':a.see||'',progress:a.progress??null,at:a.at,host:!stream&&!!(a.must||a.host||bottom?.must||bottom?.host)}:null,
+        doing:a?{kind:a.kind,title:activityTitle(a),ask:a.ask,by:a.by,thought:a.secret?'':a.see||'',progress:a.progress??null,at:a.at,finished:!!a.finished,...(a.kind==='build'?{on:a.on}:a.kind==='site'?{make:a.make}:{}),host:!stream&&!!(a.must||a.host||bottom?.must||bottom?.host)}:null,
         recent:m.recent.slice(-6).map(r=>({kind:r.kind,label:catalog[r.kind]?.label||r.kind,title:r.title,ask:r.ask}))}]
     }))
     const {poll}=s,built=s.history.length+s.world.length+s.modelLibrary.length+s.grid.makes.filter(m=>m.done).length
@@ -382,8 +383,14 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       requests:s.requests.filter(r=>r.status==='waiting'&&!r.own).sort((a,b)=>b.weight-a.weight||a.at-b.at).slice(0,8).map(({id,kind,idea,user,who})=>({id,kind,label:catalog[kind]?.label||'Question',idea,user,who})),
       credits:Object.entries(s.credits).filter(([k])=>k!=='chat').sort((a,b)=>b[1]-a[1]).slice(0,8),
       poll:poll&&{id:poll.id,ends:poll.ends,done:poll.done,winner:poll.winner,options:poll.options},
-      show:{title:s.settings.title,goal:{...s.settings.goal,now:s.settings.goal.mode==='builds'?built:s.settings.goal.now},voice:s.settings.voice!==false,names:s.settings.names,bodies:s.settings.bodies,bubbles:s.settings.bubbles,captions:s.settings.captions!==false,figures:!!s.settings.figures},
+      show:{title:s.settings.title,goal:{...s.settings.goal,now:s.settings.goal.mode==='builds'?built:s.settings.goal.now},voice:s.settings.voice!==false,names:s.settings.names,bodies:s.settings.bodies,bubbles:s.settings.bubbles,captions:s.settings.captions!==false,figures:!!s.settings.figures,chatLive},
       engine:{ready:model.ready,label:isolated?(model.ready?(model.provider==='local'?'Local':'Vast'):'Manual'):model.ready?model.label+' · '+model.device:model.demo?'Scripted demo, no AI':'Their minds are asleep'},paused}
+  }
+  // Task words, private listening and the name of an awaited person stay in Director.
+  // A viewer reads the fixed name of the activity instead.
+  function publicLabel({label,doing}){
+    const heard=label==='Listening to the stream'
+    return doing?.kind==='task'&&!heard?catalog.task.label:publicActivity(label)??catalog[doing?.kind]?.label??'Free'
   }
   // Names and distances of whatever a resident can see from where they stand.
   function nearOf(n){
@@ -506,7 +513,10 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     // A legacy model label can include a local filename or device description.
     const engine=snap.engine
     if(engine?.ready&&!isolated)snap.engine={ready:true,label:'Connected'}
+    const minds=snap.minds
+    if(minds)snap.minds=Object.fromEntries(Object.entries(minds).map(([n,m])=>[n,{...m,label:publicLabel(m)}]))
     post('A',out)
+    if(minds)snap.minds=minds
     if(engine)snap.engine=engine
     // Keep the original studio's detailed panels and private phone glass.
     const privateScene={}
@@ -666,6 +676,8 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       model=v
       if(!quitting&&!model.ready&&life.hasOrders()){touch();return save()}
     },
+    // The server says when the Twitch chat connects or drops. Nothing about it is saved.
+    chatLive(on){chatLive=on===true},
     sentence(id,text){asked.get(id)?.first?.(text)},
     thought(id,result,error){const q=asked.get(id);if(q)error?q.no(Error(error)):q.ok(result)},
     chat(channel,text,to,manner,recordedAt){
@@ -849,7 +861,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     }
   }
   const invalidAddresses=new Set()
-  const silent=new Set(['keys','peek','face','thought','sentence','detach','releaseControls','attach','studio','closeEditorClient'])
+  const silent=new Set(['chatLive','keys','peek','face','thought','sentence','detach','releaseControls','attach','studio','closeEditorClient'])
   async function input([kind,...rest]){
     if(kind==='chatHistory'){
       const [ticket]=rest

@@ -358,7 +358,7 @@ class Runtime:
                 except (ValueError, RecursionError):
                     command = None
                 if (not isinstance(command, list) or not command or not isinstance(command[0], str)
-                        or command[0] in ("model", "sentence", "thought", "attach", "detach", "closeEditorClient")):
+                        or command[0] in ("model", "chatLive", "sentence", "thought", "attach", "detach", "closeEditorClient")):
                     me.put('{"error":"Invalid Studio command."}')
                     continue
                 if command[0] == "chatHistory":
