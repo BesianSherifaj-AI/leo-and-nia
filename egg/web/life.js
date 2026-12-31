@@ -1530,7 +1530,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(!accepted&&row&&m.tasks.includes(row)&&ripe(row))return perform(n,row)
       if(!accepted&&putDown&&r.do===putDown)return start(n,goalFor('task',putDown,{data:{jobs:[{do:'drop'}],fin:true}}))
       if(!accepted&&make&&options.includes(r.do))return start(n,goalFor('site',make.name||make.idea,{data:{join:make.id}}))
-      const gesture=accepted&&wishEmote(wish)
+      // An offered wish was already checked: a gesture wish names a gesture the game knows. Their yes starts it, no word in it does.
+      const gesture=accepted&&wish.kind==='emote'
       if(!kind||!gesture&&!possible(s,n).includes(kind)){rest[n]=s.time+45;return}
       const args=selection(n,kind,gesture?{...r,target:wish.idea}:r),idea=accepted?wish.idea:r.idea||''
       const goal=goalFor(kind,idea,{data:args,...(accepted?{ask:wish.user,request:wish.id,...streamSource(wish.user)}:{})})
