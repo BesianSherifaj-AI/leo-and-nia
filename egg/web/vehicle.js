@@ -24,6 +24,7 @@ for(const [kind,name,length,width,height,base,radius,kg,kW,top,paint,hip] of [
   cabin:['electric','offroad','pickup','sports','van'].includes(kind)}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 export const spec=t=>t.chassis||models[t.vehicle]
+export const steeringLock=m=>m.kind==='boat'?.92:m.two?.68:.585
 export const relative=(t,x,z)=>({x:t.x+Math.cos(t.yaw)*x-Math.sin(t.yaw)*z,z:t.z+Math.sin(t.yaw)*x+Math.cos(t.yaw)*z})
 export const seatX=(m,side)=>m.single?0:side*m.width*.226
 export const seatZ=m=>m.kind==='van'?-.69:m.kind==='pickup'?-.28:m.kind==='tractor'?.46:m.kind==='kart'?.19:.085
@@ -174,7 +175,7 @@ function obstacle(s,t,q,m){
   const ph=physics(s),b=ph?.get('car:'+t.id)
   if(b&&m.kind){
     const shape=b.collider(0).shape
-    const hit=ph.world.intersectionWithShape({x:q.x,y:.56,z:q.z},rotation(q.yaw),shape,ph.R.QueryFilterFlags.EXCLUDE_SENSORS,undefined,undefined,b,
+    const hit=ph.world.intersectionWithShape({x:q.x,y:(m.height+.06)/2,z:q.z},rotation(q.yaw),shape,ph.R.QueryFilterFlags.EXCLUDE_SENSORS,undefined,undefined,b,
       collider=>!collider.parent()?.userData?.id?.startsWith('#person:'))
     if(hit)return hit.parent()?.userData?.id?.replace(/^#(cell|tree|lot).*/, '$1')||'an obstacle'
     return null
@@ -192,6 +193,7 @@ function trailerPose(t,at){
 }
 const rotation=a=>({x:0,y:-Math.sin(a/2),z:0,w:Math.cos(a/2)})
 export function driveStep(s,t,h){
+  if(!(h>0))return
   const m=spec(t),v=t.v,dir=Math.sign(v||t.goalSpeed||1),water=m.kind==='boat'
   const grip=(m.grip??(onRoad(s,t.x,t.z)?.96:.7))*(s.sky?.weather==='rain'?.73:s.sky?.weather==='snow'?.45:1)
   const brake=water?2.1:Math.min(8.8,grip*9.81),decel=Math.max(.1,brake)
@@ -223,7 +225,7 @@ export function driveStep(s,t,h){
   t.brake=slowing;t.throttle=!slowing&&Math.abs(want)>.01
   // At speed only a small fraction of the rack can be used before the tyres slide.
   // Slew across that fraction in the same time as a low-speed parking turn.
-  const lock=water?.92:m.two?.68:.585
+  const lock=steeringLock(m)
   const usable=Math.min(lock,Math.atan2(m.base*grip*9.81,t.v*t.v))
   const turn=clamp((t.steer||0)*lock,-usable,usable),step=1.9*h*usable/lock
   t.angle=(t.angle||0)+clamp(turn-(t.angle||0),-step,step)
@@ -262,7 +264,8 @@ export function vehicleTick(s,dt,k){
     for(const t of s.things||[])if(t.vehicle){
       const m=spec(t),id='car:'+t.id
       ids.add(id)
-      const b=ph?.get(id)||ph?.body(id,{type:'kinematic',x:t.x,y:.56,z:t.z,rotation:rotation(t.yaw),size:[m.width,1,m.length]})
+      const y=(m.height+.06)/2
+      const b=ph?.get(id)||ph?.body(id,{type:'kinematic',x:t.x,y,z:t.z,rotation:rotation(t.yaw),size:[m.width,m.height-.06,m.length]})
       if(t.boarding&&!['ride','off'].includes(s.people[t.boarding]?.action?.op)){
         t.boarding=null;t.doors={}
       }
@@ -271,7 +274,7 @@ export function vehicleTick(s,dt,k){
       if(t.rider||t.v||Math.abs(t.bounce)>.00001||t.angle)driveStep(s,t,h)
       if(b&&(b.userData.x!==t.x||b.userData.z!==t.z||b.userData.yaw!==t.yaw)){
         const q=b.userData
-        q.x=t.x;q.y=.56;q.z=t.z;q.yaw=t.yaw
+        q.x=t.x;q.y=y;q.z=t.z;q.yaw=t.yaw
         b.setNextKinematicTranslation(q)
         b.setNextKinematicRotation(rotation(t.yaw))
       }

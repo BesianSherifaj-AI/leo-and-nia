@@ -49,15 +49,27 @@ test('adaptive scale applies after DPR and pixel-budget caps and reports buffer 
   const previous=globalThis.window
   globalThis.window={devicePixelRatio:1}
   try{
-    const canvas={clientWidth:1280,clientHeight:720,width:1280,height:720}
-    const scene={picture:{gl:{domElement:canvas},resize(w,h,ratio){
+    let resizes=0
+    const canvas={width:1280,height:720,get clientWidth(){throw Error('layout read')},get clientHeight(){throw Error('layout read')}}
+    const scene={viewportSize:{width:1280,height:720},picture:{gl:{domElement:canvas},resize(w,h,ratio){
+      resizes++
       canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio)
     }}}
     assert.equal(viewerBuffer(scene,1.5,2_600_000,.82),true)
     assert.equal(canvas.width,1050)
     assert.equal(viewerBuffer(scene,1.5,2_600_000,.82),false)
+    assert.equal(viewerBuffer(scene,1.5,2_600_000),false)
+    assert.equal(resizes,1)
     assert.equal(viewerBuffer(scene,1.5,2_600_000,.67),true)
     assert.equal(canvas.width,858)
+    scene.viewportSize.width=1000
+    assert.equal(viewerBuffer(scene,1.5,2_600_000),true)
+    assert.equal(canvas.width,670)
+    assert.equal(viewerBuffer(scene,1.5,2_600_000,.67),false)
+    assert.equal(resizes,3)
+    globalThis.window.devicePixelRatio=2
+    assert.equal(viewerBuffer(scene,1.5,2_600_000),true)
+    assert.equal(canvas.width,1005)
   } finally { globalThis.window=previous }
 })
 

@@ -260,7 +260,8 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix,highGripStance},han
   if(a.lostContact&&a.tip){
     if(grip)a.tipLift=boardGrip(f,a.tip).lift
     const last=contact(m,a.tip)
-    p.hand=mix(from,last,Math.min(dt*1.3/distance(from,last),1))
+    const gap=distance(from,last)
+    p.hand=gap===0?{...last}:mix(from,last,Math.min(dt*1.3/gap,1))
     a.inkTarget={...p.hand}
     return
   }

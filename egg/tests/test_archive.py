@@ -6,6 +6,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from archive import Archive, Vault, VaultError
@@ -152,7 +153,11 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(len(vault.search("bridge", owner="Nia")), 1)
         newer = {**base, "world": [*base["world"], {"id": "w2", "name": "Bridge"}]}
         vault.pack_state(newer)
-        self.assertEqual(len(vault.search("bridge", owner="Leo")), 1)
+        with patch.object(vault, "path", wraps=vault.path) as path:
+            found = vault.search("bridge", owner="Leo")
+            self.assertEqual(len(found), 1)
+            self.assertTrue(found[0]["id"].startswith("world:w2:"))
+            path.open.assert_called_once_with("rb")
 
     def test_forty_thousand_rows_keep_the_save_small_and_reopen_exactly(self):
         vault = Vault(Path(self.tmp.name) / "vault")

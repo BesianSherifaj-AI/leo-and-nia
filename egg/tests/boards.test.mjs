@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {createWorld,tick,enqueue} from '../web/engine.js'
 import {begin,next,boardFor} from '../web/agenda.js'
 import {drawTurn} from '../web/sketchbook.js'
+import {contact,drawPath} from '../web/board.js'
 
 const scribble=()=>[[.2,.2,.6,.6,'#123456',.01,'marker',{by:'Nia'}],[.6,.6,.7,.3,'#123456',.01,'marker',{by:'Nia'}]]
 function full(){
@@ -33,4 +34,17 @@ test('unfinished pictures on every board never block a new drawing and are never
 test('a board behind the locked door is no choice',()=>{
   const s=createWorld(5);assert.equal(boardFor(s,'Leo',{wish:'garden'}),'garden')
   s.locked=true;assert.equal(boardFor(s,'Leo',{wish:'garden'}),'wall')
+})
+
+test('a zero-time draw step with the hand already at the recovery point stays finite',()=>{
+  const s=createWorld(),p=s.people.Nia
+  const tip=[65,50],strokes={by:'Nia',shape:[[tip,[85,50]]],color:'#000000',place:'table'}
+  const a={started:true,strokes,row:0,vertex:1,lostContact:true,tip}
+  const last=contact(strokes,tip)
+  p.hand={...last}
+  drawPath(s,'Nia',p,a,s,0,()=>assert.fail('drawing stopped'),{
+    mix:(f,t,u)=>Object.fromEntries(Object.keys(f).map(k=>[k,f[k]+(t[k]-f[k])*u]))
+  })
+  assert.deepEqual(p.hand,last)
+  assert.deepEqual(a.inkTarget,last)
 })

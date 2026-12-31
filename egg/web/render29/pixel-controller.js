@@ -35,14 +35,22 @@ export function createPixelController({ floor = .62, down = .82, recover = .04, 
   }
 }
 
-export function viewerBuffer(scene, baseRatio, basePixels, scale) {
-  const canvas = scene.picture.gl.domElement
-  const width = canvas.clientWidth || canvas.width
-  const height = canvas.clientHeight || canvas.height
+const buffers = new WeakMap()
+export function viewerBuffer({ picture, viewportSize }, baseRatio, basePixels, scale) {
+  let last = buffers.get(picture)
+  if (!last) buffers.set(picture, last = { requestedScale: 1 })
+  const { width, height } = viewportSize
+  const dpr = window.devicePixelRatio || 1
+  scale ??= last.requestedScale
+  last.requestedScale = scale
+  if (!width || !height) return false
+  if (width === last.width && height === last.height && dpr === last.dpr &&
+      baseRatio === last.baseRatio && basePixels === last.basePixels && scale === last.scale) return false
+  const canvas = picture.gl.domElement
   const oldWidth = canvas.width, oldHeight = canvas.height
-  const cappedRatio = Math.min(baseRatio, window.devicePixelRatio || 1,
+  const cappedRatio = Math.min(baseRatio, dpr,
     Math.sqrt(basePixels / Math.max(1, width * height)))
-  const ratio = cappedRatio * scale
-  scene.picture.resize(width, height, ratio)
+  picture.resize(width, height, cappedRatio * scale)
+  Object.assign(last, { width, height, dpr, baseRatio, basePixels, scale })
   return canvas.width !== oldWidth || canvas.height !== oldHeight
 }

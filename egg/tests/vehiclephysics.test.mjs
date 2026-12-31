@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {initPhysics,physics,stepPhysics} from '../web/physics.js'
 import {lots,plot} from '../web/places.js'
 import {freshGrid,put} from '../web/grid.js'
+import {vehicleTick} from '../web/vehicle.js'
 const s={grid:freshGrid(),world:[],people:{Pat:{x:0,z:15}}}
 assert.equal(physics(s),null)
 const p=await initPhysics(s)
@@ -43,4 +44,13 @@ const roof=p.body('test:roof',{shape:'ball',radius:.18,x:lot.x,z:lot.z,y:2})
 for(let i=0;i<190;i++)stepPhysics(s,1/60)
 assert.ok(Math.abs(roof.translation().y-u-.18)<.006)
 console.log('Building roof contact',roof.translation().y.toFixed(4))
-p.remove('arena:ball');assert.ok(!s.physics.bodies['arena:ball']);p.dispose()
+p.remove('arena:ball');assert.ok(!s.physics.bodies['arena:ball'])
+s.physics.bodies.bad={p:{x:NaN,y:0,z:0},q:{x:0,y:0,z:0,w:0},v:{x:0,y:0,z:0},w:{x:0,y:0,z:0}}
+const restored=p.body('bad',{x:8,y:4,z:19})
+assert.deepEqual({...restored.translation()},{x:8,y:4,z:19})
+assert.equal(restored.rotation().w,1)
+s.things=[{id:'t1',vehicle:'van',x:15,z:19,yaw:0}]
+vehicleTick(s,1/60)
+const van=p.get('car:t1'),roofY=van.translation().y+van.collider(0).shape.halfExtents.y
+assert.ok(Math.abs(roofY-2.16)<.00001)
+p.dispose()

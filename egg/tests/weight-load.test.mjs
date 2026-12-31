@@ -191,6 +191,26 @@ function teamWorld(reverse){
   return s
 }
 
+test('two pairs can acquire different shared loads in the same tick',()=>{
+  const s=teamWorld(false)
+  s.people.You.away=true
+  s.items.crate88={x:0,y:.14,z:2,kg:25,half:[.16,.14,.10]}
+  for(const [name,source,side] of [['Pat','Leo',1],['Sam','Nia',-1]]){
+    s.people[name]={...structuredClone(s.people[source]),x:side*.5,z:2+side*.13}
+    s.minds[name]=structuredClone(s.minds[source])
+    s.cast[name]=structuredClone(s.cast[source])
+    s.skills[name]={}
+    snapPose(s,name)
+  }
+  for(const [id,a,b] of [['cube','Leo','Nia'],['crate88','Pat','Sam']]){
+    enqueue(s,a,[{op:'take',target:id,partner:b}])
+    enqueue(s,b,[{op:'take',target:id,partner:a}])
+  }
+  advance(s,3)
+  assert.deepEqual(s.items.cube.carriers,['Leo','Nia'])
+  assert.deepEqual(s.items.crate88.carriers,['Pat','Sam'],JSON.stringify(['Pat','Sam'].map(n=>s.minds[n].result||s.people[n].action)))
+})
+
 test('two explicit attempts add limits, carry their share, and either can release the cube',()=>{
   for(const reverse of [false,true]){
     const s=teamWorld(reverse),p=s.people.Leo,q=s.people.Nia,b=s.items.cube

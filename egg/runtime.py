@@ -45,8 +45,7 @@ def line_text(who, conn, seconds, error=None):
 
 FLAGS = ["--disable-background-networking", "--disable-sync", "--no-first-run", "--disable-default-apps",
          "--disable-component-update", "--disable-features=OptimizationHints",
-         "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--use-angle=d3d11",
-         "--disk-cache-size=1"]
+         "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--use-angle=d3d11"]
 
 
 def engine_flags(blocked, http_port, ws_port):

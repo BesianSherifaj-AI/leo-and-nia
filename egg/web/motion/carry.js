@@ -141,12 +141,14 @@ export function takeSharedGrip(s,n,p,a,b,dt,k,end){
     q.action.teamRejection=facts.text
     return end(false,facts.text)
   }
-  let attempt=attempts.get(s)
+  let active=attempts.get(s)
+  if(!active)attempts.set(s,active=new Map())
+  let attempt=active.get(id)
   if(!attempt||attempt.a!==s.people[names[0]].action||attempt.b!==s.people[names[1]].action){
     const first=s.people[names[0]],other=s.people[names[1]]
     const [nx,nz]=axis(first.x-other.x,first.z-other.z)
     attempt={id,names,nx,nz,a:first.action,b:other.action,x:b.x,y:b.y,z:b.z}
-    attempts.set(s,attempt)
+    active.set(id,attempt)
   }
   if(gap(attempt,b)>.014)return end(false,id+' moved '+measured(gap(attempt,b)*100)+' cm during the approach.')
   const sign=names[0]===n?1:-1,nx=attempt.nx*sign,nz=attempt.nz*sign
@@ -251,10 +253,10 @@ function center(p,out){
 
 // Grant contact only after both arm solvers have actually reached the faces.
 export function stepCarry(s,dt){
-  const attempt=attempts.get(s)
-  if(attempt){
-    const {id,names,a}=attempt,b=s.items[id],p=s.people[names[0]],q=s.people[names[1]]
-    if(!b||p?.action!==a||q?.action!==attempt.b||p.fall||q.fall||p.away||q.away)attempts.delete(s)
+  const active=attempts.get(s)
+  if(active)for(const [id,attempt] of active){
+    const {names,a}=attempt,b=s.items[id],p=s.people[names[0]],q=s.people[names[1]]
+    if(!b||p?.action!==a||q?.action!==attempt.b||p.fall||q.fall||p.away||q.away)active.delete(id)
     else if(a.teamReady&&q.action.teamReady){
       a.teamMiss=gripMiss(p,a)
       q.action.teamMiss=gripMiss(q,q.action)
@@ -269,7 +271,7 @@ export function stepCarry(s,dt){
           act.teamTakenAt=s.time
           r.sharedGrip={id,slot,both:!!act.both,nx,nz,r:radius,spread,dx:b.x-r.x,dz:b.z-r.z,low:b.y-r.y,bend:act.teamLow}
         }
-        attempts.delete(s)
+        active.delete(id)
       }
     }
   }

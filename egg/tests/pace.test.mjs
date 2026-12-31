@@ -4,6 +4,8 @@ import {backlogSeconds,handPace,paceValue,speechActive,stepWorldPace,targetPace,
 import {createWorld,enqueue,upgrade} from '../web/engine.js'
 import {createStageRoom} from '../web/stageroom.js'
 import {createLife} from '../web/life.js'
+import {activity} from '../web/activities.js'
+import {cellPoint} from '../web/build.js'
 
 test('pace accepts auto and clamps host numbers to the supported range',()=>{
   assert.equal(paceValue('auto'),'auto')
@@ -35,6 +37,56 @@ test('auto pace counts only finite hand work and scales the real backlog',()=>{
   s.people.Leo.queue=[{op:'walk'},{op:'turn'}];delete s.people.Leo.action
   assert.equal(backlogSeconds(s,'Leo'),0)
   assert.equal(targetPace(s,'Leo'),1)
+})
+
+test('auto hand pace settles back to 1 after a small backlog drains',()=>{
+  const s=createWorld(),p=s.people.Leo
+  p.action={op:'cook',seconds:10.24}
+  for(let i=0;i<30;i++)handPace(s,'Leo',1/60)
+  assert.equal(handPace(s,'Leo',1/60),1.28)
+  p.action=null
+  for(let i=0;i<30;i++)handPace(s,'Leo',1/60)
+  assert.equal(handPace(s,'Leo',1/60),1)
+})
+
+test('at fast work pace the builder crouches when the floor block is actually placed',()=>{
+  const s=createWorld(),p=s.people.Leo
+  const a={op:'lay',target:'',t:.05,laying:0,workElapsed:0,spot:{},for:0,arrived:true}
+  s.plot={cells:[[0,0,0,'#ffffff']],done:0,helpers:[]}
+  const k={rest(){},local(_p,x,y,z){return {x,y,z}},mix(_p,target){return target},workDelta:()=>.5,noise(){}}
+  const q=s.plot
+  const point=cellPoint(q.cells[0])
+  p.yaw=Math.atan2(point.x-p.x,p.z-point.z)
+  const results=[]
+  const end=(...result)=>results.push(result)
+  activity(s,'Leo',p,a,.05,end,k)
+  assert.equal(q.done,1)
+  assert.ok(p.crouch>.6)
+  assert.deepEqual(results,[])
+  a.t+=.05;activity(s,'Leo',p,a,.05,end,k)
+  assert.ok(p.crouch>0&&p.crouch<.6)
+  assert.deepEqual(results,[])
+  a.t+=.05;activity(s,'Leo',p,a,.05,end,k)
+  assert.equal(p.crouch,0)
+  assert.deepEqual(results,[[true,'Placed blocks, 1 of 1']])
+})
+
+test('fast writing keeps the hand oscillation on the action clock',()=>{
+  const s=createWorld(),p=s.people.Leo,a={op:'write',target:'',t:.1,workElapsed:.8}
+  const k={local(_p,x,y,z){return {x,y,z}},mix(_p,target){return target},workDelta:()=>.2}
+  activity(s,'Leo',p,a,.01,()=>assert.fail('writing ended too early'),k)
+  assert.equal(a.workElapsed,1)
+  assert.equal(p.hand.x,.05+.045*Math.sin(a.t*11))
+})
+
+test('a removed build cell leaves the builder upright',()=>{
+  const s=createWorld(),p=s.people.Leo
+  p.crouch=.4
+  s.plot={cells:[[0,0,0,'#ffffff']],done:0}
+  const results=[]
+  activity(s,'Leo',p,{op:'lay',target:'',for:1,dropped:true},.05,(...r)=>results.push(r),{})
+  assert.deepEqual(results,[[false,'Nothing to build']])
+  assert.equal(p.crouch,0)
 })
 
 test('speech eases world speed down, holds it after the caption and eases back',()=>{

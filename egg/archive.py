@@ -297,21 +297,6 @@ class Vault:
                 except (ValueError, TypeError, KeyError):
                     continue
 
-    def _read(self, marker):
-        self._load_index()
-        offset = self.index.get(marker)
-        if offset is None:
-            raise VaultError("A saved creation is missing from its local file archive.")
-        try:
-            with self.path.open("rb") as file:
-                file.seek(offset)
-                record = json.loads(file.readline())
-            if record.get("op") != "row" or (record.get("kind"), record.get("id"), record.get("hash")) != marker:
-                raise ValueError("record changed")
-            return record["row"]
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise VaultError("A saved creation could not be read from its local file archive.") from exc
-
     def pack_state(self, state):
         """Return a save copy with large lists replaced by file-backed ordered references."""
         if not isinstance(state, dict):
@@ -391,21 +376,32 @@ class Vault:
         owner = Archive._owner(owner) if owner is not None else None
         with self.lock:
             self._load_index()
+            if not self.latest:
+                return []
             ranked = []
-            for marker in self.latest.values():
-                row = self._read(marker)
-                text = " ".join(str(row.get(key) or "") for key in ("id", "name", "title", "text", "what", "by"))
-                words = Archive._terms(text)
-                offset = self.index[marker]
-                if owner and any(offset < stamp and terms and terms.issubset(words) for stamp, terms in self.forget_words.get(owner, [])):
-                    continue
-                score = sum(term in words for term in query)
-                if not score:
-                    continue
-                kind, ident, digest = marker
-                label = row.get("name") or row.get("title") or row.get("text") or row.get("what") or row.get("id") or "an item"
-                description = f"Saved {kind}: {str(label)[:220]}"
-                ranked.append((score, row.get("at") or 0, {"id": kind + ":" + ident + ":" + digest, "text": description, "at": row.get("at")}))
+            forgotten = self.forget_words.get(owner, [])
+            try:
+                with self.path.open("rb") as file:
+                    for marker in self.latest.values():
+                        offset = self.index[marker]
+                        file.seek(offset)
+                        record = json.loads(file.readline())
+                        kind, ident, digest = marker
+                        if record.get("op") != "row" or (record.get("kind"), record.get("id"), record.get("hash")) != marker:
+                            raise ValueError("record changed")
+                        row = record["row"]
+                        text = " ".join(str(row.get(key) or "") for key in ("id", "name", "title", "text", "what", "by"))
+                        words = Archive._terms(text)
+                        if forgotten and any(offset < stamp and terms and terms.issubset(words) for stamp, terms in forgotten):
+                            continue
+                        score = sum(term in words for term in query)
+                        if not score:
+                            continue
+                        label = row.get("name") or row.get("title") or row.get("text") or row.get("what") or row.get("id") or "an item"
+                        description = f"Saved {kind}: {str(label)[:220]}"
+                        ranked.append((score, row.get("at") or 0, {"id": kind + ":" + ident + ":" + digest, "text": description, "at": row.get("at")}))
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                raise VaultError("A saved creation could not be read from its local file archive.") from exc
         ranked.sort(key=lambda item: (-item[0], -item[1]))
         return [row for _, _, row in ranked[:limit]]
 

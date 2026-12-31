@@ -291,12 +291,11 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def respond(self, result, code=200, kind="application/json", cache="no-store"):
-        raw = result if isinstance(result, bytes) else json.dumps(result, allow_nan=False).encode()
+    def response_headers(self, code, kind, cache, size):
         self.send_response(code)
-        self.send_header("Content-Type", kind + ("" if kind.startswith("audio") or kind == "application/wasm" else "; charset=utf-8"))
+        self.send_header("Content-Type", kind + ("; charset=utf-8" if kind.startswith("text/") or kind == "application/json" else ""))
         self.send_header("Cache-Control", cache)
-        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Content-Length", str(size))
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
         mic = "()" if self.path.split("?")[0] in ("/live", "/live.html") else "(self)"
@@ -305,10 +304,36 @@ class Handler(BaseHTTPRequestHandler):
                          "media-src 'self' blob:; script-src 'self'" + (" 'wasm-unsafe-eval'" if self.path.split("?")[0] in ("/worker.html", "/modellerWorker.js") else "") + "; connect-src 'self' blob: " + self.server.runtime.url +
                          "; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
         self.end_headers()
+
+    def respond(self, result, code=200, kind="application/json", cache="no-store"):
+        raw = result if isinstance(result, bytes) else json.dumps(result, allow_nan=False).encode()
+        self.response_headers(code, kind, cache, len(raw))
         try:
             self.wfile.write(raw)
         except OSError:
             pass
+
+    def respond_file(self, path, kind, cache="no-store"):
+        try:
+            source = path.open("rb")
+        except OSError:
+            return self.respond({}, 404)
+        with source:
+            try:
+                remaining = os.fstat(source.fileno()).st_size
+            except OSError:
+                return self.respond({}, 404)
+            try:
+                self.response_headers(200, kind, cache, remaining)
+                while remaining:
+                    chunk = source.read(min(remaining, 64 * 1024))
+                    if not chunk:
+                        self.close_connection = True
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+            except OSError:
+                self.close_connection = True
 
     def _local(self):
         return "http://" + self.headers.get("Host", "") == self.server.origin
@@ -347,16 +372,12 @@ class Handler(BaseHTTPRequestHandler):
             if (self._key(self.headers.get("X-Room-Key")) not in ("host", "stream") or
                     self.headers.get("Origin", self.server.origin) != self.server.origin):
                 return self.respond({}, 403)
-            try:
-                body = STUDIO_BODIES[url.path].read_bytes()
-            except OSError:
-                return self.respond({}, 404)
-            return self.respond(body, kind="model/gltf-binary")
+            return self.respond_file(STUDIO_BODIES[url.path], "model/gltf-binary")
         path = STATIC.get(url.path)
         if not path or not path.is_file():
             return self.respond({}, 404)
         vendor = "/vendor/" in url.path or path.suffix == ".glb"
-        self.respond(path.read_bytes(), 200, MIME[path.suffix], "max-age=86400" if vendor else "no-store")
+        self.respond_file(path, MIME[path.suffix], "max-age=86400" if vendor else "no-store")
 
     def do_POST(self):
         room, url = self.server, urlsplit(self.path)
@@ -599,7 +620,7 @@ def open_window(url, folder):
     if CHROME.is_file():
         try:
             return subprocess.Popen([str(CHROME), "--app=" + url, "--user-data-dir=" + str(folder / "window"), "--no-first-run", "--disable-sync",
-                              "--disk-cache-size=1", "--hide-crash-restore-bubble",
+                              "--hide-crash-restore-bubble",
                               "--window-size=1500,940", "--disable-features=Translate,CalculateNativeWinOcclusion"],
                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
