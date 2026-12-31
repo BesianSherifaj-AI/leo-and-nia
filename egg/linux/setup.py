@@ -89,8 +89,18 @@ def copy_in():
 
 
 def busy():
-    code, _ = inside("sh", "-c", "pgrep -f /opt/egg/bridge.py")
-    return code == 0
+    code, _ = inside("pgrep", "-f", "[/]opt/egg/bridge[.]py")
+    return code != 1
+
+
+def configure():
+    code, text = inside("sh", "-c", "cat > /etc/wsl.conf.new && mv -fT /etc/wsl.conf.new /etc/wsl.conf", data=CONF.encode())
+    if code:
+        stop("The Linux configuration could not be saved: " + text[-300:])
+    code, text = wsl("--terminate", NAME)
+    if code:
+        stop("WSL refused: " + text[-400:])
+    time.sleep(1)
 
 
 def step(what):
@@ -105,7 +115,8 @@ def step(what):
 def build(data, only_update):
     if shutil.which("wsl.exe") is None or wsl("--version")[0]:
         stop("WSL 2 is not installed. Open a terminal as administrator, run:  wsl --install --no-distribution  and restart the PC.")
-    if not exists():
+    existing = exists()
+    if not existing:
         if only_update:
             stop("There is nothing to update yet. Run the setup without 'update'.")
         disk = data / "linux"; disk.mkdir(parents=True, exist_ok=True)
@@ -118,12 +129,10 @@ def build(data, only_update):
         if code:
             stop("WSL refused: " + text[-400:])
         shutil.rmtree(data / "linux-image", ignore_errors=True)
-        inside("sh", "-c", "cat > /etc/wsl.conf", data=CONF.encode())
-        wsl("--terminate", NAME); time.sleep(1)
-    if inside("grep", "-q", "enabled=false", "/etc/wsl.conf")[0]:
-        inside("sh", "-c", "cat > /etc/wsl.conf", data=CONF.encode()); wsl("--terminate", NAME); time.sleep(1)
     if busy():
         stop("The computers are running. Close the Egg first, then run this again.")
+    if not existing or inside("grep", "-q", "enabled=false", "/etc/wsl.conf")[0]:
+        configure()
     copy_in()
     for what in (("dress",) if only_update else ("tools", "base", "dress", "pc leo", "pc nia")):
         step(what)

@@ -51,14 +51,14 @@ class ShortWrites(BytesIO):
 
 
 class FramingTest(unittest.TestCase):
-    def test_capture_timeout_only_removes_its_own_request(self):
+    def test_timeout_only_removes_its_own_request(self):
         bridge = Bridge(probe=lambda: True)
         proc = bridge.proc = object()
         bridge.queue = Queue()
         other = bridge.pending[90] = Future()
         bridge.deadlines[90] = ('nia', time.monotonic() + 20)
         with patch.object(bridge, '_drop', side_effect=AssertionError('The bridge must stay up.')):
-            for op in ('shot', 'watch'):
+            for op in ('shot', 'watch', 'terminal'):
                 answer, _ = bridge.call({'op': op, 'pc': 'leo'}, timeout=0, proc=proc)
                 self.assertFalse(answer['ok'])
                 self.assertIn('did not reply', answer['why'])
@@ -156,14 +156,10 @@ class BridgeTest(unittest.TestCase):
             busy, _ = bridge.call({'op': 'cycle', 'pc': 'nia'})
             self.assertIn('16 requests', busy['why'])
             self.assertIn('0.25 s', long.result(timeout=1)[0]['why'])
+            self.assertTrue(all(not future.done() for future in queued))
+            bridge.close()
             self.assertTrue(all(not future.result(timeout=1)[0]['ok'] for future in queued))
         self.assertFalse(bridge.pending)
-        time.sleep(.04)
-        with ThreadPoolExecutor(1) as pool:
-            long = pool.submit(bridge.call, {'op': 'fault', 'pc': 'nia', 'mode': 'hold'}, b'', 20)
-            wait_for(lambda: bool(bridge.pending))
-            bridge.close()
-            self.assertFalse(long.result(timeout=2)[0]['ok'])
 
 
 class ComputersTest(unittest.TestCase):

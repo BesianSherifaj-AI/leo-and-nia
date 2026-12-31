@@ -37,8 +37,9 @@ COMMAND = bridge_command(DISTRIBUTION)
 HELLO = 75  # seconds: a cold start of WSL and a busy disk come first
 SHUTDOWN = 20  # allow the bridge to stop the two guests after EOF
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-TIME = {'start': 60, 'stop': 40, 'restart': 90, 'freeze': 90, 'restore': 90, 'original': 100, 'open': 45,
-        'search': 115, 'read': 115, 'get': 85, 'put': 65, 'shot': 10, 'watch': 10}
+TIME = {'start': 60, 'stop': 40, 'restart': 90, 'freeze': 90, 'restore': 90, 'original': 100,
+        'terminal': 45, 'job': 65, 'run': 185, 'open': 115, 'files': 25, 'focus': 20, 'close': 20,
+        'password': 35, 'password_status': 35, 'settings': 185, 'search': 115, 'read': 115, 'get': 85, 'put': 65, 'shot': 10, 'watch': 10}
 RESIDENT = frozenset('context shot job click move down up drag scroll type credential key run terminal open windows focus close search read files stats start stop freeze restore restart'.split())
 
 
@@ -196,9 +197,10 @@ def registered():
 class Desks:
     """Which Linux system an Egg may use. `command` is None when the desks are off for this data folder."""
 
-    def __init__(self, name, command, probe, why=None):
+    def __init__(self, name, command, probe, why=None, credential_root=None):
         self.name, self.command, self.probe, self.why = name, command, probe, why
         self.on = command is not None
+        self.credential_root = credential_root
 
     def label(self):
         return f'Linux computers: {self.name}' if self.on else f'Linux computers: off. {self.why}'
@@ -212,7 +214,7 @@ def desks(data, home=HOME, registry=registered, probe=installed):
     data folder gets a distribution only when Windows keeps its disk in that folder's own `linux` folder.
     No distribution is ever created here: that is the setup's work, started by a person."""
     if owned(data, home):
-        return Desks(DISTRIBUTION, COMMAND, lambda: bool(probe(DISTRIBUTION)))
+        return Desks(DISTRIBUTION, COMMAND, lambda: bool(probe(DISTRIBUTION)), credential_root=home)
     try:
         table = registry()
     except Exception:
@@ -220,7 +222,7 @@ def desks(data, home=HOME, registry=registered, probe=installed):
     name = distribution(data, home, table)
     kept = (table or {}).get(name.casefold())
     if kept is not None and same_folder(kept, Path(data) / 'linux'):
-        return Desks(name, bridge_command(name), lambda: bool(probe(name)))
+        return Desks(name, bridge_command(name), lambda: bool(probe(name)), credential_root=data)
     return Desks(name, None, lambda: False, NO_DESKS)
 
 
@@ -379,15 +381,13 @@ class Bridge:
             try:
                 return future.result(timeout=max(0, deadline - time.monotonic()))
             except TimeoutError:
-                if packet.get('op') in ('shot', 'watch'):
-                    with self.lock:
-                        if future.done():
-                            return future.result()
-                        self.pending.pop(request['id'], None)
-                        self.deadlines.pop(request['id'], None)
-                else:
-                    self._drop(proc, 'The Linux bridge stopped replying. The last operation may have reached the computer.')
-                return failure(f'The Linux bridge did not reply within {timeout:g} s. The operation may still have run.'), b''
+                with self.lock:
+                    if future.done():
+                        return future.result()
+                    self.pending.pop(request['id'], None)
+                    self.deadlines.pop(request['id'], None)
+                return {**failure(f'The Linux bridge did not reply within {timeout:g} s. The operation may still have run.'),
+                        'uncertain': True}, b''
         except ComputerError as exc:
             return failure(str(exc)), b''
 
@@ -606,6 +606,10 @@ class Computers:
         self.setup = SETUP if self.desks.on else None
         self.path = Path(data) / 'computers.json'
         self.profile = _profile(self.path)
+        # Worlds share the installation's desktops. Settings is excluded from world copies.
+        self.credential_path = Path(self.desks.credential_root or data) / 'settings' / 'computers.json'
+        self.credentials = _profile(self.credential_path) if not self.off else {}
+        self.password_status = False
         self.config_lock = threading.Lock()
         self.password_locks = {pc: threading.RLock() for pc in PCS}
         self.lock = threading.RLock()
@@ -639,26 +643,42 @@ class Computers:
                 updated[pc] = {**updated.get(pc, {}), **patch}
             else:
                 updated.update(patch)
-            path = self.path.with_suffix('.writing')
-            try:
-                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as file:
-                    json.dump(updated, file, ensure_ascii=False, separators=(',', ':'))
-                    file.flush()
-                    os.fsync(file.fileno())
-                os.replace(path, self.path)
-            except OSError:
-                raise ComputerError('The computer profile could not be saved.') from None
-            finally:
-                try:
-                    path.unlink(missing_ok=True)
-                except OSError:
-                    pass
+            self._write_profile(self.path, updated)
             self.profile = updated
 
+    @staticmethod
+    def _write_profile(destination, updated):
+        path = destination.with_suffix('.writing')
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as file:
+                json.dump(updated, file, ensure_ascii=False, separators=(',', ':'))
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(path, destination)
+        except OSError:
+            raise ComputerError('The computer profile could not be saved.') from None
+        finally:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def _save_password(self, pc, text):
+        with self.config_lock:
+            updated = {**self.credentials, pc: {'password': text}}
+            try:
+                self.credential_path.parent.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                raise ComputerError('The computer profile could not be saved.') from None
+            self._write_profile(self.credential_path, updated)
+            self.credentials = updated
+
+    def _passwords(self):
+        return [profile.get(pc, {}).get('password') for profile in (self.credentials, self.profile) for pc in PCS]
+
     def _safe(self, value, extra=()):
-        saved = self.profile
-        secrets_ = [saved.get(pc, {}).get('password') for pc in PCS] + list(extra)
+        secrets_ = self._passwords() + list(extra)
 
         def clean(part):
             if isinstance(part, str):
@@ -675,8 +695,7 @@ class Computers:
         return clean(value)
 
     def _has_password(self, req):
-        passwords = [self.profile.get(pc, {}).get('password') for pc in PCS]
-        return any(password and password in value for password in passwords for field, value in req.items()
+        return any(password and password in value for password in self._passwords() for field, value in req.items()
                    if field in ('text', 'command', 'what', 'words', 'url') and isinstance(value, str))
 
     def _wake(self):
@@ -714,7 +733,13 @@ class Computers:
                 row['installed'] = packet['installed']
             if row.get('state') not in STATES:
                 row.pop('state', None)
-            change = ('state' in row and row['state'] != before['state']) or ('since' in row and row['since'] != before.get('since'))
+            boot = packet.get('boot')
+            if type(boot) is int and boot >= 0:
+                if boot < before.get('boot', boot):
+                    return
+                row['boot'] = boot
+            change = (('state' in row and row['state'] != before['state']) or
+                      ('boot' in row and 'boot' in before and row['boot'] != before['boot']))
             if change:
                 self._new_epoch(pc)
             if row.get('state') not in (None, 'failed'):
@@ -737,6 +762,8 @@ class Computers:
             with self.lock:
                 if proc is not self.bridge.proc:
                     raise ComputerError('The Linux bridge disconnected during startup.')
+                self.credentials = _profile(self.credential_path)
+                self.password_status = answer.get('passwordStatus') is True
                 self.connection = proc
                 for pc in PCS:
                     row = answer['pcs'].get(pc)
@@ -855,7 +882,7 @@ class Computers:
             timeout += req.get('seconds', 0)
         elif op == 'type':
             rate, count = req['rate'], len(req['text'])
-            timeout += count / rate if rate else count * .0015
+            timeout += (count / rate if rate else count * .0015) + ((count + 39) // 40) * .42
             if timeout > threading.TIMEOUT_MAX / (2 * MAX_PENDING):
                 return failure('The typing rate is too slow for the computer connection to wait.'), b''
         result, payload = self.bridge.call(req, raw, timeout=timeout, proc=proc)
@@ -865,20 +892,33 @@ class Computers:
 
     def _password(self, proc, pc, text=None):
         with self.password_locks[pc]:
-            previous = self.profile.get(pc, {}).get('password')
+            previous = self.credentials.get(pc, {}).get('password')
+            legacy = self.profile.get(pc, {}).get('password')
             with self.lock:
                 generation = self.epoch[pc]
                 if text is None and previous and self.applied[pc] == generation:
                     return {'ok': True, 'password': previous}
-            chosen = text or previous or secrets.token_urlsafe(15)
+            chosen = text or previous or legacy or secrets.token_urlsafe(15)
+            matched = False
+            if self.password_status and text is None and previous is None:
+                # A legacy world profile may hold a different password for the same desktop.
+                status, _ = self._call(proc, {'op': 'password_status', 'pc': pc, 'text': legacy})
+                if not status['ok']:
+                    return self._safe(status, (chosen,))
+                matched = status.get('matched') is True
+                if status.get('configured') and not matched:
+                    return failure('The computer password could not be prepared.')
             if previous != chosen:
                 # Save the desired password before issuing an operation with an uncertain outcome on disconnect.
-                self._save_profile({'password': chosen}, pc)
-            result, _ = self._call(proc, {'op': 'password', 'pc': pc, 'text': chosen})
-            if not result['ok']:
-                if previous != chosen and proc is self.bridge.proc:
-                    self._save_profile({'password': previous}, pc)
-                return self._safe(result, (chosen,))
+                self._save_password(pc, chosen)
+            if not matched:
+                result, _ = self._call(proc, {'op': 'password', 'pc': pc, 'text': chosen})
+                if not result['ok']:
+                    if previous != chosen and proc is self.bridge.proc and not result.get('uncertain'):
+                        self._save_password(pc, previous)
+                    return self._safe(result, (chosen,))
+            if legacy:
+                self._save_profile({'password': None}, pc)
             with self.lock:
                 if self.epoch[pc] == generation:
                     self.applied[pc] = generation
@@ -895,24 +935,23 @@ class Computers:
             secret = result['password']
             self._privacy(pc, True)
             result, _ = self._call(proc, {'op': 'type', 'pc': pc, 'text': secret, 'rate': 0})
-            return {'ok': True} if result['ok'] else self._safe(result, (secret,))
+            if result['ok']:
+                return {'ok': True}
+            return self._safe({k: v for k, v in result.items() if k != 'typed'}, (secret,))
 
     def _context(self, proc, pc, guest=False, resident=False):
         with self.lock:
             state = dict(self.state[pc])
             hidden = self.hidden[pc]
         answer = {'ok': True, 'pc': pc, 'installed': self.bridge.available, **state, 'hidden': hidden, 'freeDisk': None}
-        if state['state'] != 'on':
-            return answer if resident else {**answer, 'password': self.profile.get(pc, {}).get('password')}
+        password = self.credentials.get(pc, {}).get('password')
         if not guest:
-            password = self._password(proc, pc)
-            if password['ok']:
-                if resident:
-                    answer['hasPassword'] = True
-                else:
-                    answer['password'] = password['password']
-            else:
-                answer['why'] = password.get('why', 'The computer password could not be prepared.')
+            if resident and state['state'] == 'on' and password:
+                answer['hasPassword'] = True
+            elif not resident:
+                answer['password'] = password
+        if state['state'] != 'on':
+            return answer
         stats, _ = self._call(proc, {'op': 'stats', 'pc': pc})
         if stats['ok']:
             disk = stats.get('disk') if isinstance(stats.get('disk'), dict) else {}
@@ -1108,6 +1147,10 @@ class Computers:
                         self._new_epoch(pc)
             settings = result.get('settings')
             self._update(pc, {**settings, **result} if isinstance(settings, dict) else result)
+            if op == 'start' and not guest and result.get('state') == 'on':
+                password = self._password(proc, pc)
+                if not password['ok']:
+                    result['why'] = password.get('why', 'The computer password could not be prepared.')
             self.wake.set()
         result = self._safe(result, (req['text'],) if op == 'type' and private else ())
         if op == 'get' and result['ok']:
