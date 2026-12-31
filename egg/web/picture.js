@@ -296,7 +296,8 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
           try{light.draw(camera,()=>gl.render(scene,camera))}finally{main=false;grow=1}
           renderStats={...gl.info.render}
         })
-        post.finish(input,camera,q,exposure,dest,timer.run,light.focusDistance(camera,q),n>1?{w,h}:null)
+        post.finish(input,camera,q,exposure,dest,timer.run,light.focusDistance(camera,q),n>1?{w,h}:null,
+          light.focusStrength?.(camera),light.focusManual?.(camera))
       })
     }finally{
       prep.end()
@@ -316,7 +317,7 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
     }
   }
   return {gl,light,post,render,resize,info,ready:light.ready,prepare:prep.prepare,preparePreview:prep.preparePreview,renderPreview:prep.renderPreview,focus:prep.focus,linking:prep.linking,settled:prep.settled,
-    cover,due,idle:prep.idle,changeView:control.view,get loading(){return !!opening},
+    cover,due,idle:prep.idle,changeView:control.view,get loading(){return !!opening},get quality(){return control.tier},
     async speed(draw,n){const timing=await timer.speed(draw,n);return {...info(),...timing}},
     setQuality(name){control.set(eyes?'low':name)},choose,
     dispose(){

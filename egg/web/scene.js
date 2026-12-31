@@ -1142,6 +1142,8 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     if(cam!==camera||mode!=='Live'||!Number.isFinite(shot.focus))return autoFocus(cam,q);
     return q.probe&&shot.blur?Math.max(.25,shot.focus):0;
   };
+  light.focusStrength=cam=>cam===camera&&mode==='Live'&&shot.manual?(shot.blur||0):1;
+  light.focusManual=cam=>cam===camera&&mode==='Live'&&shot.manual;
   // Free inspection changes the operator display only. A resident's JPEG
   // always uses the measured body transform and its own gaze direction.
   let eyeYaw=0,eyePitch=0,eyeZoom=1;

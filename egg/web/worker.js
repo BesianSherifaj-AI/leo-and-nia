@@ -1,8 +1,10 @@
 import {mindDetails} from './mind-details.js'
+import {createDirectorFacts,publicRequests} from './director-facts.js'
+import {cameraReference,directorSettings} from './director-settings.js'
 import {publicActivity,publicView} from './public-view.js'
 import {flightRows,refreshPrinterWindows} from './deskglance.js'
 import {phoneBridge} from './phonebridge.js'
-import {production,receiveParts} from './studiowire.js'
+import {production,receiveParts,savedProduction} from './studiowire.js'
 import {modelCommand} from './modeller.js'
 import {flight,printerState,printerPiece} from './printer.js'
 import {startRoads,vehicleGear,vehicleTool} from './vehicle.js'
@@ -49,7 +51,7 @@ import {homePlace,clockText,dateText,airTemperature,skyText} from './clock.js'
 import {saveFailure,closeFailure,building} from './save-status.js'
 import {zone} from './nav.js'
 import {contents} from './store.js'
-import {inView} from './agent.js'
+import {doingText,inView,label as itemLabel} from './agent.js'
 import {veil,live} from './mind.js'
 import {restHands,step as express} from './express.js'
 import {follow} from './cues.js'
@@ -130,6 +132,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     for(const [id,q] of asked)if(name===undefined||q.name===name)
       cancelQuestion(id,name===undefined?'The model changed during this decision.':'Superseded decision')
   }
+  const directorFacts=createDirectorFacts(doingText,itemLabel)
   const brain=(kind,context,first,timeout,generation=model.generation,eyeCapturedAt,onRequest)=>new Promise((resolve,reject)=>{
     if(socket.readyState!==1)return reject(Error('Not connected'))
     if(isolated&&(!model.ready||generation!==model.generation))return reject(Error('Superseded decision'))
@@ -154,6 +157,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
         typeof context.image==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(context.image)
       const wire=timed?{...context,_eyeCapturedAt:eyeCapturedAt}:context
       socket.send('T'+JSON.stringify(isolated?[id,kind,wire,generation]:[id,kind,context]))
+      directorFacts.question(s,kind,context)
       onRequest?.(true)
     }catch(e){asked.get(id)?.no(e)}
   })
@@ -285,7 +289,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     stops[n]=++stopRevision
     post('D',{host:{stops}})
   }
-  const life=createLife(s,{desktop,stopped,archive:(op,data)=>api('archive',{op,...data}),model:()=>model,ready,demo:()=>!model.ready&&!!model.demo,changed:touch,
+  const life=createLife(s,{desktop,stopped,archive:(op,data)=>api('archive',{op,...data}),model:()=>model,ready,demo:()=>!model.ready&&!!model.demo,changed:touch,hostHeard:directorFacts.hear,
     // On the graphics card they look at their own work. On the processor they remember it.
     picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,...rest)=>model.sees?eyes(n,...rest):null,
     phonePicture:(n,context)=>phone.crop(n,context),modelImage:piece=>modelPicture(paper,piece),
@@ -380,7 +384,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     }))
     const {poll}=s,built=s.history.length+s.world.length+s.modelLibrary.length+s.grid.makes.filter(m=>m.done).length
     return {minds,flag:s.flag||null,events:s.events.slice(-24),garden:s.garden,hoops:s.hoops,game:s.game,basket:s.basket,soccer:s.soccer,built,
-      requests:s.requests.filter(r=>r.status==='waiting'&&!r.own).sort((a,b)=>b.weight-a.weight||a.at-b.at).slice(0,8).map(({id,kind,idea,user,who})=>({id,kind,label:catalog[kind]?.label||'Question',idea,user,who})),
+      requests:publicRequests(s.requests).sort((a,b)=>b.weight-a.weight||a.at-b.at).slice(0,8).map(({id,kind,idea,user,who})=>({id,kind,label:catalog[kind]?.label||'Question',idea,user,who})),
       credits:Object.entries(s.credits).filter(([k])=>k!=='chat').sort((a,b)=>b[1]-a[1]).slice(0,8),
       poll:poll&&{id:poll.id,ends:poll.ends,done:poll.done,winner:poll.winner,options:poll.options},
       show:{title:s.settings.title,goal:{...s.settings.goal,now:s.settings.goal.mode==='builds'?built:s.settings.goal.now},voice:s.settings.voice!==false,names:s.settings.names,bodies:s.settings.bodies,bubbles:s.settings.bubbles,captions:s.settings.captions!==false,figures:!!s.settings.figures,chatLive},
@@ -414,6 +418,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   function hostView(){
     const recent=times.filter(t=>performance.now()-t[0]<60000)
     return {session:s.session,stops,settings:s.settings,skills:s.skills,requests:s.requests.map(({lines,...r})=>r),model,saved:saveStatus,saveError,inside:!s.people.You.away,hud:hud(),place:s.place,sky:skyText(s),wishes:s.settings.wishes,wildlife:s.wildlife,
+      directorFacts:Object.fromEntries(crew().map(n=>[n,directorFacts.read(s,n)])),
       worldSpeed:worldSpeed(s),speechSlow:speechActive(s)||!!s.paceClock,seatPose:seatPose(s.people.You)??null,
       load:{open:asked.size,minute:recent.length,wait:recent.length?Math.round(recent.reduce((a,t)=>a+t[1],0)/recent.length)/1000:0},
       count:{blocks:index(s).map.size,things:s.things.length,album:s.album.length},
@@ -492,6 +497,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       heavy(out,snap,'paint',s.paint.length+JSON.stringify(s.paint.at(-1)||''),()=>({paint:s.paint}))
       Object.assign(snap,publicLife())
       snap.show.production=program
+      snap.show.streamCamera=directorSettings(undefined,s.settings.streamCamera,ref=>cameraReference(s,ref))
       snap.stage=stage.public()
     }
     const plot=s.plot?s.plot.at+'/'+s.plot.name+'/'+s.plot.cells.length+'/':'',progress=plot+(s.plot?.done??'')
@@ -594,7 +600,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     s.castRev=(s.castRev||0)+1;s.thingRev=(s.thingRev||0)+1;full=true;keys.clear();life.reset()
   }
   const limbs=createStage(s)
-  let program=production()
+  let program=production({},savedProduction(s.settings.streamProduction))
   const drafts=Object.fromEntries(pcNames.map(pc=>[pc,receiveParts(cmd=>doors.modelEdit(cmd,pc))]))
   const opening=eyeStart(wake)
   if(isolated){opening.dispose();void wake()}
@@ -615,7 +621,15 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       keys.clear();halt(s,'You')
       enqueue(s,'You',[...(p.sitProgress||p.seated?[{op:'stand'}]:[]),{op:'station',target},{op:'sit',target}])
     },
-    broadcast(patch){program=production(program,patch)},
+    broadcast(patch){
+      const next=production(program,patch)
+      if(next.screen!==program.screen||next.theme!==program.theme)s.settings.streamProduction=savedProduction(next)
+      program=next
+    },
+    streamCamera(patch){
+      s.settings.streamCamera=directorSettings(s.settings.streamCamera,patch,ref=>cameraReference(s,ref))
+      touch()
+    },
     modelPart(id,offset,part,name,pc=deskPC(s,'You')){
       if(!pcNames.includes(pc))throw Error('Choose Leo or Nia.')
       return drafts[pc](id,offset,part,name)
@@ -861,7 +875,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     }
   }
   const invalidAddresses=new Set()
-  const silent=new Set(['chatLive','keys','peek','face','thought','sentence','detach','releaseControls','attach','studio','closeEditorClient'])
+  const silent=new Set(['chatLive','keys','peek','face','thought','sentence','detach','releaseControls','attach','studio','closeEditorClient','streamCamera'])
   async function input([kind,...rest]){
     if(kind==='chatHistory'){
       const [ticket]=rest

@@ -361,6 +361,8 @@ class Runtime:
                         or command[0] in ("model", "chatLive", "sentence", "thought", "attach", "detach", "closeEditorClient")):
                     me.put('{"error":"Invalid Studio command."}')
                     continue
+                if command[0] == "streamCamera" and feed != "D":
+                    continue
                 if command[0] == "chatHistory":
                     if feed != "D" or len(command) != 2 or not isinstance(command[1], str) or not re.fullmatch(r"[\w-]{1,64}", command[1]):
                         continue

@@ -15,6 +15,8 @@ import {createSceneAsync} from './scene.js'
 import {people} from './picture-entry.js'
 import {curtain} from './curtain.js'
 import {createDirector,lensOf} from './director.js'
+import {createManualDirector} from './director-manual.js'
+import {usesHostCamera} from './director-settings.js'
 import {protectedAreas,tagAreas,fov} from './framing.js'
 import {createSound} from './sound.js'
 import {createFloor} from './voicefloor.js'
@@ -50,7 +52,10 @@ const scene=await building
 if(q.get('follow'))scene.track(q.get('follow'))
 scene.setQuality(...tiers[tier])
 const pixelController=createPixelController({targetMs:1000/Math.min(fps,60)})
-const director=createDirector({aspect:viewport,canBlur:()=>['high','cinema'].includes(scene.picture.info().quality),style:q.get('style'),focus:q.get('focus')!=='off'})
+const focusEnabled=q.get('focus')!=='off'
+const canBlur=()=>focusEnabled&&(scene.picture.quality==='high'||scene.picture.quality==='cinema')
+const director=createDirector({aspect:viewport,canBlur,style:q.get('style')})
+const manualDirector=createManualDirector({aspect:viewport,canBlur})
 const sound=createSound(viewer,{voice:amount('voice',1),piano:amount('piano',.75),effects:amount('effects',.6),music:amount('music',.18)},q.get('sound')==='1'?null:createFloor('guest'))
 scene.hear(sound.mouth)
 const muted=q.get('sound')==='0'
@@ -63,9 +68,8 @@ const arenaCast=createArenaCast(ui,cam,Vector3)
 let onCamera=[],cut
 function framed(shot){
   onCamera=shot.cast||[];cut=shot.cut
-  if(shot.kind==='Live'&&shot.subject){
+  if(!shot.manual&&shot.kind==='Live'&&shot.subject){
     const margin=viewport()<1?.18:.082
-    if(viewport()<1)shot.target.y+=shot.pos.distanceTo(shot.target)*Math.tan(shot.fov*Math.PI/360)*.16
     shot.fov=Math.min(viewport()>=1&&shot.mm>=35?fov(35):78,shot.fov*(1+margin))
   }
   scene.setShot(shot)
@@ -267,19 +271,22 @@ function frame(now){
   }
   if(program.screen!=='live'){
     arenaCast.hide()
+    stageCast.update(source,dt,scene.setShot,'follow')
     if(scene.picture.loading)scene.render(source,'Orbit',dt)
     return
   }
   // One replay at a time. The studio's replay wins over the arena's slow motion.
   if(buffer.active)arenaCast.hide()
-  const {s,view:arenaView}=buffer.active?{s:played}:arenaCast(played,dt,scene.setShot)
+  onCamera=[]
+  const {s,view:arenaView}=buffer.active?{s:played}:arenaCast(played,dt,framed)
   if(buffer.active&&s.minds!==lastCast&&ui!=='none'){lastCast=s.minds;slow(s)}
   if(!buffer.active&&lastCast){lastCast=null;slow(s)}
-  const stage=arenaView||stageCast.update(s,dt,scene.setShot,q.get('follow')?'follow':cam)
-  const view=stage||(q.get('follow')?'Orbit':cam==='auto'||cam==='arena'?directorView(s,dt,now):cam==='wide'?'Orbit':cam)
+  const manual=!arenaView&&usesHostCamera(cam,q.get('follow'),buffer.active)&&manualDirector.update(s,dt,framed,Vector3,s.show.streamCamera)
+  const stage=stageCast.update(s,dt,framed,arenaView||manual||q.get('follow')?'follow':cam)
+  const view=arenaView||stage||(manual?'Live':q.get('follow')?'Orbit':cam==='auto'||cam==='arena'?directorView(s,dt):cam==='wide'||cam.startsWith('stage')?'Orbit':cam)
   if(!buffer.active)sound.update(source)
   showOnStream(s.featured)
-  const lens=stage||lensOf(s,view,director.subject)
+  const lens=arenaView||stage||(manual?'Live':lensOf(s,view,director.subject))
   // The caption identifies the speaker. Floating labels would compete
   // with that line and can sit directly underneath the goal at a cut.
   const labelled=cam==='auto'&&s.caption&&s.show.captions!==false&&s.time+1e-6>=s.caption.at&&s.time<s.caption.until
@@ -288,7 +295,7 @@ function frame(now){
   if(lens==='Scope')text($('tube').firstChild,s.scope.name||msg('Through the telescope'))
   if(ui!=='none'){
     caption(s);showAlert(now)
-    if(!stage)placeOverlay(s,now)
+    if(!arenaView&&!stage)placeOverlay(s,now)
   }
   // The same governor as the studio owns quality and recovery.
   if(now<measureAfter||document.hidden){since=now;frames=0;return}

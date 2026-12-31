@@ -7,12 +7,13 @@ const clamp=(v,lo,hi)=>Math.max(lo,Math.min(v,hi)),z0=9.18
 const names=stage=>Object.keys(stage?.people||{}).filter(n=>stage.people[n]?.on)
 const billing=who=>who==='both'?'Leo & Nia':who
 
-export function stageShot(s,aspect,mode=s.stage?.camera,graphics=false){
-  const a=s.stage,cast=names(a).filter(n=>{
-    const p=s.people[n]
-    return p&&!p.away&&Math.hypot(p.x,p.z-z0)<1.8
-  })
-  const speaker=s.caption&&s.time<s.caption.until?s.caption.who:null
+const onDeck=s=>names(s.stage).filter(n=>{
+  const p=s.people?.[n]
+  return p&&!p.away&&!p.hidden&&Math.hypot(p.x,p.z-z0)<1.8
+})
+export function stageShot(s,aspect,mode=s.stage?.camera,graphics=false,cast=onDeck(s)){
+  const a=s.stage
+  const speaker=s.caption&&s.time>=(s.caption.at??0)&&s.time<s.caption.until?s.caption.who:null
   const lead=[a?.chat?.current?.who,speaker,...cast].find(n=>cast.includes(n))
   const close=mode==='close'&&!!lead,frame=close?[lead]:cast
   aspect=clamp(aspect||1,.3,4)
@@ -93,7 +94,7 @@ export function stageShot(s,aspect,mode=s.stage?.camera,graphics=false){
     near=Math.max(.04,Math.min(near,limit-.02))
   }
   // scene.view widens a portrait Live shot by 1.45.
-  return {kind:'Stage',pos,target,fov:aspect<1?fov/1.45:fov,near}
+  return {kind:'Stage',pos,target,fov:aspect<1?fov/1.45:fov,near,cast:frame}
 }
 
 export function stageCamera(s,cam){
@@ -177,14 +178,15 @@ export function createStageCast(ui){
   return {
     get active(){return active},
     update(s,dt,setShot,cam){
-      const mode=stageCamera(s,cam)
+      const selected=stageCamera(s,cam),cast=selected&&onDeck(s)
+      const mode=cast?.length?selected:null
       if(active!==!!mode){
         active=!!mode;age=1
         document.body.classList.toggle('on-stage',active)
         if(hud)hud.root.hidden=!active
       }
       if(!active)return null
-      setShot(stageShot(s,innerWidth/Math.max(1,innerHeight),mode,ui!=='none'&&(hud?.safe||true)))
+      setShot(stageShot(s,innerWidth/Math.max(1,innerHeight),mode,ui!=='none'&&(hud?.safe||true),cast))
       if(ui!=='none'&&(age+=dt)>=.1){
         age=0;hud??=graphics();hud.update(s)
       }

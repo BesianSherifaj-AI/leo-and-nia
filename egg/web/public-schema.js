@@ -1,7 +1,7 @@
 export default {
   "patterns": {
     "uuid":"[0-9a-fA-F-]{36}", "clip":"[a-fA-F0-9]{8}-[0-9]+", "color":"#[0-9a-fA-F]{6}",
-    "timestamp":"[0-9]{1,16}(?:[.][0-9]+)?",
+    "timestamp":"[0-9]{1,16}(?:[.][0-9]+)?", "cameraReference":"(?:(person|item|thing):[^\\u0000-\\u001f]{1,96})?",
     "viewerName":"[^\\u0000-\\u001f<>{}|\\[\\]\\\\]{1,26}", "viewerWish":"[^\\u0000-\\u001f<>{}|\\[\\]\\\\]{1,110}",
     "gardenEvent":"(planted a|watered the|harvested a) (carrot|potato|tomato|onion|corn|basil|pumpkin|strawberry|sunflower|tulip|lavender)"
   },
@@ -47,7 +47,7 @@ export default {
     "flag":"geometry","events":[{"$":"id at who kind lot","text":{"?kind":{"thanks":true,"game":"=won|finished a round. It is a draw","garden":"gardenEvent"}},"ask":{"?kind":{"thanks":true}}}],"garden":["geometry"],"hoops":{"*":"geometry"},"game":{"@":"cells pair last","$":"turn over","score":{"*":"number"}},
     "soccer":{"$":"red blue lost","@":"last goal","teams":{"*":"=red|blue"}},
     "requests":[{"$":"id kind label idea user who"}],"credits":[[true]],"poll":{"$":"id ends done winner","options":[{"$":"kind label votes"}]},
-    "show":{"$":"title voice names bodies bubbles captions figures","chatLive":"boolean","goal":{"$":"label target mode now"},"production":{"$":"screen theme replay"}},
+    "show":{"$":"title voice names bodies bubbles captions figures","chatLive":"boolean","goal":{"$":"label target mode now"},"production":{"$":"screen theme replay"},"streamCamera":{"mode":"=auto|follow|close|two|shoulder|gaze","primary":"cameraReference","secondary":"cameraReference","hold":"boolean","rack":"boolean","strength":"number"}},
     "engine":{"ready":true,"label":"=Scripted demo, no AI|Their minds are asleep|Local|Vast|Manual|Connected"},"stage":{"$":"active backdrop light beat bpm marks camera speed","people":{"*":{"$":"on keep frozen"}},
       "chat":{"enabled":"boolean","current":{"who":"=Leo|Nia|both","mode":"=ask|order","user":"viewerName","text":"viewerWish"},
         "poll":{"left":"voteSeconds","options":[{"who":"=Leo|Nia|both","text":"viewerWish","votes":"voteCount"}]},

@@ -1,4 +1,4 @@
-// Ephemeral director controls. The host socket is the only writer.
+// The host socket is the only writer. Replay is an event in the current session.
 export const screens=['live','start','break','end']
 export const themes=['mint','amber','ice']
 export function production(previous={},patch={}){
@@ -8,6 +8,7 @@ export function production(previous={},patch={}){
     replay:(previous.replay||0)+(patch.replay===true?1:0)
   }
 }
+export function savedProduction(value){const {screen,theme}=production({},value||{});return {screen,theme}}
 // The relay caps individual messages at 12,000 characters. Send one checked
 // draft in order. An interrupted transfer never changes the open model.
 export function importParts(send,name,parts){

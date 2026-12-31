@@ -5,6 +5,7 @@ import {graphicsPanel} from './graphicspanel.js'
 import {readGraphics,stepOf} from './graphics.js'
 import {createPanels} from './panels.js'
 import {extendPanels} from './inspectorpanel.js'
+import {directorPanel} from './director-panel.js'
 import {studioPhone} from './phonepanel.js'
 import {createMind} from './control-mind.js'
 import {createTalk,guardSend} from './control-talk.js'
@@ -486,7 +487,8 @@ talk=createTalk({room:()=>room,mind:()=>mind,prefs,keep,toast,refresh,show,key,c
 
 // panels
 panels=extendPanels(createPanels(app),app,{show,shut(){},clean(){},residentMenu:null,menuFor:null,editorHistory:true,phone:()=>$('phone-place').previousElementSibling?.click(),materials:openOld})
-const morePanel=panels.make.more,worldPanel=panels.make.world
+const morePanel=panels.make.more,worldPanel=panels.make.world,streamPanel=panels.make.stream
+panels.make.stream=c=>{const parts=streamPanel(c);parts.splice(2,0,...directorPanel(c,app));return parts}
 panels.make.more=c=>[
   ...morePanel(c),
   // The list above leaves these two out; in today's screen they have a button of their own.
