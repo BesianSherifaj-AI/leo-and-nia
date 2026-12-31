@@ -166,6 +166,17 @@ test('viewers read a fixed activity name, never the words of a task or a raw kin
   assert.equal(d.minds.Nia.label,'Waiting for Leo')
 }))
 
+test('viewers can tell who works on the same building',t=>heard(t,({s})=>{
+  s.minds.Leo.doing={kind:'build',on:12.5,at:1}
+  s.minds.Nia.doing={kind:'site',make:7,on:'Orchid778',at:1}
+},a=>{
+  assert.equal(a.minds.Leo.doing.on,12.5)
+  assert.equal(a.minds.Nia.doing.make,7)
+  assert.ok(!('on' in a.minds.Nia.doing))
+  const doing={kind:'site',on:'Orchid778',make:{idea:'Orchid778'}}
+  assert.deepEqual(publicView('A',{snap:{minds:{Leo:{doing}}}}).snap.minds.Leo.doing,{kind:'site'})
+}))
+
 test('every catalog activity has a public name and the stream page never prints the kind',()=>{
   for(const {label} of Object.values(catalog))assert.equal(publicActivity(label),label)
   assert.equal(publicActivity('Listening to the stream'),'Listening to the stream')

@@ -43,7 +43,7 @@ export default {
     "paint":["geometry"],"minds":{"*":{"residentId":"uuid","thinking":true,
       "icon":"=·|✎|▦|▩|⚙|⚽|➜|❧|♪|✦|◍|⌗|❀|❝|✋|⌨|♨|☾|▣|✐|●|☁|☀|↕|☺|◌|–|◉",
       "label":"=Free|Listening to the stream|Deciding what to do|On the way|Following|Walking in circles|Riding|Greeting|Kicking the ball|Moving|Looking|Drawing|Getting a pen|Waiting for the board|Walking to the board|Thinking about the next stroke|Positioning the pen|Finishing the drawing|Building|Building outside|Inventing|Playing football|Busy|Out for a walk|Making music|Dancing|Shooting hoops|Tic-tac-toe|Gardening|Talking|High five|At the computer|Cooking|At the telescope|In the gallery|Writing|Having a snack|Sleeping|Changing the lights|Stretching|Being themselves|Looking around|Doing nothing|Watching",
-      "doing":{"$":"kind progress at on make"}}},
+      "doing":{"$":"kind progress at","on":"number","make":"number"}}},
     "flag":"geometry","events":[{"$":"id at who kind lot","text":{"?kind":{"thanks":true,"game":"=won|finished a round. It is a draw","garden":"gardenEvent"}},"ask":{"?kind":{"thanks":true}}}],"garden":["geometry"],"hoops":{"*":"geometry"},"game":{"@":"cells pair last","$":"turn over","score":{"*":"number"}},
     "soccer":{"$":"red blue lost","@":"last goal","teams":{"*":"=red|blue"}},
     "requests":[{"$":"id kind label idea user who"}],"credits":[[true]],"poll":{"$":"id ends done winner","options":[{"$":"kind label votes"}]},

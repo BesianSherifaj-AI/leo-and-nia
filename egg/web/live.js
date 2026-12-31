@@ -130,13 +130,13 @@ function slow(s){
   // A plot has one plan and one completion fraction, even with several makers.
   const workId=n=>{
     const d=s.minds[n].doing
-    if(d?.kind==='build'&&s.plot?.name&&(!d.on||d.on===s.plot.at))return 'plot'
-    if(d?.kind==='site'&&d.make!=null)return 'site/'+d.make
+    if(d?.kind==='build'&&s.plot?.name&&d.on===s.plot.at)return 'plot'
+    if(d?.kind==='site'&&Number.isFinite(d.make))return 'site/'+d.make
   }
   now.forEach((n,i)=>{
     const m=s.minds[n],p=plates[n]??=plate(n);p.root.style.order=i;p.root.style.setProperty('--who',tone(s,n))
-    const d=m.doing,building=d?.kind==='build'&&s.plot
-    const id=workId(n),crew=id?now.filter(k=>workId(k)===id):[n]
+    const d=m.doing,id=workId(n),building=id==='plot'
+    const crew=id?now.filter(k=>workId(k)===id):[n]
     p.root.hidden=n!==crew[0]
     if(p.root.hidden)return
     const shared=crew.length>1
