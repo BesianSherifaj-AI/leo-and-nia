@@ -1,0 +1,375 @@
+import {msg} from './lang.js'
+import {applyImpulse} from './touch.js'
+import {jointTarget,driveAngle} from './joints.js'
+import {neighbours,segmentDistance2} from './limits.js'
+import {groundAt} from './stride.js'
+import {bodyMassKg,carryLimitKg,carryLoadKg,gravity,residentLoad,heavyCarryOff,fallEnergyJ} from './weight.js'
+
+export const contactOps=['contact-stance','resident-push','resident-guide','resident-lift','resident-down']
+const partners=['Leo','Nia'],modes=['neutral','brace','yield']
+const pushParts=['torso','left arm','right arm','left shoulder','right shoulder']
+const axes={head:['headYaw','headPitch'],'left arm':['leftShoulder','leftElbow'],'right arm':['rightShoulder','rightElbow'],
+  'left hand':['leftWrist','leftHand'],'right hand':['rightWrist','rightHand']}
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
+const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
+const cm=d=>(100*d).toFixed(1),dec=v=>v.toFixed(2),line=(key,values)=>String(msg(key,values))
+const stances=new WeakMap(),recent=new WeakMap(),carries=new WeakMap(),rides=new WeakMap(),drops=new WeakMap(),orderChecks=new WeakMap(),invitations=new WeakMap()
+const neutral={mode:'neutral',tension:.25},stance=p=>stances.get(p)||neutral
+const pair=(s,n,who)=>partners.includes(n)&&partners.includes(who)&&n!==who&&s.people[who]&&s.minds[who]
+const palm=(p,side)=>side==='left'?p.left:p.hand
+const free=(p,side)=>side==='left'?!p.heldLeft&&!p.brace:!p.held&&!p.offer
+const standing=p=>!p.away&&!p.asleep&&!p.air&&!p.ride&&!p.fall&&!p.ground&&!p.recline&&!p.seated&&!p.sitProgress&&!p.flying
+const idle=a=>a?.op==='rest'||a?.op==='hold'
+const still=p=>(!p.queue.length||p.queue.length===1&&idle(p.queue[0]))&&(!p.action||idle(p.action)||p.action.op==='contact-stance')
+const powered=(s,n,p)=>carryLimitKg(s,n)*clamp((s.minds[n]?.mood?.energy??82)/100)*
+  (1-.30*Math.max(p.sense?.body?.fatigue?.['left arm']||0,p.sense?.body?.fatigue?.['right arm']||0))
+const room=(q,p)=>gap(q,p)<1.04&&Math.abs(q.y-p.y)<.22
+
+export const contactPeers=(s,n)=>partners.filter(who=>pair(s,n,who)&&!s.people[who].away)
+export const contactHint=()=>line('Yield permits that resident to touch while you stay still. Brace resists; neutral cancels permission. Guide angles: yaw/pitch (head), shoulder/elbow (arm), wrist/finger curl (hand). Lift, then walk and set down.')
+export const setContactOrderCheck=(s,check)=>orderChecks.set(s,check)
+export const borne=p=>rides.get(p)
+export const carryMate=p=>carries.get(p)?.q||rides.get(p)?.p
+export const carryActive=p=>carries.has(p)
+export const residentHands=p=>carries.get(p)?.pads||p.action?.pads
+export const carryAllows=a=>a.op==='resident-down'||a.op==='contact-stance'||['walk','sidestep','turn','look','gaze','rest','hold'].includes(a.op)||a.op==='go'&&!a.run&&(!a.how||a.how==='walk')
+
+export function contactAction(s,n,a){
+  if(!pair(s,n,a.to))throw Error(line('Contact needs the other resident.'))
+  const step={op:a.op,to:a.to}
+  const range=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi
+  if(a.op==='contact-stance'&&modes.includes(a.mode)&&range(a.tension,0,1))return {...step,mode:a.mode,tension:a.tension}
+  if(a.op==='resident-push'&&pushParts.includes(a.part)&&['away','left','right'].includes(a.direction)&&range(a.strength,0,1))
+    return {...step,part:a.part,direction:a.direction,strength:a.strength}
+  if(a.op==='resident-guide'&&Object.hasOwn(axes,a.part)&&range(a.angle,-180,180)&&range(a.secondary,-180,180))
+    return {...step,part:a.part,angle:a.angle,secondary:a.secondary}
+  if(a.op==='resident-lift'||a.op==='resident-down')return step
+  throw Error(line('Invalid resident contact step.'))
+}
+
+function note(s,p,key,text){
+  let rows=recent.get(p)
+  if(!rows)recent.set(p,rows={})
+  rows[key]={at:s.time,text}
+}
+function sensed(s,p,q,n,who,part,hand,force,key){
+  const values={part:line(part),force:force.toFixed(1)}
+  note(s,q,key,line('{name} contacted your {part}, {force} N.',{...values,name:n}))
+  note(s,p,key,line('Your {hand} contacted {name}: {part}, {force} N.',{...values,hand:line(hand),name:who}))
+}
+
+export function contactFacts(s,n){
+  const p=s.people[n],peers=contactPeers(s,n)
+  if(!p||!peers.length)return []
+  const rows=[]
+  for(const who of [n,...peers]){
+    const q=s.people[who],st=stance(q),b=q.sense?.body
+    const values={name:who,tension:dec(st.tension),mode:line(st.mode),balance:line(b?.balance||'unmeasured')}
+    rows.push(Number.isFinite(b?.margin)?line('{name}: muscle tension {tension} ({mode}), balance {balance}, margin {margin} cm.',
+      {...values,margin:cm(b.margin)}):line('{name}: muscle tension {tension} ({mode}), balance {balance}.',values))
+  }
+  const ride=rides.get(p),carry=carries.get(p)
+  if(ride||carry)rows.push(ride?line('Carried by {name}.',{name:ride.name}):line('Carrying {name}, {mass} kg.',{name:carry.who,mass:carry.kg.toFixed(1)}))
+  for(const row of Object.values(recent.get(p)||{}))if(s.time-row.at<18)rows.push(row.text)
+  return rows
+}
+
+// The locomotion sweep calls this only on a rejected body sample. Use the
+// inward speed and the current masses, not the length of the whole path.
+export function walkingContact(s,n,who,from,dx,dz,dt){
+  if(!pair(s,n,who)||!dt)return
+  const p=s.people[n],q=s.people[who],r=gap(from,q)
+  const speed=((q.x-from.x)*dx+(q.z-from.z)*dz)/Math.max(.01,r)/dt
+  if(speed<=.025)return
+  const last=recent.get(p)?.bump
+  if(last&&s.time-last.at<.30)return
+  const m=bodyMassKg(s,n),k=bodyMassKg(s,who),force=(m*k/(m+k))*Math.min(4,speed)/.12
+  const y=Math.min(p.y+1.22-p.crouch,q.y+1.40-q.crouch)
+  const part=(body,h)=>y-body.y+body.crouch<h?'hips':'torso'
+  sensed(s,p,q,n,who,part(q,.97),part(p,.97),force,'bump')
+}
+
+function actionName(a){
+  if(a.op==='resident-push')return line('push your {part} ({direction}, strength {strength})',
+    {part:line(a.part),direction:line(a.direction),strength:dec(a.strength)})
+  if(a.op==='resident-guide')return line('guide your {part} to {angle}°, {secondary}°',{part:line(a.part),angle:a.angle,secondary:a.secondary})
+  return line('lift and carry you')
+}
+
+export function liveContactAsk(s,n,q){
+  const a=invitations.get(q)
+  return !!a&&a.to===n&&s.people[n]&&!s.people[n].away&&s.people[q.from]?.action===a&&!a.reply&&!a.granted
+}
+export function answerContact(s,n,q,yes){
+  if(!liveContactAsk(s,n,q))return
+  const a=invitations.get(q)
+  a.reply=yes?'yes':'no'
+  a.assent=stance(s.people[n])
+}
+
+function permission(s,n,q,a){
+  const st=stance(q)
+  if(st.mode==='brace'&&st.who===n&&a.op!=='resident-push')return line('{name} is bracing.',{name:a.to})
+  if(a.reply==='no')return line('{name} declined contact.',{name:a.to})
+  const check=orderChecks.get(s)
+  if(check?.(a.to,st.who===n&&st.mode==='yield'?st.order:undefined))
+    return a.granted||a.t-(a.askedAt??a.t)>20?line('{name} did not yield.',{name:a.to}):null
+  if(st.mode==='yield'&&st.who===n||a.reply==='yes'&&a.assent===st)return true
+  if(a.reply==='yes'||a.granted)return line('{name} changed stance and has not yielded.',{name:a.to})
+  return a.t-a.askedAt>20?line('{name} did not yield.',{name:a.to}):null
+}
+
+function invite(s,n,q,a){
+  if(a.askedAt!=null)return
+  a.askedAt=a.t
+  const text=line('May I {contact}?',{contact:actionName(a)})
+  note(s,q,'invite',line('{name} requests contact: {contact}.',{name:n,contact:actionName(a)}))
+  const m=s.minds[a.to]
+  const request={from:n,at:s.time,text,contact:true}
+  invitations.set(request,a)
+  ;(m.asks??=[]).push(request)
+}
+
+const unit=(p,q)=>{
+  const d=Math.max(.001,gap(p,q))
+  return {x:(q.x-p.x)/d,z:(q.z-p.z)/d}
+}
+const pad=(c,u,side=0)=>({x:c.x-u.x*c.radius-u.z*side,y:c.y,z:c.z-u.z*c.radius+u.x*side,ease:.18})
+function pads(s,p,q,a,carrying=false){
+  const part=a.part||'torso',side=part.split(' ')[0]
+  const id=a.to+' '+(part.endsWith('hand')?side+' arm':part.endsWith('shoulder')?side+' upper arm':part)
+  const bone=neighbours(s,p).find(b=>b.id===id)
+  if(!bone)return null
+  const u=unit(p,q),t=part.endsWith('hand')?1:part.endsWith('shoulder')?0:part==='torso'?.84:.47
+  const c={x:bone.a.x+(bone.b.x-bone.a.x)*t,y:bone.a.y+(bone.b.y-bone.a.y)*t,z:bone.a.z+(bone.b.z-bone.a.z)*t,
+    radius:bone.r+.042}
+  if(carrying){
+    c.radius=Math.sqrt(Math.max(0,bone.r**2-.095**2))+.046
+    c.y-=.12
+    return {left:pad(c,u,-.095),right:pad(c,u,.095)}
+  }
+  const goal=pad(c,u)
+  if(!a.side){
+    const near=(goal.x-p.x)*(-u.z)+(goal.z-p.z)*u.x>=0?'right':'left'
+    a.side=free(p,near)?near:near==='left'?'right':'left'
+  }
+  a.surface=part.endsWith('hand')?{a:bone.b,b:bone.b,r:bone.r}:bone
+  return {[a.side]:goal}
+}
+const gripError=(p,goals)=>Math.max(...Object.keys(goals).map(side=>distance(palm(p,side),goals[side])))
+function palmGap(p,a){
+  const {a:from,b:to,r}=a.surface,h=palm(p,a.side)
+  return Math.max(0,Math.sqrt(segmentDistance2(h,h,from,to))-r-.042)
+}
+
+export function advanceContact(s,n,p,a,dt,k,end){
+  const q=s.people[a.to]
+  if(!pair(s,n,a.to)||q.away)return end(false,line('The other resident is away.'))
+  if(a.op==='contact-stance'){
+    let work=s.minds[n]?.doing
+    while(work?.under)work=work.under
+    stances.set(p,{mode:a.mode,tension:a.tension,who:a.to,order:work?.must?work.row:undefined})
+    return end(true,line('Muscle tension {tension}, stance {mode} with {name}.',{mode:line(a.mode),tension:dec(a.tension),name:a.to}))
+  }
+  if(a.op==='resident-down'){
+    const c=carries.get(p)
+    if(!c||c.q!==q)return end(false,line('You are not carrying {name}.',{name:a.to}))
+    c.down=a
+    return
+  }
+  if(carries.get(p)?.consent===a)return
+  if(a.push){
+    const v=q.gait?.balance
+    if(v&&!q.fall&&still(q)&&a.t-a.push.at<.36&&Math.hypot(v.x,v.z)>.12)k.move(s,a.to,v.x*dt*.75,v.z*dt*.75,dt)
+    return
+  }
+  if(!standing(p)||!standing(q)||rides.has(p)||carries.has(p)||rides.has(q)||carries.has(q))
+    return end(false,line('Both residents need to be standing and free to move.'))
+  if(a.op==='resident-lift'&&(!free(p,'left')||!free(p,'right')))return end(false,line('Both hands must be free to lift.'))
+  if(a.op!=='resident-lift'&&(a.side?!free(p,a.side):!free(p,'left')&&!free(p,'right')))
+    return end(false,line('Free one hand first.'))
+  if(a.t>45)return end(false,line('Contact timed out.'))
+  const permissionNow=permission(s,n,q,a)
+  if(permissionNow!==true){
+    delete a.pads;a.inContact=false
+    if(permissionNow)return end(false,permissionNow)
+    invite(s,n,q,a)
+    return
+  }
+  a.granted=true
+  if(!room(p,q)&&a.reachAt==null){
+    if(k.steer(s,n,p,a,q,.65,dt)===false)return end(false,line('Could not reach {name}.',{name:a.to}))
+    return
+  }
+  if(!room(p,q)||!still(q))return end(false,line('{name} moved or is busy.',{name:a.to}))
+  if(a.op==='resident-guide'&&a.part!=='head'&&(!free(q,a.part.split(' ')[0])||q.armsHeld?.[a.part.split(' ')[0]]))
+    return end(false,line('{name} is using that arm or hand.',{name:a.to}))
+  if(a.op==='resident-lift'){
+    a.kg??=bodyMassKg(s,a.to)+carryLoadKg(s,a.to)
+    const limit=powered(s,n,p)*3.5
+    if(heavyCarryOff(s,n,a.kg))return end(false,line('Heavy carrying is turned off.'))
+    if(limit<a.kg)return end(false,line('Lift needs {mass} kg of support. Your current limit is {limit} kg.',
+      {mass:a.kg.toFixed(1),limit:limit.toFixed(1)}))
+  }
+  const u=unit(p,q),yaw=Math.atan2(u.x,-u.z),turn=wrap(yaw-p.yaw)
+  p.yaw=wrap(p.yaw+clamp(turn,-dt*4,dt*4))
+  if(Math.abs(turn)>.12)return
+  if(a.op==='resident-guide'&&a.t-a.reachAt>3)return end(false,line('The guided joint did not settle.'))
+  a.reachAt??=a.t
+  if(a.op==='resident-guide'&&a.inContact){
+    const keys=axes[a.part],j=q.joints
+    a.targets??=[a.angle,a.secondary].map((v,i)=>jointTarget(j,keys[i],v))
+    a.rates??={}
+    for(let i=0;i<keys.length;i++){
+      const key=keys[i],v=j[key]||0,target=jointTarget(j,key,a.targets[i])
+      j[key]=driveAngle(a.rates,key,v,target,dt)
+    }
+    k.rest(q)
+  }
+  a.pads=pads(s,p,q,a,a.op==='resident-lift')
+  const low=a.pads?.[a.side]?.y
+  if(Number.isFinite(low)&&a.part!=='head'){
+    const bend=clamp(p.y+1.22-low,0,.48)
+    a.contactBend=true
+    p.crouch+=clamp(bend-p.crouch,-dt*.9,dt*.9)
+    k.rest(p)
+  }
+}
+
+function release(c){
+  carries.delete(c.p);rides.delete(c.q);residentLoad(c.p,0)
+}
+export function releaseResident(p){
+  const c=carries.get(p)||rides.get(p)
+  if(!c)return
+  release(c)
+  if(c.rise>.004&&!c.q.away){
+    c.q.air=true
+    drops.set(c.q,{...c,from:c.q.y})
+  }
+}
+
+export function advanceCarrier(s,n,p,dt,k,end){
+  const c=carries.get(p)
+  if(!c)return
+  const {q,who}=c,a=p.action
+  const willing=permission(s,n,q,c.consent)===true
+  if(!standing(p)||!willing||!still(q)||q.away||s.people[who]!==q||!free(p,'left')||!free(p,'right')||
+    heavyCarryOff(s,n)||powered(s,n,p)*3.5<c.kg||p.sense?.body?.balance==='lost'){
+    releaseResident(p)
+    if(a)end(false,line('Lost support for {name}.',{name:who}))
+    return
+  }
+  const targetX=p.x+c.gap*Math.sin(p.yaw),targetZ=p.z-c.gap*Math.cos(p.yaw)
+  const dx=targetX-q.x,dz=targetZ-q.z,d=Math.hypot(dx,dz)
+  const samples=Math.min(8,Math.ceil(d/.08))
+  for(let i=1;d>.002&&i<=samples;i++)if(k.blocked(s,who,q.x+dx*i/samples,q.z+dz*i/samples,q.y,false,true)){
+    p.yaw=c.heading;k.rest(p)
+    if(a)end(false,line('No clear space to carry {name}.',{name:who}))
+    return
+  }
+  c.heading=p.yaw;q.x=targetX;q.z=targetZ;q.yaw=wrap(p.yaw+c.yaw)
+  const ground=groundAt(s,q,q.x,q.z),down=!!c.down&&c.down===a
+  const goal=down?ground:p.y+.20
+  q.y+=clamp(goal-q.y,-.42*dt,.42*dt);q.vy=0
+  c.rise=Math.max(0,q.y-ground);q.air=c.rise>.004
+  c.pads=pads(s,p,q,c.consent,true)
+  if(down&&Math.abs(q.y-ground)<.001){
+    q.y=ground;q.air=false
+    c.landed=true
+  }
+}
+
+export function observeContact(s,n,p,dt,finish){
+  const dropped=drops.get(p)
+  if(dropped&&!p.air){
+    drops.delete(p)
+    const height=Math.max(0,dropped.from-p.y),speed=p.motor?.landing||0,joules=Math.round(fallEnergyJ(dropped.kg,height))
+    const values={height:cm(height),speed:dec(speed),energy:joules}
+    const result=line('{name} dropped {height} cm and landed at {speed} m/s ({energy} J).',{...values,name:n})
+    note(s,dropped.p,'carry',result)
+    note(s,p,'carry',line('You dropped {height} cm and landed at {speed} m/s ({energy} J).',values))
+  }
+  const a=p.action,c=carries.get(p)
+  if(c){
+    if(c.landed&&a?.op==='resident-down'&&(c.q.feet?.left.support||c.q.feet?.right.support)){
+      release(c)
+      note(s,c.q,'carry',line('{name} lowered you onto support.',{name:n}))
+      finish(s,n,true,line('Set {name} down at x {x}, z {z}. Feet at support.',{name:c.who,x:dec(c.q.x),z:dec(c.q.z)}))
+      return
+    }
+    const error=c.pads?gripError(p,c.pads):Infinity
+    c.slip=error>.067?(c.slip||0)+dt:0
+    if(c.slip>.20){
+      releaseResident(p)
+      if(a)finish(s,n,false,line('Lost both-hand support for {name}.',{name:c.who}))
+      return
+    }
+    if(a?.op==='resident-lift'&&c.rise>=.195&&error<=.038){
+      const values={name:c.who,height:cm(c.rise),mass:c.kg.toFixed(1)}
+      note(s,c.q,'carry',line('{name} lifted you {height} cm.',{...values,name:n}))
+      finish(s,n,true,line('Lifted {name} {height} cm with both hands ({mass} kg).',values))
+    }
+    return
+  }
+  if(!a||!contactOps.includes(a.op)||a.reachAt==null)return
+  const q=s.people[a.to]
+  if(a.push){
+    const push=a.push
+    const swing=q.gait?.swing
+    if(push.swing&&push.swing!==swing&&q.feet[push.swing.side]?.support>=.75){
+      const {start,side}=push.swing,f=q.feet[side]
+      push.stepped=true
+      push.back||=(f.x-start.x)*Math.sin(q.yaw)-(f.z-start.z)*Math.cos(q.yaw)<-.025
+    }
+    push.swing=swing?.catch?swing:null
+    const moved=gap(push,q)
+    if(q.fall||a.t-push.at>=.75){
+      const values={name:a.to,cm:cm(moved),force:push.force.toFixed(1)}
+      note(s,q,'push-result',q.fall?line('You lost balance and moved {cm} cm.',values):push.back?line('You stepped back and moved {cm} cm.',values):
+        push.stepped?line('You took a recovery step and moved {cm} cm.',values):line('You moved {cm} cm.',values))
+      return finish(s,n,true,q.fall?line('{name} lost balance and moved {cm} cm ({force} N).',values):
+        push.back?line('{name} stepped back and moved {cm} cm ({force} N).',values):
+        push.stepped?line('{name} took a recovery step and moved {cm} cm ({force} N).',values):
+        moved>.005?line('{name} moved {cm} cm ({force} N).',values):line('{name} held firm: {cm} cm ({force} N).',values))
+    }
+    return
+  }
+  if(!a.pads)return
+  const error=a.surface?palmGap(p,a):gripError(p,a.pads),met=error<=(a.surface?.018:.032)
+  a.inContact=met
+  if(!met){
+    a.miss=(a.miss||0)+dt
+    if(a.miss>1.15)finish(s,n,false,line('Contact missed {name} by {gap} cm.',{name:a.to,gap:cm(error)}))
+    return
+  }
+  a.miss=0
+  if(a.op==='resident-push'){
+    const st=stance(q),tension=st.tension,feet=(q.feet?.left.support||0)+(q.feet?.right.support||0)
+    const force=powered(s,n,p)*9*a.strength
+    if(force<=0)return finish(s,n,false,line('No force was applied.'))
+    const support=bodyMassKg(s,a.to)*((st.mode==='brace'?1.26:1)+2.7*tension)*(.53+.24*feet)
+    const impulse=Math.max(0,force-support)*.32,u=unit(p,q)
+    const side=a.direction==='left'?-1:a.direction==='right'?1:0,away=side?.48:1
+    applyImpulse(s,a.to,{x:(u.x*away-u.z*side*.877)*impulse,z:(u.z*away+u.x*side*.877)*impulse})
+    sensed(s,p,q,n,a.to,a.part,a.side+' hand',force,'push')
+    delete a.pads
+    a.push={at:a.t,x:q.x,z:q.z,force}
+  }else if(a.op==='resident-guide'){
+    const keys=axes[a.part],angles=keys.map(key=>q.joints[key]||0)
+    if(!a.met){
+      a.met=true
+      note(s,q,'guide',line('{name} put a hand on your {part}.',{name:n,part:line(a.part)}))
+    }
+    if(a.targets&&angles.every((v,i)=>Math.abs(v-jointTarget(q.joints,keys[i],a.targets[i]))<.65)){
+      const at={name:a.to,part:line(a.part),angle:angles[0].toFixed(1),secondary:angles[1].toFixed(1)}
+      note(s,q,'guide',line('{name} guided your {part} to {angle}°, {secondary}°.',{...at,name:n}))
+      const limited=Math.abs(a.angle-angles[0])>.7||Math.abs(a.secondary-angles[1])>.7
+      finish(s,n,!limited,limited?line('Joint limit: {name} {part} reached {angle}°, {secondary}°.',at):
+        line('Guided {name} {part} to {angle}°, {secondary}°.',at))
+    }
+  }else if(a.op==='resident-lift'){
+    const c={p,q,name:n,who:a.to,gap:gap(p,q),heading:p.yaw,yaw:wrap(q.yaw-p.yaw),kg:a.kg,consent:a,rise:0}
+    carries.set(p,c);rides.set(q,c);residentLoad(p,c.kg)
+  }
+}

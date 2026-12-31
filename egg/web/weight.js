@@ -110,6 +110,11 @@ export function carryLimitKg(s,n){
 }
 
 export const handLimitKg=(s,n)=>carryLimitKg(s,n)/2
+const residentLoads=new WeakMap()
+export function residentLoad(p,kg){
+  if(kg>0)residentLoads.set(p,kg)
+  else residentLoads.delete(p)
+}
 
 export const teamHandLimitKg=(s,names)=>[...new Set(Array.isArray(names)?names:[])].reduce((sum,n)=>
   sum+(s.people?.[n]?handLimitKg(s,n):0),0)
@@ -123,8 +128,9 @@ export function carriedLoads(s,n,out={}){
   const p=s.people?.[n]
   const rightId=p?.held,leftId=p?.heldLeft,brace=!!rightId&&p.brace==='left'&&!leftId
   const share=brace?carryShareKg(s,n,rightId)/2:0
-  out.right=brace?share:rightId?carryShareKg(s,n,rightId):0
-  out.left=brace?share:leftId?carryShareKg(s,n,leftId):0
+  const body=(residentLoads.get(p)||0)/2
+  out.right=body+(brace?share:rightId?carryShareKg(s,n,rightId):0)
+  out.left=body+(brace?share:leftId?carryShareKg(s,n,leftId):0)
   out.total=out.right+out.left
   return out
 }
@@ -140,7 +146,7 @@ export function carryShareKg(s,n,id){
 
 export function carryLoadKg(s,n){
   const p=s.people?.[n],id=p?.held,left=p?.heldLeft
-  return (id?carryShareKg(s,n,id):0)+(left?carryShareKg(s,n,left):0)+
+  return (residentLoads.get(p)||0)+(id?carryShareKg(s,n,id):0)+(left?carryShareKg(s,n,left):0)+
     (p?.belt?massFor(s,p.belt):0)+(p?.pocket?massFor(s,p.pocket):0)
 }
 export const heavyLoad=(s,n,added=0)=>carryLoadKg(s,n)+added>handLimitKg(s,n)

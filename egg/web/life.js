@@ -1,4 +1,5 @@
 import {recordHearing,rememberPerception} from './mind-details.js'
+import {contactFacts,contactHint,setContactOrderCheck,liveContactAsk,answerContact} from './resident-contact.js'
 import {programInfo} from './deskprogram.js'
 import {planCells} from './site-turn.js'
 import {createDeepThoughts,sentence as thoughtSentence} from './deepthink.js'
@@ -265,6 +266,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       m.tasks.some(q=>q.id!==except&&ownerRow(q)&&runnable(q))||
       (ownerPair(m)&&(!except||m.pair.goal.data.row&&m.pair.goal.data.row!==except))||behindMovement(n,-Infinity)
   }
+  setContactOrderCheck(s,ownerOutstanding)
   const ownerPair=m=>m.pair?.goal.data.must&&
     (m.pair.goal.sourceKind==='owner'||!m.pair.goal.sourceKind&&(ownerRow(m.tasks.find(q=>q.id===m.pair.goal.data.row))||root(m.doing)?.sourceKind==='owner'))
   const orderSource=({sourceKind='unknown',sourceName=null})=>({sourceKind,sourceName})
@@ -635,7 +637,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       repeat,memoryStatus:m.memoryBackpressure?'Memory archive is unavailable; new diary rows are paused until saved rows are written.':'',feeling:m.feeling||'',goal:m.goal||'',clock:clockStamp(s),
       // Only public activity names go into a free-time decision, never the titles or requests.
       ...(kind==='choose'&&!uncertain?{recentActivities:recent.filter(q=>Object.hasOwn(named,q.kind)).slice(-3).map(q=>named[q.kind])}:{}),
-      synchronization:together.status(n)}
+      contactFacts:contactFacts(s,n),contactHint:contactHint(),synchronization:together.status(n)}
   }
   // Internal summaries cannot write speech, move the body or edit attention.
   function think(n,kind,c,first,generation,eyeCapturedAt){
@@ -3148,14 +3150,16 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         if(row)queueSharedAsk(n,row,group)
         else group.consent[n]='declined'
       }
-      m.asks=m.asks.filter(q=>q.sharedOrder||s.people[q.from]&&(q.trayWait?waitingAtTray(q):q.text||s.time-q.at<16))
+      m.asks=m.asks.filter(q=>q.sharedOrder||s.people[q.from]&&(q.contact?liveContactAsk(s,n,q):q.trayWait?waitingAtTray(q):q.text||s.time-q.at<16))
     }
     const q=resuming||m.asks[0]
     if(!q||p.asleep||thinking[n]&&thinking[n].key!=='choose')return
+    if(q.contact&&ownerOutstanding(n))return
     const sharedGroup=s.drawingOrders?.[q.sharedOrder]
     if(q.sharedOrder&&!resuming&&(m.pending.some(t=>t.data?.sharedOrder===q.sharedOrder)||waiting[n]?.some(t=>t.retry?.data?.sharedOrder===q.sharedOrder)))return
     const valid=()=>{
       if(q.sharedOrder)return sharedGroup?.consent[n]==='asking'&&m.tasks.some(row=>row.sharedOrder===q.sharedOrder&&(row.status==='active'||ripe(row)))
+      if(q.contact)return liveContactAsk(s,n,q)
       const giver=s.people[q.from],sender=s.minds[q.from]
       if(!sender||!giver||q.pair&&sender.pair?.id!==q.pair)return false
       if(q.trayWait&&!waitingAtTray(q))return false
@@ -3186,14 +3190,17 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(q.sharedOrder){
         sharedGroup.consent[n]='declined';clearSharedAsk(n,q.sharedOrder);changed()
       }
+      if(q.contact)answerContact(s,n,q,false)
       if(q.pair&&other?.pair?.id===q.pair)leavePair(q.from,why==='decline'?n+' declined the invitation.':'No agreement to start together.')
     }
     if(thinking[n])preempt(n)
     const data={from:q.sharedOrder?'Your host':q.from,greeting:q.kind,offer:!!q.offer,pair:!!q.pair,talk:!!q.talk,text:q.offer?'Here, take the '+itemName(s,q.offer)+'.':q.text,doing:m.doing?doingText(s,n):'',orderActive:!!ownerOutstanding(n),said:q.said}
     if(q.sharedOrder)data.sharedDrawingConsent=true
+    if(q.contact)data.contactAsk=true
     offer(n,'asked',data,r=>{
       const now=r.answer==='yes, now'||r.answer==='yes',yes=now||r.answer==='yes, after this',busy=ownerOutstanding(n)
       if(q.sharedOrder){sharedGroup.consent[n]=yes?'accepted':'declined';clearSharedAsk(n,q.sharedOrder);changed()}
+      else if(q.contact){if(!busy)answerContact(s,n,q,now);return}
       else if(!yes){end(r.answer==='no'?'decline':'pass')}
       else if(q.kind||q.offer){
         if(!now||busy||q.offer&&p.held){live(s,n,'Could not accept now: '+(p.held?'right hand occupied.':'busy.'));return}
