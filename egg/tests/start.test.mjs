@@ -53,7 +53,9 @@ test('covered startup does not draw the early world or wait for a disposed mater
     for(let i=0;i<30;i++)assert.equal(prep.initial(scene,camera),true)
     assert.equal(renders,0)
     await prep.settled()
-    assert.equal(compiled,2)
+    // The final pass is prepared for the screen and for a render target, which a resident's eye capture
+    // draws into. In this fixture the mixer and the final pass are the same object, so both count twice.
+    assert.equal(compiled,4)
     assert.equal(prep.initial(scene,camera),true)
     prep.complete(true)
     assert.equal(prep.initial(scene,camera),false)
