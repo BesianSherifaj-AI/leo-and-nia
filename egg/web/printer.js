@@ -32,6 +32,13 @@ export function printerState(s){
   const legacy=a?{id:a.id,name:a.thing.name,by:a.thing.by,progress:Math.min(1,(a.t-a.begin)/seconds),remaining:Math.max(0,seconds-a.t+a.begin)}:null
   return {legacy,queue:m.queue.map(small),tray:m.tray?small(m.tray):null,spools:m.spools.slice(),reserve:m.reserve,capacity}
 }
+// The same line for the building site, the machine itself and what a resident reads there.
+export function printerStatus(s){
+  const m=printerState(s)
+  return 'Filament '+m.spools.join('+')+', reserve '+m.reserve+'. Tray '+(m.tray?'#'+m.tray.id+' '+m.tray.count+' '+m.tray.name:'empty')+
+    '. Queue '+(m.queue.map(j=>'#'+j.id+' '+j.name+' by '+j.by+' '+(j.paused?'paused':Math.ceil(j.remaining)+' s')).join(', ')||'empty')+'.'
+}
+export const atPrinter=p=>Math.hypot(p.x-solids.fabricator.x,p.z-solids.fabricator.z)<=1.35
 // The viewer receives one geometry description on job change, never a mesh per tick.
 export function printerPiece(s){
   const m=s.grid?.fabricator
@@ -130,7 +137,7 @@ function take(s,by,j){
   const p=s.people[by],host=by==='You',chest=host?storeAt(s,'egg'):null
   const hand=!p?.held?'held':!p.heldLeft?'heldLeft':null
   if(!host){
-    if(!p||p.away||Math.hypot(p.x-solids.fabricator.x,p.z-solids.fabricator.z)>1.35)fail('reach the tray. Go to the fabricator.')
+    if(!p||p.away||!atPrinter(p))fail('reach the tray. Go to the fabricator.')
     if(!hand)fail('take it. Both hands are full.')
   }
   const a=j.piece
@@ -237,6 +244,16 @@ export function printerStep(s,dt){
     m.spools[0]-=first;m.spools[1]-=spent-first;j.used+=spent
   }
   if(j.elapsed>=j.seconds){m.tray=m.queue.shift();cue(s,'note',17)}
+}
+
+// A resident works the machine by hand. The command itself stays the one everybody uses.
+const operations=['print','refill','pause','resume','cancel']
+export function operatePrinter(s,n,p,cmd,end){
+  if(!atPrinter(p))return end(false,'I am not at the printer.')
+  if(cmd?.op==='status')return end(true,printerStatus(s))
+  if(!operations.includes(cmd?.op))return end(false,'The printer has no operation '+cmd?.op+'.')
+  const line=printerCommand(s,n,cmd)
+  return end(!line.startsWith('Cannot '),line)
 }
 
 // A resident receives the tray contents only when their hand reaches it.

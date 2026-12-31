@@ -29,6 +29,7 @@ import {animalFacts,animalNames,animalsElsewhere,animalsNear,findAnimal} from '.
 import {armsText} from './heldarms.js'
 import {isFountain,fountainProblem,fountainActions} from './fountain.js'
 import {contactPeers,carryMate,carryActive} from './resident-contact.js'
+import {atPrinter,printerStatus} from './printer.js'
 import {msg} from './lang.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
@@ -87,6 +88,12 @@ const metres=d=>d<1?'right next to you':(d<10?d.toFixed(1):Math.round(d))+' m aw
 export const indoors={table:[3.45,1.05],bench:[-3,-1.5],'big board':[0,-4.1],piano:[-5.45,.9],garden:[4.3,3.4],'game table':[.9,3.1],lamp:[-5.05,-2.75],telescope:[5.6,-.75],computer:[-5.92,-1.15],'nia computer':[-4,1],machine:[5.95,1.25],kitchen:[3.2,5.2],chest:[-3.4,5.3],hoop:[4.95,-3.05],gallery:[-4.3,-5.4],rug:[-3.1,3.1]}
 const official={'game table':'game',machine:'fabricator',oven:'kitchen',stove:'kitchen',pc:'computer'}
 export const thingName=(s,t)=>s.things.filter(o=>o.name===t.name).length>1?t.name+' '+t.id:t.name
+// Machines with instructions in knowledge.sql. What one shows is read only by somebody who stands at it.
+const stationsOf=(s,p)=>{
+  if(s.practiceRoom||p.ride)return {}
+  const near=atPrinter(p)
+  return {stations:[{id:'printer',near,...(near?{state:printerStatus(s)}:{})}]}
+}
 const partNames=new Set(['lever','button','door','note','dial','counter','toggle','chip','chest','sign'])
 export function nearParts(s,p,far=16,limit=12){
   const out=[]
@@ -358,7 +365,7 @@ export function scene(s,n,attention,helpId){
       small.add(name)
       if(edible(s,id))foodNames.push(name)
     }
-    return {...wardrobeView(s,n),controls,attention,arena:arenaInfo(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',
+    return {...wardrobeView(s,n),...stationsOf(s,p),controls,attention,arena:arenaInfo(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',
       feeling:m.feeling||'',goal:m.goal||'',thought:attention.focus?'':m.thought||'',book:(m.book||[]).map(r=>r.text),
       heldNames:held.map(id=>label(s,id)),helpName:attention.targets?.find(t=>t.id===helpId)?.label||helpId,
        people,contactPeers:contactPeers(s,n),...(m.vision===false?{}:{others:peopleLines(s,n)}),places:[...places],small:[...small],rides,machines,animals:animals.map(a=>a.name),animalFacts:animalFacts(s,n),animalNames:animalNames(s),animalsElsewhere:animalsElsewhere(s,n),
@@ -368,7 +375,7 @@ export function scene(s,n,attention,helpId){
       atVehicle:!!p.ride||things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
   }
   const around=surroundings(s,n)
-  return {...wardrobeView(s,n),arena:arenaInfo(s,n),controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>edible(s,id)),
+  return {...wardrobeView(s,n),...stationsOf(s,p),arena:arenaInfo(s,n),controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>edible(s,id)),
      feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',others:around.others,things:around.things,people:around.people,contactPeers:contactPeers(s,n),places:around.places,small:around.small,rides:around.rides,usable:around.usable,animals:around.animals,animalFacts:around.animalFacts,animalNames:around.animalNames,animalsElsewhere:around.animalsElsewhere,
     heard:m.hearing===false?[]:m.heard.filter(h=>s.time-h.at<25&&!/^picked up/.test(h.what)).slice(-5).map(h=>h.what),
     holding:!!(p.held||p.heldLeft),full:!!(p.held&&p.heldLeft),atVehicle:!!p.ride||s.things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',
@@ -517,6 +524,12 @@ export function compile(s,n,step){
     case 'get off':return p.ride?{text:'get off',ops:[{op:'off'}]}:{text:'get off',ops:[],result:'Not on anything'}
     case 'eat':return job('eat',[{op:'eat'}])
     case 'material':return job('material',[{op:'material',recipe:step.recipe}])
+    case 'operate':{
+      const {do:_,what,...cmd}=step
+      if(what!=='printer')return {text:'operate '+what,ops:[],result:'There is no machine like that here',bad:true}
+      up();return job(cmd.op==='print'?'print '+cmd.name:cmd.op+' at the printer',[{op:'station',target:'fabricator'},
+        cmd.op==='take'?{op:'collect',id:cmd.id}:{op:'operate',machine:what,cmd}])
+    }
     case 'examine':{if(!p.ride)up();return job('examine '+step.what,[{op:'examine',to:ref(step.what),name:named(step.what)}])}
     case 'put in chest':case 'take from chest':up();return job(step.do+': '+(step.count||'all')+' '+step.what,[{op:step.do==='put in chest'?'store':'fetch',what:named(step.what),count:step.count||0}])
     case 'set text':{up();const f=find(step.what);return f.part?job('write on '+step.what,[{op:'label',at:f.part.at,text:String(step.text||'').slice(0,4000),name:'Program'}]):{text:'write on '+step.what,ops:[],result:'There is no '+step.what+' here',bad:true}}

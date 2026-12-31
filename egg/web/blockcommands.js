@@ -1,6 +1,6 @@
 // One checked command has the same meaning in a resident's site and the studio.
 import {checkBlock,saveBlock,resolveBlock,opening,blockLabel,familyText} from './blockkit.js'
-import {printerCommand,printerState} from './printer.js'
+import {printerCommand,printerState,printerStatus} from './printer.js'
 import {transformPart,selectPart,undoTurn} from './buildturn.js'
 import {kinds,mapLetter,dirNames} from './grid.js'
 import {blockForms} from './blockcatalog.js'
@@ -39,14 +39,9 @@ export function blockCommand(s,by,cmd,site){
     if(cmd.op==='undo')return undoTurn(s,by)
     if(cmd.op==='mark')return selectPart(s,by,site,cmd)
     if(['copy','move','turn','mirror'].includes(cmd.op))return transformPart(s,by,site,cmd)
-    if(cmd.op==='queue')return queueText(s)
+    if(cmd.op==='queue')return printerStatus(s)
     return printerCommand(s,by,cmd)
   }catch(e){return 'Cannot '+e.message}
-}
-function queueText(s){
-  const m=printerState(s)
-  return 'Filament '+m.spools.join('+')+', reserve '+m.reserve+'. Tray '+(m.tray?'#'+m.tray.id+' '+m.tray.count+' '+m.tray.name:'empty')+
-    '. Queue '+(m.queue.map(j=>'#'+j.id+' '+j.name+' by '+j.by+' '+(j.paused?'paused':Math.ceil(j.remaining)+' s')).join(', ')||'empty')+'.'
 }
 // Two elevations. Occluded cells are deliberately left out, unlike the plan view.
 export function elevations(s,q,view){
@@ -117,7 +112,7 @@ export function siteKit(s,n,q,vision=false){
   const view={},sides=elevations(s,q,vision?view:null)
   const built=q.planBuild&&s.forms?.filter(f=>f.make===q.planBuild),report=s.printed?.find(p=>p.make===q.planBuild)
   const progress=q.planBuild?'Build '+q.planBuild+' · '+(built?.length||0)+' standing. '+(report?.why||'')+'\n'+inspectPlan(built||[]):''
-  return {...view,kit:[progress,info?'Library and my bag '+info:'',queueText(s),sides].filter(Boolean).join('\n'),ownBlocks:names}
+  return {...view,kit:[progress,info?'Library and my bag '+info:'',printerStatus(s),sides].filter(Boolean).join('\n'),ownBlocks:names}
 }
 import {siteEditor,inspectPlan} from './plans.js'
 export function prepareTurn(s,n,q,r,jobs,quiet=false){
@@ -127,7 +122,7 @@ export function prepareTurn(s,n,q,r,jobs,quiet=false){
       if(cmd.op==='editor')siteEditor(s,n,q,cmd.cmd,jobs,quiet)
       else if(cmd.op==='take'){
         const tray=printerState(s).tray
-        if(!tray)fail('Tray empty. '+queueText(s))
+        if(!tray)fail('Tray empty. '+printerStatus(s))
         jobs.push({text:'collect '+tray.name,ops:[{op:'station',target:'fabricator'},{op:'collect',id:cmd.id??tray.id}],keep:true})
       }else q.log.push('- '+blockCommand(s,n,cmd,q))
     }catch(e){q.log.push('- Cannot run block command. '+e.message)}

@@ -2,6 +2,7 @@
 import abilities
 import act
 import hands
+import knowledge
 import manual
 from safety import tidy
 
@@ -68,6 +69,10 @@ def help_for(c, target):
     if key == "workshop parts":
         from ability_machine import help_for as workshop_help
         return workshop_help("assembly")
+    if key == "operate" and knowledge.here(c):
+        return "\n".join(map(knowledge.manual, knowledge.here(c)))
+    if (machine := knowledge.find(key)) in knowledge.here(c):
+        return knowledge.manual(machine)
     if key == "wear":
         forms = [r for r in act.steps_schema(c, listed=True)["anyOf"] if r["properties"]["do"]["enum"] == [key]]
         return (" or ".join(map(_usage, forms)) + ". " + (c.get("helpByTarget") or {}).get(key, "")).strip()

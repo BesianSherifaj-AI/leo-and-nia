@@ -15,6 +15,7 @@ import ability_drive
 import ability_arena
 import ability_animals
 import ability_powers
+import knowledge
 import make
 import mind
 from mind import excerpt
@@ -112,7 +113,7 @@ def menu(c):
         ("Travel", "ride passenger drive| get off"), ("Speak or wait", "say ask write wait"),
     ]
     lines = ["Available steps (each has do):"]
-    listed = {"start", "express"}  # Express is described in the current question.
+    listed = {"start", "express", "operate"}  # Express is described in the current question.
     for label, names in groups:
         names, *extra = names.split("|")
         keys = names.split() if label != "Put away" else [names]
@@ -127,6 +128,8 @@ def menu(c):
         lines.append("ride · board first, drive controls appear next turn. Available: " + ", ".join(c["rides"][:10]))
     if "drive" in present:
         lines.append('drive · coordinates are separate numbers, e.g. {"do":"drive","x":12,"z":15,"kmh":8,"style":"careful"}. Only named places use to.')
+    if "operate" in present:
+        lines.append("operate · work a machine: " + ", ".join(knowledge.here(c)) + ". It walks there.")
     if "garage" in present:
         lines.append("garage · place a vehicle outside. road · place roads and signs with [x,z] points.")
     starts = available(c)
@@ -392,6 +395,8 @@ def steps_schema(c, *, listed=False):
         add("take from chest", what=words(24), count=number(0, 600))
         add("material", recipe=words(2048))
         add("examine", what=one(anything))
+        if operate := knowledge.step(c):
+            rows.append(operate)
         labels = names("labels")
         if labels:
             add("set text", what=one(labels), text=words(1500))
@@ -474,8 +479,9 @@ def _matches(value, choices):
         return exact
     aliases = {"host": "you", "your host": "you", "whiteboard": "big board", "white board": "big board",
                "game table": "game", "pc": "computer", "soccer ball": "football", "ground": "floor"}
-    if key in aliases:
-        return [name for name, norm in names.items() if norm == aliases[key]]
+    known = aliases.get(key) or knowledge.place(key)
+    if known:
+        return [name for name, norm in names.items() if norm == known]
     # A bare noun may omit a qualifier. Never discard a requested qualifier or
     # accept a substring of another word, and never pick between two matches.
     return [name for name, norm in names.items() if norm.endswith(" " + key)]
@@ -582,7 +588,7 @@ def _input_named(c, what):
             raise UnresolvedReference(f"{p['thing']}.{p['part']} is a machine input, use does not reach it. The step control moves it: " + _control_form(p) + ".")
 
 
-FILLS_HAND = {"take", "catch", "take from chest", "start", "ask", "material"}  # Steps after which a hand may hold something.
+FILLS_HAND = {"take", "catch", "take from chest", "start", "ask", "material", "operate"}  # Steps after which a hand may hold something.
 
 
 def check_hand(steps, holding):
@@ -606,6 +612,9 @@ def _check_references(c, steps):
         if op == "control":
             ids = list(dict.fromkeys(p["thing"] for p in c.get("controls", []) if p["part"] == step["part"]))
             step["thing"] = _resolve(c, op, "thing", step["thing"], ids)
+        if op == "operate":
+            knowledge.check(step)
+            continue
         if op == "use":
             _input_named(c, step.get("what"))
         if op in ("take from chest", "put in chest"):

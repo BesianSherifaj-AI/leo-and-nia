@@ -17,6 +17,7 @@ import resident_rows
 import repair
 from hands import obj, one, words
 from resident_help import help_for
+import knowledge
 import ability_look
 from safety import speech, tidy
 
@@ -246,6 +247,8 @@ def _evidence(c, kind, labels):
             lines.append(label + ": " + act.excerpt(str(c[key]), min(350, limit) if small else limit))
     if c.get("help"):
         lines.append("Requested help:\n" + (ability_look.HELP if c["help"] == "eyes" else express.RULES if c["help"] == "expression" else help_for(c, c["help"])))
+    if kind in ("act", "hear") and (how := knowledge.guide(c, small)):
+        lines.append(how)
     if c.get("thoughtRecall"):
         lines.append("Your last longer thoughts, newest last:\n" + speech(mind.clip(c["thoughtRecall"], 2100 if small else 6500), 6500))
     if c.get("expressionState"):
