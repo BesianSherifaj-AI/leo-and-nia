@@ -324,15 +324,17 @@ class Game:
         body, rows = json.dumps({"platform": "tiktok", **payload}).encode(), sum(len(v) for v in payload.values())
         try:
             with urlopen(Request(self.url, body, {"Content-Type": "application/json", "X-Room-Key": self.key}), timeout=6) as reply:
-                ok = json.load(reply).get("received") == rows
+                answer = json.load(reply)
+            ok = answer.get("received") == rows
             self.state = "connected" if ok else "the game answered oddly"
-            return ok
+            return ok and not answer.get("refused")
         except Exception as exc:
             self.state = "the game does not answer (" + (getattr(exc, "reason", None) and str(exc.reason) or type(exc).__name__) + ")"
             return False
 
     def check(self):
-        return self.send("bridge", "hello", "bridge", "check-%d" % time.time())  # No "!", so the game only counts it.
+        self.send("bridge", "hello", "bridge", "check-%d" % time.time())  # No "!", so the game only counts it.
+        return self.state == "connected"
 
 
 PAGE = """<!doctype html><meta charset=utf-8><title>TikTok chat for Leo and Nia</title>

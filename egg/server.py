@@ -75,6 +75,7 @@ class Room(ThreadingHTTPServer):
     daemon_threads = True
     settings = None  # The lasting settings folder. None or the world's own folder: nothing is shared.
     _remembered = False
+    _news, _news_due, _news_busy = threading.Lock(), False, False
 
     def handle_error(self, request, client_address):
         # A window that closes in the middle of an answer is not a fault of the Egg.
@@ -194,7 +195,26 @@ class Room(ThreadingHTTPServer):
                 print(f"One part did not close cleanly ({type(exc).__name__}: {str(exc)[:160]}).", flush=True)
 
     def notify_model(self):
-        self.runtime.push("model", self.mind())
+        """Tell the engine about the model from a thread of its own. The caller may hold the model lock,
+        and a line that takes no data must not hold up every other model request."""
+        with self._news:
+            self._news_due = True
+            if self._news_busy:
+                return
+            self._news_busy = True
+        threading.Thread(target=self._tell_model, daemon=True).start()
+
+    def _tell_model(self):
+        while True:
+            with self._news:
+                if not self._news_due:
+                    self._news_busy = False
+                    return
+                self._news_due = False
+            try:
+                self.runtime.push("model", self.mind())  # Always the newest state, so the order stays right.
+            except Exception as exc:
+                print(f"The engine was not told about the model ({type(exc).__name__}: {str(exc)[:160]}).", flush=True)
 
     def mind(self, guard=None):
         if getattr(self, "providers", None):
@@ -281,7 +301,7 @@ class Room(ThreadingHTTPServer):
                     return {"revision": self.revision, "duplicate": True, "writeId": write_id}
                 raise SaveConflict("A newer snapshot exists.")
             try:
-                packed = self.vault.pack_state(state)
+                packed = self.vault.pack_state(state, commit=False)
             except memory_archive.VaultError as exc:
                 # A full creations archive must not end all saving. A save without references is complete by itself.
                 packed = {key: value for key, value in state.items() if key != "_vault"}
@@ -291,7 +311,7 @@ class Room(ThreadingHTTPServer):
             content = json.dumps(packed, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
             part = None
             try:
-                with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.data, prefix=".egg-", suffix=".writing", delete=False) as f:
+                with NamedTemporaryFile(mode="w", encoding="utf-8", errors="replace", dir=self.data, prefix=".egg-", suffix=".writing", delete=False) as f:
                     part = Path(f.name)
                     f.write(content)
                     f.flush()
@@ -319,6 +339,8 @@ class Room(ThreadingHTTPServer):
                         part.unlink(missing_ok=True)
                     except OSError:
                         pass
+            if "_vault" in packed:
+                self.vault.commit()
             self.revision += 1
             self._last_write_id = write_id
             self.remember()
@@ -409,14 +431,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({}, 403)
             if url.path.endswith(".json"):
                 # When which mouth shape and which word comes, for the lips and for gestures on a word.
-                line = self.server.voice.timeline(key)
+                _, line, pending = self.server.voice.look(key)
                 if line:
                     return self.respond(line)
             else:
-                clip = self.server.voice.clip(key)
+                clip, _, pending = self.server.voice.look(key)
                 if clip:
                     return self.respond(clip, kind="audio/wav")
-            return self.respond({"pending": True}, 503) if self.server.voice.waiting(key) else self.respond({}, 404)
+            return self.respond({"pending": True}, 503) if pending else self.respond({}, 404)
         if url.path in STUDIO_BODIES:
             if (self._key(self.headers.get("X-Room-Key")) not in ("host", "stream") or
                     self.headers.get("Origin", self.server.origin) != self.server.origin):
@@ -500,17 +522,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def push(self, url, body):
         """Chat from a local bridge: {"platform":"youtube","messages":[{"user":"...","text":"..."}]}
-        Also "thanks":[{"user","what"}] for gifts and follows, and "overheard":[{"user","text"}] for up to 3 plain lines."""
+        Also "thanks":[{"user","what"}] for gifts and follows, and "overheard":[{"user","text"}] for up to 3 plain lines.
+        "refused" in the answer counts the messages that led to nothing (word filter, waiting time, no request in it)."""
         origin = self.headers.get("Origin", "")
         if self._key((parse_qs(url.query).get("view") or [self.headers.get("X-Room-Key", "")])[0]) != "stream" or origin.startswith("http") and origin != self.server.origin:
             return self.respond({"error": "Use the stream key."}, 403)
         data = json.loads(body)
         platform = tidy(data.get("platform", "other"), 12).lower()
-        done = 0
+        done = refused = 0
         for row in list(data.get("messages") or [])[:100]:
             if isinstance(row, dict):
-                self.server.audience.handle(row.get("user"), row.get("text"), 0, bool(row.get("supporter")), platform,
-                                            row.get("userId"), row.get("id"))
+                result = self.server.audience.handle(row.get("user"), row.get("text"), 0, bool(row.get("supporter")), platform,
+                                                     row.get("userId"), row.get("id"))
+                refused += result in (None, "cooldown", "blocked")
                 done += 1
         rows = lambda key: [row for row in list(data.get(key) or [])[:20] if isinstance(row, dict)]
         for row in rows("thanks"):
@@ -520,7 +544,8 @@ class Handler(BaseHTTPRequestHandler):
         if heard:
             self.server.audience.overhear(heard, platform)
             done += len(heard)
-        self.respond({"received": done})
+        # Read is not the same as taken: a bridge must not call a refused request delivered.
+        self.respond({"received": done, "refused": refused})
 
 
 def turn(room, data):
@@ -533,8 +558,8 @@ def turn(room, data):
 def speak(room, data):
     from tts.plan import checked
     def result(key):
-        line = room.voice.timeline(key, 4)
-        if line is None and room.voice.waiting(key):
+        _, line, pending = room.voice.look(key, 4)
+        if line is None and pending:
             return {"ok": False, "pending": True, "retry": key}
         return {"ok": line is not None, "timeline": line}
     if data.get("continuation"):
@@ -629,8 +654,13 @@ def archive_request(room, data):
             rows.extend(room.vault.search(word, 5 - len(rows), owner))
         return {"rows": rows[:5]}
     if data.get("op") == "forget" and data.get("word"):
-        result = room.archive.handle(data)
-        room.vault.forget(data.get("owner"), data.get("word"))
+        owner, word = data.get("owner"), data.get("word")
+        with room.archive.lock, room.vault.lock:
+            # Both archives must have room before either one is marked, so a refusal is true for both.
+            room.archive.forget(owner, word=word, dry=True)
+            room.vault.forget(owner, word, dry=True)
+            result = room.archive.handle(data)
+            room.vault.forget(owner, word)
         return result
     return room.archive.handle(data)
 

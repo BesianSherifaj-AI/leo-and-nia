@@ -35,7 +35,7 @@ class MoreChecks(unittest.TestCase):
         for fn in handler.body:
             if getattr(fn,'name',None) in ['_key','do_GET']:
                 exec(compile(ast.Module(body=[fn],type_ignores=[]),'egg/server.py','exec'),ns)
-        voice=NS(clip=lambda k:b'private clip' if k==key else None)
+        voice=NS(look=lambda k:(b'private clip' if k==key else None,None,False))
         room=NS(voice=voice,host_key='owner',stream_key='viewer',runtime=NS(worker_key='worker'))
         conn=NS(server=room,_local=lambda:True,respond=lambda body,kind=None:(body,kind))
         conn._key=lambda k:ns['_key'](conn,k)

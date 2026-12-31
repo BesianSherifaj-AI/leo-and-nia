@@ -1,5 +1,6 @@
 """Small, append-only resident memory archive with a hard disk ceiling."""
 import hashlib
+import io
 import json
 import math
 import os
@@ -63,6 +64,14 @@ def _prepare_append(path, raw):
         return size, size, raw
 
 
+def _time(value):
+    """A usable number, or None. A huge whole number cannot be a time and breaks every comparison."""
+    try:
+        return value if type(value) in (int, float) and math.isfinite(value) else None
+    except OverflowError:
+        return None
+
+
 class Archive:
     LIMIT = 200 * 1024 * 1024
     ROW_LIMIT = 620
@@ -97,15 +106,13 @@ class Archive:
             text = " ".join(str(row.get("text") or "").split())[:self.ROW_LIMIT]
             if not text:
                 continue
-            at = row.get("at")
-            if not isinstance(at, (int, float)) or not math.isfinite(at):
-                at = None
+            at = _time(row.get("at"))
             private = row.get("private") is True or bool(re.match(r"^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):", text))
-            key = hashlib.sha256((owner + "\0" + str(private) + "\0" + str(at) + "\0" + text).encode("utf-8")).hexdigest()[:24]
+            key = hashlib.sha256((owner + "\0" + str(private) + "\0" + str(at) + "\0" + text).encode("utf-8", "replace")).hexdigest()[:24]
             packed.append({"id": key, "owner": owner, "at": at, "text": text, "private": private})
         if not packed:
             return {"stored": 0, "bytes": self.path.stat().st_size if self.path.exists() else 0}
-        raw = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8") for row in packed)
+        raw = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8", "replace") for row in packed)
         with self.lock:
             if self.seen is None:
                 self.seen = {row.get("id") for row in self._rows() if row.get("op") != "forget" and row.get("id")}
@@ -115,7 +122,7 @@ class Archive:
                 if row["id"] not in self.seen and row["id"] not in new_ids:
                     additions.append(row)
                     new_ids.add(row["id"])
-            raw = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8") for row in additions)
+            raw = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8", "replace") for row in additions)
             size, _, raw = _prepare_append(self.path, raw)
             if size + len(raw) > self.LIMIT:
                 raise ValueError("The 200 MB memory archive is full; these rows remain in the save.")
@@ -173,22 +180,27 @@ class Archive:
                 score = sum(1 for term in query if term in words)
                 if score:
                     seen.add(row.get("id"))
-                    ranked.append((score, row.get("at") or 0, row))
+                    ranked.append((score, _time(row.get("at")) or 0, row))
                     if len(ranked) > limit:
                         ranked.sort(key=lambda item: (-item[0], -item[1]))
                         del ranked[limit:]
         ranked.sort(key=lambda item: (-item[0], -item[1]))
         return [{"id": row["id"], "text": row["text"], "at": row.get("at")} for _, _, row in ranked[:limit]]
 
-    def forget(self, owner, ids=None, word=None):
+    def forget(self, owner, ids=None, word=None, dry=False):
+        """Hide rows from recall. `dry` only checks that the mark for a word would fit."""
         owner = self._owner(owner)
         word = " ".join(str(word or "").split())[:120]
         if word:
+            if not self._terms(word):
+                return {"forgotten": 0}  # Too short to match any row, so no mark is written.
             with self.lock:
-                raw = (json.dumps({"op": "forget", "owner": owner, "word": word}, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+                raw = (json.dumps({"op": "forget", "owner": owner, "word": word}, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8", "replace")
                 size, _, raw = _prepare_append(self.path, raw)
                 if size + len(raw) > self.LIMIT:
                     raise ValueError("The 200 MB memory archive is full; nothing was forgotten.")
+                if dry:
+                    return {"forgotten": 0}
                 with self.path.open("ab") as file:
                     try:
                         file.write(raw)
@@ -259,27 +271,43 @@ class Vault:
         self.index = None
         self.latest = {}
         self.forget_words = {}
+        self.staged = []  # The creations of a save that is still being written.
+        self.kept = []  # The creations of the save on the disk. Search shows these versions.
 
     @staticmethod
     def _data(row):
         return json.dumps(row, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":"))
 
-    def _key(self, kind, row, index):
-        raw = self._data(row).encode("utf-8")
-        digest = hashlib.sha256(raw).hexdigest()[:32]
+    def _key(self, row):
+        digest = hashlib.sha256(self._data(row).encode("utf-8", "replace")).hexdigest()[:32]
         ident = row.get("id")
-        key = str(ident)[:120] if ident is not None else digest + ":" + str(index)
-        return key, digest
+        return str(ident)[:120] if ident is not None else digest, digest
+
+    def _marker(self, record, check=True):
+        """The identity of a stored creation, or None when the record is damaged."""
+        if not isinstance(record, dict) or record.get("op") != "row" or not isinstance(record.get("row"), dict):
+            return None
+        kind, ident, digest = (record.get(key) for key in ("kind", "id", "hash"))
+        if kind not in self.KINDS or not isinstance(ident, str) or check and self._key(record["row"])[1] != digest:
+            return None
+        if record["row"].get("id") is None:
+            ident = digest  # Older files also stored the place in the list, which changes when a row moves.
+        return kind, ident, digest
+
+    @staticmethod
+    def _sum(markers):
+        return hashlib.sha256("\n".join(json.dumps(marker) for marker in markers).encode()).hexdigest()[:32]
 
     def _load_index(self):
         if self.index is not None:
             return
-        self.index = {}
-        self.latest = {}
-        self.forget_words = {}
-        if not self.path.exists():
-            return
-        with self.path.open("rb") as file:
+        # Published together at the end: a read that breaks off must not leave half an index behind.
+        index, latest, forget_words = {}, {}, {}
+        try:
+            file = self.path.open("rb")
+        except FileNotFoundError:
+            file = io.BytesIO()
+        with file:
             while True:
                 offset = file.tell()
                 line = file.readline()
@@ -287,18 +315,32 @@ class Vault:
                     break
                 try:
                     record = json.loads(line)
-                    if record.get("op") == "forget" and record.get("owner") and record.get("word"):
-                        self.forget_words.setdefault(record["owner"], []).append((offset, Archive._terms(record["word"])))
+                    if isinstance(record, dict) and record.get("op") == "forget" and record.get("owner") and record.get("word"):
+                        forget_words.setdefault(record["owner"], []).append((offset, Archive._terms(record["word"])))
                         continue
-                    marker = (record["kind"], record["id"], record["hash"])
-                    if record.get("op") == "row" and marker[0] in self.KINDS:
-                        self.index[marker] = offset
-                        self.latest[(marker[0], marker[1])] = marker
-                except (ValueError, TypeError, KeyError):
+                    # A damaged row gets no entry, so the next save writes it again.
+                    marker = self._marker(record)
+                    if marker:
+                        index.setdefault(marker, offset)
+                        latest[marker[:2]] = marker
+                except (ValueError, TypeError, RecursionError):
                     continue
+        self.index, self.latest, self.forget_words = index, latest, forget_words
+        self._show(self.kept)
 
-    def pack_state(self, state):
-        """Return a save copy with large lists replaced by file-backed ordered references."""
+    def _show(self, markers):
+        self.latest.update((marker[:2], marker) for marker in markers if marker in self.index)
+
+    def commit(self):
+        """The save that uses the staged creations is on the disk. Only now search may show them."""
+        with self.lock:
+            self.kept, self.staged = self.staged, []
+            if self.index is not None:
+                self._show(self.kept)
+
+    def pack_state(self, state, commit=True):
+        """Return a save copy with large lists replaced by file-backed ordered references.
+        With commit=False the caller calls commit() once that copy is safely on the disk."""
         if not isinstance(state, dict):
             raise ValueError("Invalid snapshot")
         arrays = {
@@ -318,18 +360,19 @@ class Vault:
             return state
         with self.lock:
             self._load_index()
-            references, additions = {}, []
+            references, additions, new = {}, [], set()
             for kind, rows in arrays.items():
                 references[kind] = []
-                for index, row in enumerate(rows):
+                for row in rows:
                     if not isinstance(row, dict):
                         raise ValueError("Invalid creation row: " + kind)
-                    key, digest = self._key(kind, row, index)
+                    key, digest = self._key(row)
                     marker = (kind, key, digest)
                     references[kind].append(marker)
-                    if marker not in self.index:
+                    if marker not in self.index and marker not in new:
+                        new.add(marker)
                         record = {"op": "row", "kind": kind, "id": key, "hash": digest, "row": row}
-                        additions.append((marker, (self._data(record) + "\n").encode("utf-8")))
+                        additions.append((marker, (self._data(record) + "\n").encode("utf-8", "replace")))
             raw = b"".join(line for _, line in additions)
             size, offset, raw = _prepare_append(self.path, raw)
             if size + len(raw) > self.LIMIT:
@@ -350,8 +393,11 @@ class Vault:
                         raise
                 for marker, line in additions:
                     self.index[marker] = offset
-                    self.latest[(marker[0], marker[1])] = marker
                     offset += len(line)
+            self.staged = [marker for markers in references.values() for marker in markers]
+            if commit:
+                self.commit()
+            sums = {kind: self._sum(markers) for kind, markers in references.items()}
             references = {kind: [self.index[marker] for marker in markers] for kind, markers in references.items()}
             packed = state.copy()
             packed["world"] = []
@@ -365,7 +411,7 @@ class Vault:
                 packed["work"]["shelf"] = {}
             packed["grid"] = (state.get("grid") or {}).copy()
             packed["grid"]["makes"] = []
-            packed["_vault"] = {"version": 1, "rows": references}
+            packed["_vault"] = {"version": 1, "rows": references, "sums": sums}
             return packed
 
     def search(self, word, limit=5, owner=None):
@@ -387,7 +433,7 @@ class Vault:
                         file.seek(offset)
                         record = json.loads(file.readline())
                         kind, ident, digest = marker
-                        if record.get("op") != "row" or (record.get("kind"), record.get("id"), record.get("hash")) != marker:
+                        if self._marker(record, check=False) != marker:  # The index checked the content.
                             raise ValueError("record changed")
                         row = record["row"]
                         text = " ".join(str(row.get(key) or "") for key in ("id", "name", "title", "text", "what", "by"))
@@ -399,13 +445,13 @@ class Vault:
                             continue
                         label = row.get("name") or row.get("title") or row.get("text") or row.get("what") or row.get("id") or "an item"
                         description = f"Saved {kind}: {str(label)[:220]}"
-                        ranked.append((score, row.get("at") or 0, {"id": kind + ":" + ident + ":" + digest, "text": description, "at": row.get("at")}))
+                        ranked.append((score, _time(row.get("at")) or 0, {"id": kind + ":" + ident + ":" + digest, "text": description, "at": row.get("at")}))
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 raise VaultError("A saved creation could not be read from its local file archive.") from exc
         ranked.sort(key=lambda item: (-item[0], -item[1]))
         return [row for _, _, row in ranked[:limit]]
 
-    def forget(self, owner, word):
+    def forget(self, owner, word, dry=False):
         owner = Archive._owner(owner)
         word = " ".join(str(word or "").split())[:120]
         terms = Archive._terms(word)
@@ -413,10 +459,12 @@ class Vault:
             return {"forgotten": 0}
         with self.lock:
             self._load_index()
-            raw = (json.dumps({"op": "forget", "owner": owner, "word": word}, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+            raw = (json.dumps({"op": "forget", "owner": owner, "word": word}, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8", "replace")
             size, offset, raw = _prepare_append(self.path, raw)
             if size + len(raw) > self.LIMIT:
                 raise VaultError("The 200 MB creations archive is full; nothing was forgotten.")
+            if dry:
+                return {"forgotten": 0}
             with self.path.open("ab") as file:
                 try:
                     file.write(raw)
@@ -442,26 +490,39 @@ class Vault:
         if not isinstance(vault, dict) or vault.get("version") != 1 or not isinstance(vault.get("rows"), dict):
             raise VaultError("Saved creation references are invalid.")
         with self.lock:
-            rows = vault["rows"]
-            restored = state.copy()
+            rows, sums = vault["rows"], vault.get("sums")
+            if sums is not None and not isinstance(sums, dict):
+                raise VaultError("Saved creation references are invalid.")
+            restored, kept = state.copy(), []
             for kind in self.KINDS:
-                refs = rows.get(kind, [])
+                if kind not in rows and sums is None and kind in ("paint", "files", "workShelf"):
+                    # The first vault format kept these three inside the save itself.
+                    if kind != "workShelf":
+                        restored.setdefault(kind, [] if kind == "paint" else {})
+                    continue
+                refs = rows.get(kind)
                 if not isinstance(refs, list):
                     raise VaultError("Saved creation references are invalid.")
-                values = []
+                values, markers = [], []
                 if refs:
                     try:
                         with self.path.open("rb") as file:
+                            size = file.seek(0, 2)
                             for ref in refs:
-                                if type(ref) is not int or ref < 0:
+                                if type(ref) is not int or not 0 <= ref < size:
                                     raise VaultError("Saved creation references are invalid.")
                                 file.seek(ref)
                                 record = json.loads(file.readline())
-                                if record.get("op") != "row" or record.get("kind") != kind or not isinstance(record.get("row"), dict):
+                                marker = self._marker(record)
+                                if not marker or marker[0] != kind:
                                     raise ValueError("record changed")
+                                markers.append(marker)
                                 values.append(record["row"])
-                    except (OSError, ValueError, TypeError) as exc:
+                    except (OSError, ValueError, TypeError, RecursionError) as exc:
                         raise VaultError("A saved creation could not be read from its local file archive.") from exc
+                if sums is not None and sums.get(kind) != self._sum(markers):
+                    raise VaultError("A saved creation is not the one the save refers to.")
+                kept += markers
                 if kind == "gridMakes":
                     if not isinstance(restored.get("grid"), dict):
                         raise VaultError("Saved creation references are invalid.")
@@ -476,4 +537,7 @@ class Vault:
                     restored["work"]["shelf"] = {str(row.get("id")): row.get("value") for row in values}
                 else:
                     restored[kind] = values
+            self.kept = kept
+            if self.index is not None:
+                self._show(kept)
             return restored

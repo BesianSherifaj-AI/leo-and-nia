@@ -275,7 +275,7 @@ class AudienceTest(unittest.TestCase):
         door = Door()
         server.Handler.push(door, server.urlsplit("/push"), json.dumps({"platform": "tiktok", "messages": [{"user": "ana", "text": "2"}],
                             "thanks": [{"user": "Ana", "what": "followed"}, "junk"], "overheard": [{"user": "Bo", "text": "hi both"}]}).encode())
-        self.assertEqual(door.body, {"received": 3})
+        self.assertEqual(door.body, {"received": 3, "refused": 0})
         self.assertEqual([k for k, _ in self.out], ["vote", "thanks", "overheard"])
 
     def test_cooldown_votes_and_blocks(self):
