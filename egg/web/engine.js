@@ -1,5 +1,5 @@
 import {recordHearing} from './mind-details.js'
-import {feelIt,eyePoint} from './senses.js'
+import {feelIt,eyePoint,sightLine} from './senses.js'
 import {resolveArena,siteAt} from './arenaSite.js'
 import {initPhones,retireAddresses} from './messages.js'
 import {recoverSaved,pruneDrawingOrders} from './recovery.js'
@@ -730,6 +730,13 @@ function penSpots(p,tray,item){
     .sort((a,b)=>dist(a,item)-dist(b,item)||dist(p,a)-dist(p,b))
 }
 const penTaken=(s,id,who)=>'The '+id+(s.people[who].held===id||s.people[who].heldLeft===id?' is in '+who+'’s hand.':' is with '+who+'.')
+// Who has it is told only when that person is in view and it does not lie in a pocket.
+function taken(s,n,id,more=''){
+  const who=owner(s,id),q=s.people[who],name=s.things?.find(t=>t.id===id)?.name||(id==='ball'?'basketball':id)
+  const place=q&&who!==n&&(q.held===id?'right hand':q.heldLeft===id?'left hand':q.belt===id?'belt':'')
+  if(place&&sightLine(s,n).sees(eyePoint(s,who),who))return who+(who==='You'?' (your host) have':' has')+' the '+name+' ('+place+').'
+  return 'The '+id+' is already carried or stored.'+more
+}
 function clearPenRoute(a){delete a.path;delete a.walkFailure;a.replans=0;a.slid=0;a.paceNow=0}
 // Return true at a free stance, a reason after bounded attempts, or wait.
 function reachPen(s,n,p,a,tray,item,dt){
@@ -1613,7 +1620,7 @@ function act(s,n,p,dt){
       return
     }
     if(op==='approach'&&b&&id!=='cube'){
-      if(owner(s,id))return fail('The '+id+' is already carried or stored. No loose item to approach.')
+      if(owner(s,id))return fail(taken(s,n,id,' No loose item to approach.'))
       const check=a.reach=pickupReach(p,b)
       const metres=check.distance.toFixed(3)+' m horizontally'
       if(!check.ok){
@@ -1674,7 +1681,7 @@ function act(s,n,p,dt){
     if(a.lift)return p[slot]===id?lift():fail(label+' grip lost during lift.')
     if(p[slot]===id)return end(true,label+' hand already holds '+id)
     if(p[slot])return fail(label+' hand occupied by '+p[slot]+'. Choose a free hand.')
-    if(owner(s,id))return fail(kindOf(id)==='pen'&&s.people[owner(s,id)]?penTaken(s,id,owner(s,id)):'The '+id+' is already carried or stored.')
+    if(owner(s,id))return fail(kindOf(id)==='pen'&&s.people[owner(s,id)]?penTaken(s,id,owner(s,id)):taken(s,n,id))
     if(a.edgeLoad){
       const result=edgeLoad(s,n,p,a,b,assessment,dt)
       if(result!==false)fail(result||assessment.text)

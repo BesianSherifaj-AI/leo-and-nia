@@ -856,6 +856,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
           const id=q=>q.id||q,has=new Set((c[key]||[]).map(id))
           const fresh=more.filter(q=>!has.has(id(q))&&has.add(id(q)))
           if(fresh.length)c[key]=[...(c[key]||[]),...fresh]
+          if(key==='small'&&fresh.length)c.namedUnseen=fresh
         }
       }
       const privateOwner=c.private&&source==='host'

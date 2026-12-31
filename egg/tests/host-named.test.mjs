@@ -24,6 +24,8 @@ test('a thing the host names is in the lists of the answer, also out of view',as
     const named=(await asked('Nia, pick up the APPLE!',{manner})).hear
     assert.deepEqual(named.small,[...plain.small,'apple'])
     assert.ok(named.foodNames.includes('apple'))
+    assert.deepEqual(named.namedUnseen,['apple'],'and it is marked as not seen')
+    assert.equal(plain.namedUnseen,undefined)
     assert.deepEqual(named.places,plain.places)
   }
   assert.ok((await asked('Nia, get the ball.')).hear.small.includes('basketball'))

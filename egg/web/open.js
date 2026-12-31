@@ -23,7 +23,7 @@ import {msg} from './lang.js'
 // What a body can do anywhere on the land. Every step is a real movement with a measured
 // result: go, follow, circle, point, move single joints, take a hand, kick, place and dig
 // blocks, press, build a gadget, shoot foam balls, ride and drive.
-import {land,worldLandmarks,landmarks,pitch,stations,roomStations,roomSolids,boardSpots,campfire,inside,lots,solids,homes,liesOn,reachFrom,onArena} from './places.js'
+import {land,worldLandmarks,landmarks,pitch,stations,roomStations,roomSolids,boardSpots,campfire,inside,lots,solids,homes,liesOn,lyingOn,reachFrom,onArena} from './places.js'
 import {legs,plan,straight,zone,home,tripDistance,walkPace} from './nav.js'
 import {readBlock,placeByHand,buildResult,handTime} from './buildturn.js'
 import {B,REACH,cell,put,place,dig,press,closedDoor,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder,touch} from './grid.js'
@@ -1148,8 +1148,17 @@ function nearest(s,p,test,far=14){
   return best
 }
 const owned=(s,id)=>Object.values(s.people).some(p=>[p.held,p.heldLeft,p.belt,p.pocket].includes(id))
+const itemName=(s,id)=>byId(s,id)?.name||(id==='ball'?'basketball':kindOf(id))
+// What anybody can see of a body: how it rests and what is in each hand.
+export const posture=(s,q)=>q.asleep?'asleep':q.ride?'riding '+itemName(s,q.ride):q.recline>.5?'lying down':q.ground?'sitting on the ground':
+  q.seated?'seated '+(q.seated==='computer'?'at the computer':'on the bench'):q.air?'in the air':'standing'
+export const handsText=(s,q)=>[['held','right'],['heldLeft','left']].filter(([k])=>q[k]).map(([k,side])=>'holds '+itemName(s,q[k])+' in the '+side+' hand').join(', ')||'hands empty'
 // What somebody finds out when they look closely and touch it. Everything comes from the thing itself.
 function study(s,n,t){
+  const said=studied(s,n,t),key=t.box||t.kind==='station'&&t.id||t.kind==='board'&&t.id==='wall'&&'tray',rows=key&&lyingOn(s,key)
+  return rows?said.replace(/\.$/,'')+'. '+(rows.length?(key==='tray'?'On the tray: ':'On it: ')+rows.map(id=>itemName(s,id)).join(', ')+'.':'Nothing lies on '+(key==='tray'?'the tray.':'it.')):said
+}
+function studied(s,n,t){
   const imported=t.kind==='thing'&&byId(s,t.id)
   if(imported?.made){
     const item=s.items[t.id]||imported
@@ -1159,7 +1168,7 @@ function study(s,n,t){
       (imported.madeSound?' Sound '+imported.madeSound.name+' lasts '+imported.madeSound.duration.toFixed(2)+' s. Use it to play the sound.':'')
   }
   if(t.kind==='thing'){const g=byId(s,t.id);if(isMachine(g)){const d=s.work?.devices?.[g.id],now=d?[...machineFacts(g.parts,d.signals,d.chargeJ),...(d.faults||[]).slice(0,3).map(f=>f.text)]:[];return g.name+' ('+g.id+'), '+g.parts.map(p=>p.id+' '+p.kind).join(', ')+'.'+(now.length?' Right now: '+now.join('. ')+'.':'')}return g.food?g.name+' smells of '+g.food.parts.join(' and ')+', it is '+g.food.state+(g.food.hot>s.time?' and still hot':' and lukewarm'):g.name+(g.what?', '+g.what:'')+'. It is made of '+g.parts.length+' parts: '+g.parts.slice(0,10).map(q=>q.name+' ('+q.shape+(q.moves!=='still'?', can '+q.moves:'')+')').join(', ')+'. '+(g.does.length?'It can '+g.does.join(', '):'It does nothing by itself')+(g.does.some(d=>['light','motor','drive','fly'].includes(d))?'. It is '+(g.on?'on':'off')+' now, use '+g.name+' at nothing switches it '+(g.on?'off':'on'):g.does.length?'. use '+g.name+' sets it off':'')}
-  if(t.kind==='person'){const q=s.people[t.who],m=s.minds[t.who];return t.name+' stands there, '+(q.held?'holding something, ':'')+(q.sense?.wet>.4?'wet from the rain, ':'')+(m?.mood.energy<25?'and looks tired':'and looks awake')}
+  if(t.kind==='person'){const q=s.people[t.who],m=s.minds[t.who];return t.name+' is '+posture(s,q)+', '+handsText(s,q)+(q.sense?.wet>.4?', wet from the rain':'')+(q.asleep?'':m?.mood.energy<25?', looks tired':', looks awake')}
   if(t.kind==='item'){const f=foods[t.name];return f?'A real '+t.name+', '+f.feel+', it would taste '+tasteText({...f,feel:''}):'It is '+({ball:'a basketball, pebbled rubber, full of air',football:'a football, stitched leather, firm',pen:'a marker pen with ink in it',eraser:'a soft felt eraser',spray:'a spray can, cold metal, it rattles',block:'a wooden block'}[kindOf(t.id)]||'a small thing')}
   if(t.kind==='make'){const m=s.grid.makes.find(m=>m.id===t.id),count={};let high=0;for(const [k,c] of Object.entries(s.grid.cells)){const [x,y,z]=k.split(',').map(Number);if(x>=m.x&&x<m.x+m.w&&z>=m.z&&z<m.z+m.d){count[c[0]]=(count[c[0]]||0)+1;high=Math.max(high,y+1)}}
     const forms=(s.forms||[]).filter(f=>f.x>=m.x*B&&f.x<=(m.x+m.w)*B&&f.z>=m.z*B&&f.z<=(m.z+m.d)*B);return '“'+m.name+'”'+(m.by?', built by '+m.by:'')+', '+(high*B).toFixed(1)+' m high, of '+(Object.entries(count).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>v+' '+k).join(', ')||'no blocks')+(forms.length?' and '+forms.length+' free shapes':'')}
@@ -1177,7 +1186,7 @@ function study(s,n,t){
   }
   if((t.id||t.name)==='gallery')return 'The gallery. '+(s.gallery.slice(-6).map(g=>'“'+g.title+'” by '+g.by+', drawn on it: '+marksOn(g.lines,8)).join('. ')||'No pictures hang here')+'.'
   return {telescope:'The telescope, cool brass on a wooden stand. It points at the real sky',computer:'The computer. Its screen shows '+(s.screen?'“'+text(s.screen.title,60)+'”':'an empty prompt'),fabricator:'The machine. It makes gadgets, and its flying printer builds designs outside',kitchen:'The kitchen: a stove, a pot, a tap. In the pantry: '+(Object.entries(s.pantry||{}).filter(([,c])=>c>0).map(([k,c])=>c+' '+k).join(', ')||'nothing'),chest:'A wooden chest with iron bands. In it: '+contents(storeAt(s,'egg')),
-    piano:'The piano. Its keys are smooth and a little cold',pond:'The water is cold and clear',tarn:'A pond by the olive grove',campfire:'The fire is hot, sparks fly up, better not touch it'}[t.id||t.name]||'It is '+t.name+', solid and real'
+    piano:'The piano. Its keys are smooth and a little cold',pond:'The water is cold and clear',tarn:'A pond by the olive grove',campfire:'The fire is hot, sparks fly up, better not touch it'}[t.id||t.name]||(t.kind==='furniture'?'The '+t.name:'It is '+t.name)+', solid and real'
 }
 // What the telescope shows of the land: whatever really stands and happens in that direction.
 function landView(s,n,eye,az,alt,fov,goal){
