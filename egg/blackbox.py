@@ -45,6 +45,8 @@ def _row(source):
     world = _number(source.get("world"), 0, 1e12)
     if world is not None:
         row["world"] = world
+    if kind in ("question", "speech") and type(source.get("id")) is int and 0 <= source["id"] < 2**53:
+        row["id"] = source["id"]
     if kind == "question":
         row.update(phase=_text(source.get("phase"), 12), name=_text(source.get("name"), 20),
                    kind=_text(source.get("kind"), 24), private=bool(source.get("private")))
@@ -142,10 +144,12 @@ class Recorder:
             self._pack_old(active)
             lines = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8") for row in safe)
             current_size = active.stat().st_size if active.exists() else 0
-            if current_size + len(lines) <= ACTIVE_BYTES:
-                with active.open("ab") as handle:
-                    handle.write(lines)
-                    handle.flush()
+            if current_size + len(lines) > ACTIVE_BYTES:
+                self._trim(now)
+                return 0
+            with active.open("ab") as handle:
+                handle.write(lines)
+                handle.flush()
             self._trim(now)
         return len(safe)
 
@@ -208,7 +212,6 @@ class Recorder:
         issues = []
         refused = {}
         pending = {}
-        actions = {}
         poses = {}
         voices = {}
         sentences = {}
@@ -221,55 +224,51 @@ class Recorder:
         for row in rows:
             event = row.get("event")
             if event == "question":
-                key = (row.get("name"), row.get("kind"), row.get("phase"))
+                key = (row.get("name"), row.get("kind"), row.get("id"))
                 if row.get("phase") == "start":
-                    pending[(row.get("name"), row.get("kind"))] = row
+                    pending[key] = row
                 elif row.get("phase") == "end":
-                    start = pending.pop((row.get("name"), row.get("kind")), None)
+                    start = pending.pop(key, None)
                     if row.get("refused"):
                         count, tail = refused.get((row.get("name"), row.get("kind")), (0, []))
                         refused[(row.get("name"), row.get("kind"))] = (count + 1, (tail + [row])[-3:])
                     if start and row.get("waitMs", 0) > 60_000:
                         add("no answer over 60 s", row, f"{row.get('name')} {row.get('kind')} waited {row.get('waitMs') / 1000:.1f} s", [start, row])
             elif event == "action":
-                key = (row.get("name"), row.get("op"))
-                if row.get("phase") == "start":
-                    actions[key] = row
-                elif row.get("phase") == "end":
-                    actions.pop(key, None)
+                poses.pop(row.get("name"), None)
             elif event == "pose":
                 name, op = row.get("name"), row.get("op")
-                if not name or not op:
+                if not name or op not in {"walk", "go", "approach", "run", "sidestep", "station", "circle", "follow"}:
+                    poses.pop(name, None)
                     continue
                 point = tuple(round(float(row.get(k, 0)) / .08) for k in ("x", "y", "z"))
-                key = (name, op)
-                old = poses.get(key)
-                if not old or old[0] != point:
-                    poses[key] = (point, row, row, False)
+                old = poses.get(name)
+                if not old or old[0] != point or old[1].get("op") != op:
+                    poses[name] = (point, row, False)
                 else:
-                    poses[key] = (point, old[1], row, old[3])
                     first = _number(old[1].get("world"), 0, 1e12); last = _number(row.get("world"), 0, 1e12)
-                    if first is not None and last is not None and last - first >= 20 and not old[3]:
+                    if first is not None and last is not None and last - first >= 20 and not old[2]:
                         add("action standing still over 20 s", row, f"{name} {op} stayed at one position", [old[1], row])
-                        poses[key] = (point, old[1], row, True)
+                        poses[name] = (point, old[1], True)
             elif event == "speech":
                 name = row.get("name")
+                key = (name, row.get("id"))
                 if row.get("phase") == "start":
-                    if voices:
-                        other = next(iter(voices.values()))
+                    other = next((line for (speaker, _), line in voices.items() if speaker != name), None)
+                    if other:
                         add("two voices at once", row, f"{other.get('name')} overlaps {name}", [other, row])
-                    voices[name] = row
+                    voices[key] = row
                     digest = row.get("hash")
-                    if digest:
+                    if digest and row.get("characters", 0) >= 12:
                         old = sentences.get((name, digest))
-                        if old:
+                        first, last = _parse_at(old.get("at")) if old else None, _parse_at(row.get("at"))
+                        if first and last and 0 <= (last - first).total_seconds() <= 60:
                             add("repeated sentence", row, f"{name} repeated sentence hash {digest}", [old, row])
-                        else:
-                            sentences[(name, digest)] = row
-                            if len(sentences) > 50_000:
-                                sentences.pop(next(iter(sentences)))
+                        sentences[(name, digest)] = row
+                        if len(sentences) > 50_000:
+                            sentences.pop(next(iter(sentences)))
                 elif row.get("phase") == "end":
-                    voices.pop(name, None)
+                    voices.pop(key, None)
             elif event == "viewer":
                 if row.get("fps") is not None and row["fps"] < 45:
                     add("speed under 45 pictures/s", row, f"{row.get('page')} measured {row['fps']:.1f} pictures/s")
@@ -284,7 +283,7 @@ class Recorder:
         for (name, kind), (count, items) in refused.items():
             if count >= 3:
                 add("same refusal three times or more", items[-1], f"{name} refused {kind} {count} times", items)
-        for (name, kind), start in pending.items():
+        for (name, kind, _), start in pending.items():
             began = _parse_at(start.get("at"))
             if began and (dt.datetime.now(dt.timezone.utc) - began).total_seconds() > 60:
                 add("no answer over 60 s", start, f"{name} {kind} has had no answer for over 60 s")

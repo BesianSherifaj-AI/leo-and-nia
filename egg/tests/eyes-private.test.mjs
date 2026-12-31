@@ -28,8 +28,8 @@ for(const [label,props] of [['still',{}],['walking',{walk:1}],['speaking',{speak
     for(const n of names){
       const own=calls.filter(row=>row[1]===n)
       const {image}=await mem.recent(n)
-      assert.equal(image.length,4)
-      assert.deepEqual(image,own.slice(-4).map(([ms])=>jpeg(n+ms)))
+      assert.ok(image.length>=3&&image.length<=4)
+      assert.deepEqual(image,own.filter(([ms])=>3990-ms<1500).slice(-4).map(([ms])=>jpeg(n+ms)))
     }
     assert.ok(calls.some(([ms,n])=>n==='Leo'&&ms===0))
     assert.ok(calls.some(([ms,n])=>n==='Nia'&&ms>0&&ms<300))
@@ -70,7 +70,7 @@ test('two seconds on either clock, rewinds, identity and eligibility invalidate 
     assert.deepEqual(await mem.recent('Leo'),{},cause)
   }
 })
-test('keep most recent distinct frames, drop expired sheet during decode',async()=>{
+test('keep the freshest tiles and reject a sheet whose newest sample expired during decode',async()=>{
   const wait=Promise.withResolvers()
   let selected
   const {s,mem,clock}=setup({stitch:rows=>{selected=rows;return wait.promise}})
@@ -79,8 +79,20 @@ test('keep most recent distinct frames, drop expired sheet during decode',async(
   }
   const result=mem.recent('Leo')
   assert.deepEqual(selected.map(r=>r.image),['B','A','C','D'].map(jpeg))
-  clock(2100);wait.resolve({image:jpeg('stale')})
-  assert.equal((await result).image,jpeg('D'))
+  clock(2110);wait.resolve({image:jpeg('stale')})
+  assert.deepEqual(await result,{})
+})
+test('old history eviction leaves a sheet anchored to a fresh sample',async()=>{
+  const wait=Promise.withResolvers()
+  const {s,mem,clock}=setup({stitch:()=>wait.promise})
+  for(const [at,key] of [[100,'old'],[900,'middle'],[1300,'latest']]){
+    clock(at);s.time=at/1000;mem.keep('Leo',jpeg(key))
+  }
+  clock(1400)
+  const result=mem.recent('Leo')
+  clock(2200);s.time=2.2
+  wait.resolve({image:jpeg('contact-sheet')})
+  assert.equal((await result).image,jpeg('contact-sheet'))
 })
 test('slow readback stamped at start, failed capture discards previous image',async()=>{
   const wait=Promise.withResolvers()

@@ -50,15 +50,15 @@ export function createRecorder(api,state){
     pending.set(id,row)
     let promptChars=0
     try{promptChars=JSON.stringify(context||{}).length}catch{}
-    add('question',{phase:'start',name,kind,private:row.private,promptChars})
+    add('question',{phase:'start',id,name,kind,private:row.private,promptChars})
   }
   function questionEnd(id,value){
     const row=pending.get(id)
     if(!row)return
     pending.delete(id)
     const failed=value instanceof Error,answer=failed?'':serialize(value),sealed=row.private||value?.together?.secret===true
-    add('question',{phase:'end',name:row.name,kind:row.kind,private:sealed,waitMs:performance.now()-row.at,
-      answerChars:failed?0:answer.length,refused:!sealed&&/\b(?:no|cannot|can't|won't|refus(?:e|ed)|declin(?:e|ed))\b/i.test(answer),
+    add('question',{phase:'end',id,name:row.name,kind:row.kind,private:sealed,waitMs:performance.now()-row.at,
+      answerChars:failed?0:answer.length,refused:!sealed&&(value?.kind==='cannot'||value?.kind==='no'||value?.then==='cannot'||value?.mode==='decline'),
       outcome:failed?'error':'answered',...(!failed&&!sealed?{answer:safeAnswer(answer,state())}:{}),...(failed?{errorType:questionErrors.get(value.message)||value.name||'Error'}:{})})
   }
   function trackSpeech(s){
@@ -66,9 +66,9 @@ export function createRecorder(api,state){
     for(const line of [s.caption,s.caption?.other])if(line?.id!==undefined){
       const id=line.id,text=typeof line.text==='string'?line.text:''
       now.set(id,{name:line.who,characters:text.length,hash:hash(text)})
-      if(!speech.has(id))add('speech',{phase:'start',name:line.who,characters:text.length,hash:hash(text)})
+      if(!speech.has(id))add('speech',{phase:'start',id,...now.get(id)})
     }
-    for(const [id,line] of speech)if(!now.has(id))add('speech',{phase:'end',name:line.name,characters:line.characters,hash:line.hash})
+    for(const [id,line] of speech)if(!now.has(id))add('speech',{phase:'end',id,...line})
     speech.clear();for(const [id,line] of now)speech.set(id,line)
   }
   function tick(elapsed,runtimeMs,now=performance.now()){
@@ -107,9 +107,10 @@ export function createRecorder(api,state){
   async function close(){
     if(closed)return
     closed=true;clearInterval(timer);await flight
-    const rows=queue.splice(Math.max(0,queue.length-128))
-    if(rows.length)try{await api('blackbox',{rows})}catch{}
-    queue.length=0
+    while(queue.length){
+      const rows=queue.splice(0,128)
+      try{await api('blackbox',{rows})}catch{queue.length=0}
+    }
   }
   return {questionStart,questionEnd,tick,host,error,close,get closed(){return closed}}
 }

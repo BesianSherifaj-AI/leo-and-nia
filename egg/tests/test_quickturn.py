@@ -42,7 +42,10 @@ class QuickTurn(unittest.TestCase):
         before = quickturn.system(c)
         c["clock"] = "23:59:00"
         c["quick"]["body"] = "Lying."
+        c.update(language="French", guidance="Speak softly.")
         self.assertEqual(before, quickturn.system(c))
+        self.assertIn("Language for any words: French.", quickturn.user(c))
+        self.assertIn("Private host guidance (a suggestion): Speak softly.", quickturn.user(c))
         self.assertLess(len(before), 6500)
         words = " ".join(f"word{i}" for i in range(40))
         crowd = context(others=[f"Resident {i} is 4.4 m away, behind you to the left, busy with a long thing " + "y" * 80 for i in range(10)],

@@ -20,8 +20,12 @@ function similarity(a, b) {
   for (const word of x) if (y.has(word)) same++
   return same / (x.size + y.size - same)
 }
-function rowText(row) { return String(row || '').replace(/^\d{1,2}:\d{2} /, '').replace(/ \(x\d+, last \d{1,2}:\d{2}\)$/, '') }
-function repeatCount(row) { return +(row.match(/ \(x(\d+), last \d{1,2}:\d{2}\)$/)?.[1] || 1) }
+const repeatTail = /(?: \(x\d+, last \d{1,2}:\d{2}(?::\d{2})?\))+$/
+export function rowText(row) { return String(row || '').replace(/^\d{1,2}:\d{2}(?::\d{2})?\s+/, '').replace(repeatTail, '') }
+function repeatCount(row) {
+  const tail = repeatTail.exec(row)?.[0] || ''
+  return [...tail.matchAll(/\(x(\d+),/g)].reduce((count, match) => count + Math.max(0, Number(match[1]) - 1), 1)
+}
 
 export function upgradeMind(m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return {}
@@ -98,7 +102,7 @@ export function storyRow(m, line, at, day, nowLabel, privateRow = false) {
     const old = rowText(m.story[i])
     if (similarity(old, line) < .86) continue
     const count = repeatCount(m.story[i]) + 1
-    m.story[i] = m.story[i].replace(/ \(x\d+, last \d{1,2}:\d{2}\)$/, '') + ` (x${count}, last ${nowLabel})`
+    m.story[i] = m.story[i].replace(repeatTail, '') + ` (x${count}, last ${nowLabel})`
     m.rowTimes[i] = at
     if (count >= 3) {
       const key = old.toLowerCase()
@@ -151,21 +155,24 @@ export function archiveAck(m, count) {
 
 export function reviewDue(m, day, now = Date.now(), asleep = false) {
   upgradeMind(m)
-  if (m.reviewPending || m.reviewDay === day || m.reviewAttemptDay === day || !m.today.length) return false
+  if (m.reviewPending || m.reviewDay === day || m.reviewAttemptDay === day && !(m.reviewRetryAt <= now) || !m.today.length) return false
   if (!asleep && now - m.reviewAt < 90 * 60 * 1000) return false
   m.reviewPending = true
   m.reviewPendingDay = day
   m.reviewAttemptDay = day
+  delete m.reviewRetryAt
   return true
 }
 export function finishReview(m, day, answer, now = Date.now()) {
   upgradeMind(m)
   const lines = value => Array.isArray(value) ? value.map(q => clean(q).slice(0, 220)).filter(Boolean).slice(0, 12) : []
   const keep = lines(answer?.keep), change = lines(answer?.change)
-  const retained = new Set(keep)
-  const archived = m.today.filter(text => !retained.has(text)).map(text => ({text, at: m.rowTimes?.[m.story.indexOf(text)] ?? null}))
+  const release = new Set(lines(answer?.letGo).map(rowText))
+  const retained = new Set(keep.map(rowText))
+  const archived = m.today.filter(text => !retained.has(rowText(text)) && !release.has(rowText(text)))
+    .map(text => ({text, at: m.rowTimes?.[m.story.findLastIndex((row,i) => !m.rowPrivate?.[i] && rowText(row) === rowText(text))] ?? null}))
   const stored = queueArchive(m, archived)
-  if (stored) m.today = [...keep].slice(-24)
+  if (stored) m.today = keep.filter(text => !release.has(rowText(text)))
   const pages = answer?.pages || {}
   if (typeof pages.self === 'string' && clean(pages.self)) m.pages.self = clean(pages.self).slice(0, 800)
   for (const key of ['people','places','skills']) {
@@ -173,8 +180,8 @@ export function finishReview(m, day, answer, now = Date.now()) {
     if (add.length) m.pages[key] = [...new Set([...(m.pages[key] || []), ...add])].slice(-12)
   }
   for (const text of change) {
-    const key = [...terms(text)][0]
-    const index = key ? m.long.findIndex(row => terms(row.text).has(key)) : -1
+    const informative = value => clean(value).replace(/\b(?:the|and|with|for|from|that|this|you|your|was|were|have|has|had)\b/gi, '')
+    const index = m.long.findIndex(row => row.text === text || similarity(informative(row.text), informative(text)) >= .5)
     const row = {text, at: Math.round(now / 1000)}
     if (index >= 0) m.long[index] = row
     else m.long.push(row)
@@ -185,7 +192,9 @@ export function finishReview(m, day, answer, now = Date.now()) {
   m.reviewPending = false
   delete m.reviewPendingDay
 }
-export function failReview(m) { m.reviewPending = false; m.reviewAt = Date.now(); delete m.reviewPendingDay }
+export function failReview(m, now = Date.now()) {
+  m.reviewPending = false; m.reviewAt = now; m.reviewRetryAt = now + 5 * 60 * 1000; delete m.reviewPendingDay
+}
 export function forgetMemory(m, word) {
   upgradeMind(m)
   const query = terms(word)

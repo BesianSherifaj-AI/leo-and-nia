@@ -31,7 +31,7 @@ def tidy(text, limit=160):
 
 
 def allowed(text):
-    text = tidy(text, 600).lower()
+    text = tidy(text, None).lower()
     if _LINK.search(text) or _PERSONAL.search(text):
         return False
     plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).translate(_LEET)
@@ -50,8 +50,5 @@ def speech(text, limit=240):
     text = re.sub(r"[*_#`<>\[\]{}|]", "", str(text or ""))
     # The voice would read pictures out loud.
     text = re.sub("[\u2190-\u2bff\ufe0f\U0001f000-\U0001faff]", "", text)
-    # Now and then a model slips one Chinese word into an English sentence.
-    if re.search("[A-Za-z]{3}", text):
-        text = re.sub("[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]+", "", text)
     text = tidy(text, limit)
     return text if text and allowed(text) else ""

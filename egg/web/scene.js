@@ -112,7 +112,7 @@ export function aimSceneEye(cam,scope,tags,zoom,at){
     cam.rotation.set(optic.pitch,-optic.yaw,0,'YXZ')
     cam.near=optic.near||cam.near
   }
-  cam.fov=verticalField(Math.min(view==='around'?90:110,optic?.field||110),cam.aspect)
+  cam.fov=verticalField(zoomFov(Math.min(view==='around'?90:110,optic?.field||110),tags.zoom??zoom??1),cam.aspect)
 }
 
 // bodies.view uses only the >4 and >8 thresholds. A small cast cannot
@@ -1565,7 +1565,8 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
         return {image:out.toDataURL('image/jpeg',.83),tiles:[{reads}]}
       }
       if(!phoneRequest&&tags?.view&&(!scope||tags.view==='telescope')){
-        const request={...tags,zoom:1,width:layout.view.w,height:layout.view.h,frameInfo:eyeInfo(s,name),frameSize:size}
+        const zoom=tags.zoom??s.minds?.[name]?.fixation?.zoom??1
+        const request={...tags,zoom,width:layout.view.w,height:layout.view.h,frameInfo:{...eyeInfo(s,name),zoom},frameSize:size}
         let first=true
         const panels=tags.view==='around'?{render(...args){
           if(!first)turn()

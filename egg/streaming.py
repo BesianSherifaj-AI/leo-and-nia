@@ -137,6 +137,7 @@ def sentence(draft, key):
 
 def read(response, draft, deadline):
     parts, thoughts, usage, finished, size = [], [], {}, None, 0
+    sentence_pending = False
     for line in response:
         size += len(line)
         if size > 4_000_000 or time.monotonic() > deadline:
@@ -146,7 +147,12 @@ def read(response, draft, deadline):
         data = line[5:].strip()
         if data == b"[DONE]":
             break
-        event = json.loads(data)
+        try:
+            event = json.loads(data)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
         if event.get("error"):
             raise RuntimeError("Local model stream failed.")
         usage = event.get("usage") or usage
@@ -154,10 +160,13 @@ def read(response, draft, deadline):
             delta = choice.get("delta") or {}
             if delta.get("reasoning_content"):
                 thoughts.append(delta["reasoning_content"])
-            if delta.get("content"):
-                parts.append(delta["content"])
-                if draft and draft("".join(parts)):
-                    draft = None
+            if chunk := delta.get("content"):
+                parts.append(chunk)
+                if draft:
+                    boundary = any(mark in chunk for mark in '.!?。！？"')
+                    if (boundary or sentence_pending and bool(chunk.strip())) and draft("".join(parts)):
+                        draft = None
+                    sentence_pending = boundary or sentence_pending and not chunk.strip()
             finished = choice.get("finish_reason") or finished
     if not finished:
         raise RuntimeError("Local model stream ended before completion.")

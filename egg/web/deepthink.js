@@ -117,9 +117,11 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
       job.paid=paid.cost
       if(cancelled(job))throw Error(job.reason||'Longer thought cancelled.')
       if(now()>=deadline)throw Error('Longer thought reached its '+job.seconds+' second limit.')
+      job.requestAbort=new AbortController()
       const raw=await bounded(send(name,job.request,image,Math.max(0,deadline-now()),sent=>{
         if(active.get(name)===job&&!job.stopped){job.generating=sent;changed()}
-      }),job,deadline+3000)
+      },job.requestAbort.signal),job,deadline+3000)
+      job.requestAbort=null
       if(cancelled(job))throw Error(job.reason||'Longer thought cancelled.')
       const answer=sentence(raw)
       if(!answer)throw Error('The model returned no complete longer thought.')
@@ -127,6 +129,7 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
       done(name,{...job.request,answer,at:now()})
     }catch(error){reject(job,error?.message||String(error))}
     finally{
+      job.requestAbort?.abort()
       lane?.release()
       clearTimer(job)
       if(active.get(name)===job)active.delete(name)
@@ -151,7 +154,7 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
     queues.delete(name)
     for(const job of queued){job.stopped=true;reject(job,reason)}
     const job=active.get(name)
-    if(job){job.stopped=true;job.reason=reason;if(job.paid){refund(s,name,job.paid);job.paid=0}job.cancel?.(reason);clearTimer(job)}
+    if(job){job.stopped=true;job.reason=reason;if(job.paid){refund(s,name,job.paid);job.paid=0}job.cancel?.(reason);job.requestAbort?.abort();clearTimer(job)}
     changed()
   }
   const state=name=>{

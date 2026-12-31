@@ -24,6 +24,27 @@ test('repeat rows update in place and report the measured count and time span',(
   assert.match(m.repeatFacts[0].text,/4 times in 3 minutes/)
 })
 
+test('repeats repair chained suffixes from saves and keep second-resolution timestamps',()=>{
+  const m={story:['— Monday —','14:22:01 I walked by the pond. (x2, last 14:22:05) (x2, last 14:22:09)'],
+    rowTimes:[null,109],rowFirstTimes:[null,101],day:'Monday'}
+  storyRow(m,'I walked by the pond.',121,'Monday','14:22:21')
+  assert.deepEqual(m.story,['— Monday —','14:22:01 I walked by the pond. (x4, last 14:22:21)'])
+  assert.match(m.repeatFacts[0].text,/4 times/)
+})
+
+test('a failed review can retry that day without overwriting an unrelated memory',()=>{
+  const m={story:[],reviewAt:1000,long:[{text:'The fox sleeps in the bushes.'},{text:'The pond water is deep.'}]}
+  storyRow(m,'I guessed that the pond was deep.',1,'Monday','09:00:01')
+  assert.equal(reviewDue(m,'Monday',2000,true),true)
+  failReview(m,2000)
+  assert.equal(reviewDue(m,'Monday',302000,true),true)
+  finishReview(m,'Monday',{keep:['I guessed that the pond was deep.','The pond water is shallow.'],
+    change:['The pond water is shallow.'],letGo:['I guessed that the pond was deep.']},302000)
+  assert.deepEqual(m.today,['The pond water is shallow.'])
+  assert.ok(m.long.some(q=>q.text==='The fox sleeps in the bushes.'))
+  assert.ok(m.long.some(q=>q.text==='The pond water is shallow.'))
+})
+
 test('40,000 fast events stay bounded while old rows drain in finite batches',()=>{
   const m={story:[],reviewAt:1}
   let archived=0

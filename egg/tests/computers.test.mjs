@@ -154,6 +154,17 @@ test('resident commands follow the occupied desk and cannot select privileged op
   assert.ok(!JSON.stringify(s).includes(fakePassword))
 })
 
+test('a failed Linux command leaves the current monitor input selected',async t=>{
+  let installed=false
+  const {s,desktop}=computerRig(t,()=>installed?{ok:true}:{ok:false,why:'Linux is off.'})
+  seat(s,'Leo','computer');settle(s)
+  assert.equal((await desktop.run('Leo',[{op:'key',keys:'a'}])).ok,false)
+  assert.equal(s.pcs.leo.input,'egg')
+  installed=true
+  assert.equal((await desktop.run('Leo',[{op:'key',keys:'a'}])).ok,true)
+  assert.equal(s.pcs.leo.input,'linux')
+})
+
 test('screen serials are tracked per desk and a late shot is discarded on standing',{timeout:3000},async t=>{
   const serial={leo:8,nia:8},pending=deferred(),started=deferred()
   let stall=false

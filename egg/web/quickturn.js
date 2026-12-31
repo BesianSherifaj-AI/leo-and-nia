@@ -6,7 +6,7 @@ import {whereIs} from './open.js'
 import {orderedWord} from './orderbook.js'
 import {conditionalStop} from './spoken.js'
 
-const TALK=20,CLOSE=10,HELD=60,WRITING=6,ROOM=30,LONGEST=14,TOGETHER=4,REMEMBER=90,REACH=6,FAR=6
+const TALK=20,CLOSE=10,HELD=60,WRITING=6,ROOM=30,LONGEST=14,TOGETHER=4,REMEMBER=90,REACH=6,FAR=6,STRAIGHT=12
 // A begun order of his that has waited this long may go on once he has been quiet for a moment, even if he talks on later.
 const PAUSE=25,QUIET=8,NAME=40
 // These go on until he ends them. Whatever he adds happens in between.
@@ -96,13 +96,13 @@ export function createQuick(s,{now=()=>performance.now()/1000}={}){
     return pose+'. '+armText(p)+' '+(held.length?(p.held?'Right':'Left')+' hand holds '+label(s,held[0])+(held[1]?', left hand holds '+label(s,held[1]):'')+'.':'Hands empty.')+' '+(act?'Now '+act:'Not moving')+'.'
   }
   // Steps of ten centimetres along the ground, against the same walls that stop the body.
-  function free(n,forward,right){
+  function free(n,forward,right,limit=FAR){
     const p=s.people[n],dx=Math.sin(p.yaw)*forward+Math.cos(p.yaw)*right,dz=-Math.cos(p.yaw)*forward+Math.sin(p.yaw)*right
-    for(let i=1;i<=FAR*10;i++){
+    for(let i=1;i<=limit*10;i++){
       const by=obstacleAt(s,n,p.x+dx*i/10,p.z+dz*i/10,p.y)
       if(by)return {m:(i-1)/10,by:by==='shell'?'wall':by==='You'?'your host':String(by)}
     }
-    return {m:FAR,by:''}
+    return {m:limit,by:''}
   }
   // What the mind says about its body is compared with the body. Without such a word nothing is proved.
   // Standing or sitting proves nothing here: “I stand” is true and no answer to “move”. The order book knows those orders.
@@ -116,7 +116,8 @@ export function createQuick(s,{now=()=>performance.now()/1000}={}){
     return !!so?.holding&&[p.held,p.heldLeft].some(id=>id&&label(s,id)===so.holding)
   }
   function hindered(n,{side,metres}){
-    const way={forward:[1,0],backward:[-1,0],left:[0,-1],right:[0,1]}[side],row=way&&free(n,...way)
+    const way={forward:[1,0],backward:[-1,0],left:[0,-1],right:[0,1]}[side]
+    const row=way&&Number.isFinite(metres)&&free(n,...way,Math.min(metres,STRAIGHT))
     return !!row?.by&&row.m+.05<metres
   }
   function progress(n,r){
@@ -126,6 +127,7 @@ export function createQuick(s,{now=()=>performance.now()/1000}={}){
   const gone=(n,b)=>Math.hypot(s.people[n].x-b.x,s.people[n].z-b.z)
   function facts(n,items){
     const p=s.people[n],m=s.minds[n],near=surroundings(s,n),host=s.people.You,secret=items[0]?.secret
+    const range=items.some(q=>/\b(?:[7-9]|1[0-2])(?:\.\d+)?\s*(?:m\b|met(?:er|re)s?\b)/i.test(q.text))?STRAIGHT:FAR
     const here=!!host&&!host.away,theirs=near.others.find(t=>t.startsWith('Your host (You)'))||''
     // Larger work of his only pauses for a short sentence and comes back by itself: nothing to decide about it.
     const residents=near.people.filter(k=>k!=='You'),open=m.tasks.filter(r=>r.must&&unfinished(r)&&(secret||!r.secret))
@@ -138,7 +140,7 @@ export function createQuick(s,{now=()=>performance.now()/1000}={}){
       held:[p.held,p.heldLeft].filter(Boolean).map(id=>label(s,id)),handFree:!(p.held&&p.heldLeft),
       energy:Math.round(m.mood?.energy||0),focus:Math.round(m.mood?.focus||0),mood:m.feeling||'easy',
       place:inside(p)?'inside the Egg':Math.abs(p.x)<2&&p.z>0&&p.z<9.1?'on the way out of the Egg':'outside',
-      ahead:free(n,1,0),behind:free(n,-1,0),left:free(n,0,-1),right:free(n,0,1),
+      ahead:free(n,1,0,range),behind:free(n,-1,0,range),left:free(n,0,-1,range),right:free(n,0,1,range),
       host:here?theirs.replace(/^Your host \(You\) is /,'')+'. When he says here or me, he means this place.':'not in the room, he watches and talks from outside.',hostHere:here,
       others:near.others.filter(t=>!t.startsWith('Your host (You)')).slice(0,9),residents,
       small:[...new Set(candidates(s,n).filter(q=>q.id.startsWith('thing:')&&!q.id.startsWith('thing:part:')&&Math.hypot(q.atPoint.x-p.x,q.atPoint.z-p.z)<=REACH&&inside(q.atPoint)===inside(p)).map(q=>q.label))]

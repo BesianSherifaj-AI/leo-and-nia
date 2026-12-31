@@ -75,6 +75,8 @@ class StreamTest(unittest.TestCase):
         observed = []
         def rows():
             yield b": keepalive\n"
+            yield b"data: not JSON\n"
+            yield b"data: null\n"
             yield event(delta=dict(reasoning_content='{"say":"Do not speak. Yet'))
             yield event(delta=dict(content='{"say":"The roof held. W'))
             self.assertEqual(observed, ["The roof held."])
@@ -101,6 +103,20 @@ class StreamTest(unittest.TestCase):
             with patch.object(inference, "room", return_value=16000), patch.object(inference, "decide", return_value={}) as call:
                 life.think(kind, {**dict(name="Leo", agency=2, channel="Room"), **extra}, self.fail)
                 self.assertNotIn("draft", call.call_args.kwargs)
+
+    def test_sentence_draft_with_punctuation_in_separate_events(self):
+        heard = []
+        def rows():
+            for chunk in ['{"say":"It worked', '.', ' ', 'N']:
+                yield event(delta={"content": chunk})
+            self.assertEqual(heard, ["It worked."])
+            yield event(delta={"content": 'ow we can go."}'}, finish_reason="stop")
+        def draft(value):
+            text = streaming.sentence(value, "say")
+            if text:
+                heard.append(text)
+            return text
+        streaming.read(rows(), draft, time.monotonic()+1)
 
     def test_worker_receives_a_numbered_sentence_then_the_whole_turn(self):
         conn, sock = Mock(), Mock()

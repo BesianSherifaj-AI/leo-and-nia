@@ -2,7 +2,7 @@
 // thought, and the story of their life. The story only grows at its end. When it gets too long
 // for the model, its owner writes the oldest pages down as a memory.
 import {clockStamp,dateText} from './clock.js'
-import {storyRow,queueArchive} from './keep.js'
+import {storyRow,queueArchive,rowText} from './keep.js'
 
 export const freshInner=()=>({feeling:'',goal:'',thought:'',past:'',story:[],
   focus:null,working:['','','',''],attentionPage:0,pending:[]})
@@ -49,7 +49,7 @@ export function turnPage(m,count,past){
 }
 function staleMemoryClaim(value,where){
   if(typeof value!=='string'||typeof where!=='string'||!where)return false
-  const row=value.replace(/^\d{1,2}:\d{2}(?::\d{2})?\s+/,'').replace(/\s+\(x\d+, last \d{1,2}:\d{2}\)$/,'')
+  const row=rowText(value)
   const now=new Set([...where.matchAll(/\bthe (.+?) in your (right|left) hand\b/gi)].map(m=>m[1].trim().toLowerCase()+'|'+m[2].toLowerCase()))
   const held=[...row.matchAll(/\bYou hold (?:the )?(.+?) in your (right|left) hand\b/gi)].map(m=>m[1].trim().toLowerCase()+'|'+m[2].toLowerCase())
   if(held.some(item=>!now.has(item)))return true

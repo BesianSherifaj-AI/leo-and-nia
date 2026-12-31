@@ -10,7 +10,7 @@ SCRIPTS = (
     ("hi","ऀ-ॿ"), ("bn","ঀ-৿"), ("pa","਀-੿"), ("gu","઀-૿"), ("or","଀-୿"),
     ("ta","஀-௿"), ("te","ఀ-౿"), ("kn","ಀ-೿"), ("ml","ഀ-ൿ")
 )
-LATIN = {
+LATIN = {lang: frozenset(words.split()) for lang, words in {
     "fr":"bonjour salut merci française français je suis une vous les est dans",
     "es":"hola buenos gracias dónde español cómo mañana está",
     "it":"ciao buongiorno grazie oggi finestra giorno questo sono aperta",
@@ -18,7 +18,11 @@ LATIN = {
     "pt":"olá obrigado obrigada janela você não",
     "tr":"merhaba açık için teşekkür bugün",
     "nl":"goedemorgen bedankt het een vandaag",
-}
+    "pl":"cześć dzień dobry dziękuję proszę dzisiaj jestem okno",
+    "ro":"bună dimineața mulțumesc astăzi fereastra sunt bunăziua",
+    "id":"selamat terima kasih hari jendela silakan sudah dengan",
+    "vi":"xin chào cảm ơn hôm nay chúng tôi cửa sổ",
+}.items()}
 
 
 def detect(text):
@@ -27,14 +31,14 @@ def detect(text):
         if re.search("[" + chars + "]", folded):
             return code
     tokens = re.findall(r"[^\W\d_]+", folded)
-    votes = {lang: sum(w in group.split() for w in tokens) for lang, group in LATIN.items()}
+    votes = {lang: sum(w in group for w in tokens) for lang, group in LATIN.items()}
     votes["sq"] = sum(language(w) == "sq" for w in tokens if w not in ("a","do","i","me","e","si","ti","je","po"))
     votes["en"] = sum(language(w) == "en" for w in tokens)
     if re.search(r"\bsi (je|jeni|ishte|quhesh|shkon)\b", folded):
         return "sq"
     if not any(votes.values()):
         return "en"
-    return max(votes, key=votes.get)
+    return max(votes, key=lambda lang: (votes[lang], lang == "en"))
 
 
 def clauses(text, fixed, tone):

@@ -634,6 +634,13 @@ test('Eyes HUD stays compact on entry and opens opposite the other resident',asy
   assert.equal(document.activeElement===button,true)
   button.click();resize(880)
   assert.equal(button.getAttribute('aria-expanded'),'false')
+  const tags=root.children[0],near=[{id:'a',kind:'thing',name:'Cup',x:.25,d:2},{id:'b',kind:'thing',name:'Cup',x:.75,d:3}]
+  resize(0)
+  hud.update('Leo',{n:'Leo',clock:'13:26',held:[],energy:89,food:78,wet:0,warm:22,near},{})
+  resize(400)
+  assert.deepEqual(tags.children.map(n=>n.style.transform.split(',')[0]),['translate(100.0px','translate(300.0px'])
+  resize(600)
+  assert.deepEqual(tags.children.map(n=>n.style.transform.split(',')[0]),['translate(150.0px','translate(450.0px'])
   hud.update('Orbit',null,{});assert.ok(root.hidden)
   hud.dispose()
 })

@@ -63,13 +63,20 @@ fail.submit('Leo',{question:'Why?',picture:'none'})
 await new Promise(resolve=>setTimeout(resolve,0))
 assert.deepEqual(refunds.at(-1),['Leo',8])
 
-let release
-const slow=create({send:()=>new Promise(resolve=>{release=resolve})})
+let release,leoSignal,niaSignal
+const slow=create({send:(n,request,image,timeout,status,signal)=>new Promise(resolve=>{
+  if(n==='Leo')leoSignal=signal
+  else{niaSignal=signal;release=resolve}
+})})
 slow.submit('Nia',{question:'Wait?',picture:'none'})
+slow.submit('Leo',{question:'My own question?',picture:'none'})
 await new Promise(resolve=>setTimeout(resolve,0))
 assert.equal(slow.active('Nia'),true)
 slow.cancel('Nia','The world reset.')
 assert.deepEqual(refunds.at(-1),['Nia',8])
+assert.equal(niaSignal.aborted,true)
+assert.equal(leoSignal.aborted,false)
+slow.cancel('Leo')
 release?.('Too late.')
 await new Promise(resolve=>setTimeout(resolve,0))
 assert.equal(done.length,1)
@@ -144,15 +151,16 @@ assert.equal(world.minds.Leo.longThoughts[0].answer,'Because.')
 assert.equal(world.minds.Leo.thought||'','')
 
 const resetWorld=createWorld()
-let finishCancelled
+let finishCancelled,wireSignal
 const resetLife=createLife(resetWorld,{model:()=>({ready:true,sees:false,room:48000}),ready:()=>true,demo:()=>false,engaged:()=>false,
-  brain:kind=>kind==='reply'?Promise.resolve({say:'',deepThink:{question:'Why?',picture:'none'}}):
-    new Promise(resolve=>{finishCancelled=()=>resolve({answer:'Must be discarded.'})}),changed(){},speak(){}})
+  brain:(kind,c,first,timeout,generation,stamp,request,signal)=>kind==='reply'?Promise.resolve({say:'',deepThink:{question:'Why?',picture:'none'}}):
+    new Promise(resolve=>{wireSignal=signal;finishCancelled=()=>resolve({answer:'Must be discarded.'})}),changed(){},speak(){}})
 const focusBefore=resetWorld.minds.Leo.mood.focus
 resetLife.converse('Leo','Room','What matters?')
 await new Promise(resolve=>setTimeout(resolve,0))
 assert.equal(resetWorld.minds.Leo.mood.focus,focusBefore-8)
 resetLife.reset()
+assert.equal(wireSignal.aborted,true)
 assert.equal(resetWorld.minds.Leo.mood.focus,focusBefore)
 finishCancelled()
 await new Promise(resolve=>setTimeout(resolve,0))

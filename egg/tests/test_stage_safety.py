@@ -6,9 +6,14 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from stagechat import REFUSAL, StageChat
+from safety import speech
 
 
 class StageSafetyTest(unittest.TestCase):
+    def test_long_spoken_lines_check_the_suffix_and_keep_mixed_scripts(self):
+        self.assertEqual(speech("A quiet garden. " * 38 + "viewer@example.invalid", 650), "")
+        self.assertEqual(speech("Leo 你好，今天一起画画。"), "Leo 你好,今天一起画画。")
+
     def setUp(self):
         self.stage = StageChat(clock=lambda: 100.0)
         self.stage.command({"op": "set", "enabled": True})

@@ -37,6 +37,7 @@ for(let i=0;i<200;i++){
     }
   })
   const a=handshake('Nia',first)
+  a.in=.4
   a.mine[0].step={do:'jump'}
   assert.equal(together.propose('Leo',a,1+(i+3)%9),null)
   assert.match(prompts[0].prompt.clock,/^\d\d:\d\d:\d\d$/)
@@ -46,16 +47,18 @@ for(let i=0;i<200;i++){
   s.time=began+answerDelay-1/60;tick(s,1/60)
   assert.equal(snapshots.length,0)
   assert.equal(together.accept(999,'Nia',[],1),false)
+  const agreed=s.time
   assert.equal(callback([{right:second,step:{do:'jump'}}],answerDelay),true)
   assert.equal(callback([{right:paper}],9),false)
   assert.equal(verify(),false)
   const moved=receipts.filter(r=>r.text.includes('moved to'))
   assert.ok(moved.length>=2)
   assert.equal(moved.at(-1).text,moved.at(-2).text)
-  s.time+=Math.max(answerDelay,1+(i+3)%9)*1.3-.42
   steps(s,2.1)
   assert.equal(layouts.size,2)
   assert.equal(layouts.get('Leo'),layouts.get('Nia'))
+  assert.ok(layouts.get('Leo')<agreed+1)
+  assert.ok(snapshots.every(row=>row.at>=agreed))
   assert.equal(snapshots.length,8,JSON.stringify({i,answerDelay,layouts:[...layouts],at:s.time,snapshots,receipts}))
   const heard=Object.fromEntries(['Leo','Nia'].map(n=>[n,together.review(n)]))
   for(const n of ['Leo','Nia']){
@@ -99,6 +102,22 @@ for(let i=0;i<200;i++){
   steps(s,.02);assert.equal(started.at(-1)[2].at,'Leo')
   assert.equal(t.schedule('Leo',{do:'walk'},{at:'10:00:01'}),null)
   steps(s,1);assert.ok(Math.abs(started.at(-1)[0]-1)<1e-6)
+}
+
+{
+  const s=fixture(),realNow=Date.now,fired=[]
+  try{
+    s.sky.sync=true
+    Date.now=()=>new Date(2026,0,2,9,50).getTime()
+    assert.equal(createTogether(s).schedule('Leo',{do:'turn'},{at:'10:00:00'}),null)
+    Date.now=()=>new Date(2026,0,2,12,0).getTime()
+    const restored=JSON.parse(JSON.stringify(s))
+    const t=createTogether(restored,{perform:n=>fired.push(n)})
+    steps(restored,.1);assert.deepEqual(fired,[])
+    assert.equal(t.schedule('Nia',{do:'turn'},{at:'12:00:01'}),null)
+    Date.now=()=>new Date(2026,0,2,12,0,1).getTime()
+    steps(restored,.1);assert.deepEqual(fired,['Nia'])
+  }finally{Date.now=realNow}
 }
 
 {
@@ -176,13 +195,14 @@ for(let i=0;i<200;i++){
   steps(s,1);reply({mine:[{right:two,words:'sealed-reply-word'}]});await turn()
   assert.ok(!JSON.stringify(questions).includes('sealed-reply-word'))
   assert.ok(!JSON.stringify(s).includes('sealed-reply-word'))
-  for(let i=0;i<180;i++){tick(s,1/60);life.step(1/60);await turn()}
+  for(let i=0;i<180&&questions.filter(q=>q.kind==='togetherReview').length<2;i++){tick(s,1/60);life.step(1/60);await turn()}
   assert.equal(s.chat.filter(c=>c.text.startsWith('sealed-')).length,2)
   assert.equal(s.chat.find(c=>c.from==='Leo').at,s.chat.find(c=>c.from==='Nia').at)
   assert.equal(questions.filter(q=>q.kind==='togetherReview').length,2)
   assert.ok(questions.filter(q=>q.kind==='togetherReview').every(q=>JSON.parse(q.body).moment.frames.length===4))
   await recorder.close()
-  assert.ok(recorded.some(q=>q.kind==='togetherReply'&&q.private&&q.answer===undefined))
+  assert.ok(recorded.some(q=>q.kind==='togetherReply'&&q.private&&q.answer===undefined),
+    JSON.stringify({recorded:recorded.length,first:recorded[0]?.kind,together:recorded.filter(q=>q.kind==='togetherReply').map(q=>[q.phase,q.private])}))
   assert.doesNotMatch(JSON.stringify([...recorded,...archived]),/sealed-(?:start|reply)-word/)
 }
 

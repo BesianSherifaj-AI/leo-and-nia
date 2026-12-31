@@ -13,9 +13,10 @@ const colors={bg:'#07131b',panel:'#101f29',line:'#78909c',text:'#f4fbff',quiet:'
 
 export function eyeSize(value){return Object.hasOwn(sizes,value)?value:'normal'}
 export function eyeDimensions(value='normal'){return sizes[eyeSize(value)].slice()}
-export function eyeLayout(value='normal'){
-  const [width,height]=eyeDimensions(value),font=Math.max(13,Math.min(17,Math.round(width/50)+3))
-  const side=Math.max(108,Math.round(width*.22)),top=font*3+20,foot=Math.round(font*4.8)+8 // Pixel rows are whole. A fraction breaks every readback.
+export function eyeLayout(value='normal',sheet){
+  const [baseW,baseH]=eyeDimensions(value),font=Math.max(13,Math.min(17,Math.round(baseW/50)+3))
+  const side=Math.max(108,Math.round(baseW*.22)),top=font*3+20,foot=Math.round(font*4.8)+8 // Pixel rows are whole. A fraction breaks every readback.
+  const width=Math.max(baseW,(sheet?.width||0)+side+18),height=Math.max(baseH,(sheet?.height||0)+top+foot+6)
   const sideX=width-side-6,view={x:6,y:top,w:sideX-12,h:height-top-foot-6}
   return {width,height,font,side:{x:sideX,y:top,w:side,h:view.h},view,footerY:view.y+view.h+6}
 }
@@ -93,8 +94,8 @@ function drawText(ctx,text,x,y,width,font,align='left'){
   return {text:clipped,x:left,y:y-font*.55,w:measured,h:font*1.1,direction}
 }
 
-export function paintEyeFrame(ctx,picture,info,size='normal'){
-  const l=eyeLayout(size),f=l.font,rects=[]
+export function paintEyeFrame(ctx,picture,info,size='normal',sheet=false){
+  const l=eyeLayout(size,sheet?picture:null),f=l.font,rects=[]
   ctx.fillStyle=colors.bg;ctx.fillRect(0,0,l.width,l.height)
   ctx.fillStyle=colors.panel;ctx.fillRect(0,0,l.width,l.view.y-3)
   ctx.fillRect(l.side.x,l.side.y,l.side.w,l.side.h)
@@ -146,10 +147,14 @@ export async function pictureBlob(image){
 }
 
 export async function frameImage(image,info,size='normal'){
-  const [width,height]=eyeDimensions(size),canvas=document.createElement('canvas')
+  const canvas=document.createElement('canvas'),sheet=typeof image!=='string'
+  const {width,height}=eyeLayout(size,sheet?image:null)
   canvas.width=width;canvas.height=height
   const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true})
-  const bitmap=await createImageBitmap(await pictureBlob(image))
-  try{paintEyeFrame(ctx,bitmap,info,size)}finally{bitmap.close()}
+  if(sheet)paintEyeFrame(ctx,image,info,size,true)
+  else{
+    const bitmap=await createImageBitmap(await pictureBlob(image))
+    try{paintEyeFrame(ctx,bitmap,info,size)}finally{bitmap.close()}
+  }
   return canvas.toDataURL('image/jpeg',.88)
 }

@@ -4,6 +4,7 @@ import {whereIs,orbitKey} from './open.js'
 import {countedCircle} from './orders.js'
 import {label} from './agent.js'
 import {worldSpeed} from './pace.js'
+import {msg} from './lang.js'
 
 // Why a turn brought no decision. 'eye' and 'wait' say nothing about the order: it is asked again.
 const waits=['Not connected','The model took too long','Too many minds','Model request stopped','The model stopped sending','The model program stopped','The model changed','Superseded decision','Autonomous decision paused','The worker cancelled']
@@ -197,10 +198,20 @@ function deeds(saw){
 }
 export function judge(s,n,row){
   const said=String(row.instruction||row.text||''),{parts,rest}=orderParts(s,n,said),saw=row.saw||{},did=(saw.did||[]).filter(q=>q.ok)
+  if(!row.goal&&parts.some(q=>q.kind==='sit')&&/\bsit\b[^.!?;]*\b(?:and|but)\s+(?:also\s+)?(?:stay|remain|keep) standing\b/i.test(said))
+    return {parts,miss:true,sure:false,why:String(msg('The order asks for both sitting and staying standing.')),fact:''}
+  const obstacle=missingOrderThing(s,n,said)
+  if(obstacle)return {parts,miss:true,sure:false,why:String(msg('No object named “{name}” exists in the room.',{name:obstacle.name})),fact:obstacle.fact}
   const done=deeds(saw),misses=[];let open=rest||!parts.length,receipt
   const other=what=>done?done+' instead of '+what:null
-  const route=parts.filter(q=>q.kind==='go').length>1
+  const posture=parts.length>1&&parts.some(q=>q.kind==='sit'||q.kind==='stand')
+  const route=posture||parts.filter(q=>q.kind==='go').length>1
   let next=0
+  const after=check=>{
+    const i=did.findIndex((a,i)=>i>=next&&check(a))
+    if(i>=0)next=i+1
+    return i>=0
+  }
   for(const q of parts){
     let ok=false,why
     if(q.kind==='circle'){
@@ -226,10 +237,14 @@ export function judge(s,n,row){
           did.some(a=>['go','station','approach','walk','sidestep'].includes(a.op))
       }
       why=route?['did not reach '+q.place+' in order']:[other('going to '+q.place)||'did not reach '+q.place,known(far)?'Nearest: '+far.toFixed(1)+' m':'']
-    }else if(q.kind==='sit'){ok=q.on?(saw.sat||[]).includes(q.on):!!saw.sat?.length;why=[other('sitting '+(q.on?seatWords(q.on):'down'))||'did not sit '+(q.on?seatWords(q.on):'down')]}
+    }else if(q.kind==='sit'){
+      ok=posture?after(a=>a.op==='sitdown'&&(!q.on||q.on==='ground')||a.op==='sit'&&(!q.on||q.on===(a.target&&a.target!=='bench'?'computer':'bench')))
+        :q.on?(saw.sat||[]).includes(q.on):!!saw.sat?.length
+      why=[other('sitting '+(q.on?seatWords(q.on):'down'))||'did not sit '+(q.on?seatWords(q.on):'down')]
+    }
     else if(q.kind==='sleep'){ok=!!saw.slept;why=['did not fall asleep']}
     else if(q.kind==='wake'){ok=!s.people[n]?.asleep;why=['did not wake up']}
-    else if(q.kind==='stand'){ok=!!saw.up;why=['did not stand up']}
+    else if(q.kind==='stand'){ok=posture?after(a=>['stand','getup'].includes(a.op)):!!saw.up;why=['did not stand up']}
     else if(q.kind==='eat'){
       const bite=did.find(a=>a.op==='eat'&&(!q.what.length||q.what.includes(a.food)))
       ok=!!bite;why=['did not eat'+(q.what.length?' the '+q.what.join(' or '):'')]
@@ -368,6 +383,32 @@ export function sleepIntent(n,row){
 // is an order in polite form. Anything else is done when its finished look has succeeded.
 const wantsWords=/[?]|\b(?:tell|say|describe|report|explain|answer|reply|count|read|what|who|whose|which|where|when|why|how|whether|if)\b|(?<!\p{L})(?:trego\p{L}*|thuaj\p{L}*|përshkruaj\p{L}*|përgjigju|numëro|lexo|çfarë|çka|kush|cili|cila|ku|pse|si)(?!\p{L})/iu
 export const asksWords=(n,text)=>wantsWords.test(addressed(n,text).replace(/^(?:can|could|will|would) you (?:please )?((?:look|glance|examine|wait|watch)\b[^?]*)\?+$/,'$1'))
+export function orderNeedsWords(s,n,text){
+  if(!asksWords(n,text))return false
+  const {parts,rest}=orderParts(s,n,text)
+  return rest||!parts.length
+}
+
+// Only direct object requests qualify. A subject to draw, a name to say, a
+// pronoun, or a qualified description is not an exact room-object name.
+export function missingOrderThing(s,n,words){
+  const text=addressed(n,words).replace(/\s+/g,' ').replace(/^(?:can|could|will|would) you (?:please )?/,'').replace(/\?+$/,'').replace(tail,'')
+  if(/\b(?:not|don't|never|if|when|until|unless|without|or|instead of)\b/.test(text))return ''
+  const hand=handOver(s,n,text)
+  const names=hand?[hand.thing]:[]
+  for(const clause of text.split(/\s*(?:[,;.!]|\b(?:and then|and|then)\b)\s*/)){
+    const direct=/^(?:please )?(?:go (?:and )?)?(bring|fetch|get|pick up|take|grab|eat) (?:me )?(the |an? )?([\p{L}][\p{L}-]*)(?: (?:to|for) me)?$/u.exec(clause.replace(tail,''))
+    if(direct?.[1]==='take'&&/^(?:break|breather|look|nap|rest|seat|walk|lead)$/.test(direct[3]))continue
+    if(direct&&(direct[2]||/^(?:bring|fetch|pick up|grab)$/.test(direct[1])))names.push(direct[3])
+  }
+  for(const thing of names){
+    if(!/^\p{L}[\p{L}-]*$/u.test(thing)||/^(?:it|this|that|them|some|something|anything|everything|nothing|one|another|ready|up|out|home|here|there|outside|inside|off|in|through|away|dressed|comfortable|care|turns|charge|part|speed|pace|water|food|drink|snack|fruit|juice)$/.test(thing))continue
+    const forms=[thing,...(thing.endsWith('s')?[thing.slice(0,-1)]:[])]
+    if(forms.some(name=>whereIs(s,n,name)||Object.keys(s.items||{}).some(id=>same(label(s,id),name))))continue
+    return {name:thing,fact:'No object named “'+thing+'” exists in the room.'}
+  }
+  return ''
+}
 
 const requestedWord=text=>/^say\s+(?:the\s+word\s+)?["'“]?([\p{L}\p{N}-]+)["'”]?(?:\s+aloud)?$/u.exec(text)?.[1]
 export const orderedWord=(n,text)=>requestedWord(addressed(n,text))
@@ -451,7 +492,7 @@ export function deliveredOrder(s,n,row,a){
     if(!row.check&&/^come (?:here(?: to me)?|to me)(?: now| please)?$/.test(text.replace(/\s+/g,' '))){
       // A host can move. A past minimum distance alone cannot settle this visit.
       const last=row.saw?.did?.at(-1),host=s.people.You
-      if(!last?.ok||last.op!=='go'||last.how!=='walk'||last.to!=='You'||!host||host.away)return false
+      if(!last?.ok||last.op!=='go'||!['walk','run'].includes(last.how)||last.to!=='You'||!host||host.away)return false
       const result=judge(s,n,row)
       return result.sure&&result.parts.length===1&&result.parts[0].kind==='come'&&flat(s.people[n],host)<=2
     }
@@ -459,14 +500,14 @@ export function deliveredOrder(s,n,row,a){
       const result=judge(s,n,row)
       return result.sure&&result.parts.length===1&&result.parts[0].kind==='eat'
     }
-    const trip=/^(?:walk|go) to (.+)$/.exec(text.replace(/\s+/g,' '))
+    const trip=/^(walk|go|run) to (.+)$/.exec(text.replace(/\s+/g,' '))
     if(trip){
       const result=judge(s,n,row),goal=result.parts[0]
       // The parts parser may skip a name as a form of address. The whole
       // destination must match before closing a trip without another decision.
-      const destination=trip[1].replace(tail,'').replace(new RegExp('[, ]+'+escaped(n)+'$','i'),'')
+      const destination=trip[2].replace(tail,'').replace(new RegExp('[, ]+'+escaped(n)+'$','i'),'')
       return result.sure&&result.parts.length===1&&goal.kind==='go'&&plain(destination)===goal.place&&
-        row.saw?.did?.some(q=>q.ok&&q.op==='go'&&q.how==='walk'&&same(q.to,goal.place))
+        row.saw?.did?.some(q=>q.ok&&q.op==='go'&&(q.how==='run'||trip[1]!=='run'&&q.how==='walk')&&same(q.to,goal.place))
     }
     return receivedWord(s,n,row,a,requestedWord(text))
   }

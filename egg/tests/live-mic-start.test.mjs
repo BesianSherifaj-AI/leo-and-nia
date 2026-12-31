@@ -4,6 +4,7 @@ import vm from 'node:vm'
 import {readFileSync} from 'node:fs'
 import {publicView} from '../web/public-view.js'
 import {bindLiveMic} from '../web/mic.js'
+import {stageCaption} from '../web/control-talk.js'
 import {stepPreference} from '../web/step-camera.js'
 
 const source=readFileSync(new URL('../web/app.js',import.meta.url),'utf8')
@@ -32,6 +33,34 @@ test('live microphone is off at start and is not saved',()=>{
   assert.equal(Object.hasOwn(saved,'privateDraft'),false)
   assert.equal(saved.quality,'high')
   assert.equal(saved.liveMicDelay,1000)
+})
+
+test('Director dictation filters the Stage voice and keeps original human speech in the draft',()=>{
+  let capture,clock=1000,changes=0,sends=0
+  const element=()=>({hidden:true,style:{setProperty(){}},firstElementChild:{},lastElementChild:{textContent:''},addEventListener(){},setAttribute(){}})
+  const box={...element(),value:'',selectionStart:0,selectionEnd:0,setSelectionRange(){},maxLength:300}
+  const text='The small bird is watching over the garden.'
+  const s={time:5,caption:{at:4,until:8,text,other:{at:5,until:8,text:'Another line.'}}}
+  const mic=bindLiveMic({key:'',room:()=>null,box,button:{dataset:{},...element()},preview:element(),countdown:element(),form:{requestSubmit(){sends++}},route:()=>'',prefs:{liveMic:false,liveMicDelay:null},save(){},refresh(){},
+    caption:()=>stageCaption(s),now:()=>clock,names:()=>['Leo','Nia'],notify(){},onDraft(){changes++},say(){sends++},
+    makeRoom:()=>({state:{clear:false},reset(){},stop(){}}),makeCapture:options=>{capture=options;return {reset(){},stop(){}}}})
+  const globals={document:globalThis.document,addEventListener:globalThis.addEventListener}
+  Object.assign(globalThis,{document:{addEventListener(){}},addEventListener(){}})
+  try{
+    mic.set(true)
+    assert.deepEqual(capture.caption(),[text,'Another line.'])
+    const echo=capture.onSpeech()
+    clock=1500;capture.caption()
+    capture.onWords(echo,text,[],true,clock,{from:1000,removed:false})
+    assert.equal(box.value,'')
+    s.time=40;clock=21000
+    assert.deepEqual(capture.caption(),[])
+    const own=capture.onSpeech()
+    clock=21500
+    capture.onWords(own,'Please open the window.',[],true,clock,{from:21000,removed:true})
+    assert.equal(box.value.trim(),'Please open the window.')
+    assert.equal(changes,1);assert.equal(sends,0)
+  }finally{mic.set(false);Object.assign(globalThis,globals)}
 })
 
 test('a connected window does not start live speech by itself',()=>{

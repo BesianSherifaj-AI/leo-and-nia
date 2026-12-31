@@ -15,6 +15,8 @@ COMMANDS = {
     "ask": "ask", "say": "ask", "cheer": "emote", "clap": "emote", "laugh": "emote", "bow": "emote"}
 NEEDS_IDEA = {"draw", "build", "ask"}
 QUICK = {"emote", "lights", "weather", "highfive", "snack"}
+TAG_ESCAPES = {"s": " ", ":": ";", "\\": "\\", "r": "\r", "n": "\n"}
+TAG_ESCAPE = re.compile(r"\\(.|$)")
 
 
 def parse_irc(line):
@@ -24,7 +26,7 @@ def parse_irc(line):
         head, _, line = line[1:].partition(" ")
         for pair in head.split(";"):
             key, _, value = pair.partition("=")
-            tags[key] = (value.replace("\\s", " ").replace("\\:", ";").replace("\\\\", "\\"))
+            tags[key] = TAG_ESCAPE.sub(lambda m: TAG_ESCAPES.get(m[1], m[1]), value)
     if line.startswith(":"):
         prefix, _, line = line[1:].partition(" ")
     body, _, text = line.partition(" :")
@@ -53,10 +55,12 @@ class Audience:
 
     def _tell(self):
         """Pass on, once per change, whether viewers can be heard. Call it outside the lock."""
-        live = self.state == "live"
-        if live != self.told:
+        with self.lock:
+            live = self.state == "live"
+            if live == self.told:
+                return
             self.told = live
-            self.deliver("chatLive", live)
+        self.deliver("chatLive", live)
 
     # One message from any platform.
     def handle(self, user, text, bits=0, supporter=False, platform="twitch", viewer_id=None, message_id=None):
@@ -94,7 +98,8 @@ class Audience:
         if named:
             who, idea = named[1].capitalize(), idea[named.end():]
         if not allowed(idea):
-            self.counts["blocked"] += 1
+            with self.lock:
+                self.counts["blocked"] += 1
             return "blocked"
         if kind in NEEDS_IDEA and len(idea) < 2:
             return None
@@ -112,16 +117,20 @@ class Audience:
         self.deliver("request", {"kind": kind, "idea": idea, "user": user, "who": who, "weight": weight})
         return kind
 
-    def line(self, raw):
+    def line(self, raw, session=None):
         """Handle one raw IRC line. Returns a reply for the server when needed."""
         msg = parse_irc(raw)
         tags, command = msg["tags"], msg["command"]
+        with self.lock:
+            if session is not None and session != self.session:
+                return None
+            if command == "366":
+                self.state = "live"
         if command == "PING":
             return "PONG :" + (msg["text"] or "tmi.twitch.tv")
         if command == "RECONNECT":
             raise ConnectionError("Server asked for a reconnect")
         if command == "366":
-            self.state = "live"
             self._tell()
         name = tags.get("display-name") or msg["nick"]
         if command == "PRIVMSG":
@@ -148,13 +157,13 @@ class Audience:
         with self.lock:
             self.session += 1
             self.state, self.channel = "off", ""
-            if self.socket:
-                try:
-                    self.socket.close()
-                except Exception:
-                    pass
-                self.socket = None
+            sock, self.socket = self.socket, None
         self._tell()
+        if sock:
+            try:
+                sock.close()
+            except Exception:
+                pass
 
     def _run(self, session, channel, url):
         from websockets.sync.client import connect
@@ -175,14 +184,15 @@ class Audience:
                         pause = 2
                         for raw in str(packet).split("\r\n"):
                             if raw:
-                                reply = self.line(raw)
+                                reply = self.line(raw, session)
                                 if reply:
                                     sock.send(reply)
             except Exception:
                 pass
-            if session != self.session:
-                return
-            self.state = "reconnecting"
+            with self.lock:
+                if session != self.session:
+                    return
+                self.state, self.socket = "reconnecting", None
             self._tell()
             time.sleep(pause)
             pause = min(60, pause * 2)

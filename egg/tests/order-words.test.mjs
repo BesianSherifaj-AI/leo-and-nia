@@ -6,6 +6,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,tick} from '../web/engine.js'
 import {createLife} from '../web/life.js'
+import {missingOrderThing} from '../web/orderbook.js'
 
 const cue={at:'start',after:0,seconds:1,moves:[{part:'nod',amount:.5}],look:[],right:[],left:[]}
 function fresh(){
@@ -20,12 +21,74 @@ function runWorld(s,answer){
     model:()=>({room:16384,slots:4,ready:true,sees:false}),demo:()=>false,engaged:()=>false,changed(){}})
   async function until(check,limit=900){
     for(let i=0;i<limit&&!check();i++){tick(s,.05);life.step(.05);await new Promise(resolve=>setImmediate(resolve))}
-    assert.ok(check(),String(s.minds.Leo.error||'world deadline'))
+    assert.ok(check(),String(s.minds.Leo.error||'world deadline')+' '+JSON.stringify({
+      turns:calls.map(([kind,c])=>[kind,c.done]),tasks:s.minds.Leo.tasks.map(q=>[q.status,q.result])
+    }))
   }
   const acts=()=>calls.filter(q=>q[0]==='act').map(q=>q[1])
   return {life,calls,until,acts}
 }
 const closed=s=>s.minds.Leo.tasks.find(q=>q.must&&q.status==='done')
+
+test('rejects an empty answer and keeps a question open through movement and a silent finish',async()=>{
+  const s=fresh()
+  const r=runWorld(s,(kind,c,i)=>kind==='hear'?(i===1?{kind:'talk',reply:'',finished:true}:
+    {kind:'order',steps:[{do:'turn',degrees:30},{do:'look',at:'piano'}],finished:true}):
+    i===1?{steps:[],then:'finished'}:{steps:[],then:'finished',say:'I see the piano.'})
+  r.life.hear('Leo','Leo','What do you see right now?','Leo')
+  await r.until(()=>closed(s))
+  assert.equal(r.calls.filter(([kind])=>kind==='hear').length,2)
+  const [first,second]=r.acts()
+  assert.equal(first.wordsRequired,true)
+  assert.equal(first.onlyLooked,false)
+  assert.equal(first.noWords,true)
+  assert.ok(second.done.includes('- Your host has heard no words from you in this task.'))
+  assert.equal(closed(s).result,'said: “I see the piano.”')
+})
+
+test('a contradictory posture order stays open for the resident’s own explanation',async()=>{
+  const s=fresh(),words='I can sit on the bench or stay standing. Which would you like?'
+  const r=runWorld(s,(kind,c)=>kind==='hear'?{kind:'order',steps:[{do:'sit',at:'bench'}],finished:true}:
+    {steps:[],then:'cannot',think:'Both postures cannot happen together.',say:words})
+  r.life.hear('Leo','Room','Sit down on the bench and stay standing.','Leo')
+  await r.until(()=>s.minds.Leo.tasks.some(q=>q.status==='failed'))
+  assert.equal(closed(s),undefined)
+  assert.match(r.acts()[0].done.join('\n'),/sit/)
+  assert.doesNotMatch(JSON.stringify(r.calls),/asks for both sitting and staying standing/)
+  assert.ok(s.chat.some(q=>q.from==='Leo'&&q.channel==='Room'&&q.text===words))
+  const immediate=fresh(),q=runWorld(immediate,()=>({kind:'cannot',reply:words}))
+  q.life.hear('Leo','Leo','Sit down on the bench and stay standing.','Leo')
+  await q.until(()=>immediate.minds.Leo.tasks.some(row=>row.status==='failed'&&row.result===words))
+  assert.equal(q.calls.length,1)
+  assert.equal(q.calls[0][1].orderObstacle,undefined)
+  assert.ok(immediate.chat.some(row=>row.from==='Leo'&&row.channel==='Leo'&&row.text===words))
+})
+
+test('an absent requested object permits only a spoken cannot in the original channel',async()=>{
+  for(const [channel,thing,text] of [['Leo','unicorn','Bring me a unicorn.'],['Room','dragon','Pick up the dragon.'],
+    ['Room','unicorn','Go get a unicorn, then give it to me.'],['Leo','dragon','Pick up the pen, then bring me a dragon.']]){
+    const s=fresh(),words='I cannot find a '+thing+' here.'
+    const diversion=text.startsWith('Go')?{timed:{in:1,words:'I found it.'}}:{kind:'order',steps:[{do:'take',what:'apple'}],finished:true}
+    const r=runWorld(s,(kind,c,i)=>i===1?diversion:
+      i===2?{kind:'cannot',reply:'',steps:[]}:{kind:'cannot',reply:words,steps:[]})
+    r.life.hear('Leo',channel,text,'Leo')
+    await r.until(()=>s.minds.Leo.tasks.some(q=>q.status==='failed'&&q.result===words))
+    assert.equal(closed(s),undefined)
+    assert.equal(r.calls.length,3)
+    assert.ok(r.calls.every(([kind,c])=>kind==='hear'&&c.orderObstacle==='No object named “'+thing+'” exists in the room.'))
+    assert.equal(s.minds.Leo.practice.some(q=>q.op==='take'),false)
+    assert.equal(s.chat.some(q=>q.text==='I found it.'),false)
+    assert.equal(s.chat.find(q=>q.from==='Leo'&&q.text===words)?.channel,channel)
+  }
+})
+
+test('idioms and alternatives do not trigger an absent-object refusal',()=>{
+  const s=fresh()
+  for(const text of ['Take a seat.', 'Take a break.', 'Take a nap.', 'Take a look.',
+    'Bring me a unicorn, or bring me an apple.', 'Draw a dragon.', 'Say unicorn.']){
+    assert.equal(missingOrderThing(s,'Leo',text),'',text)
+  }
+})
 
 test('a question that was only looked at stays marked as unanswered until words reach the host',async()=>{
   for(const channel of ['Room','Leo']){

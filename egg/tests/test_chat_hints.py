@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from audience import COMMANDS, Audience
+from audience import COMMANDS, Audience, parse_irc
 from public_view import public_view
 
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -35,6 +35,22 @@ class ChatHints(unittest.TestCase):
         self.assertEqual(out, [("chatLive", True)])
         chat.disconnect()
         self.assertEqual(out, [("chatLive", True), ("chatLive", False)])
+
+    def test_irc_tags_decode_once_and_old_sessions_cannot_reopen_chat(self):
+        raw = r"@display-name=Mia\sR;copy=keeps\\s;escaped=\:\r\n;x=\q;tail=\ :nick PRIVMSG #egg :!draw a cat"
+        self.assertEqual(parse_irc(raw)["tags"], {
+            "display-name": "Mia R", "copy": r"keeps\s", "escaped": ";\r\n", "x": "q", "tail": ""})
+        out = []
+        chat = Audience(lambda k, d: out.append((k, d)))
+        old = chat.session
+        chat.disconnect()
+        notice = ":server 366 guest #egg :End of /NAMES list"
+        chat.line(notice, old)
+        chat.line(raw, old)
+        self.assertEqual(chat.status()["state"], "off")
+        self.assertEqual(out, [])
+        chat.line(notice, chat.session)
+        self.assertEqual(out, [("chatLive", True)])
 
     def test_viewers_only_learn_yes_or_no(self):
         for value, seen in ((True, {"chatLive": True}), (False, {"chatLive": False}), ("my_channel", {}), (1, {})):

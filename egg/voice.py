@@ -160,7 +160,7 @@ class Voice:
 
     def _get(self, key, wait):
         with self.ready:
-            self.ready.wait_for(lambda: key in self.clips or self._offline and not self.pending, wait)
+            self.ready.wait_for(lambda: key in self.clips or not self.waiting(key), wait)
             return self.clips.get(key, (None, None))
 
     def _discard(self, root):

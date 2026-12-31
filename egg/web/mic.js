@@ -187,8 +187,13 @@ export function createLiveCapture({request,warm,caption,onSpeech,onWords,onQuiet
     if(active){
       if(active.last==null||active.last-active.from<250)active=null
       else{
-        if(checkingFrame&&!active.frames.includes(checkingFrame))active.frames.push(checkingFrame)
-        active.frames.push(...incoming.splice(0))
+        if(checkingFrame&&!active.frames.includes(checkingFrame))incoming.unshift(checkingFrame)
+        let left=400000-active.frames.reduce((bytes,frame)=>bytes+frame.pcm.byteLength,0)
+        for(const frame of incoming){
+          left-=frame.pcm.byteLength
+          if(left<0)break
+          active.frames.push(frame)
+        }
         // A quarter of a second without his voice: the sentence had ended, only the microphone did not say so yet.
         active.cut=active.quiet*active.frames[0].ms<250
         finals.push(active)
@@ -436,7 +441,7 @@ export function createLiveCapture({request,warm,caption,onSpeech,onWords,onQuiet
 }
 
 export function bindLiveMic({key,room,box,button,preview,countdown,form,onDraft,onReview,route,prefs,save,refresh,caption,notify,
-  names=()=>[],paused=()=>false,sound=()=>null,say=()=>{},show=()=>{},status=()=>{},makeRoom=createRoomCheck,
+  names=()=>[],paused=()=>false,sound=()=>null,say=()=>{},show=()=>{},status=()=>{},makeRoom=createRoomCheck,makeCapture=createLiveCapture,
   locks=globalThis.navigator?.locks,now=()=>performance.now()}){
   let draft=createLiveMic({delayMs:prefs.liveMicDelay,route:route()})
   let edited=!!box.value?.trim()
@@ -459,7 +464,7 @@ export function bindLiveMic({key,room,box,button,preview,countdown,form,onDraft,
       return q
     }finally{clearTimeout(timeout)}
   }
-  const capture=createLiveCapture({
+  const capture=makeCapture({
     async warm(signal){
       const q=await local('listening',{'Content-Type':'application/json'},JSON.stringify({live:true,lang:prefs.speech||''}),signal,60000)
       if(!q.vad)throw Object.assign(Error('Voice activity detection is still starting.'),{status:503})
@@ -553,7 +558,7 @@ export function bindLiveMic({key,room,box,button,preview,countdown,form,onDraft,
       voices:[...clips,...seen.map(item=>[item.first,item.last])],
       said:[...new Set(seen.map(item=>item.text))].join(' '),
       near:seen.filter(item=>item.last>=from-1500).map(item=>item.text).join(' '),lines:seen.filter(item=>item.last>=from-1500).map(item=>item.text),
-      clear:roomCheck.state.clear&&!elsewhere,removed:info.removed===true,poor:info.poor===true,talking:at-lastTalk<75000&&at-lastSure<180000})
+      clear:roomCheck.state.clear&&!elsewhere,removed:info.removed===true,poor:info.poor===true,talking:!!onDraft||at-lastTalk<75000&&at-lastSure<180000})
     if(decision.echo)roomCheck.reset()
     const told={mark:name?.mark||mark,unsure:info.unsure===true||name?.told.unsure===true,...(decision.like?{like:true}:{})}
     if(['send','join'].includes(decision.do)&&!decision.stop){
@@ -565,7 +570,7 @@ export function bindLiveMic({key,room,box,button,preview,countdown,form,onDraft,
     if(!immediate()&&['send','join'].includes(decision.do)){
       // Never append a Stop to a previous order. Only operate on accepted, current
       // speech after the echo, poor quality, pause, cut and lateness checks above.
-      const halt=decision.do==='send'&&segment.generation===draft.generation&&stopPrefix(text,names())
+      const halt=!onDraft&&decision.do==='send'&&segment.generation===draft.generation&&stopPrefix(text,names())
       if(halt){
         const previous=draft.pending?.routeKey??draft.routeKey
         apply('cancel-countdown')
@@ -613,7 +618,7 @@ export function bindLiveMic({key,room,box,button,preview,countdown,form,onDraft,
     if(visible&&mine)show(mine.text,msg('Only a name or a thing was heard.'),mine.told)
   }
   function words(segment,speech,captions,final,endedAt,info={}){
-    if(final&&!info.judged&&!onDraft){
+    if(final&&!info.judged){
       speech=heard(segment,speech,endedAt,info)
       report()
       if(immediate())return
