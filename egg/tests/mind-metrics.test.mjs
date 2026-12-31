@@ -38,6 +38,7 @@ test('the second time the same order takes fewer decisions, and every turn stays
     const again=await (async()=>{
       const owner=first.s.minds.Leo.residentId
       const s=createWorld();s.settings={...s.settings,auto:false,manner:'order',voice:false};s.minds.Leo.residentId=owner
+      s.time=first.s.time+60  // later than everything the store holds, or it would count as an older save
       const seen=[]
       const life=createLife(s,{mind:bridge.mind,brain:async(kind,c)=>{const answer=learner(kind,c);seen.push({kind,c:structuredClone(c),answer});return answer},
         ready:()=>true,model:()=>({room:16384,slots:4,ready:true,sees:false}),demo:()=>false,engaged:()=>false,changed(){},eyes:()=>null,picture:()=>null,speak(){},random:()=>.4})

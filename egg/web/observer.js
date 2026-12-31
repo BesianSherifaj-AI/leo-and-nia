@@ -9,7 +9,9 @@ const REFLECT_EVERY=600   // at most one model reflection in ten minutes
 const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 const top=a=>{while(a?.under)a=a.under;return a}
 const keyOf=r=>[r.op,r.machine||'',r.cmd?.op||r.target||''].join('|')
-const sameWords=(a,b)=>text(a,80).toLowerCase()===text(b,80).toLowerCase()
+// Numbers change from one refusal to the next (“9 free of 240”, “10 free of 240”); the refusal is the same.
+const plain=v=>text(v,80).toLowerCase().replace(/\d+/g,'#')
+const sameWords=(a,b)=>plain(a)===plain(b)
 
 // The same step refused the same way, with no success of that step in between.
 function sameRefusal(m,now){
@@ -25,7 +27,7 @@ function sameRefusal(m,now){
   }
   if(times<2)return null
   const step=last.op==='operate'?last.cmd?.op+' at the '+last.machine:last.op==='collect'?'take at the printer':last.op+(last.target?' '+text(last.target,30):'')
-  return {cause:'same refusal',key:'refusal|'+keyOf(last)+'|'+text(last.result,60),times,
+  return {cause:'same refusal',key:'refusal|'+keyOf(last)+'|'+plain(last.result).slice(0,60),times,
     evidence:{step,times,result:text(last.result,240),machine:last.machine||(last.op==='collect'?'printer':''),at:last.at},
     advice:'The step '+step+' was refused '+times+' times with the same answer: “'+text(last.result,160)+'” Doing it again will not change that. Do what the refusal asks first, or choose another way.',
     suggest:'change'}
@@ -82,6 +84,10 @@ export function observe(s,n){
     return null
   }
   o.told[found.key]={at:now,times:found.times,ignored:0}
+  // One advice per kind of trouble in five minutes, however many different steps show it.
+  o.causes??={}
+  if(now-(o.causes[found.cause]??-Infinity)<SAME_CAUSE)return null
+  o.causes[found.cause]=now
   o.advice={cause:found.cause,text:found.advice,machine:found.evidence.machine||'',result:found.evidence.result||'',suggest:found.suggest,at:now,turns:2,
     step:found.cause==='same refusal'?found.key.split('|').slice(1,4).join('|'):''}
   return {advice:found}

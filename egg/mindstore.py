@@ -20,6 +20,7 @@ create table if not exists task_context (
   checkpoint text not null default '{}' check (json_valid(checkpoint)),
   results text not null default '[]' check (json_valid(results)),
   version integer not null default 1, opened real not null, at real not null, stale integer not null default 0,
+  secret integer not null default 0,     -- from an order given in private: shown in private turns only
   primary key (owner, task)
 );
 create table if not exists task_history (       -- earlier versions of a checkpoint
@@ -30,7 +31,7 @@ create table if not exists task_history (       -- earlier versions of a checkpo
 create table if not exists skill_run (          -- a sequence the engine confirmed
   id integer primary key, owner text not null, machine text not null, intent text not null,
   steps text not null check (json_valid(steps)), result text not null,
-  uses integer not null default 1, at real not null, stale integer not null default 0,
+  uses integer not null default 1, at real not null, stale integer not null default 0, secret integer not null default 0,
   unique (owner, machine, steps)
 );
 create table if not exists social (
@@ -54,6 +55,9 @@ create table if not exists metric (
   id integer primary key, owner text not null, kind text not null,
   calls integer not null, chars integer not null, prompt_tokens integer not null, output_tokens integer not null,
   model_ms real not null, at real not null
+);
+create table if not exists applied (            -- rows already taken in, so a batch sent twice counts once
+  owner text not null, seq integer not null, at real not null, primary key (owner, seq, at)
 );
 create index if not exists task_by_owner on task_context (owner, status, at);
 create index if not exists skill_by_owner on skill_run (owner, machine, at);
@@ -159,6 +163,7 @@ class Store:
         time = math.ceil(_number(time))  # Rows carry whole seconds, rounded: the second of the save still counts.
         with self.session():
             self.db.execute("begin")
+            self.db.execute("delete from applied where at > ?", (time,))
             count = 0
             for table in ("task_context", "skill_run", "social", "observer_event"):
                 count += self.db.execute(f"update {table} set stale = 1 where stale = 0 and at > ?", (time,)).rowcount
@@ -191,11 +196,13 @@ class Store:
                 rows = data.get("rows")
                 if not isinstance(rows, list) or len(rows) > 64:
                     raise ValueError("Invalid memory request.")
-                return {"stored": mind.write(rows)}
+                stored = mind.write(rows)
+                return {"stored": stored, "refused": mind.refused}
             if op == "recall":
-                found = mind.recall(_text(data.get("machine"), 24), _text(data.get("words"), 600), _number(data.get("time")))
+                private = bool(data.get("private"))  # A turn others hear carries nothing from an order given in private.
+                found = mind.recall(_text(data.get("machine"), 24), _text(data.get("words"), 600), _number(data.get("time")), private)
                 if data.get("task"):
-                    found["resume"] = mind.task(_text(data["task"], 40))
+                    found["resume"] = mind.task(_text(data["task"], 40), private)
                 return found
             raise ValueError("Invalid memory request.")
 
@@ -208,25 +215,39 @@ class Mind:
 
     # ---------- writing ----------
     def write(self, rows):
-        done = 0
+        """Takes a batch in. A row the store cannot keep is counted and left out; it never holds the others back."""
+        self.refused = 0
         with self.store.session() as db:
-            for row in rows:
-                if not isinstance(row, dict):
-                    raise ValueError("Invalid memory row.")
-                kind = row.get("type")
-                write = {"task": self._task, "skill": self._skill, "social": self._social,
-                         "observer": self._observer, "metric": self._metric}.get(kind)
-                if not write:
-                    raise ValueError("Invalid memory row.")
-                db.execute("begin")
-                try:
-                    write(db, row)
-                    db.execute("commit")
-                except BaseException:
-                    db.execute("rollback")
-                    raise
-                done += 1
-        return done
+            db.execute("begin")
+            try:
+                for row in rows:
+                    kind = row.get("type") if isinstance(row, dict) else None
+                    write = {"task": self._task, "skill": self._skill, "social": self._social,
+                             "observer": self._observer, "metric": self._metric}.get(kind)
+                    seq, at = (row.get("seq"), _number(row.get("at"))) if write else (None, 0)
+                    if not write:
+                        self.refused += 1
+                        continue
+                    if isinstance(seq, int) and db.execute("select 1 from applied where owner = ? and seq = ? and at = ?",
+                                                           (self.owner, seq, at)).fetchone():
+                        continue  # This very row came before: the answer was lost on the way back.
+                    db.execute("savepoint one")
+                    try:
+                        write(db, row)
+                        if isinstance(seq, int):
+                            db.execute("insert into applied values (?,?,?)", (self.owner, seq, at))
+                        db.execute("release one")
+                    except (ValueError, TypeError, sqlite3.IntegrityError):
+                        db.execute("rollback to one")
+                        db.execute("release one")
+                        self.refused += 1
+                db.execute("delete from applied where owner = ? and rowid not in "
+                           "(select rowid from applied where owner = ? order by rowid desc limit 600)", (self.owner, self.owner))
+                db.execute("commit")
+            except BaseException:
+                db.execute("rollback")
+                raise
+        return len(rows)
 
     def _task(self, db, row):
         task, status = _text(row.get("id"), 40), row.get("status")
@@ -239,10 +260,10 @@ class Mind:
         results = _json([_text(r, 240) for r in results[-12:]], 4000)
         old = db.execute("select * from task_context where owner = ? and task = ?", (self.owner, task)).fetchone()
         if not old:
-            db.execute("insert into task_context (owner, task, machine, kind, title, status, summary, checkpoint, results, opened, at) "
-                       "values (?,?,?,?,?,?,?,?,?,?,?)",
+            db.execute("insert into task_context (owner, task, machine, kind, title, status, summary, checkpoint, results, opened, at, secret) "
+                       "values (?,?,?,?,?,?,?,?,?,?,?,?)",
                        (self.owner, task, _text(row.get("machine"), 24), _text(row.get("kind"), 24), _text(row.get("title"), 160),
-                        status, summary, checkpoint, results, at, at))
+                        status, summary, checkpoint, results, at, at, 1 if row.get("secret") else 0))
             return
         db.execute("insert or replace into task_history values (?,?,?,?,?,?,?)",
                    (self.owner, task, old["version"], old["status"], old["summary"], old["checkpoint"], old["at"]))
@@ -261,10 +282,10 @@ class Mind:
             raise ValueError("Invalid skill record.")
         raw = _json(steps, 2400)
         at = _number(row.get("at"))
-        db.execute("insert into skill_run (owner, machine, intent, steps, result, at) values (?,?,?,?,?,?) "
+        db.execute("insert into skill_run (owner, machine, intent, steps, result, at, secret) values (?,?,?,?,?,?,?) "
                    "on conflict (owner, machine, steps) do update set uses = uses + 1, at = excluded.at, "
-                   "result = excluded.result, intent = excluded.intent, stale = 0",
-                   (self.owner, machine, _text(row.get("intent"), 240), raw, _text(row.get("result"), 240), at))
+                   "result = excluded.result, intent = excluded.intent, secret = excluded.secret, stale = 0",
+                   (self.owner, machine, _text(row.get("intent"), 240), raw, _text(row.get("result"), 240), at, 1 if row.get("secret") else 0))
         db.execute("delete from skill_run where owner = ? and machine = ? and id not in "
                    "(select id from skill_run where owner = ? and machine = ? order by at desc limit ?)",
                    (self.owner, machine, self.owner, machine, SKILLS))
@@ -275,7 +296,14 @@ class Mind:
         if not ident or status not in ("open", "kept", "broken", "dropped", "noted"):
             raise ValueError("Invalid social record.")
         at = _number(row.get("at"))
-        old = db.execute("select made_by, made_to, private from social where id = ?", (ident,)).fetchone()
+        old = db.execute("select made_by, made_to, private, stale from social where id = ?", (ident,)).fetchone()
+        if old and old["stale"] and kind:
+            # An older save was loaded and this number is given out again: the new record takes its place.
+            db.execute("delete from social_seen where id = ?", (ident,))
+            db.execute("delete from social where id = ?", (ident,))
+            old = None
+        if not old and not kind:
+            return  # A close for a record the store never had: nothing to close.
         if old:
             # Only somebody who takes part may close it, and nobody can widen who sees it.
             if not db.execute("select 1 from social_seen where id = ? and owner = ?", (ident, self.owner)).fetchone():
@@ -323,13 +351,13 @@ class Mind:
         with self.store.session() as db:
             return [dict(row) for row in db.execute(sql, values)]
 
-    def task(self, task):
+    def task(self, task, private=True):
         found = self._rows("select * from task_context where owner = ? and task = ? and stale = 0", self.owner, str(task))
-        return self._shape(found[0]) if found else None
+        return self._shape(found[0]) if found and (private or not found[0]["secret"]) else None
 
-    def tasks(self, status=None):
+    def tasks(self, status=None, private=True):
         rows = self._rows("select * from task_context where owner = ? and stale = 0 and status != 'done' order by at desc limit 12", self.owner)
-        return [self._shape(r) for r in rows if not status or r["status"] == status]
+        return [self._shape(r) for r in rows if (not status or r["status"] == status) and (private or not r["secret"])]
 
     @staticmethod
     def _shape(row):
@@ -337,9 +365,9 @@ class Mind:
                 "summary": row["summary"], "checkpoint": json.loads(row["checkpoint"]), "results": json.loads(row["results"]),
                 "version": row["version"], "at": row["at"]}
 
-    def skills(self, machine, text="", now=0.0, limit=1):
-        rows = self._rows("select machine, intent, steps, result, uses, at from skill_run where owner = ? and machine = ? and stale = 0",
-                          self.owner, machine)
+    def skills(self, machine, text="", now=0.0, limit=1, private=True):
+        rows = self._rows("select machine, intent, steps, result, uses, at from skill_run where owner = ? and machine = ? and stale = 0"
+                          + ("" if private else " and secret = 0"), self.owner, machine)
         want = words(text)
         ranked = sorted(rows, key=lambda r: (-(len(want & words(r["intent"])) + min(r["uses"], 5) * .2) * _fresh(now, r["at"]), -r["at"]))
         return [{"machine": r["machine"], "intent": r["intent"], "steps": json.loads(r["steps"]), "result": r["result"], "uses": r["uses"]}
@@ -369,11 +397,11 @@ class Mind:
         return self._rows("select kind, sum(calls) calls, sum(chars) chars, sum(prompt_tokens) promptTokens, "
                           "sum(output_tokens) outputTokens, sum(model_ms) modelMs from metric where owner = ? group by kind", self.owner)
 
-    def recall(self, machine="", text="", now=0.0):
+    def recall(self, machine="", text="", now=0.0, private=True):
         """What one turn may carry. Small on purpose: the store is never poured into a prompt."""
-        suspended = self.tasks("suspended")
+        suspended = self.tasks("suspended", private)
         return {"tasks": [{k: t[k] for k in ("id", "machine", "title", "summary", "version", "at")} for t in suspended[:3]],
-                "skills": self.skills(machine, text, now) if machine else [],
+                "skills": self.skills(machine, text, now, private=private) if machine else [],
                 "social": self.social(text, now)}
 
 

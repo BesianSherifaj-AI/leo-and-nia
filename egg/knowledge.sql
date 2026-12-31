@@ -86,7 +86,7 @@ create table procedure (
 insert into machine values ('printer', 'fabricator',
   'Prints blocks, parts, drawings, gadgets and saved solids. The print lies on its tray until taken.',
   'It prints by itself while you do something else. One finished print lies on the tray and the next job waits until it is taken. '
-  || 'Blocks go into your bag, everything else into a free hand. A plain block costs 4 units, a working part 7. The spools hold 240 units.');
+  || 'Taking anything needs one free hand; blocks then go into your bag. A plain block costs 4 units, a working part 7. The spools hold 240 units.');
 
 insert into alias values
   ('printer', 'printer', 1), ('3d printer', 'printer', 1), ('fabricator', 'printer', 1),

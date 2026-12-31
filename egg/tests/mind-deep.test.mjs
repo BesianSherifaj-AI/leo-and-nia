@@ -20,8 +20,11 @@ function rig(settings={}){
   const thoughts=createDeepThoughts({s,model:()=>({ready:true,sees:false,provider:'local'}),canSee:()=>false,capture:async()=>null,busy:()=>[],
     send:(name,req,image,timeout,started,signal)=>new Promise((resolve,reject)=>{sends.push({req,resolve,reject});started?.(true);signal?.addEventListener('abort',()=>reject(Error('aborted')))}),
     spend,refund,done:(n,row)=>done.push(row),failed:(n,req,error)=>told.push(error),changed(){},deep:{settings:()=>deepSettings(s)},now:()=>now})
+  rigs.push(thoughts)
   return {s,m,thoughts,told,done,sends,clock:ms=>{now+=ms}}
 }
+const rigs=[]
+test.after(()=>{for(const t of rigs)t.cancelAll('The test is over.')})  // No session timer outlives the file.
 
 test('the answer form takes the mode and nothing else by that name',()=>{
   assert.deepEqual(request(ask),ask)
@@ -86,13 +89,36 @@ test('a model that returns nothing gives the energy back, and a game closed mid-
   m.mood.energy=75
   thoughts.submit('Leo',ask);await wait();assert.equal(m.mood.energy,5)
   sends[0].resolve('');await wait()
-  assert.equal(m.mood.energy,75);assert.equal(m.deep,undefined)
+  assert.equal(m.mood.energy,75);assert.equal(m.deep.state,'cooling');assert.equal(m.deep.until,s.time+60,'a short rest after a failure')
   assert.match(told.at(-1),/no complete longer thought.*energy was given back/)
+  assert.equal(thoughts.submit('Leo',ask),false);assert.match(told.at(-1),/cooling down.*No energy was spent/)
   // Saved while thinking, loaded again: no session object is alive, the charge is on record.
   m.mood.energy=5;m.deep={state:'thinking',question:ask.question,started:s.time,limit:300,paid:70}
   const later=rig();Object.assign(later.s.minds.Leo,JSON.parse(JSON.stringify({mood:m.mood,deep:m.deep})))
   assert.equal(later.thoughts.submit('Leo',ask),true);await wait()
   assert.equal(later.m.mood.energy,5);assert.equal(later.m.deep.state,'thinking')
+  // Taken up again, and then the model fails: what was paid at the start goes back, as the sentence says.
+  later.sends.at(-1).resolve('');await wait()
+  assert.equal(later.m.mood.energy,75);assert.match(later.told.at(-1),/energy was given back/)
+})
+
+test('a session cut off by closing the game is reported as interrupted, and a shortened question goes on for free',async()=>{
+  const long='Why does the lamp stay dark when the switch is on and the battery is full, although the wire from the switch goes to the lamp and the test says the circuit is closed and nothing else draws power?'
+  const {s,m,thoughts}=rig()
+  m.mood.energy=30;m.deep={state:'thinking',question:long,started:s.time-5000,limit:300,paid:70}
+  assert.deepEqual(thoughts.progress('Leo'),{state:'interrupted',question:long})
+  assert.equal(m.deep.state,'interrupted')
+  assert.equal(thoughts.submit('Leo',{...ask,question:long.slice(0,120)}),true);await wait()
+  assert.equal(m.mood.energy,30,'no second charge');assert.equal(m.deep.question,long)
+})
+
+test('after a world reset the new resident inherits nothing of the old session',async()=>{
+  const {s,m,thoughts}=rig()
+  m.mood.energy=80
+  thoughts.submit('Leo',ask);await wait()
+  const fresh={mood:{energy:100}};s.minds.Leo=fresh
+  thoughts.cancelAll('The world was reset.');await wait()
+  assert.equal(fresh.deep,undefined);assert.equal(fresh.mood.energy,100)
 })
 
 test('the host sets cost, rest and limit, and free body energy makes it free',async()=>{

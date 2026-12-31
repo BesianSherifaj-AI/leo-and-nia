@@ -773,7 +773,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       m.longThoughtSeq=(m.longThoughtSeq||0)+1
       const item={id:m.longThoughtSeq,question:row.question,picture:row.picture,answer:thoughtSentence(row.answer,row.mode==='deep'?2600:1100),at:s.time}
       // What deep thinking found is kept as the resident's own lesson, for nobody else.
-      if(row.mode==='deep'&&mind){queueMind(m,{type:'social',id:'d'+m.residentId.slice(0,8)+'-'+m.longThoughtSeq,kind:'lesson',private:true,text:('About “'+row.question+'”: '+item.answer).slice(0,300),source:'deep thinking',at:Math.round(s.time)});void flushMind(n)}
+      if(row.mode==='deep'&&mind){keepRow(m,{type:'social',id:'d'+m.residentId.slice(0,8)+'-'+m.longThoughtSeq,kind:'lesson',private:true,text:('About “'+row.question+'”: '+item.answer).slice(0,300),source:'deep thinking',at:Math.round(s.time)});void flushMind(n)}
       if((m.longThoughts||[]).length>=6)archiveThought(n,m.longThoughts[0])
       m.longThoughts=[...(m.longThoughts||[]),item].slice(-6)
       const text='Your longer thought about "'+item.question+'": '+item.answer
@@ -800,11 +800,15 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   // Task memory: rows wait in the save until the store has them, and one small recall precedes a turn.
   const minding={},mindRetry={},resuming={}
+  const keepRow=(m,row)=>{if(mind)queueMind(m,row)}  // Without a store nothing is queued.
+  // Once after the world is opened: what the store wrote after this save's time did not happen here.
+  let based=null
+  const base=()=>based??=Promise.resolve().then(()=>mind('rebase',{time:s.time})).catch(()=>{})
   function flushMind(n){
     const m=s.minds[n],rows=mindBatch(m)
     if(!mind||!rows.length)return minding[n]||Promise.resolve()
     if(minding[n]||archiveNow()<(mindRetry[n]||0))return minding[n]||Promise.resolve()
-    return minding[n]=Promise.resolve(mind('event',{owner:m.residentId,rows})).then(result=>{
+    return minding[n]=base().then(()=>mind('event',{owner:m.residentId,rows})).then(result=>{
       if(result?.off){if(s.minds[n]===m){mindAck(m,rows.length);m.mindStatus=String(result.off).slice(0,120)}}
       else if(result?.stored===rows.length&&s.minds[n]===m){mindAck(m,rows.length);delete m.mindStatus;changed()}
       else throw Error('Task memory did not confirm every row.')
@@ -818,9 +822,10 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const m=s.minds[n],row=work&&m.tasks.find(q=>q.id===root(work).row),back=resuming[n]&&row?.id===resuming[n].id?resuming[n]:null
     const words=[c.text,c.task,c.instruction,row?.text,m.goal].filter(Boolean).join(' ').slice(0,600)
     try{
+      await bounded(base(),1500)
       await bounded(flushMind(n),1500)
       const stations=(c.stations||[]).map(q=>q.id),near=(c.stations||[]).find(q=>q.near)?.id||''
-      const found=await bounded(Promise.resolve(mind('recall',{owner:m.residentId,words,stations,near,time:Math.round(s.time),...(back?{task:back.id}:{})})),1500)
+      const found=await bounded(Promise.resolve(mind('recall',{owner:m.residentId,words,stations,near,time:Math.round(s.time),private:!!c.private,...(back?{task:back.id}:{})})),1500)
       if(s.minds[n]!==m||!found)return null
       if(back&&--back.turns<=0)delete resuming[n]
       return recallView(found,found.resume,Object.fromEntries(crew().map(k=>[s.minds[k].residentId,k])))
@@ -832,12 +837,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const m=s.minds[n]
     if(!mind||!idOf(to)||row.secret)return
     row.promise='p'+m.residentId.slice(0,8)+'-'+row.id
-    queueMind(m,{type:'social',id:row.promise,kind:'promise',text:String(row.text).slice(0,300),to:idOf(to),source:to+' asked at '+clockStamp(s),at:Math.round(s.time)})
+    keepRow(m,{type:'social',id:row.promise,kind:'promise',text:String(row.text).slice(0,300),to:idOf(to),source:to+' asked at '+clockStamp(s),at:Math.round(s.time)})
     void flushMind(n)
   }
   function settled(n,row,status){
     if(!row.promise||!mind)return
-    queueMind(s.minds[n],{type:'social',id:row.promise,status:status==='done'?'kept':status==='failed'?'broken':'dropped',at:Math.round(s.time)})
+    keepRow(s.minds[n],{type:'social',id:row.promise,status:status==='done'?'kept':status==='failed'?'broken':'dropped',at:Math.round(s.time)})
     delete row.promise
   }
   // An agreement or an idea that was said aloud between residents. Each one who heard it may recall it.
@@ -851,7 +856,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       m.socialKept=[...m.socialKept,key].slice(-12)
       // The speaker writes it, so that it is theirs; the hearers are named as present.
       const speaker=s.minds[l.who],present=crew().filter(k=>k!==l.who&&s.minds[k].talkNotes?.some(q=>(q.id??q.part??q.text)===(l.id??l.part??l.text))).map(idOf)
-      queueMind(speaker,{type:'social',id:'c'+speaker.residentId.slice(0,8)+'-'+key.replace(/[^\w-]/g,'').slice(0,24)+'-'+Math.round(s.time),kind:l.keep==='idea'?'lesson':'conversation',
+      keepRow(speaker,{type:'social',id:'c'+speaker.residentId.slice(0,8)+'-'+key.replace(/[^\w-]/g,'').slice(0,24)+'-'+Math.round(s.time),kind:l.keep==='idea'?'lesson':'conversation',
         status:'noted',text:String(l.text).slice(0,300),present,source:'said at '+(l.clock||clockStamp(s)),at:Math.round(s.time)})
       void flushMind(l.who)
     }
@@ -866,7 +871,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const m=s.minds[n],rows=tally[n]
     if(!mind||!rows||!force&&s.time-(m.tallyAt??-Infinity)<60)return
     m.tallyAt=s.time;delete tally[n]
-    for(const [kind,row] of Object.entries(rows))queueMind(m,{type:'metric',kind,...row,at:Math.round(s.time)})
+    for(const [kind,row] of Object.entries(rows))keepRow(m,{type:'metric',kind,...row,at:Math.round(s.time)})
     void flushMind(n)
   }
   // The quiet check. It writes down what it saw and says one sentence; it never acts for anybody.
@@ -878,13 +883,13 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const m=s.minds[n],seen=observe(s,n)
     if(!seen)return
     const at=Math.round(s.time)
-    if(seen.advice){queueMind(m,{type:'observer',cause:seen.advice.cause,evidence:seen.advice.evidence,advice:seen.advice.advice,at});changed()}
-    if(seen.closed)queueMind(m,{type:'observer',cause:seen.closed.cause,evidence:{},advice:seen.closed.text,outcome:'recovered',at})
+    if(seen.advice){keepRow(m,{type:'observer',cause:seen.advice.cause,evidence:seen.advice.evidence,advice:seen.advice.advice,at});changed()}
+    if(seen.closed)keepRow(m,{type:'observer',cause:seen.closed.cause,evidence:{},advice:seen.closed.text,outcome:'recovered',at})
     if(seen.ignored?.ignored>=2&&mayReflect(m,s.time)){
       // Said twice and it happened again. One longer thought about it, paid like any other, and then silence for ten minutes.
       m.observer.reflected=s.time
       const asked=deepThoughts.submit(n,{question:('Why does “'+seen.ignored.evidence.step+'” keep being refused, and what else could I do instead?').slice(0,240),picture:'none'})
-      queueMind(m,{type:'observer',cause:seen.ignored.cause,evidence:seen.ignored.evidence,advice:'',outcome:asked?'reflection asked':'reflection not possible',at})
+      keepRow(m,{type:'observer',cause:seen.ignored.cause,evidence:seen.ignored.evidence,advice:'',outcome:asked?'reflection asked':'reflection not possible',at})
     }
     if(mind)void flushMind(n)
   }
@@ -2736,7 +2741,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     retireSleeps(n,row)
     row.status='active';delete row.soon;delete row.manual;delete row.voluntary
     if(row.state&&row.ctx&&mind){
-      queueMind(m,{type:'task',id:row.id,status:'open',at:Math.round(s.time)})
+      keepRow(m,{type:'task',id:row.id,status:'open',at:Math.round(s.time)})
       resuming[n]={id:row.id,turns:2};void flushMind(n)
     }
     if(row.state){

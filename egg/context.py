@@ -68,7 +68,7 @@ def deep_state(c):
         return f"Deep thinking is running: {int(d.get('elapsed') or 0)} of {int(d.get('limit') or 0)} seconds. Its answer comes by itself."
     if d.get("state") == "interrupted":
         return ("Your deep thinking was interrupted. The same question in mode deep goes on at no further cost: “"
-                + _say(d.get("question"), 120) + "”")
+                + _say(d.get("question"), 240) + "”")
     if d.get("state") == "cooling":
         return f"Deep thinking needs a rest for {int(d.get('left') or 0)} more seconds."
     return ""

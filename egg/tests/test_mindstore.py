@@ -53,8 +53,8 @@ class Stored(unittest.TestCase):
         self.leo.write([{"type": "social", "id": "s2", "kind": "promise", "text": "A surprise for Nia", "private": True, "to": NIA, "present": [NIA], "at": 33}])
         self.assertEqual(self.nia.social("surprise"), [])
         # Nia can neither close nor take over a row she is no part of.
-        with self.assertRaises(ValueError):
-            self.nia.write([{"type": "social", "id": "s1", "status": "dropped", "at": 40}])
+        self.nia.write([{"type": "social", "id": "s1", "status": "dropped", "at": 40}])
+        self.assertEqual(self.nia.refused, 1)
         self.assertEqual(self.leo.social("tray print")[0]["status"], "open")
 
     def test_every_read_of_the_api_carries_the_owner(self):
@@ -100,11 +100,11 @@ class Stored(unittest.TestCase):
     def test_limits_and_wrong_rows(self):
         for bad in ({"type": "task", "id": "j1", "status": "lost"}, {"type": "skill", "machine": "printer", "steps": []},
                     {"type": "social", "id": "x", "kind": "gossip", "text": "", "at": 1}, {"type": "nothing"}, "row"):
-            with self.assertRaises(ValueError):
-                self.leo.write([bad])
+            self.leo.write([bad])
+            self.assertEqual(self.leo.refused, 1, bad)
         self.leo.write([{**task("suspended"), "checkpoint": {"a": "b" * 5000}}])
-        with self.assertRaises(ValueError):
-            self.leo.write([{**task("suspended"), "checkpoint": {"a": "b" * 7000}}])
+        self.leo.write([{**task("suspended"), "checkpoint": {"a": "b" * 7000}}])
+        self.assertEqual(self.leo.refused, 1)
         self.leo.write([{**task("suspended", 50 + i), "id": "j" + str(i)} for i in range(20)])
         recall = self.leo.recall("printer", "anything", 80)
         self.assertEqual(len(recall["tasks"]), 3)
@@ -123,6 +123,45 @@ class Stored(unittest.TestCase):
         self.leo.write([task()])
         names = sorted(p.name for p in Path(self.folder.name).iterdir())
         self.assertEqual(names, ["mind.sqlite"])
+
+
+class Batches(unittest.TestCase):
+    """What the independent review found: one bad row, a batch sent twice, a private order, a number given out again."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.store = mindstore.Store(self.folder.name)
+        self.leo, self.nia = self.store.mind(LEO), self.store.mind(NIA)
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_a_bad_row_holds_nothing_back_and_a_repeat_counts_once(self):
+        rows = [{"type": "metric", "kind": "act", "calls": 2, "chars": 10, "at": 5, "seq": 1},
+                {"type": "social", "id": "gone", "status": "kept", "at": 5, "seq": 2},           # a close for a row never stored
+                {"type": "skill", "machine": "printer", "steps": [{"do": "operate", "name": "x" * 3000}], "at": 5, "seq": 3},  # too large
+                {"type": "task", "id": "j9", "status": "suspended", "machine": "printer", "title": "Print", "summary": "Queued #1", "at": 5, "seq": 4}]
+        for _ in range(5):
+            self.assertEqual(self.store.handle({"op": "event", "owner": LEO, "rows": rows})["stored"], 4)
+        self.assertEqual(sum(m["calls"] for m in self.leo.metrics()), 2)
+        task = self.leo.task("j9")
+        self.assertEqual((task["summary"], task["version"]), ("Queued #1", 1))
+
+    def test_an_order_given_in_private_stays_out_of_turns_others_hear(self):
+        self.leo.write([{"type": "task", "id": "j1", "status": "suspended", "machine": "printer", "title": "A surprise for Nia", "summary": "Queued #1", "secret": True, "at": 5},
+                        {"type": "skill", "machine": "printer", "intent": "a surprise for Nia", "steps": [{"do": "operate", "what": "printer", "op": "take"}], "result": "Took 1", "secret": True, "at": 6}])
+        heard = self.store.handle({"op": "recall", "owner": LEO, "machine": "printer", "words": "surprise", "time": 9, "task": "j1"})
+        self.assertEqual((heard["tasks"], heard["skills"], heard["resume"]), ([], [], None))
+        alone = self.store.handle({"op": "recall", "owner": LEO, "machine": "printer", "words": "surprise", "time": 9, "task": "j1", "private": True})
+        self.assertEqual((len(alone["tasks"]), len(alone["skills"]), alone["resume"]["summary"]), (1, 1, "Queued #1"))
+
+    def test_a_number_given_out_again_after_an_older_save_carries_the_new_words(self):
+        self.leo.write([{"type": "social", "id": "p1", "kind": "promise", "text": "old promise", "to": NIA, "at": 50, "seq": 7}])
+        self.store.rebase(20)
+        self.assertEqual(self.nia.social("promise"), [])
+        self.leo.write([{"type": "social", "id": "p1", "kind": "promise", "text": "new words for myself", "private": True, "at": 30, "seq": 7}])
+        self.assertEqual([r["text"] for r in self.leo.social("words")], ["new words for myself"])
+        self.assertEqual(self.nia.social("words promise"), [])
 
 
 if __name__ == "__main__":

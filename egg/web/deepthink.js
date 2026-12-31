@@ -80,7 +80,9 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
   }
   function clearTimer(job){if(job.timer){clearTimeout(job.timer);job.timer=null}}
   function reject(job,error){
-    const m=s.minds?.[job.name]
+    // After a world reset the name belongs to somebody new: nothing of the old session is written there.
+    if(s.minds?.[job.name]!==job.mind){job.paid=0;return}
+    const m=job.mind
     if(job.deep&&job.accepted&&job.stopped){
       // An accepted session that was interrupted keeps its charge and may go on later without another.
       if(m)m.deep={state:'interrupted',question:job.request.question,at:s.time,paid:job.paid||m.deep?.paid||0}
@@ -89,7 +91,11 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
       return
     }
     if(job.paid){refund(s,job.name,job.deep?{amount:job.paid,field:'energy'}:job.paid);job.paid=0}
-    if(job.deep&&m?.deep?.state==='thinking'){if(job.resume)m.deep={state:'interrupted',question:job.request.question,at:s.time,paid:job.resume};else delete m.deep}
+    // A session taken up again that the model then failed: what was paid at its start goes back too.
+    if(job.deep&&job.accepted&&!job.stopped&&job.resume>1e-6)refund(s,job.name,{amount:job.resume,field:'energy'})
+    // A failed session is over, and a short rest keeps a broken model from being asked again and again.
+    if(job.deep&&job.accepted&&!job.stopped)m.deep={state:'cooling',question:job.request.question,until:s.time+Math.min(60,deep.settings().cooldown),ended:s.time}
+    else if(job.deep&&m?.deep?.state==='thinking')delete m.deep
     if(!job.stopped)failed(job.name,job.request,error+(job.deep&&job.accepted?' The energy was given back.':''))
   }
   async function run(name){
@@ -171,14 +177,16 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
       if(old?.state==='thinking')m.deep={state:'interrupted',question:old.question,at:s.time,paid:old.paid}
       old=m?.deep
       if(old?.state==='cooling'&&old.until>s.time)return no('Deep thinking is cooling down for '+Math.ceil(old.until-s.time)+' more seconds.')
-      if(old?.state==='interrupted'&&s.time-old.at<=resumeWithin&&old.question===req.question)resume=old.paid||1e-9
+      // The question is shown shortened in places, so its beginning is enough to go on with the same session.
+      const same=old?.question===req.question||req.question.length>=20&&old?.question?.startsWith(req.question.replace(/…$|\.\.\.$/,'').trim())
+      if(old?.state==='interrupted'&&s.time-old.at<=resumeWithin&&same){resume=old.paid||1e-9;req={...req,question:old.question}}
       else{
         const have=Number(m?.mood?.energy)
         if(!s.settings?.freeEnergy&&Number.isFinite(have)&&have+1e-9<set.cost)return no('Deep thinking costs '+set.cost+' energy and you have '+Math.floor(have)+'. Rest or eat first.')
       }
       seconds=set.seconds
     }
-    queue.push({id:++serial,name,request:req,seconds,deadline:now()+seconds*1000,paid:0,stopped:false,timer:null,...(req.mode==='deep'?{deep:true,resume}:{})})
+    queue.push({id:++serial,name,mind:s.minds?.[name],request:req,seconds,deadline:now()+seconds*1000,paid:0,stopped:false,timer:null,...(req.mode==='deep'?{deep:true,resume}:{})})
     queues.set(name,queue)
     void run(name)
     changed()
@@ -201,6 +209,11 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
   function progress(name){
     const d=s.minds?.[name]?.deep
     if(!d)return null
+    if(d.state==='thinking'&&!active.get(name)?.deep&&!(queues.get(name)||[]).some(j=>j.deep)){
+      // Saved as running, but nothing runs: the game was closed in the middle of it.
+      s.minds[name].deep={state:'interrupted',question:d.question,at:s.time,paid:d.paid}
+      return {state:'interrupted',question:d.question}
+    }
     if(d.state==='thinking')return {state:'thinking',elapsed:Math.max(0,Math.round(s.time-d.started)),limit:d.limit}
     if(d.state==='interrupted')return s.time-d.at<=resumeWithin?{state:'interrupted',question:d.question}:null
     if(d.state==='cooling')return d.until>s.time?{state:'cooling',left:Math.ceil(d.until-s.time)}:null
