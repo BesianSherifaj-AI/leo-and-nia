@@ -863,7 +863,7 @@ def turn(kind, c, voice, ask, said, identity=""):
                      "It handles travel and seating and receives the full request. End the batch at start. "
                      "Desktop and project tools appear on the next turn.\n"
                      "Action: steps with the actual operation. go walks by default, run true runs. "
-                     "wait takes seconds. A promise or note performs no work. For new evidence, look and set finished false.")
+                     "wait takes seconds. A promise or note performs no work. Never put the answer in the same steps as the look: look first with finished false, answer next turn.")
             if "stop" in fields["kind"]["enum"]:
                 text += ('\nThe work in progress has already started. {"kind":"stop"} cancels it immediately. '
                          'start opens a new activity.')
