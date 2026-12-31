@@ -47,4 +47,10 @@ export const dockStyle = `
   #observer .dock-filter-fields{grid-template-columns:repeat(5,minmax(0,1fr))}
   #observer .dock-filter-fields .dock-changed{grid-column:auto}
 }
+#observer .dock-workspace .dock-body{grid-template-columns:minmax(0,2fr) minmax(0,3fr);grid-template-rows:minmax(0,1fr)}
+#observer .dock-band .dock-panel{grid-template-rows:auto auto auto minmax(0,1fr)}
+#observer .dock-band .dock-filters{max-height:42px}
+#observer .dock-band .dock-body{grid-template-columns:minmax(0,2fr) minmax(min(60%,148px),3fr)}
+#observer .dock-band .dock-detail{font-size:13px;line-height:1.25}
+#observer .dock-band .dock-editor input[type=number]{min-inline-size:min(8ch,35%)}
 `

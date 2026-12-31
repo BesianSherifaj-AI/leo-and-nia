@@ -45,14 +45,18 @@ export function instruments(options,owned) {
 }
 
 // Work in picture coordinates, including a letterboxed or inset camera.
-export function panelSlots({ui,settings,slot,place,stage,bands,sides,panelWidth,inspectorWidth,rtl,narrow,diagnosticHeight,dockSide}) {
+export function panelSlots({ui,settings,slot,place,stage,bands,sides,panelWidth,inspectorWidth,rtl,narrow,diagnosticHeight,dockSide,middleDock}) {
   const right = [...sides].reverse()
   const handle = (end,openable) => {
     const zones = end ? [...right,...bands] : [...sides,...bands]
     return openable ? slot(zones,26,26,end ? !rtl : rtl) || slot([stage],26,26,end ? !rtl : rtl) :
       slot([...zones,stage],104,26,end ? !rtl : rtl)
   }
-  if (settings.inspector) {
+  if (settings.inspector && middleDock) {
+    ui.inspector.close(false)
+    ui.inspector.layout(true)
+    place(ui.regions.inspector,handle(dockSide !== 1,true))
+  } else if (settings.inspector) {
     const inspectEnd = dockSide !== 1
     const zones = dockSide === undefined ? right : [sides[1-dockSide]]
     const end = inspectEnd ? !rtl : rtl

@@ -356,14 +356,17 @@ test('a compact Studio uses an edge band or a focusable stage overlay', async ()
   s.frame()
   assert.ok(region.classList.contains('is-open'))
   const top = parseFloat(region.style.top), height = parseFloat(region.style.height)
-  assert.ok(top+height <= 550*.175 || top >= 550*.825)
+  assert.ok(top >= 550*.5 && top+height <= 550)
+  assert.ok(height >= 240 && height <= 550*.45)
   search.focus()
   s.$('world').box = {left: 100, top: 70, width: 320, height: 322}
+  s.$('cams').box = {left: 100, top: 170, width: 320, height: 110}
   for (const dir of ['ltr','rtl']) {
     document.documentElement.dir=dir
     s.frame()
     assert.ok(region.classList.contains('dock-compact'),dir)
     assert.ok(!region.hidden)
+    assert.equal(parseFloat(region.style.height),Math.floor(322*.45))
     assert.ok(s.$('observer-dock-panel'))
   }
   document.documentElement.dir='ltr'

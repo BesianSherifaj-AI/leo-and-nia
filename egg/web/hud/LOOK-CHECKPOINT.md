@@ -1,5 +1,13 @@
 # Studio HUD look pass
 
+## LOOK-5 checkpoint
+
+- Objective — Give the default Studio dock a usable edge slot and enlarge the compact band.
+- Decisions — Reuse the wide edge placement helper. Show the inspector handle while the middle-width dock is open. Honor the 45% cap when a short world cannot fit 240 px.
+- Changed files — `index.js`, `instruments.js`, `dock-style.js` and the look, dock and mutation fixtures.
+- Verification — Default dock 364 × 542 in the 854 × 703 world. Existing wide dock 364 × 595. Compact heights 212, 299 and 122 px. All requested per-file tests passed. Each of the ten direct mutation cases produced one test failure.
+- Open — Browser text wrapping and rendered geometry still need a visual check. The 122 px band cannot show three 40 px result rows alongside its header within the 45% cap.
+
 Goal — readable telemetry in the owner’s Studio on day0/hud-look at 591f428.
 Scope — HUD style, spatial labels, instruments, evidence, readings, inspector, diagnostics, two integration files and three tests. No dock or catalogue edits.
 Decisions — no extra capture because Studio lacks a 256 × 144 eye-only render. Missing world tick stays unmeasured. Stale after 2.5 s without a publication.

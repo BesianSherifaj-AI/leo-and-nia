@@ -28,9 +28,9 @@ test('a picture shorter than a sheet shows disabled telemetry controls with a vi
     assert.equal(button.getAttribute('aria-expanded'),'false',id)
   }
 })
-function geometry(s,w,h) {
+function geometry(s,w,h,rightPanel = 0) {
   const {$} = s
-  const x=w===1440?216:0, y=w===1440?89:70, width=w-x, height=h-y-108
+  const x=w===1440?216:0, y=w===1440?89:70, edge=w-rightPanel, width=edge-x, height=h-y-108
   const world = $('world').box=$('observer').box=box(x,y,width,height)
   $('cams').box=box(x+width/2-Math.min(152,width/2-5),y+12,Math.min(304,width-10),42)
   $('tools').box=box(x,h-100,width,44)
@@ -40,8 +40,8 @@ function geometry(s,w,h) {
     node.id=id;node.className=cls;node.box=rect;parent.append(node)
     return rect
   }
-  const controls=[add($('dock'),'newScreen','',box(w-108,h-207,96,36)),
-    add(document.body,'','layout-edge side',box(w-33,Math.round(h/2)-62,30,125)),
+  const controls=[add($('dock'),'newScreen','',box(edge-108,h-207,96,36)),
+    add(document.body,'','layout-edge side',box(edge-33,Math.round(h/2)-62,30,125)),
     $('cams').box]
   const middle=box(x+width*.175,y+height*.175,width*.65,height*.65)
   function check(id, wideDock = false) {
@@ -76,7 +76,7 @@ test('P3 · late New screen and a fading fixed grip at the screenshot coordinate
 })
 
 for(const [w,h] of [[1440,900],[1024,700],[820,650],[390,844],[720,450]]) {
-  test('P3 · sheets and handles clear Studio controls at '+w+' × '+h,async()=>{
+  test('P3 · sheets and handles clear Studio controls at '+w+' × '+h,async t=>{
     const s=await loadStudio({observer:{...prefs.observer,dock:true}}),check=geometry(s,w,h)
     const {$,frame,hud,key}=s
     frame()
@@ -123,10 +123,16 @@ for(const [w,h] of [[1440,900],[1024,700],[820,650],[390,844],[720,450]]) {
     check('observer-dock')
     globalThis.fetch=()=>new Promise(()=>{})
     $('observer-dock').querySelector('.dock-handle').click();frame()
-    if(w===720) assert.ok($('observer-dock-panel').parentElement.classList.contains('is-open'))
+    const dock=check('observer-dock',true)
+    if(w>=1000) assert.ok(dock.width>=360)
     else {
-      const wide=w>=1000, dock=check('observer-dock',wide)
-      if(wide) assert.ok(dock.width>=360)
+      const {height}= $('world').box
+      assert.ok($('observer-dock').classList.contains('dock-band'))
+      assert.ok(dock.height>=Math.min(240,Math.floor(height*.45))&&dock.height<=height*.45)
+      // Two columns share the height below the toolbar, closed filters and refresh.
+      assert.match(dockStyle,/\.dock-band \.dock-body\{grid-template-columns:/)
+      if (height>=472) assert.ok(dock.height-4-8-9-24-19-24-2>=3*resultRowHeight)
+      t.diagnostic(JSON.stringify({world:$('world').box,dock}))
     }
     assert.ok($('observer-dock-panel'),'room for the dock')
     if(!edge.hidden){
@@ -137,6 +143,53 @@ for(const [w,h] of [[1440,900],[1024,700],[820,650],[390,844],[720,450]]) {
     }
   })
 }
+
+test('LOOK-5 · the default 1440 × 900 layout gives settings an edge slot',async t=>{
+  const s=await loadStudio({observer:{...prefs.observer,dock:true}}),check=geometry(s,1440,900,370)
+  publish(s)
+  const rail='observer-inspector',readings=s.$('observer-inspector-readings'),closed=check(rail)
+  const fixture=dockFixture(t,s)
+  fixture.open();await turn();s.frame()
+  const dock=check('observer-dock',true),handle=check(rail)
+  assert.ok(dock.width>=340&&dock.width<=364&&dock.height>=480)
+  assert.equal(handle.height,26)
+  assert.ok(readings.hidden)
+  assert.equal(s.$(rail).querySelector('.observer-rail-handle').getAttribute('aria-expanded'),'false')
+  assert.ok(!s.layers().hidden&&!s.$('observer-identity').hidden)
+  assert.ok(s.$('observer-identity').querySelector('[data-resident=leo]'))
+  for (const region of [handle,check('observer-identity')]) {
+    assert.ok(region.left+region.width<=dock.left||dock.left+dock.width<=region.left||
+      region.top+region.height<=dock.top||dock.top+dock.height<=region.top)
+  }
+  s.layers().click();s.frame()
+  assert.ok(!s.$('observer-options').hidden&&fixture.panel())
+  s.layers().click();s.frame()
+  assert.match(dockStyle,/\.dock-workspace \.dock-body\{grid-template-columns:[^;]+;grid-template-rows:minmax\(0,1fr\)/)
+  // The stand-in supplies the DOM and HUD boxes. Budget CSS rows separately.
+  const detailHeight=dock.height-4-8-9-32-75-40
+  const list=fixture.panel().querySelector('.dock-results')
+  list.clientHeight=detailHeight-2
+  list.onscroll()
+  assert.ok(list.clientHeight>=5*resultRowHeight)
+  assert.ok(list.querySelectorAll('.dock-result').length>=5)
+  fixture.connect();fixture.readings();fixture.query('world.speed')
+  const detail=fixture.panel().querySelector('.dock-detail')
+  const [title,current,editor,status]=detail.children
+  const apply=editor.querySelector('[data-dock-apply]')
+  assert.equal(title.tagName,'H3')
+  assert.ok(current.matches('.dock-value')&&status.matches('.dock-status'))
+  assert.equal(fixture.editor().value,'1')
+  assert.ok(apply&&!apply.disabled)
+  fixture.editor().value='3';fixture.editor().oninput();apply.click()
+  const confirmation=editor.querySelector('.dock-arm')
+  assert.ok(!confirmation.hidden&&confirmation.textContent.length>0)
+  const applyBottom=2+2*24+4+2*32+4, statusBottom=applyBottom+2*72
+  assert.ok(detail.scrollTop===0&&statusBottom<=detailHeight)
+  gesture(s,'keydown',apply,{key:'Escape',code:'Escape'});s.frame()
+  assert.ok(!readings.hidden)
+  assert.deepEqual(check(rail),closed)
+  t.diagnostic(JSON.stringify({world:s.$('world').box,dock,handle,closed,detailHeight,applyBottom,statusBottom}))
+})
 
 test('LOOK-4 · a selected resident and open dock at 1440 × 900',async t=>{
   const s=await loadStudio({observer:{...prefs.observer,dock:true}}),check=geometry(s,1440,900)
