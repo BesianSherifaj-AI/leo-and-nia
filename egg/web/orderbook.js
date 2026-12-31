@@ -297,6 +297,21 @@ const addressed=(n,text)=>String(text||'').trim().replace(new RegExp('^(?:'+esca
 // arrive through hear(). A model's kind, a quoted word or a viewer is no authority.
 export const hostStop=(n,text)=>/^(?:stop|halt|freeze|pause|ndalo?|ndaluni|mjaft|(?:quit|stop) (?:walking|running|moving|watching))(?: (?:please|now|right now|everything))?$/.test(addressed(n,text))
 
+// His own words take the order before back: “no, …”, “… instead”, “forget that”, “not that”, “rather …”,
+// “never mind”, “stop. …”. A sentence that also asks to go on, or to do something first, takes nothing back.
+const goesOn=/\b(?:keep|continue|carry on|go on|don't stop|do not stop|also|as well|too|first|after that|afterwards?|later|when you(?:'re| are) (?:done|finished|ready))\b/
+const cutOff='(?=\\s*(?:[,.!;:]|$|\\b(?:and|now|please)\\b))'
+const takesBack=[/^(?:no,? )*no\s*[,.!;:]/,/\binstead\b(?! of\b)|\binstead of (?:that|this|it)\b/,
+  new RegExp('(?:^|[,.!;:] *)forget (?:about )?(?:that|this|it|the [a-z ]{1,30}?)'+cutOff),new RegExp('(?:^|[,.!;:] *)not (?:that|this)(?: one)?'+cutOff),
+  /(?:^|[,.!;:] *)(?:or |but )?rather\b|\bi(?:'d| would) rather\b(?! not\b)|\brather[.! ]*$/,/^never ?mind\b/,
+  /^(?:stop|halt|ndalo?|ndaluni|mjaft)\s*[,.!;:]|^(?:stop|quit) [a-z]+ing\b/]
+export function replacesOrder(s,n,words){
+  const names=residents(s).map(k=>escaped(k.toLowerCase())).join('|')
+  const text=String(words||'').replace(/[’]/g,"'").replace(/["“][^"”]*["”]/g,' ').toLowerCase().replace(/\s+/g,' ').trim()
+    .replace(new RegExp('^(?:(?:hey|hi|hello|ok|okay|oh|please|'+names+')\\b[\\s,:.!]*)+'),'')
+  return !goesOn.test(text)&&takesBack.some(q=>q.test(text))
+}
+
 // Only a single, unqualified host command can supersede an earlier nap.
 // In particular a model's task title is never a substitute for the host's words.
 export function sleepIntent(n,row){
