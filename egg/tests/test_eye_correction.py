@@ -77,12 +77,13 @@ class EyeCorrection(unittest.TestCase):
     def test_expired_focus_and_unlabelled_continuations_cannot_verify_a_correction(self):
         detail = ["Focus 90% — Nia", "In sight now — Nia is 2.3 m away", "looking at you", "Eyes point this way."]
         fringe = ["Also in view — red balloon", "Other sounds — music"]
+        other = "Nia: in view, 2.3 m away, ahead, standing, hands empty"
         result, reason = self.run_turn(dict(steps=[], then="finished"), dict(steps=[], then="finished", verified="focus 2"),
                                        kind="act", task="Is Nia still near?", explicitPause=True,
-                                       attention=dict(focus="person:Nia", detail=detail, fringe=fringe))
+                                       others=[other], attention=dict(focus="person:Nia", detail=detail, fringe=fringe))
         self.assertEqual((result, reason), (None, "Invalid model decision."))
         first, retry = self.posts
-        for line in [*detail, fringe[0]]:
+        for line in [*detail, fringe[0], other]:
             self.assertIn(line, str(first["messages"]))
             self.assertNotIn(line, str(retry["messages"]))
         self.assertIn(fringe[1], str(retry["messages"]))

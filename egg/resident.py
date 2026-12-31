@@ -208,7 +208,7 @@ def _evidence(c, kind, labels):
             lines.append('Use wait "attend" to see focus options.')
         for t in (a.get("detail") or [])[:4]:
             lines.append(re.sub(r"^World report [0-9]+s ago — ", "", mind.clip(t, 320)))
-        lines.extend(mind.clip(t, 220) for t in (a.get("fringe") or [])[:3]
+        lines.extend(mind.clip(t, 220 if small else 320) for t in (a.get("fringe") or [])[:3]
                      if kind!="line" or not t.startswith(("Also in view", "Other sounds")))
         for event in (a.get("interrupts") or [])[:2]:
             notice = mind.clip(event["text"], 220)
@@ -957,11 +957,12 @@ def turn(kind, c, voice, ask, said, identity=""):
         if image and not sheet:
             options["text_correction"] = True
             c.pop("image", None)
-            # Focus includes unlabelled continuation rows. Retire the whole
+            # The gaze detail includes unlabelled continuation rows. Retire the whole
             # reading from the prompt and validation without changing the caller.
             if attention := c.get("attention"):
                 c["attention"] = {**attention, "detail": [],
                                   "fringe": [t for t in attention.get("fringe") or [] if not t.startswith("Also in view")]}
+                c["others"] = []
             text = heading + _evidence(c, kind, labels) + without_picture[evidence_end:]
             text += ("\nNo new picture is attached. Correct the previous answer using the text only. "
                      "Do not claim a current view. If you need to see again, ask for a fresh look.")
