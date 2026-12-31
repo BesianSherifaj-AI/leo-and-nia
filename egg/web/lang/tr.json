@@ -2117,5 +2117,15 @@
   "Wide view could not be drawn": "Geniş görünüm oluşturulamadı",
   "Wide view: capture failed": "Geniş görünüm: görüntü alınamadı",
   "Order wishes wait for Send to Orders.": "Emir modundaki istekler Emirler’e gönder düğmesine basılana kadar bekler.",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Rica et seçildiğinde sakinler kendileri karar verir. Emir seçildiğinde eylemi yapmak zorundalar. İzleyicilerin özel konularda söz hakkı yoktur. Serbest metin için gösteriyi sakinler kendileri tasarlar."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Rica et seçildiğinde sakinler kendileri karar verir. Emir seçildiğinde eylemi yapmak zorundalar. İzleyicilerin özel konularda söz hakkı yoktur. Serbest metin için gösteriyi sakinler kendileri tasarlar.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "Opaklık 0 % olduğunda mürekkep görünmez. Fırça opaklığını artırın.",
+  "{first} and {second}": "{first} ve {second}",
+  "The Big board is showing slides.": "Büyük tahtada slaytlar gösteriliyor.",
+  "The stream is showing an album piece.": "Yayında albümden bir eser gösteriliyor.",
+  "Game vote": "Oyun için oy",
+  "Cheer": "Tezahürat",
+  "Held until you allow it.": "İzin verene kadar beklemede.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "{item} taşınamıyor: yük {mass} kg, ev sahibi ayarlarında ise Ağır yük taşıma kapalı.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "{item} yere bırakıldı: yük {mass} kg, ev sahibi ayarlarında ise Ağır yük taşıma kapalı.",
+  "Waiting for {name}": "{name} bekleniyor"
 }

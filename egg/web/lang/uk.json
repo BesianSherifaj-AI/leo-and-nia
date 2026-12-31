@@ -2121,5 +2121,15 @@
   "Wide view could not be drawn": "Не вдалося створити зображення широкого огляду",
   "Wide view: capture failed": "Широкий огляд: не вдалося зробити знімок",
   "Order wishes wait for Send to Orders.": "Побажання в режимі «Наказ» чекають натискання кнопки «Надіслати в „Накази“».",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Режим «Попросити» залишає вибір за мешканцями. Режим «Наказ» вимагає виконати дію. Глядачі не мають повноважень у приватних справах. Виставу за довільним текстом мешканці вигадують самі."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Режим «Попросити» залишає вибір за мешканцями. Режим «Наказ» вимагає виконати дію. Глядачі не мають повноважень у приватних справах. Виставу за довільним текстом мешканці вигадують самі.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "За непрозорості 0 % чорнила не видно. Збільште непрозорість пензля.",
+  "{first} and {second}": "{first} і {second}",
+  "The Big board is showing slides.": "На великій дошці показують слайди.",
+  "The stream is showing an album piece.": "У трансляції показують роботу з альбому.",
+  "Game vote": "Голос за гру",
+  "Cheer": "Оплески",
+  "Held until you allow it.": "Запит очікує на ваш дозвіл.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Не можна нести предмет {item}: вантаж важить {mass} kg, а функцію Перенесення важкого вимкнено в налаштуваннях ведучого.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Предмет {item} поклали: вантаж важить {mass} kg, а функцію Перенесення важкого вимкнено в налаштуваннях ведучого.",
+  "Waiting for {name}": "Очікуємо на {name}"
 }

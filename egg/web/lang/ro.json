@@ -2119,5 +2119,15 @@
   "Wide view could not be drawn": "Vederea de ansamblu nu a putut fi generată",
   "Wide view: capture failed": "Vedere de ansamblu: captură eșuată",
   "Order wishes wait for Send to Orders.": "Dorințele în modul Ordin rămân în așteptare până apeși Trimite la Ordine.",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Cu Întreabă locuitorii aleg singuri. Cu Ordin trebuie să execute acțiunea. Spectatorii nu au autoritate în chestiuni private. Pentru text liber locuitorii își inventează singuri momentul artistic."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Cu Întreabă locuitorii aleg singuri. Cu Ordin trebuie să execute acțiunea. Spectatorii nu au autoritate în chestiuni private. Pentru text liber locuitorii își inventează singuri momentul artistic.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "La 0 % cerneala nu se vede. Mărește opacitatea pensulei.",
+  "{first} and {second}": "{first} și {second}",
+  "The Big board is showing slides.": "Pe tabla mare sunt afișate diapozitive.",
+  "The stream is showing an album piece.": "În transmisie se vede o lucrare din album.",
+  "Game vote": "Vot pentru joc",
+  "Cheer": "Încurajare",
+  "Held until you allow it.": "În așteptare până când îți dai acordul.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Obiectul {item} nu poate fi transportat: încărcătura cântărește {mass} kg, iar opțiunea Transport de greutăți este dezactivată în setările gazdei.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Obiectul {item} a fost lăsat jos: încărcătura cântărește {mass} kg, iar opțiunea Transport de greutăți este dezactivată în setările gazdei.",
+  "Waiting for {name}": "Se așteaptă {name}"
 }

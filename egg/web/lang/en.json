@@ -2117,5 +2117,15 @@
   "Wide view could not be drawn": "Wide view could not be drawn",
   "Wide view: capture failed": "Wide view: capture failed",
   "Order wishes wait for Send to Orders.": "Order wishes wait for Send to Orders.",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "Ink at 0 % cannot be seen. Raise the brush opacity.",
+  "{first} and {second}": "{first} and {second}",
+  "The Big board is showing slides.": "The Big board is showing slides.",
+  "The stream is showing an album piece.": "The stream is showing an album piece.",
+  "Game vote": "Game vote",
+  "Cheer": "Cheer",
+  "Held until you allow it.": "Held until you allow it.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.",
+  "Waiting for {name}": "Waiting for {name}"
 }

@@ -2115,5 +2115,15 @@
   "Wide view could not be drawn": "넓은 화면을 만들지 못함",
   "Wide view: capture failed": "넓은 화면: 캡처 실패",
   "Order wishes wait for Send to Orders.": "명령으로 지정한 소원은 ‘명령’으로 보내기를 누를 때까지 대기합니다.",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "부탁은 주민이 스스로 선택할 수 있게 합니다. 명령은 주민이 해당 행동을 하도록 요구합니다. 시청자는 사적인 일에 관여할 권한이 없습니다. 자유 입력을 받으면 주민이 직접 공연을 구상합니다."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "부탁은 주민이 스스로 선택할 수 있게 합니다. 명령은 주민이 해당 행동을 하도록 요구합니다. 시청자는 사적인 일에 관여할 권한이 없습니다. 자유 입력을 받으면 주민이 직접 공연을 구상합니다.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "불투명도가 0 %이면 잉크가 보이지 않습니다. 브러시 불투명도를 높이세요.",
+  "{first} and {second}": "{first} 및 {second}",
+  "The Big board is showing slides.": "큰 보드에 슬라이드가 표시되고 있습니다.",
+  "The stream is showing an album piece.": "방송에서 앨범 작품을 보여 주고 있습니다.",
+  "Game vote": "게임 투표",
+  "Cheer": "응원",
+  "Held until you allow it.": "허용할 때까지 보류됩니다.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "{item} 운반 불가: 짐의 무게는 {mass} kg이며, 호스트 설정에서 무거운 물건 들기가 꺼져 있습니다.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "{item} 내려놓음: 짐의 무게는 {mass} kg이며, 호스트 설정에서 무거운 물건 들기가 꺼져 있습니다.",
+  "Waiting for {name}": "{name} 대기 중"
 }

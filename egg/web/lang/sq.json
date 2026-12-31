@@ -2117,5 +2117,15 @@
   "Wide view could not be drawn": "Pamja e gjerë nuk u krijua dot",
   "Wide view: capture failed": "Pamje e gjerë: kapja dështoi",
   "Order wishes wait for Send to Orders.": "Dëshirat në modalitetin Urdhër mbeten në pritje derisa të shtypni Dërgojeni te Urdhrat.",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Me Kërkesë banorët vendosin vetë. Me Urdhër duhet ta kryejnë veprimin. Shikuesit nuk kanë autoritet për çështjet private. Për tekstin e lirë banorët krijojnë vetë shfaqjen e tyre."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Me Kërkesë banorët vendosin vetë. Me Urdhër duhet ta kryejnë veprimin. Shikuesit nuk kanë autoritet për çështjet private. Për tekstin e lirë banorët krijojnë vetë shfaqjen e tyre.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "Në 0 % boja nuk duket. Rritni patejdukshmërinë e penelit.",
+  "{first} and {second}": "{first} dhe {second}",
+  "The Big board is showing slides.": "Tabela e madhe po shfaq diapozitivë.",
+  "The stream is showing an album piece.": "Në transmetim po shfaqet një punim nga albumi.",
+  "Game vote": "Votë për lojën",
+  "Cheer": "Brohoritje",
+  "Held until you allow it.": "Në pritje të miratimit tuaj.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Objekti {item} nuk mund të mbahet: ngarkesa peshon {mass} kg, dhe opsioni Mbajtje peshash është çaktivizuar te cilësimet e pritësit.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Objekti {item} u vendos poshtë: ngarkesa peshon {mass} kg, dhe opsioni Mbajtje peshash është çaktivizuar te cilësimet e pritësit.",
+  "Waiting for {name}": "Në pritje të {name}"
 }

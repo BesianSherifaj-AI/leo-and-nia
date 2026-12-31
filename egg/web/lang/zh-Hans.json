@@ -2115,5 +2115,15 @@
   "Wide view could not be drawn": "无法生成广角画面",
   "Wide view: capture failed": "广角画面：拍摄失败",
   "Order wishes wait for Send to Orders.": "命令模式下的愿望会等到点击发送到“命令”后才处理。",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "选择“请求”时由居民自行决定。选择“命令”时居民必须执行动作。观众无权干涉私事。收到自由文本时居民会自行设计表演。"
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "选择“请求”时由居民自行决定。选择“命令”时居民必须执行动作。观众无权干涉私事。收到自由文本时居民会自行设计表演。",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "不透明度为 0 % 时看不见墨水. 请提高画笔不透明度.",
+  "{first} and {second}": "{first}和{second}",
+  "The Big board is showing slides.": "大画板正在播放幻灯片.",
+  "The stream is showing an album piece.": "直播正在展示相册中的一件作品.",
+  "Game vote": "游戏投票",
+  "Cheer": "助威",
+  "Held until you allow it.": "请求暂缓处理直到你批准.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "无法搬运{item}: 负重为 {mass} kg, 主持人设置中的搬运重物已关闭.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "已放下{item}: 负重为 {mass} kg, 主持人设置中的搬运重物已关闭.",
+  "Waiting for {name}": "正在等待{name}"
 }

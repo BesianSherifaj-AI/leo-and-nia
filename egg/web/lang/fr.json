@@ -2119,5 +2119,15 @@
   "Wide view could not be drawn": "Impossible de générer la vue large",
   "Wide view: capture failed": "Vue large : échec de la capture",
   "Order wishes wait for Send to Orders.": "Les souhaits en mode Ordre restent en attente jusqu’à ce que vous cliquiez sur Envoyer aux Ordres.",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Avec Demander ils choisissent. Avec Ordre ils doivent agir. Les spectateurs n’ont aucun pouvoir sur les affaires privées. Pour un texte libre les résidents inventent eux-mêmes leur prestation."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Avec Demander ils choisissent. Avec Ordre ils doivent agir. Les spectateurs n’ont aucun pouvoir sur les affaires privées. Pour un texte libre les résidents inventent eux-mêmes leur prestation.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "Une opacité de 0 % rend l’encre invisible. Augmentez l’opacité du pinceau.",
+  "{first} and {second}": "{first} et {second}",
+  "The Big board is showing slides.": "Le grand tableau affiche des diapositives.",
+  "The stream is showing an album piece.": "La diffusion montre une œuvre de l’album.",
+  "Game vote": "Vote pour un jeu",
+  "Cheer": "Encouragement",
+  "Held until you allow it.": "En attente de votre autorisation.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Impossible de porter {item} : la charge pèse {mass} kg, et l’option  Porter lourd  est désactivée dans les paramètres de l’hôte.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "L’objet {item} a été posé : la charge pèse {mass} kg, et l’option  Porter lourd  est désactivée dans les paramètres de l’hôte.",
+  "Waiting for {name}": "En attente de {name}"
 }

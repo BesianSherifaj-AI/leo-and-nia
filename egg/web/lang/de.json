@@ -2117,5 +2117,15 @@
   "Wide view could not be drawn": "Übersicht konnte nicht erzeugt werden",
   "Wide view: capture failed": "Übersicht: Aufnahme fehlgeschlagen",
   "Order wishes wait for Send to Orders.": "Wünsche im Modus „Befehl“ bleiben bis zum Klick auf „An ‚Befehle‘ senden“ offen.",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Bei „Bitten“ entscheiden sie selbst. Bei „Befehl“ müssen sie die Handlung ausführen. Zuschauer haben in privaten Angelegenheiten kein Mitspracherecht. Bei Freitext denken sich die Bewohner ihren Auftritt selbst aus."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Bei „Bitten“ entscheiden sie selbst. Bei „Befehl“ müssen sie die Handlung ausführen. Zuschauer haben in privaten Angelegenheiten kein Mitspracherecht. Bei Freitext denken sich die Bewohner ihren Auftritt selbst aus.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "Bei 0 % ist die Tinte unsichtbar. Erhöhe die Pinseldeckkraft.",
+  "{first} and {second}": "{first} und {second}",
+  "The Big board is showing slides.": "Die Grosse Tafel zeigt Folien.",
+  "The stream is showing an album piece.": "Im Stream ist ein Werk aus dem Album zu sehen.",
+  "Game vote": "Spielstimme",
+  "Cheer": "Anfeuerung",
+  "Held until you allow it.": "Wartet auf deine Freigabe.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "{item} kann nicht getragen werden: Die Last wiegt {mass} kg, und die Option Schweres Tragen ist in den Einstellungen des Gastgebers deaktiviert.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "{item} wurde abgestellt: Die Last wiegt {mass} kg, und die Option Schweres Tragen ist in den Einstellungen des Gastgebers deaktiviert.",
+  "Waiting for {name}": "Warte auf {name}"
 }

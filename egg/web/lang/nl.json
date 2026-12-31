@@ -2117,5 +2117,15 @@
   "Wide view could not be drawn": "Totaalbeeld kon niet worden gerenderd",
   "Wide view: capture failed": "Totaalbeeld: vastleggen mislukt",
   "Order wishes wait for Send to Orders.": "Wensen in de modus Opdracht wachten tot je op Naar Opdrachten sturen klikt.",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Bij Verzoek kiezen ze zelf. Bij Opdracht moeten ze de handeling uitvoeren. Kijkers hebben geen zeggenschap over privézaken. Bij vrije tekst bedenken de bewoners hun eigen optreden."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Bij Verzoek kiezen ze zelf. Bij Opdracht moeten ze de handeling uitvoeren. Kijkers hebben geen zeggenschap over privézaken. Bij vrije tekst bedenken de bewoners hun eigen optreden.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "Bij 0 % is de inkt onzichtbaar. Verhoog de penseeldekking.",
+  "{first} and {second}": "{first} en {second}",
+  "The Big board is showing slides.": "Het grote bord toont dia’s.",
+  "The stream is showing an album piece.": "De stream toont een werk uit het album.",
+  "Game vote": "Spelstem",
+  "Cheer": "Gejuich",
+  "Held until you allow it.": "In de wacht tot je toestemming geeft.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Kan {item} niet dragen: de last weegt {mass} kg, en Zwaar tillen staat uit in de instellingen van de gastheer.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "{item} is neergezet: de last weegt {mass} kg, en Zwaar tillen staat uit in de instellingen van de gastheer.",
+  "Waiting for {name}": "Wachten op {name}"
 }

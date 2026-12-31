@@ -2117,5 +2117,15 @@
   "Wide view could not be drawn": "Αδυναμία απεικόνισης του γενικού πλάνου",
   "Wide view: capture failed": "Γενικό πλάνο: αποτυχία λήψης",
   "Order wishes wait for Send to Orders.": "Οι επιθυμίες σε λειτουργία Εντολή μένουν σε αναμονή μέχρι να πατήσετε Αποστολή στις Εντολές.",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Με το «Ρώτησε» επιλέγουν οι ίδιοι. Με την «Εντολή» πρέπει να εκτελέσουν την πράξη. Οι θεατές δεν αποφασίζουν για ιδιωτικές υποθέσεις. Με ελεύθερο κείμενο οι κάτοικοι επινοούν τη δική τους παράσταση."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Με το «Ρώτησε» επιλέγουν οι ίδιοι. Με την «Εντολή» πρέπει να εκτελέσουν την πράξη. Οι θεατές δεν αποφασίζουν για ιδιωτικές υποθέσεις. Με ελεύθερο κείμενο οι κάτοικοι επινοούν τη δική τους παράσταση.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "Στο 0 % το μελάνι δεν φαίνεται. Αυξήστε την αδιαφάνεια του πινέλου.",
+  "{first} and {second}": "{first} και {second}",
+  "The Big board is showing slides.": "Ο μεγάλος πίνακας προβάλλει διαφάνειες.",
+  "The stream is showing an album piece.": "Στη μετάδοση προβάλλεται ένα έργο από το άλμπουμ.",
+  "Game vote": "Ψήφος για παιχνίδι",
+  "Cheer": "Επευφημία",
+  "Held until you allow it.": "Σε αναμονή μέχρι να το επιτρέψετε.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Δεν είναι δυνατή η μεταφορά του αντικειμένου {item}: το φορτίο ζυγίζει {mass} kg, και η μεταφορά βαριών αντικειμένων είναι απενεργοποιημένη στις ρυθμίσεις του οικοδεσπότη.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Το αντικείμενο {item} αφέθηκε κάτω: το φορτίο ζυγίζει {mass} kg, και η μεταφορά βαριών αντικειμένων είναι απενεργοποιημένη στις ρυθμίσεις του οικοδεσπότη.",
+  "Waiting for {name}": "Αναμονή για {name}"
 }

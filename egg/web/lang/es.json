@@ -2119,5 +2119,15 @@
   "Wide view could not be drawn": "No se pudo generar la vista amplia",
   "Wide view: capture failed": "Vista amplia: error de captura",
   "Order wishes wait for Send to Orders.": "Los deseos en modo Orden quedan pendientes hasta que pulses Enviar a Órdenes.",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Con Pedir deciden ellos. Con Orden deben realizar la acción. Los espectadores no deciden sobre asuntos privados. Con texto libre los residentes inventan su propia actuación."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Con Pedir deciden ellos. Con Orden deben realizar la acción. Los espectadores no deciden sobre asuntos privados. Con texto libre los residentes inventan su propia actuación.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "Al 0 % no se ve la tinta. Sube la opacidad del pincel.",
+  "{first} and {second}": "{first} y {second}",
+  "The Big board is showing slides.": "El tablero grande muestra diapositivas.",
+  "The stream is showing an album piece.": "La transmisión muestra una obra del álbum.",
+  "Game vote": "Voto para elegir juego",
+  "Cheer": "Ánimos",
+  "Held until you allow it.": "En espera hasta que lo autorices.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "No se puede transportar {item}: la carga pesa {mass} kg, y la opción Transportar peso está desactivada en los ajustes del anfitrión.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Se ha dejado {item} en el suelo: la carga pesa {mass} kg, y la opción Transportar peso está desactivada en los ajustes del anfitrión.",
+  "Waiting for {name}": "Esperando a {name}"
 }
