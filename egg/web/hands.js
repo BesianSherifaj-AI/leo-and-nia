@@ -1,6 +1,7 @@
 // Positions and velocities live in the resident's frame (right, up, forward).
 // Keeping the path here lets a turn or a moving seat carry the arm along.
-import {mass,h as halfHeight} from './item-spec.js'
+import {mass,h as halfHeight,itemWidth,itemHeight,itemDepth} from './item-spec.js'
+import {shellContact} from './world-contact.js'
 import {writingPose} from './motion/nib.js'
 import {recorded} from './gait.js'
 import {neighbours,capsuleHit,obstacles,intersects,guardTrunk,jointCurl,relaxedFingers as relaxed} from './limits.js'
@@ -296,7 +297,7 @@ function elbow(f,shoulder,hand,sign,hint){
   const along=(upperLength**2-palmLength**2+distance**2)/(2*distance)
   return add(add(shoulder,axis,along),bend,Math.sqrt(Math.max(0,upperLength**2-along**2)))
 }
-function contact(f,shoulder,hand,sign,boxes,h,hint){
+function contact(s,p,f,shoulder,hand,sign,boxes,h,hint){
   const joint=elbow(f,shoulder,hand,sign,hint),a=f.torso(hand),b=f.torso(joint)
   const blocked=(id,palm)=>{if(h)h.part=palm?'hand':'forearm';return id}
   const torso=end=>insideBody(a,end,-.105,.222,.302,.191)||insideBody(a,end,-.39,.211,.22,.185)
@@ -304,11 +305,17 @@ function contact(f,shoulder,hand,sign,boxes,h,hint){
   if(insideBody(a,b,.282,.157,.205,.164))return blocked('head',insideBody(a,a,.282,.157,.205,.164))
   const wrist=f.world(hand),el=f.world(joint)
   if(Math.min(wrist.y,el.y)<radius)return blocked('floor',wrist.y<radius)
-  const sh=f.world(shoulder)
+  const sh=f.world(shoulder),id=sign>0?p.held:p.heldLeft,item=s.items[id]
+  const heldRadius=item?Math.max(radius,itemWidth(id,item)??0,itemDepth(id,item)??0):radius
+  const half=item?(itemHeight(id,item)??radius):radius
   for(const box of boxes){
-    if(intersects(wrist,el,box))return blocked(box[0],intersects(wrist,wrist,box))
+    if(box[0]===id)continue
+    const held=item&&intersects(wrist,wrist,[box[0],box[1]-heldRadius,box[2]+heldRadius,box[3]-half,box[4]+half,box[5]-heldRadius,box[6]+heldRadius],-1e-6)
+    if(held||intersects(wrist,el,box))return blocked(box[0],held||intersects(wrist,wrist,box))
     if(intersects(el,sh,box,.047)){if(h)h.part='upper arm';return box[0]}
   }
+  const wall=shellContact(s,wrist,el,radius)||shellContact(s,el,sh,.047)||item&&shellContact(s,wrist,wrist,heldRadius)
+  if(wall)return blocked(wall,!!shellContact(s,wrist,wrist,heldRadius))
   if(boxes.bodies){
     const side=sign>0?'right':'left'
     const hit=capsuleHit(wrist,el,radius,boxes.bodies,side)
@@ -640,9 +647,9 @@ export function solveHands(s,n,dt){
     c.aim=goal
     boxes??=obstacles(s,p)
     if(g||pole||boxes.near)boxes.bodies??=neighbours(s,p)
-    const test=hand=>contact(f,shoulder,hand,sign,boxes,null,hint)
-    let hit=contact(f,shoulder,next,sign,boxes,h,hint)
-    if(hit&&hint&&!contact(f,shoulder,next,sign,boxes)){
+    const test=hand=>contact(s,p,f,shoulder,hand,sign,boxes,null,hint)
+    let hit=contact(s,p,f,shoulder,next,sign,boxes,h,hint)
+    if(hit&&hint&&!contact(s,p,f,shoulder,next,sign,boxes)){
       // Preserve palm contact by relaxing a pole that points into the body.
       h.clipped=hit;hint=null;hit=null;h.part=null
     }

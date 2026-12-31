@@ -1,6 +1,7 @@
 // The support step and the hand stroke belong to the same requested push.
 // An obstruction cancels it before an impulse can be applied.
-import {width,depth,h} from '../item-spec.js'
+import {itemWidth,itemDepth,itemHeight} from '../item-spec.js'
+import {msg} from '../lang.js'
 
 const unit=t=>Math.max(0,Math.min(1,t)),ease=x=>x*x*(3-2*x)
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
@@ -20,10 +21,21 @@ export function pushItem(s,n,p,a,b,dt,k,end){
         hand.x+=Math.cos(p.yaw)*out;hand.z+=Math.sin(p.yaw)*out;hand.y+=arc
       }
     }
-    if(u===1)end(true,'Pushed '+id)
+    if(u===1)end(true,String(msg('Pushed {item} {cm} cm.',{item:id,cm:(r.distance*100).toFixed(1)})))
     return
   }
-  if(!b)return end(false,'No object to push')
+  const fail=obstacle=>{
+    a.blocker=obstacle
+    return end(false,String(msg('Blocked by {obstacle}',{obstacle})))
+  }
+  if(!b||b.hidden)return end(false,'No object to push')
+  if(a.drive){
+    const distance=Math.hypot(b.x-a.drive.x,b.z-a.drive.z)
+    if(distance>=.003){
+      a.recovery={t:a.t,bend:p.crouch,right:p.hand,left:p.left,distance}
+    }else if(a.t-a.drive.t>.2)return fail(k.driveProp(s,id,b,a.drive.nx,a.drive.nz,true)||id)
+    return
+  }
   if(p.held||k.owner(s,id))return end(false,'Need a free right hand and a loose object')
   const d=Math.hypot(b.x-p.x,b.z-p.z)
   if(d>1)return end(false,id+' is '+((d-1)*100).toFixed(1)+' cm beyond push range.')
@@ -32,7 +44,7 @@ export function pushItem(s,n,p,a,b,dt,k,end){
   p.yaw+=Math.max(-dt*3.6,Math.min(dt*3.6,turn))
   k.rest(p)
   if(Math.abs(turn)>.002)return
-  const sn=Math.sin(yaw),cs=Math.cos(yaw),w=width[id]??.12,l=depth[id]??.12
+  const sn=Math.sin(yaw),cs=Math.cos(yaw),w=itemWidth(id,b)??.12,l=itemDepth(id,b)??.12
   // Slide to a stable distance from the near face before flexing the knees.
   const large=Math.min(w,l)>.19,front=Math.min(w/Math.max(.001,Math.abs(sn)),l/Math.max(.001,Math.abs(cs)))
   if(!a.load){
@@ -48,10 +60,10 @@ export function pushItem(s,n,p,a,b,dt,k,end){
     a.load={t:a.t,right:p.hand,left:p.left,x:b.x,z:b.z}
   }
   const start=a.load,t=unit((a.t-start.t)/.83),u=ease(t)
-  const height=b.y+(large?.57*(h[id]||0):0)
+  const height=b.y+(large?.57*(itemHeight(id,b)||0):0)
   const moved=Math.hypot(start.x-b.x,start.z-b.z),extended=Math.hypot(d-front,p.y+.85-height)-.94
-  if(!a.stroke&&moved>.08)return end(false,id+' moved '+(moved*100).toFixed(1)+' cm during the approach.')
-  if(!a.stroke&&extended>0)return end(false,id+' is '+(extended*100).toFixed(1)+' cm beyond push reach.')
+  if(moved>.08)return end(false,id+' moved '+(moved*100).toFixed(1)+' cm during the approach.')
+  if(extended>0)return end(false,id+' is '+(extended*100).toFixed(1)+' cm beyond push reach.')
   a.pressure=ease(unit((t-.46)/.54))
   p.crouch=a.bend+(Math.max(0,Math.min(.72,(large?.872:1.005)-height+p.y))-a.bend)*u
   k.rest(p)
@@ -75,24 +87,13 @@ export function pushItem(s,n,p,a,b,dt,k,end){
   if(a.t<=a.contactAt)return
   // Advance an object only from the last solved palm contact.
   if(miss>.008){
-    if(a.stroke||a.t-a.contactAt>.45)return end(false,'Palm missed the push face by '+(miss*100).toFixed(1)+' cm.')
+    if(a.t-a.contactAt>.45){
+      const hit=p.motor?.right?.blocked||(a.pair&&p.motor?.left?.blocked)
+      return hit?fail(hit):end(false,'Palm missed the push face by '+(miss*100).toFixed(1)+' cm.')
+    }
     return
   }
-  if(large){
-    // Build force through both planted hands. Re-sample the moving face
-    // rather than towing the prop or bypassing its collision response.
-    a.stroke??=a.t
-    const drive=unit((a.t-a.stroke)/.21)
-    if(d-front>.70||k.owner(s,id))return end(false,'Lost contact during the push.')
-    if(drive<1){
-      b.vx=sn*drive*1.15;b.vz=-cs*drive*1.15
-      // Physics advances the box after the body pass on this tick.
-      for(const hand of a.pair?[p.hand,p.left]:[p.hand]){
-        hand.x+=b.vx*dt;hand.z+=b.vz*dt
-      }
-      return
-    }
-  }
-  a.recovery={t:a.t,bend:p.crouch,right:p.hand,left:p.left}
-  b.vx=sn*2;b.vz=-cs*2
+  const obstruction=k.driveProp(s,id,b,sn,-cs)
+  if(obstruction)return fail(obstruction)
+  a.drive={x:b.x,z:b.z,t:a.t,nx:sn,nz:-cs}
 }

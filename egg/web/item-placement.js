@@ -1,5 +1,7 @@
 import {roomSolids,roomTops,surfaces} from './places.js'
-import {itemHeight} from './item-spec.js'
+import {itemHeight,itemWidth,itemDepth} from './item-spec.js'
+import {blockVolumeHit,fixtureVolumeHit,itemOverlap} from './world-contact.js'
+import {msg} from './lang.js'
 
 const names=['piano','computer','nia computer','kitchen','game']
 export const onFootprint=(box,x,z)=>Math.abs(x-box.x)<=box.rx&&Math.abs(z-box.z)<=box.rz
@@ -33,9 +35,13 @@ export function supportUnder(s,hit,normal,roots){
   return root?furnitureHit(s,hit.point,normal,roots.get(root)):null
 }
 export const carrySpot=(hit,at)=>hit?.support?{...hit.support,support:true}:at
-export function handPlacement(s,id,b,p,supported,drop=.3){
+export function handPlacement(s,id,b,p,supported,drop=.3,release){
   const match=supported&&furnitureTop(s,p,.014)
-  const y=match?match.box.top+(itemHeight(id,b)??.12):(p.y||0)+drop
+  const h=itemHeight(id,b)??.12,y=match?match.box.top+h:(p.y||0)+drop
+  const w=itemWidth(id,b)??.12,d=itemDepth(id,b)??.12
+  const hit=fixtureVolumeHit(s,p.x,y,p.z,w,h,d)||blockVolumeHit(s,p.x,y,p.z,w,h,d)||itemOverlap(s,id,{x:p.x,y,z:p.z})
+  if(hit)throw Error(String(msg('Blocked by {obstacle}',{obstacle:hit})))
+  release?.()
   Object.assign(b,{x:p.x,y,z:p.z,vx:0,vy:0,vz:0,hidden:false})
   b.handPlaced={x:p.x,z:p.z}
   delete b.lost
