@@ -3,7 +3,7 @@ import {programInfo} from './deskprogram.js'
 import {planCells} from './site-turn.js'
 import {createDeepThoughts,sentence as thoughtSentence} from './deepthink.js'
 import {spend,refund,restoreFocus,powerFacts,refusal} from './powers.js'
-import {dropArms,keptOrder} from './heldarms.js'
+import {byHost,dropArms,heldHand,keptOrder} from './heldarms.js'
 import {createQuick} from './quickturn.js'
 // Free time. Asks each resident what they want to do, and then asks again for every
 // stroke, block, phrase, throw and word. The answers become small steps for the
@@ -52,7 +52,7 @@ import {startPrint} from './store.js'
 import {skyText,skyTargets,clockStamp,dateText} from './clock.js'
 import {createTogether,scheduleStep} from './together.js'
 import {compass} from './sky.js'
-import {start as begin_} from './express.js'
+import {start as begin_,stopExpression,expressionState,expressionResult,expressionChoices} from './express.js'
 import {resolve} from './cues.js'
 import {zone} from './nav.js'
 import {B} from './grid.js'
@@ -415,7 +415,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     }catch(e){s.minds[n].error=e.message}
     utter();changed()
   }
-  function show(n,by,voice){
+  function show(n,by,voice,owner=byHost(s,n)){
     const told=(s.minds[n].story||[]).slice(-14).join(' ')
     // What the body does not know is told once, with the words it does know.
     const odd=(by.unknown||[]).map(t=>'do “'+t.replace(/ \((.+)\)$/,'” ($1)')+(/ \(.+\)$/.test(t)?'':'”')).filter(t=>!told.includes(t)),words=voice?.text.split(/\s+/).filter(t=>/[\p{L}\p{N}]/u.test(t)).length||0
@@ -424,7 +424,18 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(Number.isInteger(q.at)&&q.at>0&&q.at<=words&&voice?.timeline)return true
       odd.push('time a movement at word '+q.at);return false
     })
-    const r=resolve(s,n,valid)
+    const r=resolve(s,n,valid,!!by.expressionErrors&&owner)
+    if(by.expressionErrors){
+      const protectedHands=new Set()
+      if(!owner)for(const q of r.cues)for(const side of ['right','left'])if(q[side][0]?.independent&&heldHand(s.people[n],side)){
+        protectedHands.add(side);q[side]=[]
+      }
+      expressionResult(s.people[n],[...by.expressionErrors,...r.missed.map(t=>'no such look target: '+t),
+        ...r.busy.map(side=>side+' hand: holding an item; gesture skipped'),
+        ...[...protectedHands].map(side=>side+' hand: fingers held by an owner pose; gesture skipped')])
+      if(r.cues.some(q=>q.moves.length||q.lean||q.look.length||q.left.length||q.right.length))playCues(s,n,r.cues,voice)
+      return
+    }
     if(r.cues.length)playCues(s,n,r.cues,voice)
     odd.push(...r.missed.map(t=>'find “'+t+'”'))
     for(const side of r.busy){
@@ -552,6 +563,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     }
     try{
       const j=compile(s,n,step)
+      if(j.expression)return {run:start=>{show(n,j.expression,null);start?.(n);changed()}}
       if(j.bad||!j.ops?.length)return {error:j.result||'This step cannot begin as a timed body action.'}
       return {run:start=>{
         try{enqueue(s,n,j.ops);start?.(n);changed()}
@@ -576,6 +588,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     }
     if(m.doing===a&&!m.aside&&!a.job&&a.sent===undefined&&!p.action&&!p.queue.length&&!p.lower){
       const j=compile(s,n,step)
+      if(j.expression){show(n,j.expression,null);start?.(n);changed();return}
       if(!j.bad&&j.ops?.length){
         const sent=m.results||0
         try{enqueue(s,n,j.ops)}catch(e){(a.due??=[]).push(step);return}
@@ -635,6 +648,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       repeat,memoryStatus:m.memoryBackpressure?'Memory archive is unavailable; new diary rows are paused until saved rows are written.':'',feeling:m.feeling||'',goal:m.goal||'',clock:clockStamp(s),
       // Only public activity names go into a free-time decision, never the titles or requests.
       ...(kind==='choose'&&!uncertain?{recentActivities:recent.filter(q=>Object.hasOwn(named,q.kind)).slice(-3).map(q=>named[q.kind])}:{}),
+      expressionState:expressionState(s.people[n]),expressionResult:expressionResult(s.people[n]),expressionChoices,
       synchronization:together.status(n)}
   }
   // Internal summaries cannot write speech, move the body or edit attention.
@@ -2306,7 +2320,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         changed();continue
       }
       const secret=!!root(m.doing).secret
-      if(r.ask){
+      if(r.expression){
+        show(n,r.expression,null)
+      }else if(r.ask){
         if(secret){m.error='Cannot send a private instruction to a peer.';m.doing.log?.push('- '+m.error)}
         else{
           tell(n,r.ask,null,r.show)
@@ -3245,7 +3261,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   function stopCurrent(n,seconds){
     stopped?.(n)
-    cancel(n);halt(s,n)
+    cancel(n);halt(s,n);stopExpression(s,n)
     s.minds[n].stoppedUntil=rest[n]=hold[n]=s.time+seconds
   }
   // Stop also retires queued orders. Removing one row leaves the others intact.
@@ -3460,7 +3476,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     // Compile chained host commands against the grips and posture each
     // preceding step would leave. Only the engine changes the real body.
     // Its queue stops on failure, including a failed lift or refused offer.
-    const p={...s.people[n]},view={...s,people:{...s.people,[n]:p}},batches=[]
+    const p={...s.people[n]},view={...s,people:{...s.people,[n]:p}},batches=[],expressions=[]
     for(const step of steps){
       const timed=scheduleStep(s,n,step,{priority:true})
       if(timed!==undefined){
@@ -3470,6 +3486,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       const r=compile(view,n,step)
       if(r.bad)return reject(r.result)
       if(r.begin)return void direct(n,goalFor(r.begin.kind,r.begin.idea,{host:true}))
+      if(r.expression)expressions.push(r.expression)
       if(!r.ops?.length)continue
       batches.push(r.ops)
       for(const op of r.ops)switch(op.op){
@@ -3490,6 +3507,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     catch(e){halt(s,n);return reject(e.message)}
     if(orderErrors.has(m)&&orderErrors.get(m)===m.error)m.error=''
     orderErrors.delete(m)
+    for(const cues of expressions)show(n,cues,null,true)
     m.movementGiven=s.orderSeq=(s.orderSeq||0)+1
     hold[n]=s.time+1
     return true
@@ -3514,6 +3532,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         if(timed!==undefined){if(timed)s.minds[n].error=timed;continue}
         const r=compile(s,n,step)
         if(r.ops?.length&&!r.bad)try{enqueue(s,n,r.ops)}catch(e){s.minds[n].error=e.message}
+        else if(r.expression)show(n,r.expression,null,true)
         else if(r.begin)return void direct(n,goalFor(r.begin.kind,r.begin.idea,{host:true}))
       }
       hold[n]=s.time+1

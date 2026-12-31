@@ -246,7 +246,7 @@ function posture(s,p,n,g,dt,speed,spin,boardRise){
   const time=g.idle/(rest.hold||(n==='Nia'?16.9:19.3)),phase=time%1
   const loadSide=(Math.floor(time)%2?-1:1)*(1-2*ease5(unit((phase-.82)/.18)))
   const m=p.motor,pose=m.pose??={stance:0,weight:0,lean:0,relax:rest.relax}
-  const effort=p.held||p.heldLeft||p.lower||p.gesture?.left||p.gesture?.right||p.goals?.right||p.goals?.left
+  const effort=p.held||p.heldLeft||p.lower||p.gesture?.left?.at||p.gesture?.right?.at||p.goals?.right||p.goals?.left
   const free=!p.air&&!p.ride&&!p.ground&&p.action?.op!=='getup'&&!p.sitProgress&&!p.asleep&&!p.fall
   const stance=free?1-unit(Math.max(speed/.8,Math.abs(spin)/2,p.crouch/.28)):0
   const level=stance*(effort&&!p.posture?0:1)
@@ -559,7 +559,7 @@ export function stepFeet(s,n,dt,correction,before){
   let effort=0,sideReach=0
   if(!floor&&!seat&&!p.fall&&!p.ride&&!p.asleep)for(const side of sides){
     const right=side==='right',h=right?p.hand:p.left,sgn=right?1:-1
-    if(!h||!(p.motor[side]?.busy||p.goals?.[side]||p.gesture?.[side]))continue
+    if(!h||!(p.motor[side]?.busy||p.goals?.[side]||p.gesture?.[side]?.at))continue
     const d=(h.x-p.x)*Math.sin(p.yaw)-(h.z-p.z)*Math.cos(p.yaw)
     const want=unit((d-.22)/.32+.52*unit((h.y-p.y-1.45)/.38))
     if(want>effort){effort=want;sideReach=sgn*want}

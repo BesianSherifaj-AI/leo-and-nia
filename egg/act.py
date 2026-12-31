@@ -50,6 +50,19 @@ def pose_form():
     return {"anyOf": [{**obj(**{k: POSE[k] for k in (first, *more)}, tenths=number(2, 30)), "required": [first]} for first, more in rest.items()]}
 
 
+def expression_form():
+    def real(lo, hi):
+        return {"type": "number", "minimum": lo, "maximum": hi}
+
+    hand = {**obj(shape=words(24), at=some(real(-.7, .7), 3, 3), palm=one(["up", "down", "in", "out", "forward", "back"]),
+                  fingers=some(real(0, 1), 5, 5), spread=real(0, 1)), "required": []}
+    look = {"anyOf": [one(["release"]), obj(at=words(96)), obj(turn=real(-3.14, 3.14), pitch=real(-1.5, 1.5))]}
+    move = {**obj(part=words(48), amount=real(-75, 75)), "required": ["part"]}
+    return {**obj(do=one(["express"]), moves=some(move, 1, 8), right={"anyOf": [words(24), hand]},
+                  left={"anyOf": [words(24), hand]}, look=look,
+                  seconds=real(0, 12)), "required": ["do"]}
+
+
 RULES = """Your body acts through steps, done in the order you give. Afterwards you learn what really happened. These are all of them:
 go: to a person or place, or "home" via the door. When your host says "come here" or "to me", that is go to You, not to another resident. Run with run true. Detours add time. circle: go around, given count. follow: walk behind someone who moves, seconds 0 until stopped. walk: metres forward and right, negative for back and left. Set either to 0 for one axis. turn: degrees, positive is right. jump: so many times. {"do":"sit"} goes to the bench. {"do":"sit on the ground"} sits where you are. stand: get up. lie down: recline on the floor. catch: try for a moving ball or fruit with a free hand. look, point: at something or someone.
 body: move your own limbs, one pose after the other, tenths of a second for each. Every pose names at least one part that moves, the others stay as they are. both_arms, or right_arm or left_arm alone. When your host asked for it, the arms stay in the last pose until your host says otherwise, also while you walk or sit. By your own choice they sink back afterwards. The arm pose rest lowers them. hold hand at exact height: one hand, a height in centimetres, then it comes down again. Without a number, hands and arms go up with body. For waving, miming, signs, dancing on the spot.
@@ -99,7 +112,7 @@ def menu(c):
         ("Travel", "ride passenger drive| get off"), ("Speak or wait", "say ask write wait"),
     ]
     lines = ["Available steps (each has do):"]
-    listed = {"start"}
+    listed = {"start", "express"}  # Express is described in the current question.
     for label, names in groups:
         names, *extra = names.split("|")
         keys = names.split() if label != "Put away" else [names]
@@ -406,6 +419,7 @@ def steps_schema(c, *, listed=False):
             required = ["do", "activity"] + (["target"] if any(activity_key(c, value) == "draw" for value in options) and ids else [])
             rows.append({**obj(**fields), "required": required})
     rows.append({**obj(do=one(["body"]), poses=some(pose_form(), 1, 6)), "required": ["do", "poses"]})
+    rows.append(expression_form())
     if c.get("clock") or c.get("timedBeat"):
         add("clap")
         add("hold hand at exact height", hand=one(["left", "right"]), centimetres=number(60, 197))
@@ -595,7 +609,7 @@ def quick_step(steps):
             # Without this a project could only be answered with a small movement.
             if "target" not in fields and "minutes" not in row["required"]:
                 begin.extend(v for v in fields["activity"]["enum"] if v not in begin)
-        elif not args:
+        elif not args and verb != "express":
             bare.append(verb)
         elif len(args) == 1 and args[0] in row["required"] and verb not in ("body", "phone"):
             aliases[verb] = (verb, args[0])

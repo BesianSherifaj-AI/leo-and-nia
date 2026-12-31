@@ -13,6 +13,7 @@ for(const side of ['left','right'])for(const [part,spec] of Object.entries({
   ...jointChannels.side,...Object.fromEntries(jointChannels.curl.keys.map(k=>[k,jointChannels.curl.range]))
 }))channels[side+part]=spec
 export const jointLimits=Object.fromEntries(Object.entries(channels).map(([k,r])=>[k,r.slice(0,2)]))
+export const relaxedFingers=[.26,.19,.25,.31,.37]
 export function jointCurl(j,side,digit){
   const key=side+digit,hand=side+'Hand'
   // Saved hand and finger commands use 90 degrees for a unit curl, including thumbs.

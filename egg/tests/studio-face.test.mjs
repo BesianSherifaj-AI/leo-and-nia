@@ -4,6 +4,9 @@ import {readFileSync} from 'node:fs'
 import {gunzipSync} from 'node:zlib'
 import * as T from '../web/vendor/three.module.min.js'
 import {parseFace,installFace} from '../web/studio-face.mjs'
+import {createFace} from '../web/face.js'
+import {expressionStep,start,step} from '../web/express.js'
+import {createWorld} from '../web/engine.js'
 
 const read=who=>{
   const b=gunzipSync(readFileSync(new URL('../web/models/rig/face-'+who+'.bin',import.meta.url)))
@@ -63,6 +66,26 @@ for(const who of ['leo','nia'])test(who+' moves mouth, lids and eyes on the appr
   assert.ok(Math.abs(u.lnEyeTurn.value[face.left>0?0:1].y-Math.sin(.15))<1e-9)
   assert.equal(live.shape('noSuchShape',1),false)
   assert.ok(face.data.w1.every(w=>Math.abs(w)<=20000))
+
+  live.shape('eyeBlinkLeft',0);live.shape('eyeWideLeft',0);live.sync()
+  const renderer=createFace({bones:{},studioFace:live,shapes:[],shape:live.shape},{name:who})
+  const s=createWorld(),name=who==='leo'?'Leo':'Nia',p=s.people[name],dt=1/60
+  p.face={blink:false}
+  const advance=frames=>{
+    for(let i=0;i<frames;i++){step(s,dt);renderer.update(p,{alive:true,dt});live.sync()}
+  }
+  const choose=part=>start(s,name,expressionStep({moves:[{part}],seconds:.6}).express)
+  for(const part of ['smile','frown','surprise','doubt','wink','pout','lower lid lifted',
+    'nose creases','brows knitted','laughing cheeks','corners drooped']){
+    choose(part);advance(18)
+    if(part==='wink'){
+      const [left,right]=face.left>0?u.lnLidUp.value.toArray():u.lnLidUp.value.toArray().reverse()
+      assert.ok(right>.8&&Math.abs(left)<.05,who+' wink must close only the right lid')
+    }else assert.ok(px.some(x=>Math.abs(x)>.0001),who+' '+part+' must drive real coefficients')
+    advance(180)
+    assert.ok(px.every(x=>x===0),who+' '+part+' must return to rest')
+    assert.ok(u.lnLidUp.value.toArray().every(x=>Math.abs(x)<1e-8))
+  }
 })
 test('the vertex shader multiplies the normalized numbers back',()=>{
   const face=read('leo'),scene=figure(glbPositions('leo'));installFace(scene,face)
