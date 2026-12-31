@@ -356,7 +356,8 @@ function finishSheet(s,n,a,title){
   page.boardTitle=title
   const own=!a.keepSheet||a.separate
   page.showOnReplace=own&&a.place==='tablet'
-  archiveDrawing(s,n,page,{hang:own&&a.place!=='tablet'})
+  // life.js tells its makers where this very picture is. A title alone can belong to another one.
+  a.picture=archiveDrawing(s,n,page,{hang:own&&a.place!=='tablet'})?.id
   s.heavy++
   return true
 }

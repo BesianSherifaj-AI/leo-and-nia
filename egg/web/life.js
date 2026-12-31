@@ -95,6 +95,13 @@ export function activityRequest(text){
 }
 // Direct host selections and residents' choices use only explicit fields. The
 // demo may use its library to fill in details when nobody is thinking.
+// Where the picture of this finished drawing is kept. An older picture with the same title is
+// another picture, and “Leo” did not draw what “Leonie” drew.
+export function keptPicture(s,n,a){
+  const id=s.drawingOrders?.[a.sharedOrder]?.piece||a.picture
+  const find=list=>id&&list?.find(g=>g.id===id&&String(g.by??'').split(' & ').includes(n))
+  return {album:!!find(s.album),gallery:!!find(s.gallery)}
+}
 export function goalFor(kind,idea='',extra={}){
   return {kind,idea:String(idea),...extra,data:{...extra.data}}
 }
@@ -1894,8 +1901,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function remembered(n,a,ok){
     if(['rest','talk'].includes(a.kind))return
     const what=(named[a.kind]||catalog[a.kind].label)+(a.title||a.idea?' “'+String(a.title||a.idea).slice(0,120)+'”':'')
-    const mine=g=>g.title===(a.title||a.idea)&&g.by?.includes(n),hung=a.kind==='draw'&&s.gallery?.some(mine)
-    const drawFeedback=hung||a.kind==='draw'&&s.album?.some(mine)?'The finished picture is in the album'+(hung?' and the gallery':'')+'. It stays on the board until a new separate picture starts there.':''
+    const kept=a.kind==='draw'&&keptPicture(s,n,a)
+    const drawFeedback=kept.album||kept.gallery?'The finished picture is in the album'+(kept.gallery?' and the gallery':'')+'. It stays on the board until a new separate picture starts there.':''
     const how=a.kind==='draw'?[a.told,drawFeedback,!a.told&&a.ops?.length?drawnParts(a.ops):''].filter(Boolean).join(' '):a.told||(['task','site','computer','stargaze'].includes(a.kind)?(a.log||[]).slice(-4).map(l=>l.replace(/^- /,'').split('\n')[0]).join('; '):'')
     if(a.secret)return live(s,n,ok?'You closed private task '+what+'.'+(how?' '+how:''):'Private task '+what+' did not finish.'+(a.why?' '+a.why:''),420,true)
     live(s,n,ok?(['task','computer'].includes(a.kind)?'You closed: ':'You finished: ')+what+'.'+(how?' '+how:''):'It did not work: '+what+'. '+(a.why||''),520)
