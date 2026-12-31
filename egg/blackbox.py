@@ -8,6 +8,7 @@ import json
 import math
 import re
 import threading
+import time
 import zipfile
 from pathlib import Path
 
@@ -138,6 +139,7 @@ class Recorder:
         self.folder = Path(data) / "blackbox"
         self.folder.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        self.tidied = None  # The hour file and the clock of the last tidying.
         with self.lock:
             self._trim(dt.datetime.now(dt.timezone.utc))
 
@@ -148,7 +150,11 @@ class Recorder:
         if not safe:
             return 0
         with self.lock:
-            self._pack_old(active)
+            # Pages write twice a second. Reading the whole folder each time only wears a slow disk.
+            tidy = self.tidied is None or self.tidied[0] != active or time.monotonic() - self.tidied[1] >= 60
+            if tidy:
+                self._pack_old(active)
+                self.tidied = active, time.monotonic()
             lines = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8") for row in safe)
             current_size = active.stat().st_size if active.exists() else 0
             if current_size + len(lines) > ACTIVE_BYTES:
@@ -157,7 +163,8 @@ class Recorder:
             with active.open("ab") as handle:
                 handle.write(lines)
                 handle.flush()
-            self._trim(now)
+            if tidy:
+                self._trim(now)
         return len(safe)
 
     def _pack_old(self, active):
@@ -174,25 +181,37 @@ class Recorder:
                 temp.replace(target)
                 path.unlink(missing_ok=True)
             except OSError:
-                temp.unlink(missing_ok=True)
+                self._drop(temp)
+
+    @staticmethod
+    def _drop(path):
+        """A file held open by another program stays for the next round. It must never stop the game."""
+        try:
+            path.unlink(missing_ok=True)
+            return True
+        except OSError:
+            return False
 
     def _trim(self, now):
         for path in self.folder.glob("*.writing"):
-            path.unlink(missing_ok=True)
-        paths = list(self.folder.glob("*.jsonl")) + list(self.folder.glob("*.jsonl.gz"))
+            self._drop(path)
         cutoff = now - dt.timedelta(days=KEEP_DAYS)
-        for path in paths:
+        sizes = []
+        for path in self.folder.iterdir():
             stamp = _stamp(path)
-            if stamp and stamp < cutoff:
-                path.unlink(missing_ok=True)
-        paths = sorted((p for p in self.folder.iterdir() if _stamp(p)), key=lambda p: _stamp(p) or now)
-        total = sum(p.stat().st_size for p in paths if p.exists())
-        for path in paths:
+            if not stamp or stamp < cutoff and self._drop(path):
+                continue
+            try:
+                sizes.append((stamp, path, path.stat().st_size))
+            except OSError:
+                pass
+        sizes.sort(key=lambda row: row[0])
+        total = sum(size for _, _, size in sizes)
+        for _, path, size in sizes:
             if total <= MAX_BYTES:
                 break
-            size = path.stat().st_size
-            path.unlink(missing_ok=True)
-            total -= size
+            if self._drop(path):
+                total -= size
 
     def files(self, hours):
         now = dt.datetime.now(dt.timezone.utc)
