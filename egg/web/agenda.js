@@ -584,7 +584,7 @@ const policies={
     const p=s.people[n]
     if(a.step)return down(p)?act([{op:'stand'}]):done
     if(p.held)return act(emptyHand(p,a))
-    if(!down(p)&&a.fails<2)return act([{op:'sit',target:'bench'}])
+    if(!down(p)&&a.fails<(freeWork(s,n,a)?1:2))return act([{op:'sit',target:'bench'}])
     if(!a.text)return {need:'note'}
     a.step=1
     return act([{op:'write',text:a.text}])
@@ -1107,6 +1107,29 @@ function selected(s,n,a){
   return result
 }
 
+// In free time nothing repeats a failed step for them: the true result goes back to the resident, who
+// decides. Only somebody in the way is worth a second and third try. Work the host asked for keeps its tries.
+const passingTries=2
+const stepKey=o=>o.op+'|'+(o.target??o.to??'')
+const sameReason=(a,b)=>String(a).replace(/[\d.]+/g,'#')===String(b).replace(/[\d.]+/g,'#')
+export function freeWork(s,n,a){
+  let r=a;while(r?.under)r=r.under
+  return !!a?.mine&&!r.must&&!r.host&&!s.minds[n].tasks.find(q=>q.id===r.row)?.must
+}
+const passing=(s,n,why)=>/^(?:interrupted|stopped)\b/i.test(why)||
+  /\b(?:blocked by|in the way|stands? (?:where|in|on)|step aside)\b/i.test(why)&&Object.keys(s.people).some(k=>k!==n&&new RegExp('\\b'+k.replace(/[^\p{L}\p{N}]/gu,'.')+'(?![\\p{L}\\p{N}])','u').test(why))
+function noteFailure(s,n,a){
+  const m=s.minds[n],why=m.result.result,ops=a.tried||[],i=(m.results||0)-a.sent-1,key=ops[i]??stepKey(m.result)
+  const old=a.failed,count=old?.key===key&&sameReason(old.why,why)?old.count+1:1
+  a.failed={key,why,before:ops.slice(0,Math.max(0,i)),count,passing:passing(s,n,why)}
+  return count>(a.failed.passing?passingTries:1)
+}
+// The same step again, with nothing new before it.
+function repeats(a,ops){
+  const f=a.failed,keys=ops.map(stepKey),i=keys.indexOf(f?.key)
+  return i>=0&&!f.passing&&keys.slice(0,i).every(k=>f.before.includes(k))
+}
+
 // Read a finished batch without dispatching the next step. A host order
 // may interrupt after the body finished but before the next life tick.
 function readback(s,n){
@@ -1133,6 +1156,7 @@ function readback(s,n){
     if(m.result&&!m.result.ok){
       a.fails++;a.why=m.result.result
       if(a.kind==='computer'&&m.result.op==='type')a.typed=false
+      if(freeWork(s,n,a)&&noteFailure(s,n,a)){a.sent=undefined;return {fail:a.why}}
     }
     else if(a.fails)a.fails-=.5
     a.sent=undefined
@@ -1179,6 +1203,13 @@ export function next(s,n){
   if(!a.mine&&s.time-a.at>(a.kind==='build'?900:420))return {fail:'It took too long'}
   if(!a.mine&&!Object.hasOwn(policies,a.kind))return {fail:'This activity needs a language model.'}
   const result=a.mine?selected(s,n,a):policies[a.kind](s,n,a)
-  if(result.act?.length)a.sent=m.results||0
+  if(result.need)delete a.failed
+  if(result.act?.length){
+    if(freeWork(s,n,a)){
+      if(repeats(a,result.act))return {fail:a.failed.why}
+      a.tried=result.act.map(stepKey)
+    }
+    a.sent=m.results||0
+  }
   return result
 }

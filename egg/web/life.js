@@ -2497,7 +2497,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     // A paired order needs a new invitation before using its saved progress again.
     const state=m.doing||keepOrder&&row?.goal&&a.with&&!a.under&&a;m.doing=null
     if(!state){if(row)closeRow(n,row.id,'stopped','Something newer came first');return}
-    for(let b=state;b;b=b.under){b.sent=undefined;b.fails=0;if(b.kind==='draw'){b.owned=false;b.wish=b.board||b.wish}}
+    for(let b=state;b;b=b.under){b.sent=undefined;b.fails=0;delete b.failed;delete b.tried;if(b.kind==='draw'){b.owned=false;b.wish=b.board||b.wish}}
     if(row){row.status='paused';row.state=state;row.left=s.time}
     else if(a.ask&&demo())again(n,a)
     else return addRow(n,{text:catalog[state.kind].label.toLowerCase()+(state.title||state.idea?' “'+(state.title||state.idea)+'”':''),status:'paused',state,left:s.time,secret:root(state).secret,...orderSource(root(state))})
