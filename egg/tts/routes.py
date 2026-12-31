@@ -122,8 +122,7 @@ def routed(engine,who,text,name,rate,pitch,tone,age,size,language,choice="new"):
                 if lang == "sq":
                     if engine.shqip is None:
                         engine.shqip = Shqip(engine.packs,engine.styles)
-                    clips = list(engine.shqip.render(part,act,speaker,offset=offset))
-                    packets = ((data,line,j+1<len(clips)) for j,(data,line) in enumerate(clips))
+                    packets = engine.shqip.clips(part,act,speaker,offset=offset)
                 else:
                     if engine.zonos is None:
                         engine.zonos = Zonos(engine.packs)

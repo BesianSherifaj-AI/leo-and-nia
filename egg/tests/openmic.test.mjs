@@ -6,16 +6,17 @@ const idle=async()=>{for(let i=0;i<6;i++)await new Promise(resolve=>setImmediate
 
 // A browser of paper: frame(1) is 128 ms of speech, frame(0) of quiet. The clock moves only here.
 function page(t,{delay=0,settings={echoCancellation:true},locks=null,liveMic=false,refuseExact=false}={}){
-  let node,context,clock=1000,opened=0,closed=0
+  let node,context,track,clock=1000,opened=0,closed=0,cloned=0,cloneClosed=0
   const log=[],asked=[],requests=[],texts=[],doc=Object.assign(new EventTarget(),{hidden:false,activeElement:null}),win=new EventTarget()
   const devices=Object.assign(new EventTarget(),{rows:[{kind:'audiooutput',deviceId:'a',groupId:'1',label:'Loudspeaker'},{kind:'audioinput',deviceId:'m',groupId:'2',label:'Microphone'}],
     async enumerateDevices(){return this.rows},
     async getUserMedia({audio}){
       asked.push(audio.echoCancellation)
       if(refuseExact&&audio.echoCancellation?.exact)throw Object.assign(Error('no'),{name:'OverconstrainedError'})
+      if(!this.rows.some(row=>row.kind==='audioinput'))throw new DOMException('missing','NotFoundError')
       opened++;log.push('main')
-      const track=Object.assign(new EventTarget(),{stop(){closed++},getSettings:()=>settings})
-      return {getTracks:()=>[track],getAudioTracks:()=>[track]}
+      const input=track=Object.assign(new EventTarget(),{readyState:this.inputEnded?'ended':'live',stop(){closed++},getSettings:()=>settings})
+      return {getTracks:()=>[input],getAudioTracks:()=>[input],clone(){cloned++;return {getTracks:()=>[{stop(){cloneClosed++}}]}}}
     }})
   const old=Object.getOwnPropertyDescriptor(globalThis,'navigator')
   Object.defineProperty(globalThis,'navigator',{configurable:true,value:{mediaDevices:devices}})
@@ -40,16 +41,20 @@ function page(t,{delay=0,settings={echoCancellation:true},locks=null,liveMic=fal
     return Response.json(typeof next==='string'?{text:next,language:'en'}:next)
   })
   const said=[],shown=[],notes=[],states=[],made=[],world={route:'Nia',paused:false,caption:[]},prefs={liveMic,liveMicDelay:delay}
-  const room={state:{clear:false,found:false,delay:0,windows:0},resets:0,start(){log.push('raw')},stop(){log.push('raw off')},reset(){room.resets++;room.state={clear:false,found:false,delay:0,windows:0}}}
+  const room={state:{clear:false,found:false,delay:0,windows:0},resets:0,reset(){room.resets++;room.state={clear:false,found:false,delay:0,windows:0}}}
   const button={dataset:{},setAttribute(k,v){this[k]=v}}
   const box=Object.assign(new EventTarget(),{value:'',selectionStart:0,selectionEnd:0,maxLength:1800,setSelectionRange(){}})
   const live=bindLiveMic({key:'k',room:()=>({s:{items:{}}}),box,button,preview:{firstElementChild:{},lastElementChild:{}},countdown:{style:{setProperty(){}}},
     form:{requestSubmit(){made.push(box.value);box.value='';live.sent()}},route:()=>world.route,prefs,save(){},refresh(){},caption:()=>world.caption,notify:m=>notes.push(String(m)),
     names:()=>['Leo','Nia'],paused:()=>world.paused,say:(words,told)=>said.push([words,told]),show:(words,why,told)=>shown.push([words,String(why),told]),
-    status:s=>states.push(s),makeRoom:()=>room,locks})
+    status:s=>states.push(s),makeRoom:({media})=>{
+      let stream
+      return Object.assign(room,{start(){stream=media().getUserMedia();log.push('clone')},stop(){stream?.getTracks().forEach(t=>t.stop());stream=null}})
+    },locks})
   t.after(()=>live.set(false))
   return {live,said,shown,notes,states,log,asked,requests,room,world,prefs,button,box,devices,made,settings,
-    get opened(){return opened},get closed(){return closed},get now(){return clock},wait(ms){clock+=ms;context.currentTime+=ms/1000},
+    get opened(){return opened},get closed(){return closed},get cloned(){return cloned},get cloneClosed(){return cloneClosed},
+    endInput(){track.dispatchEvent(new Event('ended'))},get now(){return clock},wait(ms){clock+=ms;context.currentTime+=ms/1000},
     answer(r){reply=r},
     holdFinal(){holdFinal=true},releaseFinal(){holdFinal=false;releaseFinal?.();releaseFinal=null},
     write(text){texts.push(text)},
@@ -165,6 +170,15 @@ test('a paused game shows a finished sentence instead of sending it',async t=>{
   assert.equal(p.shown.at(-1)[1],'The game was paused, so this was not sent.')
 })
 
+test('a slow cold correction survives the old timeout and goes to review',async t=>{
+  const p=page(t);await p.on();p.holdFinal()
+  await p.sentence('Leo, come here.')
+  p.wait(16000);t.mock.timers.tick(16000);p.releaseFinal();await idle()
+  assert.deepEqual(p.said,[])
+  assert.equal(p.shown.at(-1)?.[0],'Leo, come here.')
+  assert.equal(p.shown.at(-1)?.[1],'Understood late, so it was not sent.')
+})
+
 test('a Stop for Nia does not hold Leo and a waiting name is shown',async t=>{
   const p=page(t);await p.on()
   p.live.halted('Nia')
@@ -175,15 +189,48 @@ test('a Stop for Nia does not hold Leo and a waiting name is shown',async t=>{
   assert.equal(p.shown.at(-1)[1],'Only a name or a thing was heard.')
 })
 
-test('the echo removal is asked for exactly, read back, and the raw stream opens after it',async t=>{
+test('the room check clones the same echo-cancelled input without reopening the device',async t=>{
   const p=page(t);await p.on()
   assert.deepEqual(p.asked,[{exact:true}])
-  assert.ok(p.log.indexOf('raw')>p.log.indexOf('main'))
+  assert.deepEqual(p.log,['main','clone'])
+  assert.equal(p.cloned,1)
   assert.equal(p.states.at(-1).removed,true)
-  // The raw stream took it away: the game sees it a second later.
-  p.settings.echoCancellation=false
-  t.mock.timers.tick(1000);await idle()
-  assert.equal(p.states.at(-1).removed,false)
+  p.live.set(false)
+  assert.equal(p.closed,1)
+  assert.equal(p.cloneClosed,1)
+})
+
+test('the live microphone reopens when an input returns after unplugging',async t=>{
+  const p=page(t);await p.on()
+  p.devices.rows=p.devices.rows.slice(0,1)
+  p.endInput()
+  p.devices.dispatchEvent(new Event('devicechange'));t.mock.timers.tick(500);await idle()
+  assert.equal(p.notes.at(-1),'There is no microphone.')
+  assert.equal(p.prefs.liveMic,true)
+  assert.equal(p.opened,1)
+  p.devices.rows.push({kind:'audioinput',deviceId:'new',groupId:'9',label:'Headset'})
+  p.devices.dispatchEvent(new Event('devicechange'));t.mock.timers.tick(500);await idle()
+  assert.equal(p.opened,2)
+  await p.sentence('Leo, come here.')
+  assert.deepEqual(p.said.map(row=>row[0]),['Leo, come here.'])
+})
+
+test('an input that ended while opening never reaches the listening state',async t=>{
+  const p=page(t);p.devices.inputEnded=true;await p.on()
+  assert.equal(p.button.dataset.state,'off')
+  assert.equal(p.closed,1)
+  assert.equal(p.cloned,0)
+  assert.equal(p.notes.at(-1),'The microphone was disconnected.')
+  p.devices.inputEnded=false
+  t.mock.timers.tick(2000);await idle()
+  assert.equal(p.button.dataset.state,'on')
+})
+
+test('a short word followed by quiet survives closing the microphone',async t=>{
+  const p=page(t);await p.on();p.write('Stop!')
+  for(const tag of [1,0,0])await p.frame(tag)
+  p.live.pushToTalk(true);await idle()
+  assert.deepEqual(p.said.map(row=>row[0]),['Stop!'])
 })
 
 test('a microphone without exact echo removal still opens, with the strict rules',async t=>{
@@ -272,6 +319,15 @@ test('a stall drops the old sound and the listening goes on',async t=>{
   for(let i=0;i<4;i++)await p.frame(0)
   await p.sentence('Leo, come here.')
   assert.deepEqual(p.said.map(r=>r[0]),['Leo, come here.'])
+})
+
+test('a stall closes the lost draft segment so the next sentence reaches the text box',async t=>{
+  const p=page(t,{delay:null});await p.on()
+  await p.frame(1)
+  p.burst(16);await idle()
+  assert.deepEqual(p.notes,['I lost a moment of sound. Please say it again.'])
+  await p.sentence('Leo, come here.')
+  assert.equal(p.box.value,'Leo, come here.')
 })
 
 test('while the game is paused the microphone is closed',async t=>{
@@ -420,13 +476,16 @@ test('words that the recogniser doubts carry the note, and hopeless ones are sho
 
 test('other headphones or loudspeakers start the measuring again, the own microphone alone does not',async t=>{
   const p=page(t);await p.on()
-  t.mock.timers.tick(1000);await idle()
+  p.devices.rows.reverse()
   p.devices.dispatchEvent(new Event('devicechange'));t.mock.timers.tick(500);await idle()
   assert.equal(p.room.resets,0)
+  p.devices.rows.reverse()
+  p.settings.echoCancellation=false
   p.devices.rows=[{...p.devices.rows[0],groupId:'9',label:'Headphones'},p.devices.rows[1]]
   p.devices.dispatchEvent(new Event('devicechange'));t.mock.timers.tick(500);await idle()
   assert.equal(p.room.resets,1)
   assert.equal(p.opened,1)
+  assert.equal(p.states.at(-1).removed,false)
   p.devices.rows=[p.devices.rows[0],{...p.devices.rows[1],groupId:'9',label:'Headset'}]
   p.devices.dispatchEvent(new Event('devicechange'));t.mock.timers.tick(500);await idle()
   assert.equal(p.room.resets,2)

@@ -268,6 +268,10 @@ class Shqip:
                 yield self.decode(part,act,voice)
 
     def render(self, text, act, who="Leo", *, gap=0, offset=0):
+        for data,line,_ in self.clips(text,act,who,gap=gap,offset=offset):
+            yield data,line
+
+    def clips(self, text, act, who="Leo", *, gap=0, offset=0):
         voice = LEO
         if who=="Nia":
             voice = NIA if NIA.split(":")[0] in self.styles else NIA_FALLBACK
@@ -276,5 +280,6 @@ class Shqip:
                  if any(span for _,span,_ in p)]
         for i, part in enumerate(parts):
             x, events, anchors, spoken = self.decode(part,act,voice)
-            yield render(x,events,anchors,replace(act,pitch=0,span=1),gap if i==len(parts)-1 else 0,
-                         "sq",spoken=spoken)
+            more = i+1 < len(parts)
+            data,line = render(x,events,anchors,replace(act,pitch=0,span=1),0 if more else gap,"sq",spoken=spoken)
+            yield data,line,more

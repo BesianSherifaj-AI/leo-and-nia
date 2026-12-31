@@ -64,6 +64,13 @@ class ListenEchoTests(unittest.TestCase):
         mic[-3*tail:-tail] += self.host[-3*tail:-tail] * .2
         self.assertEqual(echo_status(mic, self.header), "echo")
 
+    def test_short_hop_excludes_overlap_in_the_preceding_hop(self):
+        mic = self.played(95, .25)
+        hop = 8 * BIN_SAMPLES
+        mic[-2*hop:-hop] += self.host[-2*hop:-hop] * .12
+        self.assertEqual(echo_status(mic, self.header), "mixed")
+        self.assertEqual(echo_status(mic, self.header, tail_samples=hop), "echo")
+
     def test_room_reflection_and_background_noise(self):
         for delay in (18, 95, 183):
             echo = self.played(delay, .25)

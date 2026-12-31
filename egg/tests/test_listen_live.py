@@ -66,6 +66,7 @@ class LiveTests(unittest.TestCase):
                 result = listen.live_request("activity", pcm, {"hop": ["128"]}, {"X-Listen-Echo": "ff"*128})
                 self.assertEqual(len(vad.call_args.args[0]), 8192)
                 self.assertEqual(len(gate.call_args.args[0]), 24576)
+                self.assertEqual(gate.call_args.kwargs, {"tail_samples": 2048})
                 self.assertEqual(result["speechEndMs"], 0 if state == "echo" else 96)
                 self.assertEqual(result["overlap"], state == "mixed")
                 self.assertEqual(result["speech"], state != "echo")

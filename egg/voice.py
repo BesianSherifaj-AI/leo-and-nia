@@ -93,6 +93,7 @@ class Voice:
         self.pending = {}
         self.clips = OrderedDict()
         self.groups = OrderedDict()
+        self.rendered = {}
         self.bytes = 0
         self.ready = threading.Condition()
         self.keep = keep
@@ -137,7 +138,9 @@ class Voice:
         with self.ready:
             if self._offline and not any(isinstance(t, dict) and "sound" in t for t in tone or []):
                 return
-            # A restored session can reuse a caption number. Retire both halves together.
+            if job == self.pending.get(key) or job == self.rendered.get(key):
+                return
+            # A restored session can reuse a caption number with a different line.
             self._discard(key)
             self.pending[key] = job
             try:
@@ -164,6 +167,7 @@ class Voice:
             return self.clips.get(key, (None, None))
 
     def _discard(self, root):
+        self.rendered.pop(root, None)
         for key in self.groups.pop(root, []):
             self.bytes -= len(self.clips.pop(key, (None,))[0] or b"")
 
@@ -175,6 +179,8 @@ class Voice:
                 return False
             if not more:
                 del self.pending[root]
+            if key == root and data is not None and timeline is not None:
+                self.rendered[root] = job
             self.groups.setdefault(root, []).append(key)
             self.bytes += len(data or b"")
             self.clips[key] = (data, timeline)
