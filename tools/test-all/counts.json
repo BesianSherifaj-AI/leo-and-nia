@@ -432,6 +432,7 @@
  "egg/tests/thought-events.test.mjs": {"tests":12},
  "egg/tests/tissue.test.mjs": {"tests":4},
  "egg/tests/together-beat.test.mjs": {"tests":6},
+ "egg/tests/timed-order.test.mjs": {"tests":7},
  "egg/tests/together.test.mjs": {"tests":1,"closing":"200 rounds, 0 tick skew, 1600 eye samples. Six-person, seal, refusal, loss, clap and voice timing checks passed."},
  "egg/tests/touch.test.mjs": {"tests":9},
  "egg/tests/turnplaces.test.mjs": {"tests":4},

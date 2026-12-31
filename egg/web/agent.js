@@ -24,7 +24,7 @@ import {hairJob} from './hair-mirror.js'
 import {clockStamp,dateText,season,skyText,moment} from './clock.js'
 import {bagText,storeAt,contents} from './store.js'
 import {chairUser,deskLabel,deskSolid,eggDesk,pcForStation,seatPC} from './deskstations.js'
-import {scheduleStep} from './together.js'
+import {scheduleStep,stillScheduled,timedStep} from './together.js'
 import {animalFacts,animalNames,animalsElsewhere,animalsNear,findAnimal} from './animals.js'
 import {armsText} from './heldarms.js'
 import {isFountain,fountainProblem,fountainActions} from './fountain.js'
@@ -532,11 +532,20 @@ function work(s,n,a,k){
     if((a.job.again=(a.job.again||0)+1)>4){settle(a,{ok:false,result:'It was interrupted too often'});return null}
     return k.act(a.job.ops)
   }
-  const step=a.jobs?.shift()
+  // A timed step whose moment came while the body was busy goes first.
+  const step=a.due?.shift()??a.jobs?.shift()
   if(!step)return null
   if(step.do){
     let root=a;while(root.under)root=root.under
-    const scheduled=scheduleStep(s,n,step,{priority:!!root.must,channel:root.secret?n:'Room'})
+    // Work on the list stays open until its timed steps have really run.
+    const id=a.kind==='task'&&a.row?'timed'+(s.jobId=(s.jobId||0)+1):undefined
+    const scheduled=scheduleStep(s,n,step,{priority:!!root.must,channel:root.secret?n:'Room',id})
+    if(scheduled===null&&id){
+      const {timing}=timedStep(step),when=timing.at?'at '+timing.at:timing.when?'when '+timing.when:'in '+timing.in+' seconds'
+      ;(a.timed??=[]).push({id,do:step.do})
+      note(a,'- '+step.do+': set for later, '+text(when,80)+'. Not done yet.')
+      return k.wait(.02)
+    }
     if(scheduled!==undefined){
       a.job={text:step.do,tool:step.do,ops:[]}
       settle(a,{ok:!scheduled,result:scheduled||'Timed step registered.'},s)
@@ -738,7 +747,15 @@ export function openPolicies(k){
       a.jobs??=[];a.log??=[]
       const job=work(s,n,a,k)
       if(job)return job
+      const lost=a.timed?.find(q=>!stillScheduled(s,q.id))
+      if(lost){
+        a.timed=a.timed.filter(q=>q!==lost)
+        a.job={text:lost.do,tool:lost.do,ops:[]}
+        settle(a,{ok:false,result:lost.why||'It was cancelled before its time came.'},s)
+        return wait(.02)
+      }
       if(a.then==='cannot')return {fail:a.reason||'It is not possible here'}
+      if(a.timed?.length&&(a.then==='finished'||a.fin))return wait(.1)
       if(a.then||a.fin)return done
       return {need:'act'}
     },

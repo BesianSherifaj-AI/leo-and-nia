@@ -217,7 +217,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     report:(n,text)=>{live(s,n,text);changed()},
     available:n=>!demo()&&!engaged?.(n)&&!root(s.minds[n]?.doing)?.must&&!s.minds[n]?.tasks?.some(r=>r.must&&!r.manual&&ripe(r)),
     prepare:prepareMoment,capture:momentEyes,now:monotonic,publish:queueReview,
-    perform:(n,row,start,channel)=>{const prepared=prepareMoment(n,row,channel);return prepared.error||prepared.run(start)},
+    perform:(n,row,start,channel,id)=>{
+      const a=timedWork(n,id)
+      if(a)return timedNow(n,a,row,start,channel,id)
+      const prepared=prepareMoment(n,row,channel);return prepared.error||prepared.run(start)
+    },
+    failed:(n,id,why)=>{const q=timedWork(n,id)?.timed.find(q=>q.id===id);if(q)q.why=why},
     say:(n,words)=>momentLine(n,words,{})
   })
   let wasDemo=demo()
@@ -540,6 +545,32 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         catch(e){return e.message}
       }}
     }catch(e){return {error:e.message}}
+  }
+  // The listed work that waits for this timed step, also while it is paused or something else is on top.
+  function timedWork(n,id){
+    if(!id)return
+    const m=s.minds[n]
+    for(let a of [m.doing,...m.tasks.map(row=>row.state)])for(;a;a=a.under)if(a.timed?.some(q=>q.id===id))return a
+  }
+  // The moment has come. The step runs as a step of its own work, so its measured result counts there.
+  function timedNow(n,a,step,start,channel,id){
+    const m=s.minds[n],p=s.people[n]
+    a.timed=a.timed.filter(q=>q.id!==id)
+    if(step.do==='say'){
+      prepareMoment(n,step,channel).run()
+      voicedAtWork(a,step.text,step);a.lines=(a.lines||0)+1
+      return
+    }
+    if(m.doing===a&&!m.aside&&!a.job&&a.sent===undefined&&!p.action&&!p.queue.length&&!p.lower){
+      const j=compile(s,n,step)
+      if(!j.bad&&j.ops?.length){
+        const sent=m.results||0
+        try{enqueue(s,n,j.ops)}catch(e){(a.due??=[]).push(step);return}
+        a.job={...j,tool:step.do};a.sent=sent
+        start?.(n);changed();return
+      }
+    }
+    ;(a.due??=[]).push(step);changed()
   }
   // Something happened in the world that everybody notices.
   function happen(text,but){for(const k of crew())if(k!==but){live(s,k,text);const m=s.minds[k];m.news=[...(m.news||[]),{text,at:s.time}].slice(-6)}}
@@ -1583,8 +1614,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   const sheet=a=>a.board&&a.board!=='wall'?s.boards[a.board].lines:s.lines
   const cut=list=>Array.from({length:Math.ceil(list.length/200)},(_,i)=>({op:'blocks',list:list.slice(i*200,i*200+200),force:true}))
   const turns={
-    act:(n,a)=>[{linuxDone:typedSoFar({did:linuxDone.get(root(a))},true),task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n),stepSucceeded:!a.lastFailed&&!!(a.good||a.recorded),
-      noWords:!root(a).voiced,onlyLooked:!root(a).acted},r=>{
+    act:(n,a)=>[{linuxDone:typedSoFar({did:linuxDone.get(root(a))},true),task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n),stepSucceeded:!a.lastFailed&&!!(a.good||a.recorded||a.timed?.length),
+      noWords:!root(a).voiced,onlyLooked:!root(a).acted&&!a.timed?.length},r=>{
       if(!Array.isArray(r.steps))throw Error('No checked steps')
       if(r.say&&a.row){
         const row=s.minds[n].tasks.find(q=>q.id===a.row)
