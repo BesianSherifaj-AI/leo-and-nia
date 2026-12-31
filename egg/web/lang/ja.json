@@ -1850,6 +1850,8 @@
   "Listening to the stream": "配信を聞いています",
   "Finishing the drawing": "絵を仕上げています",
   "Getting a pen": "ペンを取っています",
+  "Putting something down": "持っている物を置いています",
+  "No pen is free": "空いているペンがありません",
   "Positioning the pen": "ペンの位置を合わせています",
   "Walking to the board": "ボードへ歩いています",
   "Waiting for the board": "ボードが空くのを待っています",

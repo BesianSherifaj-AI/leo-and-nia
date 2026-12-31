@@ -7,7 +7,7 @@ const same=['time','people','items','sky','locked','printer','pot','scope','boxO
 const mutable=['blocks','news','forms','formRev','shots','sheets','lines']
 const catalog={draw:'Drawing',build:'Building',site:'Building outside',invent:'Inventing',football:'Playing football',task:'Busy',outside:'Out for a walk',music:'Making music',dance:'Dancing',hoops:'Shooting hoops',game:'Tic-tac-toe',garden:'Gardening',talk:'Talking',highfive:'High five',computer:'At the computer',cook:'Cooking',stargaze:'At the telescope',gallery:'In the gallery',write:'Writing',snack:'Having a snack',nap:'Sleeping',lights:'Changing the lights',stretch:'Stretching',emote:'Being themselves',wander:'Looking around',rest:'Doing nothing',watch:'Watching'}
 const bodyWords={go:'On the way',follow:'Following',circle:'Walking in circles',ride:'Riding',greet:'Greeting',kick:'Kicking the ball',body:'Moving',face:'Looking'}
-const drawPhases=new Set(['Getting a pen','Waiting for the board','Walking to the board','Thinking about the next stroke','Positioning the pen','Drawing','Finishing the drawing'])
+const drawPhases=new Set(['Getting a pen','Waiting for the board','Walking to the board','Thinking about the next stroke','Positioning the pen','Drawing','Finishing the drawing','Paused','Putting something down','No pen is free'])
 const own=(o,k)=>Object.hasOwn(o||{},k)
 const point=v=>v&&typeof v==='object'&&Number.isFinite(v.x)&&Number.isFinite(v.z)&&(!own(v,'y')||Number.isFinite(v.y))
 const short=v=>typeof v==='string'&&v.length<=80

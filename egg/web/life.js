@@ -2282,7 +2282,10 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         if(activeOrder&&!(a===root(a)&&a.kind==='task'&&a.then==='cannot')){
           const tries=stepResult?.ok===false&&activeOrder.block?.reason===r.fail?
             activeOrder.block.tries:markBlocked(activeOrder,r.fail,'activity:'+a.kind)
-          if(tries>=3){pauseBlocked(n,activeOrder);continue}
+          // Trying the same again at once cannot help here. The order rests and the resident knows why.
+          const stuck=r.stuck&&!a.under
+          if(stuck){if(!a.secret)m.lastFail=r.fail;live(s,n,catalog[a.kind].label+' did not work out. '+r.fail,420,!!a.secret)}
+          if(stuck||tries>=3){pauseBlocked(n,activeOrder);continue}
           if(!a.under){delete a.failure;hold[n]=s.time+1;continue}
         }
         const row=m.tasks.find(q=>q.id===a.row);a.why=r.fail;if(!a.secret)m.lastFail=r.fail;remembered(n,a,false);finishDoing(s,n,false);hold[n]=s.time+(m.doing?.2:1)
@@ -3459,13 +3462,15 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     return true
   }
   function clearEyes(n){if(sampleEyes)memory.clear(n)}
+  // Without a mind the open work waits where it is. Steps the body already has still finish.
+  const frozen=n=>!demo()&&!ready()&&!s.people[n].action&&!s.people[n].queue.length
   return {step,reset:resetLife,modelLost,pause,hasOrders:()=>!!s.timedOrders?.length||crew().some(n=>s.minds[n].orders.some(q=>q.must)||s.minds[n].pending.some(hostOrder)),clearEyes,request,drop,keepHeld,approve,vote,openPoll,thank,cancel,direct,tell:(n,text,ask,by)=>tell(n,text,ask,{...by,again:true}),facts,
     thinking:n=>thinking[n]&&!thinking[n].queued?thinking[n].key||(s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null):s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null,
     modelState:n=>thinking[n]?.sent||deepThoughts.state(n)==='thinking'?'thinking':thinking[n]||deepThoughts.state(n)==='waiting'?'waiting':'idle',
     nextMindOrder,
     orderList(n){return (s.minds[n]?.orders||[]).filter(q=>q.must).map(q=>({id:q.id,given:q.given,text:q.wish||q.text,...hearingFrom(q),must:true,secret:q.secret,queue:'hearing',status:'waiting',state:thinking[n]?.item===q.id&&!thinking[n]?.queued?'thinking':'waiting',at:q.at,...((q.state==='waiting'||parked(n,q))&&q.why?{result:q.why}:{})}))},
     blockedText,blockDetails,currentBlock,blockedStatus:n=>blockedText(currentBlock(n),n),
-    label(n){const a=s.minds[n].doing;return thinking[n]?.key==='hear'?(thinking[n].viewer?'Listening to the stream':'Listening to you'):a?a.kind==='task'?(a.secret?'Busy for you':a.idea||'Busy'):a.kind==='draw'?drawingStatus(s,n,a):catalog[a.kind].label:thinking[n]?.key==='choose'?'Deciding what to do':s.people[n].action&&!['idle','rest'].includes(s.people[n].action.op)?({go:'On the way',follow:'Following',circle:'Walking in circles',ride:'Riding',greet:'Greeting',kick:'Kicking the ball',body:'Moving',face:'Looking'})[s.people[n].action.op]||'Busy':'Free'},
+    label(n){const a=s.minds[n].doing;return thinking[n]?.key==='hear'?(thinking[n].viewer?'Listening to the stream':'Listening to you'):a?a.kind==='task'?(a.secret?'Busy for you':a.idea||'Busy'):a.kind==='draw'?(frozen(n)?'Paused':drawingStatus(s,n,a)):catalog[a.kind].label:thinking[n]?.key==='choose'?'Deciding what to do':s.people[n].action&&!['idle','rest'].includes(s.people[n].action.op)?({go:'On the way',follow:'Following',circle:'Walking in circles',ride:'Riding',greet:'Greeting',kick:'Kicking the ball',body:'Moving',face:'Looking'})[s.people[n].action.op]||'Busy':'Free'},
     // Without a model an order that was understood goes straight to the body.
     act(n,steps){
       if(model()?.isolated&&!model().ready)return manualOrder(n,steps)
