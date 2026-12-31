@@ -232,8 +232,9 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
     if(hit){a.blocker=hit;return failWalk(String(msg('Blocked by {obstacle}',{obstacle:hit})))}
     p.walk=0;return true
   }
-  const free=(x,z,y)=>!k.blocked(s,n,x,z,y,true)
   if(!a.way){
+    const heavy=k.propInWay?.(s,n,a.wedged)||(()=>''),hits=(x,z,y,ghost)=>k.blocked(s,n,x,z,y,ghost)||heavy(x,z)
+    const free=(x,z,y)=>!hits(x,z,y,true)
     const d=dist(p,leg),step=Math.max(0,d-close)/Math.max(d,1e-7)
     const stop={x:p.x+(leg.x-p.x)*step,z:p.z+(leg.z-p.z)*step}
     if(straight(s,n,p,stop,free,p.y)){
@@ -248,8 +249,8 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
       let r=a.tries>1?plan(s,n,p,leg,close,clear,2600,free):{}
       if(!r.path)r=plan(s,n,p,leg,close,free)
       if(!r.path){
-        let obstacle=k.blocked(s,n,leg.x,leg.z,p.y)
-        if(!obstacle)straight(s,n,p,stop,(x,z,y)=>!(obstacle=k.blocked(s,n,x,z,y,true)),p.y)
+        let obstacle=hits(leg.x,leg.z,p.y)
+        if(!obstacle)straight(s,n,p,stop,(x,z,y)=>!(obstacle=hits(x,z,y,true)),p.y)
         if(obstacle)a.blocker=obstacle
         const door=closedDoor(s,p.x,p.y,p.z)
         p.touch=String(msg('No way on foot to there'))+(door?'. '+String(msg('A closed {obstacle} is {distance} m from you, use {obstacle} opens it',{obstacle:door.name,distance:door.d.toFixed(1)})):'')
@@ -300,6 +301,7 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
     stepAside(s,n,p,s.people[who],step,k);return
   }
   if(a.bypass?.length){a.bypass=null;return}
+  if(s.items[who])a.wedged=who
   // Slide along an edge, then think again.
   const ex=sx,ez=sz
   // The smallest turn that is free wins, first on the side that worked last time.

@@ -911,14 +911,25 @@ function reachPen(s,n,p,a,tray,item,dt){
   if(who)return (a.penShortfall?a.penShortfall+' ':'')+(s.people[who]?'Blocked by ':'No clear path past ')+who+'; no clear path to '+a.target+where+'.'
   return a.penShortfall||'No free standing spot within reach of '+a.target+where+'.'
 }
-function route(s,n,goal,near){
+// A light thing gives way to a walker. One too heavy to push, or already found stuck, is walked around.
+function propInWay(s,n,stuck){
+  const p=s.people[n];let fixed
+  return (x,z)=>{
+    fixed??=(frame?[]:walkingProps(s,p,p.x,p.z,30)).filter(({id,b})=>id===stuck||b.fixed>s.time||id[0]==='t'&&owns(s,id)||!pushResistance(itemMass(s,id)))
+      .map(row=>[row,Math.max(contactGap,bodyOverlap(p.x,p.z,row))])
+    return fixed.find(([row,start])=>bodyOverlap(x,z,row)>start)?.[0].id||''
+  }
+}
+function route(s,n,goal,near,stuck){
   const p=s.people[n],step=.16,span=181,offset=90
+  const heavy=propInWay(s,n,stuck)
   const cell=(i,j)=>(i+offset)*span+j+offset
   const clear=(from,to)=>{
     const count=Math.ceil(dist(from,to)/.022)
     for(let i=1;i<=count;i++){
       const f=i/count
-      if(blocked(s,n,from.x+(to.x-from.x)*f,from.z+(to.z-from.z)*f,p.y))return false
+      const x=from.x+(to.x-from.x)*f,z=from.z+(to.z-from.z)*f
+      if(blocked(s,n,x,z,p.y)||heavy(x,z))return false
     }
     return true
   }
@@ -1002,7 +1013,7 @@ function steer(s,n,p,a,goal,near,dt){
     if(wide?move(s,n,0,Math.sign(sz||1)*q)||move(s,n,sx,0):move(s,n,Math.sign(sx||1)*q,0)||move(s,n,0,sz))return
   }
   if((a.replans??=0)>=5){a.walkFailure=p.touch||'No clear route to the destination';return false}
-  a.replans++;a.planned={x:goal.x,z:goal.z};a.path=route(s,n,goal,near)
+  a.replans++;a.planned={x:goal.x,z:goal.z};a.path=route(s,n,goal,near,a.blocker)
   if(!a.path.length){a.walkFailure=p.touch||'No clear route to the destination';return false}
   a.walkAllowance=Math.max(a.walkAllowance||0,Math.max(0,1.3*pathDistance(p,a.path)/pace-8))
   p.touch='Routing around '+p.touch.replace('Blocked by ','')
@@ -2664,7 +2675,7 @@ function physics(s,dt,events){
   for(const dot of s.paint)if(dot.item){const t=s.items[dot.item];if(t)Object.assign(dot,pos(t.x,t.y+itemHeight(dot.item,t)+.01,t.z))}
 }
 // Everything an activity may use. It cannot bypass collision or invent a grip.
-const kit={rest,mix,local,steer,move,blocked,standingObstacle,driveProp,owner,ungrip,noise,surface:surfaceForItem,attach,sheet,standAt,arms,limits:jointLimits,workDelta,
+const kit={rest,mix,local,steer,move,blocked,standingObstacle,propInWay,driveProp,owner,ungrip,noise,surface:surfaceForItem,attach,sheet,standAt,arms,limits:jointLimits,workDelta,
   random(s){s.rng=(Math.imul(s.rng||20261,1664525)+1013904223)>>>0;return s.rng/4294967296}}
 export function tick(s,seconds,stage){
   let left=clamp(seconds,0,1)
