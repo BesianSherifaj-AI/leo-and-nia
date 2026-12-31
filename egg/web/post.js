@@ -93,9 +93,13 @@ void main(){
   }
   gl_FragColor=vec4(light*.25,1.);
 }`
-const output=depth+`
+// Half a step of fixed noise before the 8-bit canvas rounds. Slow gradients (sky, fog, a lit wall)
+// otherwise show their single brightness steps as bands. It never moves from picture to picture.
+const ditherNoise=`
+float ditherStep(vec2 p){return (fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))))-.5)/255.;}`
+const output=depth+ditherNoise+`
 uniform sampler2D hdr,contact,halo;
-uniform bool glow,cutout;
+uniform bool glow,cutout,dither;
 uniform float soften;
 uniform float focusDistance;
 uniform float focusStrength;
@@ -173,9 +177,11 @@ void main(){
   c=mix(vec3(l),c,.975)+vec3(.003,.001,-.002)*smoothstep(.28,.84,l);
   gl_FragColor=vec4(c,coverage);
   #include <colorspace_fragment>
+  if(dither)gl_FragColor.rgb+=ditherStep(gl_FragCoord.xy);
   if(cutout)gl_FragColor.rgb*=coverage;
 }`
-const shrink=`varying vec2 uv0;
+const shrink=ditherNoise+`
+varying vec2 uv0;
 uniform sampler2D big;
 uniform vec2 bigSize,shrinkScale;
 void main(){
@@ -191,6 +197,7 @@ void main(){
   }
   gl_FragColor=vec4(sum.rgb/sum.w,1.);
 #include <colorspace_fragment>
+  gl_FragColor.rgb+=ditherStep(gl_FragCoord.xy);
 }`
 
 export function pass(fragmentShader,uniforms){
@@ -204,7 +211,7 @@ export function pass(fragmentShader,uniforms){
 }
 
 export function createPost(gl,cutout=false){
-  const u={cutout:{value:cutout},px:{value:new T.Vector2()},fine:{value:new T.Vector2()},snap:{value:false},clip:{value:new T.Vector2()},projection:{value:new T.Vector2()},
+  const u={cutout:{value:cutout},dither:{value:false},px:{value:new T.Vector2()},fine:{value:new T.Vector2()},snap:{value:false},clip:{value:new T.Vector2()},projection:{value:new T.Vector2()},
     hdr:{value:null},zMap:{value:null},contact:{value:null},ortho:{value:false},slices:{value:3},
     spread:{value:false},soften:{value:0},halo:{value:null},glow:{value:false},focusDistance:{value:0},focusStrength:{value:1},focusManual:{value:false},
     useAO:{value:true},toneMappingExposure:{value:1},exposure:{value:1},curve:{value:0}}
@@ -261,6 +268,8 @@ export function createPost(gl,cutout=false){
     const m=camera.projectionMatrix.elements
     u.projection.value.set(1/m[0],1/m[5])
     u.hdr.value=input.texture;u.zMap.value=input.depthTexture
+    // Only the pass that draws the canvas: residents' eyes, thumbnails and the larger in-between picture stay exact.
+    u.dither.value=!cutout&&!dest&&!out
     u.exposure.value=exposure;u.slices.value=q.slices
     u.useAO.value=!!q.slices&&float
     u.soften.value=resolve&&!cutout?(q.slices===0?.35:q.slices===2?.28:.19):0

@@ -327,7 +327,7 @@ function groundMap(name,keep){
   const map=keep(new T.TextureLoader().load(new URL(name+'.webp',import.meta.url).href))
   map.colorSpace=T.SRGBColorSpace
   map.wrapS=map.wrapT=T.MirroredRepeatWrapping
-  map.anisotropy=4
+  map.anisotropy=8
   return map
 }
 // Beyond the modeled foothills an original, keyed landscape forms the final

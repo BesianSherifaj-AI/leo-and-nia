@@ -54,7 +54,7 @@ export function createCabinet(scene,gl,low=false){
   const surface=new T.MeshStandardMaterial({color:0x9aafaf,roughness:.12,metalness:.82})
   const panel=new T.Mesh(new T.PlaneGeometry(.61,1.57),surface)
   panel.position.set(0,1.266,.312);group.add(panel)
-  const target=new T.WebGLRenderTarget(low?112:224,low?288:576)
+  const target=new T.WebGLRenderTarget(low?112:224,low?288:576,{colorSpace:T.SRGBColorSpace})
   const image=new T.MeshBasicMaterial({map:target.texture,toneMapped:false})
   target.texture.repeat.x=-1;target.texture.offset.x=1
   const room=new T.Scene(),camera=new T.PerspectiveCamera(56,.389,.08,6)

@@ -33,10 +33,11 @@ float daylightShadow(sampler2D map,DirectionalLightShadow light,vec4 sc){
   p.z+=light.shadowBias;
   vec2 texel=1./light.shadowMapSize;
   if(light.shadowMapSize.x<=800.){
-    vec2 d=texel*.54;
-    vec4 z=vec4(unpackRGBAToDepth(textureLod(map,p.xy+d,0.)),unpackRGBAToDepth(textureLod(map,p.xy-d,0.)),
-      unpackRGBAToDepth(textureLod(map,p.xy+vec2(-d.x,d.y),0.)),unpackRGBAToDepth(textureLod(map,p.xy+vec2(d.x,-d.y),0.)));
-    return mix(1.,dot(step(vec4(p.z),z),vec4(.25)),light.shadowIntensity);
+    // Compare the four nearest steps, then blend by the place between them: a smooth edge for the same four reads.
+    vec2 at=p.xy*light.shadowMapSize-.5,f=fract(at),q=(floor(at)+.5)*texel;
+    vec4 lit=step(vec4(p.z),vec4(unpackRGBAToDepth(textureLod(map,q,0.)),unpackRGBAToDepth(textureLod(map,q+vec2(texel.x,0.),0.)),
+      unpackRGBAToDepth(textureLod(map,q+vec2(0.,texel.y),0.)),unpackRGBAToDepth(textureLod(map,q+texel,0.))));
+    return mix(1.,mix(mix(lit.x,lit.y,f.x),mix(lit.z,lit.w,f.x),f.y),light.shadowIntensity);
   }
   float gap=0.;
   const vec2 taps[12]=vec2[12](vec2(-.35,.18),vec2(.13,-.39),vec2(.43,.31),vec2(-.58,-.46),
