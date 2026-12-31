@@ -80,3 +80,38 @@ test('the eraser goes back to the tray before the pen, and the label says so',as
   const down=labels.indexOf('Putting something down'),pen=labels.indexOf('Getting a pen')
   assert.ok(down>=0&&pen>down,labels.join())
 })
+
+test('without a mind an open drawing reads as paused, keeps its marks and goes on afterwards',async()=>{
+  const s=createWorld();quiet(s)
+  let on=true
+  const model=mind({stroke:()=>({strokes:[{d:'line 65 50 85 50'}],title:'Line',then:'finished'})})
+  const life=createLife(s,{brain:model.brain,ready:()=>on,demo:()=>false,picture:()=>'data:image/jpeg;base64,AA==',eyes:()=>null,engaged:()=>false,changed(){},speak(){}})
+  const run=async(seconds,each)=>{for(let t=0;t<seconds;t+=.05){tick(s,.05);life.step();await null;each?.()}}
+  const a=draw(s)
+  await run(.5)
+  assert.equal(life.label('Leo'),'Getting a pen')
+  // The body finishes the steps it already has. Only then nothing moves any more.
+  on=false
+  await run(.1)
+  assert.equal(life.label('Leo'),'Getting a pen')
+  await run(20)
+  assert.ok(!s.people.Leo.action&&!s.people.Leo.queue.length)
+  assert.equal(life.label('Leo'),'Paused')
+  assert.equal(s.minds.Leo.doing,a)
+  s.people.Leo.held=null
+  assert.equal(life.label('Leo'),'Paused')
+  const ops=a.ops
+  await run(60)
+  assert.equal(s.minds.Leo.doing,a);assert.equal(a.ops,ops);assert.equal(s.album.length,0)
+  on=true
+  await run(60)
+  assert.equal(s.album.length,1);assert.equal(s.album[0].title,'Line')
+})
+
+test('a drawing that has not started yet does not claim to fetch a pen',()=>{
+  const {s,life}=rig({brain:mind({}).brain})
+  draw(s)
+  assert.equal(life.label('Leo'),'Drawing')
+  s.people.Leo.held='apple'
+  assert.equal(life.label('Leo'),'Drawing')
+})

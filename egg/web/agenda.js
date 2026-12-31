@@ -379,16 +379,14 @@ function finishSheet(s,n,a,title){
   return true
 }
 export function drawingStatus(s,n,a){
-  const {action,held}=s.people[n]
+  const {action}=s.people[n]
   if(a.finished)return 'Finishing the drawing'
   if(a.drawPhase?.startsWith('Waiting for '))return a.drawPhase
   if(action?.op==='draw'){
     if(action.put||action.prev)return 'Drawing'
     return action.started||action.reserved?'Positioning the pen':'Walking to the board'
   }
-  if(['No pen is free','Putting something down'].includes(a.drawPhase))return a.drawPhase
-  if(kindOf(held||'')!=='pen'||a.drawPhase==='Getting a pen'&&['approach','go','take','swap','retrieve','place','drop'].includes(action?.op))return 'Getting a pen'
-  return a.drawPhase||'Thinking about the next stroke'
+  return a.drawPhase||'Drawing'
 }
 
 // Somebody else who is already planning the next building.

@@ -8,7 +8,7 @@ export const activityLabels=['Drawing','Building','Building outside','Inventing'
   'Shooting hoops','Tic-tac-toe','Gardening','Talking','High five','At the computer','Cooking','At the telescope','In the gallery','Writing',
   'Having a snack','Sleeping','Changing the lights','Stretching','Being themselves','Looking around','Doing nothing','Watching',
   'Listening to you','Listening to the stream','Busy for you','Deciding what to do','On the way','Following','Walking in circles','Riding','Greeting','Kicking the ball','Moving','Looking','Free',
-  'Finishing the drawing','Getting a pen','Positioning the pen','Walking to the board','Waiting for the board','Thinking about the next stroke','Putting something down','No pen is free',
+  'Finishing the drawing','Getting a pen','Positioning the pen','Walking to the board','Waiting for the board','Thinking about the next stroke','Paused','Putting something down','No pen is free',
   'Question','Build something big','Draw a picture','Play the piano','Tic-tac-toe match','Hoops contest','Dance party','Work in the garden']
 // The dictionary already uses these two words for something else: a house, and a page somebody follows.
 export const activityKeys={Building:'Building (activity)',Following:'Following (on foot)'}
