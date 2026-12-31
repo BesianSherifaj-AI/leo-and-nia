@@ -750,8 +750,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       out.log=(a.log||[]).slice(-16).map(l=>String(l).slice(0,300))
       if(a.kind==='computer'&&s.monitor?.by===n&&typeof s.monitor.program==='string')out.program=s.monitor.program.slice(0,12000)
     }
-    if(mind){
-      const found=await bounded(Promise.resolve(mind('recall',{owner:m.residentId,words:(out.task||'')+' '+(m.goal||''),stations:out.machine?[out.machine]:[],near:out.machine||'',time:Math.round(s.time)})).catch(()=>null),1500)
+    if(mind&&Date.now()>=mindQuiet){
+      const found=await patient(Promise.resolve(mind('recall',{owner:m.residentId,words:(out.task||'')+' '+(m.goal||''),stations:out.machine?[out.machine]:[],near:out.machine||'',time:Math.round(s.time)})).catch(()=>null),1500).catch(()=>null)
       if(found?.skills?.length)out.skills=found.skills.slice(0,3)
     }
     return out
@@ -816,16 +816,20 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(s.minds[n]===m){m.mindStatus=String(e.message||e).slice(0,120);mindRetry[n]=archiveNow()+5000}
     }).finally(()=>{delete minding[n];if(s.minds[n]&&mindBatch(s.minds[n]).length&&archiveNow()>=(mindRetry[n]||0))void flushMind(n)})
   }
-  const bounded=(promise,ms)=>Promise.race([promise,new Promise(resolve=>setTimeout(()=>resolve(null),ms))])
+  const late=Symbol('late')
+  const bounded=(promise,ms)=>Promise.race([promise,new Promise(resolve=>setTimeout(()=>resolve(late),ms))])
+  // A store that does not answer in time is left alone for a minute. Residents never wait for their notes twice.
+  let mindQuiet=0
+  const patient=async(promise,ms)=>{const got=await bounded(promise,ms);if(got===late){mindQuiet=Date.now()+60000;throw new Error('store is slow')}return got}
   async function recallFor(n,c,kind,work){
-    if(!mind||!['hear','act','asked','choose'].includes(kind))return null
+    if(!mind||Date.now()<mindQuiet||!['hear','act','asked','choose'].includes(kind))return null
     const m=s.minds[n],row=work&&m.tasks.find(q=>q.id===root(work).row),back=resuming[n]&&row?.id===resuming[n].id?resuming[n]:null
     const words=[c.text,c.task,c.instruction,row?.text,m.goal].filter(Boolean).join(' ').slice(0,600)
     try{
-      await bounded(base(),1500)
-      await bounded(flushMind(n),1500)
+      await patient(base(),1500)
+      await patient(flushMind(n),1500)
       const stations=(c.stations||[]).map(q=>q.id),near=(c.stations||[]).find(q=>q.near)?.id||''
-      const found=await bounded(Promise.resolve(mind('recall',{owner:m.residentId,words,stations,near,time:Math.round(s.time),private:!!c.private,...(back?{task:back.id}:{})})),1500)
+      const found=await patient(Promise.resolve(mind('recall',{owner:m.residentId,words,stations,near,time:Math.round(s.time),private:!!c.private,...(back?{task:back.id}:{})})),1500)
       if(s.minds[n]!==m||!found)return null
       if(back&&--back.turns<=0)delete resuming[n]
       return recallView(found,found.resume,Object.fromEntries(crew().map(k=>[s.minds[k].residentId,k])))

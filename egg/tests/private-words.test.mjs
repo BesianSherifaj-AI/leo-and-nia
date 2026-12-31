@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 
-const word='zanzibar',flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve()}
+const word='zanzibar',flush=async()=>{for(let i=0;i<40;i++)await Promise.resolve()}
 const status={isolated:true,generation:1,provider:'local',model:'fixture',ready:true,sees:false,remoteOnly:false}
 let serial=0
 async function rig(t,run,options={}){

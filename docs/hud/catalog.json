@@ -40207,7 +40207,7 @@
       "scope": "unknown",
       "command_verdicts": {
         "action.block_queue": {
-          "handler": "egg/web/blockcommands.js:blockCommand → egg/web/blockcommands.js:queueText",
+          "handler": "egg/web/blockcommands.js:blockCommand → egg/web/printer.js:printerStatus",
           "permission": "resident",
           "undo": "not undoable",
           "arguments": "none",
@@ -45525,6 +45525,22 @@
           "site": "egg/web/worker.js:860 worker dispatch kind",
           "reason": "The worker routes only these two settings messages before the normal owner command path."
         }
+      ]
+    },
+    {
+      "id": "internal.mindStore",
+      "label": "Residents? memory store",
+      "category": "Memory",
+      "kind": "internal",
+      "reason": "The engine writes and recalls task notes, learned sequences and promises for a resident here. It is not an owner control.",
+      "aliases": [],
+      "sources": [
+        "egg/server.py:mind"
+      ],
+      "effect": "unknown",
+      "scope": "unknown",
+      "message_types": [
+        "/api/mind"
       ]
     },
     {

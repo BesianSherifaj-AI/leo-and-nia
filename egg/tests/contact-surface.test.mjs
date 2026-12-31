@@ -12,4 +12,3 @@ for(const [d,o] of [[.5,{}],[.6,{}],[.5,{angle:.15}],[.5,{fps:30}],[.5,{heights:
     assert.ok(r.palmToSurfaceMm>=10&&r.palmToSurfaceMm<=30,'palm '+r.palmToSurfaceMm+' mm from the surface')
   })
 }
-test.after(()=>setTimeout(()=>process.exit(),50))
