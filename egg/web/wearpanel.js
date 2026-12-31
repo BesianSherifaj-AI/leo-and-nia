@@ -5,6 +5,7 @@ import * as T from './vendor/three.module.min.js'
 import {h,button,group,row,field,cap,controls,note,text} from './ui.js'
 import {garments,wear,previewGarment} from './wardrobe.js'
 import {bodyOf} from './bodies.js'
+import {floatInputs} from './picture-inputs.js'
 import {hairStyles,hairColours,fixedHairLimits} from './hair-choice.js'
 import {looks} from './cast.js'
 const labels={top:msg('Tops'),bottom:msg('Bottoms'),full:msg('One-piece & sets'),outer:msg('Outerwear'),shoes:msg('Shoes'),socks:msg('Socks'),
@@ -35,6 +36,12 @@ export function frameGarment(mesh,kind,camera){
   Object.assign(camera,{left:-w,right:w,top:w*.8,bottom:-w*.8})
   camera.updateProjectionMatrix()
 }
+// Three's compileAsync asks for the program of a material again and again. When the studio closes
+// meanwhile that program is gone, its promise never ends and no later photo would be taken.
+export async function whenLinked(renderer,materials,closed){
+  while(!closed()&&[...materials].some(m=>renderer.properties.get(m).currentProgram?.isReady()===false))
+    await new Promise(resolve=>setTimeout(resolve,10))
+}
 function photoStudio(){
   const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.01,8)
   const key=new T.DirectionalLight(0xfff7ea,2.1),rim=new T.DirectionalLight(0xf2f8ff,1.7)
@@ -43,8 +50,13 @@ function photoStudio(){
   const renderer=new T.WebGLRenderer({alpha:true,antialias:true})
   renderer.setSize(500,400,false)
   // Keep one plain fabric shader compiled while the catalogue is open.
-  let fabric
+  let fabric,closed=false
   return {
+    // The first photo of a cut has a shader to build. The page stays free meanwhile.
+    ready(mesh){
+      floatInputs(mesh.geometry)
+      return whenLinked(renderer,renderer.compile(mesh,camera,scene),()=>closed)
+    },
     draw(canvas,mesh,kind){
       frameGarment(mesh,kind,camera)
       scene.add(mesh)
@@ -56,7 +68,7 @@ function photoStudio(){
       if(!fabric&&!mesh.material.userData.print)fabric=mesh.material
     },
     release(material){if(material!==fabric)material.dispose()},
-    dispose(){fabric?.dispose();renderer.dispose();renderer.forceContextLoss()}
+    dispose(){closed=true;fabric?.dispose();renderer.dispose();renderer.forceContextLoss()}
   }
 }
 const photos=new Map()
@@ -71,7 +83,10 @@ async function takePhoto(){
     mesh=await previewGarment(job.g.id,job.fit,job.spec)
     if(photos.get(canvas)!==job)return
     if(!canvas.isConnected){canvas.dataset.photo='deferred';return}
-    studio??=photoStudio()
+    const mine=studio??=photoStudio()
+    await mine.ready(mesh)
+    if(photos.get(canvas)!==job)return
+    if(studio!==mine||!canvas.isConnected){canvas.dataset.photo='deferred';return}
     studio.draw(canvas,mesh,slot(job.g))
   }catch{
     if(photos.get(canvas)===job){

@@ -253,6 +253,20 @@ export function createPreparation(gl,light,post,eyes=false){
     for(const o of leaves){
       if(disposed)return
       floatInputs(o.geometry,floats)
+      // Three measures a body for its drawing order when it first draws it: every vertex with all
+      // its expressions and bones, and every body part in the same picture. Measured here in small
+      // steps, a first look at somebody costs nothing. The copies below use this result.
+      if(o.isSkinnedMesh&&o.boundingSphere===null&&o.skeleton){
+        const sphere=new T.Sphere().makeEmpty(),v=new T.Vector3(),n=o.geometry.attributes.position.count
+        for(let i=0;i<n;i++){
+          if(!(i&255)&&clock()-t>budget()){
+            await slice()
+            if(disposed)return
+          }
+          sphere.expandByPoint(o.getVertexPosition(i,v))
+        }
+        o.boundingSphere??=sphere
+      }
       const list=Array.isArray(o.material)?o.material:[o.material]
       for(const m of list){
         if(!m)continue

@@ -229,3 +229,60 @@ test('the patience for an upload that never comes is counted in render calls whe
   assert.equal(awaitsUpload(stuck,8,9),false,'then the thing is drawn the old way')
   assert.equal(awaitsUpload(stuck,8,9),false)
 })
+
+test('a body is measured during preparation, in steps, and its draw copies use that measure',async()=>{
+  const seen=[]
+  const {gl}=fake(),scene=new T.Scene(),n=60000
+  gl.compile=group=>{for(const o of group.children)seen.push(o.boundingSphere);return new Set()}
+  const g=new T.BufferGeometry(),bone=new T.Bone()
+  g.setAttribute('position',new T.BufferAttribute(new Float32Array(3*n).map((_,i)=>Math.sin(i*i)),3))
+  g.setAttribute('skinWeight',new T.BufferAttribute(new Float32Array(4*n).map((_,i)=>i%4?0:1),4))
+  g.setAttribute('skinIndex',new T.BufferAttribute(new Uint16Array(4*n),4))
+  const mesh=new T.SkinnedMesh(g,new T.MeshBasicMaterial())
+  mesh.add(bone);mesh.bind(new T.Skeleton([bone]));bone.position.y=.3;scene.add(mesh);scene.updateMatrixWorld(true)
+  const own=new T.SkinnedMesh(g,mesh.material);own.bind(mesh.skeleton,mesh.bindMatrix);own.updateMatrixWorld(true);own.computeBoundingSphere()
+  let whole=0,vertices=0
+  mesh.computeBoundingSphere=()=>{whole++}
+  const place=mesh.getVertexPosition
+  mesh.getVertexPosition=function(i,v){vertices++;return place.call(this,i,v)}
+  assert.equal(mesh.boundingSphere,null)
+  const prep=createPreparation(gl,{scene,prepareObject(){}},{passes:[]})
+  try{
+    let turns=0,done=false
+    const count=()=>{if(!done){turns++;setImmediate(count)}}
+    setImmediate(count)
+    await prep.prepare(mesh);done=true
+    assert.ok(turns>2,'the page gets its turn in between: '+turns)
+    assert.equal(whole,0);assert.equal(vertices,n)
+    assert.deepEqual(mesh.boundingSphere,own.boundingSphere,'the measure Three would have taken')
+    assert.ok(seen.length&&seen.every(s=>s===mesh.boundingSphere),'no copy measures the body again')
+    // Known already: a second preparation reads no vertex.
+    await prep.prepare(scene)
+    assert.equal(vertices,n)
+  }finally{prep.dispose()}
+})
+
+test('garments and hair hand floats to the graphics card from the start',async()=>{
+  const {readFileSync}=await import('node:fs')
+  for(const file of ['wardrobe.js','hair.js']){
+    const source=readFileSync(new URL('../web/'+file,import.meta.url),'utf8')
+    assert.match(source,/floatInputs\(geo\)/,file)
+  }
+})
+
+test('a photo waits for its shader, and a closed dressing room ends the wait',async()=>{
+  const {whenLinked}=await import('../web/wearpanel.js')
+  const materials=new Set([{},{}]),programs=new Map([...materials].map(m=>[m,{currentProgram:{done:false,isReady(){return this.done}}}]))
+  const renderer={properties:{get:m=>programs.get(m)}}
+  let closed=false,over=false
+  const rest=()=>new Promise(r=>setTimeout(r,35))
+  const first=whenLinked(renderer,materials,()=>closed).then(()=>{over=true})
+  for(const p of programs.values()){await rest();assert.equal(over,false);p.currentProgram.done=true}
+  await first
+  for(const p of programs.values())p.currentProgram.done=false
+  over=false
+  const second=whenLinked(renderer,materials,()=>closed).then(()=>{over=true})
+  await rest();assert.equal(over,false)
+  closed=true;for(const m of materials)programs.set(m,{})
+  await second
+})
