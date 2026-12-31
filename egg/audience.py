@@ -39,6 +39,7 @@ class Audience:
         self.last, self.counts = {}, {"messages": 0, "requests": 0, "blocked": 0}
         self.people = {}
         self.channel, self.state = "", "off"
+        self.told = False
         self.lock = threading.RLock()
         self.session = 0
         self.socket = None
@@ -49,6 +50,13 @@ class Audience:
         with self.lock:
             self.people = {k: v for k, v in self.people.items() if now - v < 600}
             return {"channel": self.channel, "state": self.state, "active": len(self.people), **self.counts}
+
+    def _tell(self):
+        """Pass on, once per change, whether viewers can be heard. Call it outside the lock."""
+        live = self.state == "live"
+        if live != self.told:
+            self.told = live
+            self.deliver("chatLive", live)
 
     # One message from any platform.
     def handle(self, user, text, bits=0, supporter=False, platform="twitch", viewer_id=None, message_id=None):
@@ -114,6 +122,7 @@ class Audience:
             raise ConnectionError("Server asked for a reconnect")
         if command == "366":
             self.state = "live"
+            self._tell()
         name = tags.get("display-name") or msg["nick"]
         if command == "PRIVMSG":
             bits = int(tags["bits"]) if tags.get("bits", "").isdigit() else 0
@@ -145,6 +154,7 @@ class Audience:
                 except Exception:
                     pass
                 self.socket = None
+        self._tell()
 
     def _run(self, session, channel, url):
         from websockets.sync.client import connect
@@ -173,5 +183,6 @@ class Audience:
             if session != self.session:
                 return
             self.state = "reconnecting"
+            self._tell()
             time.sleep(pause)
             pause = min(60, pause * 2)

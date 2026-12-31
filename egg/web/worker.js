@@ -95,7 +95,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   let scene
   for(const p of Object.values(s.people))p.speaking=false
   const isolated=first.isolated===true
-  let model=first,paused=!!s.paused,recorder=createRecorder(api,()=>s)
+  let model=first,chatLive=first.audience?.state==='live',paused=!!s.paused,recorder=createRecorder(api,()=>s)
   let revision=record.revision,dirty=!record.state,writing=null,watch=false,quitting=false,conflict=false,wasPaused=false
   let saveError='',saveStatus=dirty?'Saving…':'Loaded',lastTick=performance.now(),connectedAt=lastTick,savedAt=lastTick
   let full=true,changed=true,nextSlow=0,prev={},keys=new Set(),heldUntil=0
@@ -383,7 +383,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       requests:s.requests.filter(r=>r.status==='waiting'&&!r.own).sort((a,b)=>b.weight-a.weight||a.at-b.at).slice(0,8).map(({id,kind,idea,user,who})=>({id,kind,label:catalog[kind]?.label||'Question',idea,user,who})),
       credits:Object.entries(s.credits).filter(([k])=>k!=='chat').sort((a,b)=>b[1]-a[1]).slice(0,8),
       poll:poll&&{id:poll.id,ends:poll.ends,done:poll.done,winner:poll.winner,options:poll.options},
-      show:{title:s.settings.title,goal:{...s.settings.goal,now:s.settings.goal.mode==='builds'?built:s.settings.goal.now},voice:s.settings.voice!==false,names:s.settings.names,bodies:s.settings.bodies,bubbles:s.settings.bubbles,captions:s.settings.captions!==false,figures:!!s.settings.figures},
+      show:{title:s.settings.title,goal:{...s.settings.goal,now:s.settings.goal.mode==='builds'?built:s.settings.goal.now},voice:s.settings.voice!==false,names:s.settings.names,bodies:s.settings.bodies,bubbles:s.settings.bubbles,captions:s.settings.captions!==false,figures:!!s.settings.figures,chatLive},
       engine:{ready:model.ready,label:isolated?(model.ready?(model.provider==='local'?'Local':'Vast'):'Manual'):model.ready?model.label+' · '+model.device:model.demo?'Scripted demo, no AI':'Their minds are asleep'},paused}
   }
   // Task words, private listening and the name of an awaited person stay in Director.
@@ -676,6 +676,8 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       model=v
       if(!quitting&&!model.ready&&life.hasOrders()){touch();return save()}
     },
+    // The server says when the Twitch chat connects or drops. Nothing about it is saved.
+    chatLive(on){chatLive=on===true},
     sentence(id,text){asked.get(id)?.first?.(text)},
     thought(id,result,error){const q=asked.get(id);if(q)error?q.no(Error(error)):q.ok(result)},
     chat(channel,text,to,manner,recordedAt){
@@ -859,7 +861,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     }
   }
   const invalidAddresses=new Set()
-  const silent=new Set(['keys','peek','face','thought','sentence','detach','releaseControls','attach','studio','closeEditorClient'])
+  const silent=new Set(['chatLive','keys','peek','face','thought','sentence','detach','releaseControls','attach','studio','closeEditorClient'])
   async function input([kind,...rest]){
     if(kind==='chatHistory'){
       const [ticket]=rest

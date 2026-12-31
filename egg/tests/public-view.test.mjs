@@ -214,6 +214,18 @@ test('a goal that an older world saved keeps working',t=>{
   },{state:JSON.parse(JSON.stringify(state))})
 })
 
+test('viewers learn whether chat is read, and the hints wait for it',t=>heard(t,()=>{},async(a,d,r)=>{
+  assert.equal(a.show.chatLive,false)
+  const show=()=>JSON.parse(r.packets.findLast(p=>p[0]==='A'&&p.includes('"show"')).slice(1)).snap.show
+  await r.input('chatLive',true);await r.tick(120)
+  assert.equal(show().chatLive,true)
+  await r.input('chatLive','my_channel');await r.tick(120)
+  assert.equal(show().chatLive,false)
+  const page=name=>readFileSync(new URL('../web/'+name,import.meta.url),'utf8')
+  assert.match(page('live.html'),/id="hint" hidden/)
+  assert.match(page('live.js'),/\$\('hint'\)\.hidden=s\.show\.chatLive!==true/)
+}))
+
 test('every catalog activity has a public name and the stream page never prints the kind',()=>{
   for(const {label} of Object.values(catalog))assert.equal(publicActivity(label),label)
   assert.equal(publicActivity('Listening to the stream'),'Listening to the stream')

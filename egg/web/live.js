@@ -23,6 +23,7 @@ import {Vector3} from './vendor/three.module.min.js'
 import {createPixelController,viewerBuffer} from './render29/pixel-controller.js'
 import {clearMessage,isMessage,localize,msg,startLanguage} from './lang.js'
 import {activityText,drawingText} from './activitylabels.js'
+import {hints} from './chathints.js'
 
 void startLanguage()
 
@@ -82,7 +83,6 @@ function edgeSpeech(line){
 }
 const el=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)text(n,value);if(cls)n.className=cls;return n}
 const sky={clear:'Clear',rain:'Rain',snow:'Snow',fireflies:'Fireflies',aurora:'Aurora'}
-const hints=[['!draw a fox',msg('Suggest a drawing')],['!build a castle',msg('Suggest a build')],['!make a flying machine',msg('Share an invention')],['!football',msg('Suggest a match')],['!play something calm',msg('Request music')],['!ask anything',msg('Ask a question')],['!weather snow',msg('Change the sky')],['!plant tulips',msg('Suggest a flower')],['!dance',msg('Request a dance')],['!game',msg('Suggest a game')]]
 const plates=Object.create(null)
 let shown=[],chosenAt=-99
 // With a big crew only four of them fit. The camera's subject and whoever speaks come first.
@@ -122,6 +122,8 @@ function slow(s){
   const h=Math.floor(s.sky.hour),m=Math.floor(s.sky.hour%1*60)
   text($('when'),msg('{time}, {weather}{paused}',{time:String(h).padStart(2,'0')+':'+String(m).padStart(2,'0'),weather:msg(sky[s.sky.weather]||s.sky.weather),paused:s.paused?String(msg(' · paused')):''}))
   text($('mind'),nowPlaying(s)||'')
+  // A command is only worth reading while somebody listens to the chat.
+  $('hint').hidden=s.show.chatLive!==true
   const g=s.show.goal
   $('goal').hidden=!g?.label||!(g.target>0)||!Number.isFinite(g.now)
   if(!$('goal').hidden){text($('goalName'),g.label);text($('goalCount'),g.now+' / '+g.target);$('goalBar').style.width=Math.min(100,100*g.now/g.target)+'%'}
