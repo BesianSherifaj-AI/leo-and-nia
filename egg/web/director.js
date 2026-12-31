@@ -351,16 +351,17 @@ export function createDirector({style='documentary',focus=true,canBlur=()=>true,
       choose(s,voice.soon?{...voice,react:true}:voice,false,true,setShot)
     }
     if(pending){pending.speaker=voice.who;pending.winner=winner;pending.event=urgent}
-    let v=shot&&operator(s,shot,clock-since,dt,length,last,focus!==false&&focus!=='off')
+    const focusOn=focus!==false&&focus!=='off'&&canBlur()
+    let v=shot&&operator(s,shot,clock-since,dt,length,last,focusOn)
     if(!v){
-      pending=null
+      shot=pending=null
       choose(s,voice,true)
-      v=shot&&operator(s,shot,0,dt,length,null,focus!==false&&focus!=='off')
+      v=shot&&operator(s,shot,0,dt,length,null,focusOn)
     }
     if(!v){
       // In a sealed build there may be no external mark at all.
       shot=last=null
-      return winner
+      return 'Orbit'
     }
     last=v
     setShot({pos:new V(...v.pos),target:new V(...v.target),fov:v.fov,kind:v.type==='valley'?'Valley':'Live',

@@ -319,6 +319,14 @@ export function safe(s,v,previous,tracking=false){
   if(hit(s,a,v.target,v.station))return false
   if((v.detail||!v.cast.length)&&personInWay(s.people,a,v.target,v.pov||v.stride?v.name:null))return false
   const f=viewfinder(v)
+  if(v.foreground&&!v.foreground.some(p=>{
+    const [x,y,d]=f.project(p)
+    return d>.1&&Math.abs(x)<f.w&&Math.abs(y)<f.h&&!hit(s,a,p)
+  }))return false
+  if(v.props?.some(p=>{
+    const [x,y,d]=f.project(p)
+    return d<=0||Math.abs(x)>f.w||Math.abs(y)>f.h||hit(s,a,p)||personInWay(s.people,a,p)
+  }))return false
   // A passer-by in the background or a lamp just behind a moving
   // shoulder should not force a cut. The eye and body rays below still apply.
   if((!tracking&&!separate(s,v,f))||cropped(s,v,f))return false

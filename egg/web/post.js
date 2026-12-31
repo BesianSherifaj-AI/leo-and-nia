@@ -98,6 +98,8 @@ uniform sampler2D hdr,contact,halo;
 uniform bool glow,cutout;
 uniform float soften;
 uniform float focusDistance;
+uniform float focusStrength;
+uniform bool focusManual;
 uniform float exposure;
 uniform int curve;
 uniform bool useAO;
@@ -129,7 +131,7 @@ vec3 lens(vec3 sharp,float z){
   if(focusDistance<=0.)return sharp;
   // A bounded circle of confusion in sensor space. Reject foreground
   // samples while blurring behind a face so its outline stays clean.
-  float power=1.-smoothstep(2.2,4.8,focusDistance);
+  float power=focusStrength*(focusManual?1.:1.-smoothstep(2.2,4.8,focusDistance));
   float coc=max(0.,abs(focusDistance-z)-.16)/z*.0054*power;
   float radius=min(8.,coc/px.y);
   if(radius<.55)return sharp;
@@ -204,7 +206,7 @@ export function pass(fragmentShader,uniforms){
 export function createPost(gl,cutout=false){
   const u={cutout:{value:cutout},px:{value:new T.Vector2()},fine:{value:new T.Vector2()},snap:{value:false},clip:{value:new T.Vector2()},projection:{value:new T.Vector2()},
     hdr:{value:null},zMap:{value:null},contact:{value:null},ortho:{value:false},slices:{value:3},
-    spread:{value:false},soften:{value:0},halo:{value:null},glow:{value:false},focusDistance:{value:0},
+    spread:{value:false},soften:{value:0},halo:{value:null},glow:{value:false},focusDistance:{value:0},focusStrength:{value:1},focusManual:{value:false},
     useAO:{value:true},toneMappingExposure:{value:1},exposure:{value:1},curve:{value:0}}
   const ao=pass(horizon,u),final=pass(output,u),emitters=pass(sources,u)
   const float=gl.extensions.has('EXT_color_buffer_float')||gl.extensions.has('EXT_color_buffer_half_float')
@@ -250,7 +252,7 @@ export function createPost(gl,cutout=false){
     if(inner)targets.push(fine(inner[0],inner[1]))
     return targets
   }
-  function finish(input,camera,q,exposure,dest,run,focus=0,out=null){
+  function finish(input,camera,q,exposure,dest,run,focus=0,out=null,strength=1,manual=false){
     const {width:W,height:H}=input,w=out?.w||W,h=out?.h||H
     u.px.value.set(1/w,1/h)
     u.fine.value.set(1/W,1/H);u.snap.value=!!out
@@ -267,7 +269,7 @@ export function createPost(gl,cutout=false){
       run('gtao',()=>ao.draw(gl,half))
       u.contact.value=half.texture
     }else if(!dest&&half){half.dispose();half=null;u.contact.value=null}
-    u.focusDistance.value=focus
+    u.focusDistance.value=focus;u.focusStrength.value=strength;u.focusManual.value=manual
     u.glow.value=q.probe&&float
     if(u.glow.value){
       bloom(w,h)

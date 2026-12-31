@@ -11,6 +11,6 @@ export function easeFollow(pan,person,dt){
 export function copyShot(shot,next){
   shot.pos.copy(next.pos);shot.target.copy(next.target);shot.fov=next.fov
   shot.kind=next.kind||'Live';shot.near=next.near||.04
-  shot.focus=next.focus;shot.blur=next.blur;shot.type=next.type
+  shot.focus=next.focus;shot.blur=next.blur;shot.manual=!!next.manual;shot.type=next.type
   return shot
 }

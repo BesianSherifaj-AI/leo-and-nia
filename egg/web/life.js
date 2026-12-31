@@ -206,7 +206,7 @@ const privateRoomView=new Set([...roomView,'line','reply','answer','asked','rema
 // This hint only budgets extra captures. It never decides or carries out an order.
 const asksForView=text=>/\b(?:(?:what|can|could|do) you see|what (?:are you|you are) looking at|look around|describe (?:the (?:scene|view|room)|your surroundings)|what(?:'s| is) in front of you)\b/i.test(text)
 
-export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,sampleEyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,archive,random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000,archiveNow=()=>Date.now()}){
+export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,sampleEyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,archive,hostHeard,random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000,archiveNow=()=>Date.now()}){
   const thinking={},hold={},rest={},epoch={},waiting={},heard={},saidSleep={},toldSleep={}
   const quick=createQuick(s,{now:monotonic})
   const places=createPlaces({size:()=>placesOf(model()),now:monotonic,spare:quick.spare})
@@ -2928,6 +2928,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       const viewer=stage?(stage.user||'Viewer'):undefined,provenance=stage?streamSource(viewer):ownerSource
       if(!viewer){supersedeBlocked(m);events.noteHost(n)}
       if(must&&!viewer&&hostStop(n,text))return stop(n)
+      if(!viewer)hostHeard?.(m,text)
       if(!viewer)live(s,n,'Your host '+(secret?'told only you, private':'said to '+(to||'you'))+': “'+text+'”',420,secret)
       if(freed){releaseOrders(n);live(s,n,'Your host released you: you are free.',420,secret)}
       // A newer question takes the place of an older one in the same channel. An order never does.
