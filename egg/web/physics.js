@@ -134,7 +134,8 @@ function obstacles(s,ph){
         for(const k of blocks.keys())ph.remove('#cell'+k)
         blocks.clear();grid=s.grid.cells
         for(const k in grid)block(k)
-      }else for(const k of index(s).changed)block(k)
+        index(s).changed.take('physics')
+      }else for(const k of index(s).changed.take('physics'))block(k)
     }
     const f=treeMask(s)
     if(cut!==f.join()){

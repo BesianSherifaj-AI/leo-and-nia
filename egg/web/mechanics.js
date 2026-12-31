@@ -368,8 +368,8 @@ function surroundings(s,w){
   if(changed||grid!==w.grid){
     w.grid=grid
     for(const k of w.cells.keys())cellUpdate(k)
-    if(grid)for(const k in grid.cells)cellUpdate(k)
-  }else if(grid)for(const k of grid.changed)cellUpdate(k)
+    if(grid){for(const k in grid.cells)cellUpdate(k);grid.changed.take('mechanics')}
+  }else if(grid)for(const k of grid.changed.take('mechanics'))cellUpdate(k)
   if(changed||w.formRev!==s.formRev||w.list!==s.forms||w.count!==s.forms?.length){
     const wanted=new Set()
     if(s.forms?.length)for(const [i,j] of points)for(let x=-w.range;x<=w.range;x+=2)for(let z=-w.range;z<=w.range;z+=2)

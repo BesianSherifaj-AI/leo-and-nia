@@ -23,47 +23,57 @@ function compile(rule){
 compile(schema.geometry)
 compile(schema)
 const patterns=Object.fromEntries(Object.entries(schema.patterns).map(([name,re])=>[name,new RegExp('^(?:'+re+')$')]))
-function project(rule,v){
-  if(typeof rule==='string'&&Object.hasOwn(schema.ranges,rule)){
-    const [lo,hi]=schema.ranges[rule]
-    return typeof v==='number'&&v>=lo&&v<=hi?v:undefined
+// What a written rule means is looked up once, not for every value of every packet.
+const meanings=new Map()
+function meaning(rule){
+  let q=meanings.get(rule)
+  if(!q)meanings.set(rule,q=Object.hasOwn(schema.ranges,rule)?{range:schema.ranges[rule]}:
+    rule==='boolean'||rule==='number'?{type:rule}:rule==='geometry'||rule==='inkValue'?{deep:true,rule:schema[rule]}:
+    Object.hasOwn(patterns,rule)?{pattern:patterns[rule]}:rule.startsWith('=')?{choices:new Set(rule.slice(1).split('|'))}:{rule:schema[rule]})
+  return q
+}
+// With wire, numbers come out as compact in snapshot.js writes them, so the text needs no second walk.
+const tidy=v=>Math.round(v*1e4)/1e4
+function project(rule,v,wire){
+  if(rule===true)return v!==null&&typeof v==='object'?undefined:v
+  if(typeof rule==='string'){
+    const q=meaning(rule)
+    if(q.range)return typeof v==='number'&&v>=q.range[0]&&v<=q.range[1]?v:undefined
+    if(v==null)return v
+    if(q.type)return typeof v===q.type&&(q.type==='boolean'||Number.isFinite(v))?v:undefined
+    if(q.deep){
+      if(typeof v!=='object')return v
+      if(Array.isArray(v))return v.map(item=>{const value=project(rule,item,wire);return wire&&typeof value==='number'?tidy(value):value})
+    }
+    if(q.pattern)return typeof v==='string'&&q.pattern.test(v)?v:undefined
+    if(q.choices)return q.choices.has(v)?v:undefined
+    rule=q.rule
   }
   if(v==null)return v
-  if(rule===true)return typeof v==='object'?undefined:v
-  if(rule==='boolean')return typeof v==='boolean'?v:undefined
-  if(rule==='number')return typeof v==='number'&&Number.isFinite(v)?v:undefined
-  if(rule==='geometry'||rule==='inkValue'){
-    if(typeof v!=='object')return v
-    if(Array.isArray(v))return v.map(item=>project(rule,item))
-  }
-  if(typeof rule==='string'){
-    if(Object.hasOwn(patterns,rule))return typeof v==='string'&&patterns[rule].test(v)?v:undefined
-    if(rule.startsWith('='))return rule.slice(1).split('|').includes(v)?v:undefined
-    rule=schema[rule]
-  }
   if(typeof v==='number'&&rule['?number'])return v
-  if(typeof v==='string'&&rule['?string'])return project(rule['?string'],v)
+  if(typeof v==='string'&&rule['?string'])return project(rule['?string'],v,wire)
   if(Array.isArray(v)&&rule['[]'])rule=rule['[]']
   if(Array.isArray(rule)){
     if(!Array.isArray(v))return
     if(!rule.length)return []
-    return v.map(item=>project(rule[0],item)).filter(item=>item!==undefined)
+    return v.map(item=>{const value=project(rule[0],item,wire);return wire&&typeof value==='number'?tidy(value):value}).filter(item=>item!==undefined)
   }
   if(typeof v!=='object'||Array.isArray(v))return
-  const out={}
+  const out={},rest=rule['*']
   for(const key of Object.keys(v)){
     if(key==='__proto__'||key==='[]'||key==='?string'||key==='?number')continue
     // A reserved key (e.g. the workshop's unsaved draft) overrides a map rule.
-    let field=Object.hasOwn(rule,key)?rule[key]:rule['*']
+    let field=Object.hasOwn(rule,key)?rule[key]:rest
     // Event prose is private except for explicitly public event kinds.
     if(field?.['?kind']){
       const choices=field['?kind']
       field=!v.secret&&!v.private&&typeof v.kind==='string'&&Object.hasOwn(choices,v.kind)?choices[v.kind]:undefined
     }
     if(!field)continue
-    if(rule['*']&&(field===true||field==='geometry')&&typeof v[key]==='string'&&!patterns.color.test(v[key]))continue
-    const value=project(field,v[key])
-    if(value!==undefined)out[key]=value
+    const item=v[key]
+    if(rest&&(field===true||field==='geometry')&&typeof item==='string'&&!patterns.color.test(item))continue
+    const value=project(field,item,wire)
+    if(value!==undefined)out[key]=wire&&typeof value==='number'?tidy(value):value
   }
   return out
 }
@@ -78,9 +88,9 @@ export function ownerPhone(packet){
   if(phone?.call?.lines&&!phone.call.live?.includes('You'))phone.call.lines=[]
   return out
 }
-export function publicView(kind,packet){
+export function publicView(kind,packet,wire=false){
   if(!['A','S','P','H','preferences','signal'].includes(kind)||!packet||typeof packet!=='object'||Array.isArray(packet))return null
-  const out=project(schema[kind],packet)
+  const out=project(schema[kind],packet,wire)
   if(kind==='H'&&packet.error&&!out.error)out.error='That did not work. See Director.'
   return out&&Object.keys(out).length?out:null
 }

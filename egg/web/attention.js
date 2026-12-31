@@ -13,26 +13,40 @@ function key(...parts){
   for(const c of JSON.stringify(parts)){const x=c.codePointAt(0);a=Math.imul(a,33)^x;b=Math.imul(b,31)+x}
   return (a>>>0).toString(36)+'-'+(b>>>0).toString(36)
 }
+// A resting resident is asked every step. The name of an unchanged row is kept beside it.
+const names=new WeakMap()
+function named(row,kind,at,text,where){
+  const [x,y,z]=where||[],q=names.get(row)
+  if(q&&q.kind===kind&&q.at===at&&q.text===text&&Object.is(q.where,where?true:where)&&Object.is(q.x,x)&&Object.is(q.y,y)&&Object.is(q.z,z))return q.id
+  const id=kind+':'+key(at,text,where)
+  names.set(row,{kind,at,text,where:where?true:where,x,y,z,id})
+  return id
+}
 function changes(s,n){
   const m=s.minds[n],b=s.people[n]?.sense,rows=new Map()
-  function add(kind,source,at,text,where){
+  function add(row,kind,source,at,text,where){
     if(typeof text!=='string'||!text||!Number.isFinite(at))return
-    const id=kind+':'+key(at,text,where),label=source+' '+age(s,at)
+    const id=named(row,kind,at,text,where),label=source+' '+age(s,at)
     // Only public news is already known without focusing on the source.
     const notice=kind==='thought:report'?text:kind==='sound'?'You heard something.':
       kind==='body:impact'?'You felt an impact.':'You felt something.'
     rows.set(id,{id,at,label,notice,facts:[label+' — '+text]})
   }
-  for(const h of heard(s,n))add('sound','Heard',h.at,h.what,h.from&&[h.from.x,h.from.y,h.from.z])
-  for(const f of b?.felt||[])if(recent(s,f.at,30))add('body:felt','Felt',f.at,f.text)
+  for(const h of heard(s,n))add(h,'sound','Heard',h.at,h.what,h.from&&[h.from.x,h.from.y,h.from.z])
+  for(const f of b?.felt||[])if(recent(s,f.at,30))add(f,'body:felt','Felt',f.at,f.text)
   const i=b?.body?.impact
-  if(i?.part&&i.other&&recent(s,i.at,30))add('body:impact','Impact',i.at,contact(i))
+  if(i?.part&&i.other&&recent(s,i.at,30))add(i,'body:impact','Impact',i.at,contact(i))
   // Reported changes are distinct from evidence of seeing or hearing their source.
-  for(const r of m.news||[])if(recent(s,r.at,30))add('thought:report','World report',r.at,r.text)
+  for(const r of m.news||[])if(recent(s,r.at,30))add(r,'thought:report','World report',r.at,r.text)
   return [...rows.values()].reverse().sort((a,b)=>b.at-a.at)
 }
 const latest=rows=>rows.slice(0,2).map(({id,at,notice})=>({id,at,text:notice}))
-export const interrupts=(s,n)=>latest(changes(s,n))
+// With since, the list may be left out when nothing is as new as that.
+function newer(s,n,since){
+  const m=s.minds[n],b=s.people[n]?.sense,fresh=q=>q?.at>=since
+  return (m?.heard||[]).some(fresh)||(b?.felt||[]).some(fresh)||fresh(b?.body?.impact)||(m.news||[]).some(fresh)
+}
+export const interrupts=(s,n,since)=>since!==undefined&&!newer(s,n,since)?[]:latest(changes(s,n))
 
 const contact=c=>c.part+' against '+(c.heat?c.heat+' ':'')+c.other+
   (Number.isFinite(c.forceN)?', estimated '+c.forceN+' N':' (force unknown)')
