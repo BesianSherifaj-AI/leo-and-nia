@@ -1,7 +1,7 @@
 import {localize,msg} from './lang.js'
 import {h,text,button,group,row,note,field,cap} from './ui.js'
 import {selectedScreen} from './deskstations.js'
-import {frameKey} from './linuxmonitor.js'
+import {readFrame} from './linuxmonitor.js'
 
 const pcs=['leo','nia'],buttons=['left','middle','right'],emptyList=[],filesPerPage=100
 const powerLabels={on:msg('On'),off:msg('Off'),starting:msg('Starting…'),stopping:msg('Stopping…'),failed:msg('Failed')}
@@ -93,6 +93,14 @@ export function computerView(app,key,openEgg){
   const pick=h('select',{'aria-label':msg('Computer controls')},...pcs.map(pc=>h('option',{value:pc},cap(pc))))
   const connections={},downloads=new Map()
   let selected='leo',open=false,session,observer,serviceTimer,installed,startWithEgg,maxFileBytes=12_000_000,refreshFiles,shownPassword=false,passwordVersion=0
+  // Keep this choice in this operator window only, outside room state and saved preferences.
+  let preview
+  const debug=toggle(msg('Show private screens in this window'),enabled=>{
+    preview=enabled?(pc,n,signal)=>api({op:'shot',pc,n,operatorPreview:true},signal):undefined
+    for(const screen of Object.values(connections))screen.refresh()
+    app.scene?.decor?.furniture?.setDeskPreview(preview)
+  })
+  screens.append(debug.node,note(msg('For debugging. Private input stays hidden on Stage and on the stream.')))
 
   function setNotice(pc,value){
     state[pc].notice=value
@@ -216,13 +224,11 @@ export function computerView(app,key,openEgg){
         const meta=await response.json()
         if(signal.aborted||revision!==data.revision||data.powerBusy)return
         monitorState(pc,meta)
-        const identity=frameKey(meta),generation=data.revision
+        const generation=data.revision
+        const {key:identity,blob}=await readFrame(pc,meta,serial,{request,options:{signal},preview})
+        if(signal.aborted||data.revision!==generation)return
         if(!identity){clearPicture();return}
         if(identity===serial)return
-        const jpg=await request(`/pc/${pc}.jpg?n=${meta.n}`,{signal})
-        if(!jpg.ok)throw Error(msg('Waiting for the screen…'))
-        const blob=await jpg.blob()
-        if(signal.aborted||data.revision!==generation)return
         if(!blob.size)throw Error(msg('Screen unavailable.'))
         const next=URL.createObjectURL(blob)
         try{
@@ -230,16 +236,17 @@ export function computerView(app,key,openEgg){
           const probe=document.createElement('img')
           probe.src=next
           await probe.decode?.()
-          if(signal.aborted||data.revision!==generation||data.hidden||data.state!=='on')return
+          if(signal.aborted||data.revision!==generation||data.state!=='on')return
           if(url)URL.revokeObjectURL(url)
-          url=next;serial=identity;picture.src=url;picture.hidden=false;empty.hidden=true;save.disabled=false
+          url=next;serial=identity;picture.src=url;picture.hidden=false;empty.hidden=true;save.disabled=!!data.hidden
         }finally{if(url!==next)URL.revokeObjectURL(next)}
       }catch(e){
         if(!loop.signal.aborted){clearPicture();text(empty,msg(e.message))}
       }finally{
         if(running===loop){
           if(signal.aborted)clearPicture()
-          timer=setTimeout(()=>poll(loop),Math.max(20,(data.state==='on'?125:800)-(performance.now()-started)))
+          const interval=data.state!=='on'?800:data.hidden&&preview?350:125
+          timer=setTimeout(()=>poll(loop),Math.max(20,interval-(performance.now()-started)))
         }
       }
     }
@@ -284,13 +291,13 @@ export function computerView(app,key,openEgg){
       catch(e){setNotice(pc,e.message)}
     })
     screens.append(group(null,h('div.pc-screen-title',null,h('h3',null,msg('{name} · live Linux monitor',{name:cap(pc)})),label,save,full),frame))
-    return {view,invalidate:clearPicture,show(on){visible=on;if(on)enable();else disable()},stop(){visible=false;disable();if(document.fullscreenElement===frame)leaveFullscreen()},state(){
+    return {view,invalidate:clearPicture,refresh(){disable();this.state();enable()},show(on){visible=on;if(on)enable();else disable()},stop(){visible=false;disable();if(document.fullscreenElement===frame)leaveFullscreen()},state(){
       const {state:power,why,hidden}=state[pc]
-      text(label,powerLabels[power]||msg('Checking…'))
+      text(label,hidden&&power==='on'?msg('Private'):powerLabels[power]||msg('Checking…'))
       if(power&&power!=='on')release()
-      if(url&&(hidden||power!=='on'||state[pc].installed===false||!serial.startsWith((state[pc].epoch??'legacy')+'/')))clearPicture()
-      text(empty,why?msg(why):(hidden&&power==='on'?msg('Screen hidden for private input.'):{off:msg('Computer is off.'),starting:msg('Starting…'),stopping:msg('Stopping…'),failed:msg('Computer could not start.')}[power])||msg('Waiting for the screen…'))
-      full.disabled=power!=='on'||!!hidden
+      if(url&&(serial.includes('/private/')!==!!hidden||power!=='on'||state[pc].installed===false||!serial.startsWith((state[pc].epoch??'legacy')+'/')))clearPicture()
+      text(empty,why?msg(why):(hidden&&!preview&&power==='on'?msg('Screen hidden for private input.'):{off:msg('Computer is off.'),starting:msg('Starting…'),stopping:msg('Stopping…'),failed:msg('Computer could not start.')}[power])||msg('Waiting for the screen…'))
+      full.disabled=power!=='on'||!!hidden&&!preview
     }}
   }
 
@@ -371,7 +378,7 @@ export function computerView(app,key,openEgg){
   const pages=row(previous,next)
   const sendFile=button(msg('Upload'),putFile)
   const controls=h('div.pc-controls',null,
-    group(msg('Computer controls'),pick,power,row(...buttonsFor),row(linuxButton,eggButton,sit),row(privacy),metrics,message),
+    group(msg('Computer controls'),pick,power,row(...buttonsFor),row(linuxButton,eggButton,sit),row(msg('Stream'),privacy),metrics,message),
     group(msg('Settings'),...Object.values(preferences).map(t=>t.node),autostart.node,gameKeys.node),
     group(msg('Password'),row(reveal),password,passwordForm),
     group('/drive',row(address,up,reload),fileStatus,files,pages,row(upload,sendFile)),

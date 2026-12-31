@@ -316,6 +316,8 @@
   "Linux input": "Hyrje në Linux",
   "Sit at desk": "Uluni në tryezë",
   "Hide screen": "Fshihni ekranin",
+  "Show private screens in this window": "Shfaq ekranet private në këtë dritare",
+  "For debugging. Private input stays hidden on Stage and on the stream.": "Për kontrollin e gabimeve. Gjatë shkrimit privat, ekranet mbeten të fshehura në skenë dhe në transmetim.",
   "Show screen": "Shfaqni ekranin",
   "Password": "Fjalëkalimi",
   "Show password": "Shfaqni fjalëkalimin",

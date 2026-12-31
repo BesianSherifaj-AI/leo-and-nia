@@ -1,8 +1,8 @@
-import {frameKey} from './linuxmonitor.js'
+import {readFrame} from './linuxmonitor.js'
 // A lease exists only while this camera can see the screen. Poll the serial so
 // the unchanged JPEG never needs fetching or decoding again.
 export function createScreenLease(pc,{headers,onFrame,onStatus,request=fetch,bitmap=globalThis.createImageBitmap}={}){
-  let pending,key,due=0,expires=0,state,visible=false
+  let pending,key,due=0,expires=0,state,visible=false,preview
   const path='/pc/'+pc
   function reset(label){
     key=undefined
@@ -27,20 +27,16 @@ export function createScreenLease(pc,{headers,onFrame,onStatus,request=fetch,bit
         if(!response.ok)throw Error('Desktop unavailable')
         const next=await response.json()
         if(!current())return
-        const identity=frameKey(next)
+        if(key&&!key.startsWith((next.epoch??'legacy')+'/'))reset('Waiting for picture')
+        const {key:identity,blob}=await readFrame(pc,next,key,{request,options,preview})
+        if(!current())return
         if(!identity){
-          if(next.hidden||next.state!=='on')due=now+1500
-          reset(next.hidden?'Private entry · screen hidden':next.installed===false?'Linux setup required':
+          if(next.hidden&&!preview||next.state!=='on')due=now+1500
+          reset(next.hidden&&!preview?'Private entry · screen hidden':next.installed===false?'Linux setup required':
             next.state==='on'?'Waiting for picture':next.state||'Desktop unavailable')
           return
         }
         if(identity===key)return
-        if(key&&!key.startsWith((next.epoch??'legacy')+'/'))reset('Waiting for picture')
-        const frame=await request(path+'.jpg?n='+next.n,options)
-        if(!current())return
-        if(!frame.ok){reset('Waiting for picture');return}
-        const blob=await frame.blob()
-        if(!current())return
         const img=await bitmap(blob)
         try{
           if(current()){onFrame(img);key=identity;state='on'}
@@ -54,5 +50,10 @@ export function createScreenLease(pc,{headers,onFrame,onStatus,request=fetch,bit
     receive()
   }
   function clear(){stop();key=undefined;state=undefined}
-  return {update,clear}
+  function setPreview(read){
+    preview=read
+    stop()
+    if(key?.includes('/private/'))reset('Private entry · screen hidden')
+  }
+  return {update,clear,setPreview}
 }

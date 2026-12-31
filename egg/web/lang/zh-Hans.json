@@ -316,6 +316,8 @@
   "Linux input": "Linux输入",
   "Sit at desk": "坐到桌前",
   "Hide screen": "隐藏屏幕",
+  "Show private screens in this window": "在此窗口显示私密屏幕",
+  "For debugging. Private input stays hidden on Stage and on the stream.": "仅用于调试。私密输入在舞台和直播中仍会隐藏。",
   "Show screen": "显示屏幕",
   "Password": "密码",
   "Show password": "显示密码",

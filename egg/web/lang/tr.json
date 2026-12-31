@@ -316,6 +316,8 @@
   "Linux input": "Linux girdisi",
   "Sit at desk": "Masaya otur",
   "Hide screen": "Ekranı gizle",
+  "Show private screens in this window": "Özel ekranları bu pencerede göster",
+  "For debugging. Private input stays hidden on Stage and on the stream.": "Hata ayıklama içindir. Özel girişler sahnede ve yayında gizli kalır.",
   "Show screen": "Ekranı göster",
   "Password": "Parola",
   "Show password": "Parolayı göster",

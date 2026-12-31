@@ -316,6 +316,8 @@
   "Linux input": "Linux 입력",
   "Sit at desk": "책상에 앉기",
   "Hide screen": "화면 숨기기",
+  "Show private screens in this window": "이 창에서 비공개 화면 보기",
+  "For debugging. Private input stays hidden on Stage and on the stream.": "디버깅용입니다. 비공개 입력은 무대와 방송에서 계속 숨겨집니다.",
   "Show screen": "화면 표시",
   "Password": "비밀번호",
   "Show password": "비밀번호 표시",

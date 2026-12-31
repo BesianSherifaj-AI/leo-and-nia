@@ -316,6 +316,8 @@
   "Linux input": "Intrare Linux",
   "Sit at desk": "Așezați-vă la birou",
   "Hide screen": "Ascundeți ecranul",
+  "Show private screens in this window": "Arată ecranele private în această fereastră",
+  "For debugging. Private input stays hidden on Stage and on the stream.": "Pentru depanare. Datele introduse în privat rămân ascunse pe scenă și în transmisie.",
   "Show screen": "Afișați ecranul",
   "Password": "Parolă",
   "Show password": "Arată parola",

@@ -191,5 +191,5 @@ export function createDesk({holder,keep,pc='leo',assetHeaders,model=deskModel(ke
     const id=[view.desk?.rev,clock(view),view.screen?.id,view.desk?.app==='printer'?printerSummary(view):view.printer?.done,busy,view.monitor?.error,view.monitor?.out,view.monitor?.running?Math.floor(t*3):0].join('/')
     if(id!==sideKey){sideKey=id;portrait(side.image,view);side.needsUpdate=true}
   }
-  return {done,update,mean,desktop,dispose(){disposed=true;lease.clear()}}
+  return {done,update,mean,desktop,setPreview:lease.setPreview,dispose(){disposed=true;lease.clear()}}
 }

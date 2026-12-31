@@ -316,6 +316,8 @@
   "Linux input": "Введення в Linux",
   "Sit at desk": "Сісти за стіл",
   "Hide screen": "Сховати екран",
+  "Show private screens in this window": "Показувати приватні екрани в цьому вікні",
+  "For debugging. Private input stays hidden on Stage and on the stream.": "Для налагодження. Приватне введення залишається прихованим на сцені й у трансляції.",
   "Show screen": "Показати екран",
   "Password": "Пароль",
   "Show password": "Показати пароль",

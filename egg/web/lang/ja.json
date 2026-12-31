@@ -316,6 +316,8 @@
   "Linux input": "Linux入力",
   "Sit at desk": "机に座る",
   "Hide screen": "画面を隠す",
+  "Show private screens in this window": "このウィンドウに非公開の画面を表示",
+  "For debugging. Private input stays hidden on Stage and on the stream.": "デバッグ用です。非公開の入力内容は、ステージでも配信でも非表示のままです。",
   "Show screen": "画面を表示",
   "Password": "パスワード",
   "Show password": "パスワードを表示",

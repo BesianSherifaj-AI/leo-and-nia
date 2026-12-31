@@ -326,6 +326,8 @@
   "Linux input": "Linux input",
   "Sit at desk": "Sit at desk",
   "Hide screen": "Hide screen",
+  "Show private screens in this window": "Show private screens in this window",
+  "For debugging. Private input stays hidden on Stage and on the stream.": "For debugging. Private input stays hidden on Stage and on the stream.",
   "Show screen": "Show screen",
   "Password": "Password",
   "Show password": "Show password",

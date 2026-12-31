@@ -547,7 +547,7 @@ panels.make.computers=c=>{
   c.onOpen(()=>view.setOpen(true))
   c.onClose(()=>view.setOpen(false))
   c.bind(view.sync)
-  return [h('p.note',null,msg('Viewers see this screen.')),view.root]
+  return [h('p.note',null,msg('Egg workshop screen'),' · ',msg('Viewers see this screen.')),view.root]
 }
 for(const [id,label] of [['person','Leo and Nia'],['mind','Mind'],['chat','Chat'],['world','World'],['stream','Stream'],['settings','Settings'],['more','More']])addTab(id,label)
 phonePanel=studioPhone(room,key,$('phone-place'),{note:msg('Viewers hear what residents say on a call.')})

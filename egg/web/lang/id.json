@@ -316,6 +316,8 @@
   "Linux input": "Masukan Linux",
   "Sit at desk": "Duduk di meja",
   "Hide screen": "Sembunyikan layar",
+  "Show private screens in this window": "Tampilkan layar pribadi di jendela ini",
+  "For debugging. Private input stays hidden on Stage and on the stream.": "Untuk menelusuri kesalahan. Input pribadi tetap tersembunyi di panggung dan siaran.",
   "Show screen": "Tampilkan layar",
   "Password": "Kata sandi",
   "Show password": "Tampilkan kata sandi",

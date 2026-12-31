@@ -316,6 +316,8 @@
   "Linux input": "إدخال Linux",
   "Sit at desk": "اجلس إلى المكتب",
   "Hide screen": "إخفاء الشاشة",
+  "Show private screens in this window": "عرض الشاشات الخاصة في هذه النافذة",
+  "For debugging. Private input stays hidden on Stage and on the stream.": "لتصحيح الأخطاء. تبقى المدخلات الخاصة مخفية على المسرح وفي البث.",
   "Show screen": "إظهار الشاشة",
   "Password": "كلمة المرور",
   "Show password": "إظهار كلمة المرور",

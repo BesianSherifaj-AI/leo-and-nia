@@ -316,6 +316,8 @@
   "Linux input": "Nhập liệu Linux",
   "Sit at desk": "Ngồi vào bàn",
   "Hide screen": "Ẩn màn hình",
+  "Show private screens in this window": "Hiện màn hình riêng tư trong cửa sổ này",
+  "For debugging. Private input stays hidden on Stage and on the stream.": "Dùng để gỡ lỗi. Nội dung nhập riêng tư vẫn được ẩn trên sân khấu và trong buổi phát trực tiếp.",
   "Show screen": "Hiện màn hình",
   "Password": "Mật khẩu",
   "Show password": "Hiện mật khẩu",

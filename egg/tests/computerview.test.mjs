@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {computerView,computerPoint,computerKey,heldKey,computerFilePath,createComputerInput,encodeComputerFile} from '../web/computerview.js'
+import {createScreenLease} from '../web/desklease.js'
 
 const area={left:10,top:20,width:1000,height:600}
 assert.deepEqual(computerPoint(area,1280,720,510,320),{x:500,y:500})
@@ -82,7 +83,7 @@ URL.revokeObjectURL=url=>urls.delete(url)
 globalThis.confirm=()=>{confirmations++;return allowed}
 
 const calls=[],commands=[],opened=[],machines={leo:{state:'on',hidden:false,n:1,fresh:false,internet:true,filter:true,user:'leo'},nia:{state:'on',hidden:false,n:2,user:'nia'}}
-let installed=true,stalled,rejectPicture=false,off
+let installed=true,stalled,rejectPicture=false,off,delayedShot
 const setupFacts=()=>off?{installed:false,setup:null,why:off}:{installed,setup:'wsl setup'}
 const json=value=>({ok:true,json:async()=>value})
 globalThis.fetch=async (url,options)=>{
@@ -90,8 +91,14 @@ globalThis.fetch=async (url,options)=>{
   const data=options.body&&JSON.parse(options.body)
   calls.push({url,data})
   if(url.endsWith('.jpg?n=1')||url.endsWith('.jpg?n=2'))return {ok:!rejectPicture,blob:async()=>new Blob(['dummy'])}
-  if(url.includes('.json?fps='))return json({...setupFacts(),...machines[url.split('/').at(-1).split('.')[0]]})
+  if(url.includes('.json'))return json({...setupFacts(),...machines[url.split('/').at(-1).split('.')[0]]})
   const m=machines[data.pc]
+  if(data.op==='shot'){
+    assert.equal(url,'/api/computer')
+    assert.equal(data.operatorPreview,true)
+    assert.ok(m.hidden)
+    return delayedShot||json({ok:true,n:m.n,...(data.n===m.n?{}:{image:'data:image/jpeg;base64,/9j/2Q=='})})
+  }
   if(data.op==='hello')return json({ok:true,...setupFacts(),startWithEgg:false,pcs:machines,maxFileBytes:64})
   if(data.op==='stats')return json({ok:true,cpu:5,memory:{used:16,limit:32},disk:{used:256}})
   if(data.op==='context')return stalled?stalled:json({ok:true,password:'test-password'})
@@ -102,10 +109,15 @@ globalThis.fetch=async (url,options)=>{
   return json({ok:true})
 }
 const room={s:{pcs:{leo:{input:'egg'},nia:{input:'linux'}}},send:(...args)=>commands.push(args)}
-const panel=computerView({room},'host-test',pc=>opened.push(pc))
+const deskFrames=[],deskStatus=[]
+const desk=createScreenLease('nia',{headers:{'X-Room-Key':'host-test'},onStatus:value=>deskStatus.push(value),
+  bitmap:async blob=>({blob,close(){}}),onFrame:img=>deskFrames.push(img.blob)})
+const scene={decor:{furniture:{setDeskPreview:desk.setPreview}}}
+const panel=computerView({room,scene},'host-test',pc=>opened.push(pc))
 const walk=(node,test)=>node instanceof Element&&(test(node)?node:node.children.map(child=>walk(child,test)).find(Boolean))
 const action=label=>walk(panel.root,n=>n.tag==='button'&&n.attributes['data-en-label']===label)
 const input=label=>walk(panel.root,n=>n.attributes['aria-label']===label)
+const setting=label=>walk(panel.root,n=>n.className==='switch'&&n.attributes['data-en-label']===label).children[0]
 const count=pred=>calls.filter(pred).length
 const sent=(op,pc='leo')=>calls.filter(c=>c.data?.op===op&&c.data?.pc===pc).map(c=>c.data)
 assert.equal(calls.length,0)
@@ -158,6 +170,41 @@ assert.equal(document.activeElement,null);assert.equal(sent('up').length,2)
 await action('Hide screen').click();assert.equal(leo.children[0].hidden,true)
 assert.ok(panel.root.textContent.includes('Screen hidden for private input.'))
 assert.deepEqual(sent('privacy'),[{op:'privacy',pc:'leo',hidden:true}])
+const debug=setting('Show private screens in this window')
+assert.ok(!debug.checked)
+await cycle(130)
+assert.equal(sent('shot').length,0)
+const togglePreview=async checked=>{debug.checked=checked;debug.onchange({target:debug});await drain()}
+await togglePreview(true)
+assert.equal(leoImage.hidden,false)
+assert.equal(action('Full screen').disabled,false)
+assert.equal(action('Save Linux picture').disabled,true)
+assert.equal(sent('shot','nia').length,0)
+const privateUrl=leoImage.src
+machines.nia.hidden=true // Private input begins while the preview is already on.
+await cycle(350)
+assert.equal(leoImage.src,privateUrl)
+assert.equal(niaImage.hidden,false)
+assert.ok(sent('shot','nia').length)
+desk.update(true,0);await drain()
+assert.equal(deskFrames.length,1)
+assert.equal(deskFrames[0].type,'image/jpeg')
+assert.equal(sent('privacy').length,1)
+assert.equal(sent('privacy','nia').length,0)
+let finishShot
+delayedShot=new Promise(resolve=>{finishShot=resolve})
+await cycle(350)
+desk.update(true,350);await drain()
+await togglePreview(false)
+assert.ok(leoImage.hidden&&niaImage.hidden&&!urls.has(privateUrl))
+assert.equal(action('Full screen').disabled,true)
+assert.match(deskStatus.at(-1),/screen hidden/)
+finishShot(json({ok:true,n:77,image:'data:image/jpeg;base64,/9j/2Q=='}))
+await drain()
+assert.ok(leoImage.hidden&&niaImage.hidden)
+assert.equal(deskFrames.length,1)
+assert.ok(machines.leo.hidden&&machines.nia.hidden)
+desk.clear();delayedShot=null;machines.nia.hidden=false
 leo.onpointerdown(mouse);observer.show(leo,false);await drain()
 assert.equal(sent('up').length,3)
 await action('Show screen').click();await action('Show password').click()
@@ -177,7 +224,6 @@ stalled=null
 const secret=walk(passwordForm,n=>n.type==='password')
 secret.value='new-test-password';await passwordForm.onsubmit({preventDefault(){}})
 assert.equal(secret.value,'');assert.deepEqual(sent('password','nia'),[{op:'password',pc:'nia',text:'new-test-password'}])
- const setting=label=>walk(panel.root,n=>n.className==='switch'&&n.attributes['data-en-label']===label).children[0]
 await setting('Internet').onchange({target:{checked:false}});await setting('Start with the Egg').onchange({target:{checked:true}})
 assert.deepEqual(sent('settings','nia'),[{op:'settings',pc:'nia',internet:false}])
 assert.ok(calls.some(c=>c.data?.op==='settings'&&!c.data.pc&&c.data.startWithEgg===true))

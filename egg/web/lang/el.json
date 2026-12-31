@@ -316,6 +316,8 @@
   "Linux input": "Είσοδος Linux",
   "Sit at desk": "Καθίστε στο γραφείο",
   "Hide screen": "Απόκρυψη οθόνης",
+  "Show private screens in this window": "Εμφάνιση ιδιωτικών οθονών σε αυτό το παράθυρο",
+  "For debugging. Private input stays hidden on Stage and on the stream.": "Για εντοπισμό σφαλμάτων. Η ιδιωτική πληκτρολόγηση παραμένει κρυφή στη σκηνή και στη μετάδοση.",
   "Show screen": "Εμφάνιση οθόνης",
   "Password": "Κωδικός πρόσβασης",
   "Show password": "Εμφάνιση κωδικού πρόσβασης",

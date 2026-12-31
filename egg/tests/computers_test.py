@@ -343,6 +343,37 @@ class HttpTest(unittest.TestCase):
                 self.assertTrue(json.loads(call('/api/computer', 'host', hidden)[1])['ok'])
                 self.assertFalse(json.loads(call('/api/resident-pc', 'worker', {**export, 'guest': True})[1])['ok'])
                 self.assertFalse(json.loads(call('/api/resident-pc', 'worker', {**bring, 'guest': True})[1])['ok'])
+                preview = {'op': 'shot', 'pc': 'leo', 'operatorPreview': True}
+                for role in (None, 'stream', 'worker'):
+                    self.assertEqual(call('/api/computer', role, preview)[0], 403)
+                self.assertEqual(call('/api/computer', 'host', preview, cross=True)[0], 403)
+                self.assertTrue(json.loads(call('/api/computer', 'host', {**start, 'pc': 'nia'})[1])['ok'])
+                for pc in ('leo', 'nia'):
+                    query = {**preview, 'pc': pc}
+                    # Leo was hidden manually. Nia starts visible and enters private input.
+                    entry = {'pc': pc, 'op': 'type', 'private': True, 'text': 'fixture only'}
+                    self.assertTrue(json.loads(call('/api/resident-pc', 'worker', entry)[1])['ok'])
+                    status, body, headers = call('/api/computer', 'host', query)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(headers['Cache-Control'], 'no-store')
+                    shot = json.loads(body)
+                    self.assertTrue(shot['image'].startswith('data:image/jpeg;base64,'))
+                    repeat = json.loads(call('/api/computer', 'host', {**query, 'n': shot['n']})[1])
+                    self.assertFalse(repeat['changed'])
+                    self.assertNotIn('image', repeat)
+                    for role in ('host', 'stream', 'worker'):
+                        meta = json.loads(call(f'/pc/{pc}.json?operatorPreview=true', role)[1])
+                        self.assertTrue(meta['hidden'])
+                        self.assertEqual(meta['n'], 0)
+                        self.assertEqual(call(f"/pc/{pc}.jpg?n={shot['n']}", role)[0], 404)
+                    for flags in ({'guest': True}, {'publicOnly': True}):
+                        result = json.loads(call('/api/resident-pc', 'worker', {**query, **flags})[1])
+                        self.assertTrue(result['hidden'])
+                        self.assertNotIn('image', result)
+                    for flags in ({}, {'operatorPreview': 'true'}, {'operatorPreview': True, 'publicOnly': True}):
+                        result = json.loads(call('/api/computer', 'host', {'op': 'shot', 'pc': pc, **flags})[1])
+                        self.assertTrue(result['hidden'])
+                        self.assertNotIn('image', result)
                 snapshot = room.data / 'backups' / 'egg-fixture.json'
                 snapshot.parent.mkdir()
                 saved = 'a' * 64

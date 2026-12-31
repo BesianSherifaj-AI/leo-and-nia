@@ -85,5 +85,6 @@ export function createFurniture({room,parts,texture,keep,contact,glow,fx,assetHe
       o.door.lock.visible=true;o.light?.color.set(s.locked?'#ff4a35':'#7dffa0')
     }
   }
-  return {done,animate,door,clock,nodes:o,dispose(){for(const desk of desks)desk.dispose()}}
+  function setDeskPreview(read){for(const desk of desks)desk.setPreview(read)}
+  return {done,animate,door,clock,nodes:o,setDeskPreview,dispose(){for(const desk of desks)desk.dispose()}}
 }

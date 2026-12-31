@@ -316,6 +316,8 @@
   "Linux input": "Linux-invoer",
   "Sit at desk": "Aan het bureau zitten",
   "Hide screen": "Scherm verbergen",
+  "Show private screens in this window": "Privéschermen in dit venster tonen",
+  "For debugging. Private input stays hidden on Stage and on the stream.": "Voor foutopsporing. Privé-invoer blijft verborgen op het podium en in de stream.",
   "Show screen": "Scherm tonen",
   "Password": "Wachtwoord",
   "Show password": "Wachtwoord tonen",

@@ -1119,7 +1119,12 @@ class Computers:
             return self._context(proc, pc, guest=guest, resident=resident)
         proc = self._ready()
         if op == 'shot':
-            return self._shot(proc, pc, req, data.get('n', 0), resident and not guest and data.get('publicOnly') is not True)
+            # Only the host-only computer route can opt into a private preview.
+            # Never unhide the shared monitor or change the resident's access.
+            owner = resident and not guest
+            preview = not resident and data.get('operatorPreview') is True
+            return self._shot(proc, pc, req, data.get('n', 0),
+                              (owner or preview) and data.get('publicOnly') is not True)
         if op == 'job':
             return self._job(proc, pc, data.get('job'), resident=resident)
         if op == 'run':
