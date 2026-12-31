@@ -1,6 +1,6 @@
 // The page OBS shows. Options in the address:
 //   style=documentary|calm|lively   focus=on|off
-//   ui=full|minimal|none   fps=60   quality=high|medium|low   sound=1|0
+//   ui=full|minimal|none   fps=30   quality=high|medium|low   sound=1|0
 //   voice, piano, effects, music = 0 to 1          cam=auto|wide|the name of a resident
 //   follow=a name: the camera stays with that resident
 //   cam=stage follows the host's lens. stage-full, stage-close or stage-orbit pin it.
@@ -33,7 +33,7 @@ try{if(viewer)sessionStorage.setItem('egg-viewer',viewer);else viewer=sessionSto
 q.delete('view')
 history.replaceState(null,'',location.pathname+(q.size?'?'+q:''))
 const amount=(k,d)=>{const v=parseFloat(q.get(k));return Number.isFinite(v)?Math.max(0,Math.min(1,v)):d}
-const ui=q.get('ui')||'full',cam=q.get('cam')||'auto',fps=Math.max(10,Math.min(120,Number(q.get('fps'))||60))
+const ui=q.get('ui')||'full',cam=q.get('cam')||'auto',fps=Math.max(10,Math.min(120,Number(q.get('fps'))||30))
 const upright=q.get('shape')==='upright'
 if(upright)document.documentElement.dataset.shape='upright'
 let width=innerWidth,height=innerHeight
@@ -247,6 +247,8 @@ const stopPageRecorder=watchViewer(room,'stream')
 addEventListener('pagehide',stopPageRecorder,{once:true})
 let lastCast,last=performance.now(),frames=0,since=last,animation
 function frame(now){
+  // Nobody sees a hidden page. visibility() starts the loop again.
+  if(document.hidden)return
   animation=requestAnimationFrame(frame)
   const interval=1000/fps
   frame.deadline??=last
@@ -299,6 +301,14 @@ function frame(now){
   }
 }
 animation=requestAnimationFrame(frame)
+function visibility(){
+  cancelAnimationFrame(animation)
+  if(document.hidden)return
+  // The hidden time is no slow frame: start the clock and the rate afresh.
+  last=since=performance.now();frames=0;frame.deadline=null
+  animation=requestAnimationFrame(frame)
+}
+document.addEventListener('visibilitychange',visibility)
 window.egg={room,scene,director,sound}
 
 // Paginate the current spoken piece at word boundaries. Re-measure only
@@ -374,6 +384,7 @@ for(const b of boxes)observe.observe(b.node)
 function closeView(e){
   if(e.persisted)return
   removeEventListener('pagehide',closeView)
+  document.removeEventListener('visibilitychange',visibility)
   cancelAnimationFrame(animation);clearInterval(hintTimer)
   worldSize.disconnect();observe.disconnect();scene.dispose()
 }
