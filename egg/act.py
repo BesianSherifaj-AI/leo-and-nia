@@ -787,9 +787,10 @@ def request(kind, c):
         answers = ["yes, now", "no"]
         if not (c.get("greeting") or c.get("offer") or c.get("talk")) and (not c.get("pair") or c.get("orderActive")):
             answers.insert(1, "yes, after this")
-        text = tidy(c.get("from"), 20) + " offers or asks: " + (_text(c, "greeting", 30) or _text(c, "text", 240))
+        # The owner's order comes first: nothing else starts beside it, so "yes, now" is not offered.
         if c.get("orderActive"):
-            text += " You can agree now. Work and interruptions must wait until after the owner’s order."
+            answers.remove("yes, now")
+        text = tidy(c.get("from"), 20) + " offers or asks: " + (_text(c, "greeting", 30) or _text(c, "text", 240))
         fields = dict(answer=one(answers))
         if c.get("talk") and "yes, now" in answers:
             fields["cutIn"] = {"type": "boolean"}

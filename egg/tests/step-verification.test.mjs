@@ -94,7 +94,7 @@ test('F13: the player keeps the near body tier as camera distance crosses a deta
 })
 test('L06: the Step in scenery result carries furniture support',()=>{
   const pick=read('scene.js').split('function pick(e)')[1].split("listen('contextmenu'")[0]
-  assert.match(pick,/const normal=.*support=fixture&&furnitureHit/)
+  assert.match(pick,/const normal=.*support=supportUnder\(latest,first,normal,furnitureRoots\)/)
   assert.match(pick,/if\(stepWalking&&\(stepActive\|\|support\|\|!under\)\)return reachable\(\{kind:'scenery',point:first.point,next:under\?\.next,.*support/)
   assert.match(pick,/return \{kind:'scenery',point:under.point,next:under.next,\.\.\.\(support\?/)
 })

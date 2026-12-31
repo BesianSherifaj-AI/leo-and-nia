@@ -99,21 +99,22 @@ class ActivityChoices(unittest.TestCase):
         c = dict(self.c, source="peer", pair=True, text="Play together?", orderActive=True)
 
         def ask(system, prompt, schema, **options):
-            for answer in ("yes, now", "yes, after this", "no"):
+            for answer in ("yes, after this", "no"):
                 self.assertTrue(resident._fits(dict(answer=answer), schema))
+            self.assertFalse(resident._fits(dict(answer="yes, now"), schema))
             return dict(answer="yes, after this")
 
         self.assertEqual(resident.turn("asked", c, "", ask, express.read)["answer"], "yes, after this")
 
-    def test_busy_resident_still_has_normal_answers_to_a_gesture_gift_or_talk(self):
+    def test_busy_resident_can_only_decline_a_gesture_gift_or_talk(self):
         for request in (dict(greeting="handshake"), dict(offer=True), dict(talk=True)):
             with self.subTest(request=request):
                 c = dict(self.c, source="peer", text="Would you like to?", orderActive=True, **request)
 
                 def ask(system, prompt, schema, **options):
-                    for answer in ("yes, now", "no"):
-                        self.assertTrue(resident._fits(dict(answer=answer), schema))
-                    self.assertIn("after the owner’s order", prompt)
+                    # The engine cannot start any of these beside owner work, so only the true answer is offered.
+                    self.assertTrue(resident._fits(dict(answer="no"), schema))
+                    self.assertFalse(resident._fits(dict(answer="yes, now"), schema))
                     return dict(answer="no")
 
                 self.assertEqual(resident.turn("asked", c, "", ask, express.read)["answer"], "no")
