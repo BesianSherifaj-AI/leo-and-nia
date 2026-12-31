@@ -187,7 +187,7 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
     delete a.pianoExit;a.pianoExited=true
   }
   let taken=''
-  if(a.op==='go'&&!goal.who&&dist(p,goal)<2){
+  if(a.op==='go'&&!goal.who&&(a.walkBeside||dist(p,goal)<2)){
     const who=k.blocked(s,n,goal.x,goal.z,p.y)
     const occupant=s.people[who]
     if(occupant&&!occupant.walk&&dist(p,goal)>near+.01){
@@ -201,9 +201,18 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
         const spots=[0,.48,-.48,1,-1,1.7,-1.7,Math.PI].map(d=>({
           x:occupant.x+.64*Math.sin(base+d),z:occupant.z-.64*Math.cos(base+d)
         })).sort((u,v)=>dist(u,goal)-dist(v,goal)||dist(u,p)-dist(v,p))
-        a.walkBeside=spots.find(q=>clear(q.x,q.z,p.y)&&straight(s,n,p,q,clear,p.y))
-        if(!a.walkBeside)return failWalk(taken)
+        const vacant=spots.filter(q=>clear(q.x,q.z,p.y))
+        a.walkBeside=vacant.find(q=>straight(s,n,p,q,clear,p.y))
         a.legs=a.way=a.bypass=null
+        // Something stands between them. Walk around it to the nearest free side before giving up.
+        if(!a.walkBeside)for(const [i,q] of vacant.entries()){
+          const {path}=plan(s,n,p,q,.035,clear,i?1600:5200)
+          if(!path)continue
+          a.walkBeside=q;a.goal={x:q.x,z:q.z};a.legs=[q];a.way=path.length?path:[q]
+          budgetFor(routeLength(p,a.way))
+          break
+        }
+        if(!a.walkBeside)return failWalk(taken)
       }
       goal=a.walkBeside;near=.035
     }else if(a.walkBeside){
@@ -939,7 +948,11 @@ export function open(s,n,p,a,dt,end,k){
       else a.workElapsed+=handDt
       const t=a.workElapsed,u=Math.min(1,t*3);p.pitch+=clamp(-.3-p.pitch,-dt*2,dt*2)
       if(typeHands(s,n,p,a,k,t,u,handDt)){sound(s,'0,0,0','key',1);Object.assign(s.grid.shots.at(-1),{x:target.x+.02,y:.8,z:target.z})}
-      if(a.keyClock?(s.time-a.keyClock.at)*a.keyClock.rate<typingLength(a.keyClock):t<(a.seconds||2))return
+      if(a.keyClock?(s.time-a.keyClock.at)*a.keyClock.rate<typingLength(a.keyClock):t<(a.seconds||2)){
+        // A long text takes its real time. Only typing that stands still runs out of it.
+        if(handDt>0)a.limit=Math.max(a.limit,a.t+5)
+        return
+      }
       return end(true,'Typed it in')
     }
     case 'scope':{

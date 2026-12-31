@@ -1,6 +1,6 @@
 import {muscleNames} from './muscles.js'
 
-const unseen=new Set(['bag','sense','queue','action','gait','lower','seatAnchor','pass','touch','quiet','armsHeld'])
+const unseen=new Set(['bag','sense','queue','action','gait','lower','seatAnchor','pass','touch','quiet','armsHeld','setDown'])
 const bulky=new Set(['playing','cells','notes','points','strokes','path','script','ops','log','next','options','moves','keys','changes','routine','now','arms','list','legs','jobs','job','state','plan','under','lines','frames','thing'])
 const small=v=>v===undefined||v===null||v===false||v===0||v===''||typeof v==='object'&&!Array.isArray(v)&&!Object.keys(v).length||Array.isArray(v)&&!v.length
 

@@ -181,6 +181,21 @@ for(const [name,baseline] of [
   const trace=JSON.stringify(frames,(_,v)=>typeof v==='number'?Math.round(v*1e6):v)
   assert.equal(createHash('sha256').update(trace).digest('hex'),baseline)
 })
+test('a long text typed standing keeps the pace of a short one and is finished',()=>{
+  const s=createWorld(),p=s.people.Leo,dt=1/60
+  s.people.Nia.away=s.people.You.away=true
+  Object.assign(p,deskSpot('leo',s));snapPose(s,'Leo')
+  const program='print(1)\n'.repeat(150),seconds=withDesk(s,'leo',()=>startTyping(s,'Leo',{},{do:'save it',program}))
+  assert.equal(seconds,program.length/16)
+  assert.equal(s.desk.doc.typing.rate,16)
+  assert.equal(startTyping(s,'Leo',{},{do:'open app',name:'files',program:'a'.repeat(800)}),50)
+  s.minds.Leo.pace=1
+  enqueue(s,'Leo',[{op:'type',pc:'leo',seconds,standing:true}])
+  let time=0
+  for(;time<seconds*2&&(p.action||p.queue.length);time+=dt)tick(s,dt)
+  assert.ok(s.minds.Leo.result?.ok,s.minds.Leo.result?.result)
+  assert.ok(time>=seconds&&seconds>60,'finished after '+time+' s')
+})
 test('only a finished physical screen may be connected',()=>{
   const s=state()
   s.things=[{v:2,id:'t1',done:0,parts:[{kind:'screen',id:'p'}]}]

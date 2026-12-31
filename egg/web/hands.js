@@ -362,8 +362,8 @@ export function solveHands(s,n,dt){
   if(cache.reachLean&&m.lean===cache.reachLean.applied)m.lean=cache.reachLean.base
   let shoulderPose
   const action=p.action,placing=p.lower?.placing&&p.lower
-  const reach=placing?placing.origin:action?.op==='take'?action.reach?.position:action?.op==='place'?action.place:null
-  const progress=placing?1-smooth((s.time-placing.at)/.64):action?.gripProgress
+  const reach=placing?placing.origin:p.setDown?p.setDown.place:action?.op==='take'?action.reach?.position:action?.op==='place'?action.place:null
+  const progress=placing?1-smooth((s.time-placing.at)/.64):p.setDown?p.setDown.u:action?.gripProgress
   const baseLean=m.lean||0
   if(reach&&progress){
     const low=smooth((.30-reach.y+p.y)/.22)
