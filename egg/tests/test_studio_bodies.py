@@ -50,27 +50,30 @@ class StudioBodyRoutes(unittest.TestCase):
         finally:
             conn.close()
 
-    def test_host_receives_exact_dressed_models_without_caching(self):
-        for name, expected in BODIES.items():
-            with self.subTest(model=name):
-                status, headers, size, digest = self.get("/" + name, self.room.host_key)
+    def test_host_and_stream_receive_exact_dressed_models_without_caching(self):
+        keys = {"host": self.room.host_key, "stream": self.room.stream_key}
+        for name, role in ((name, role) for name in BODIES for role in keys):
+            expected = BODIES[name]
+            with self.subTest(model=name, role=role):
+                status, headers, size, digest = self.get("/" + name, keys[role])
                 self.assertEqual(status, 200)
                 self.assertEqual(headers.get_content_type(), "model/gltf-binary")
                 self.assertEqual(headers["Cache-Control"], "no-store")
                 self.assertEqual(int(headers["Content-Length"]), size)
                 self.assertEqual((size, digest), expected)
 
-    def test_only_a_host_header_authorizes_the_models(self):
+    def test_only_a_host_or_stream_header_authorizes_the_models(self):
         r = self.room
         for name in BODIES:
-            for role, key in (("anonymous", None), ("invalid", "invalid"),
-                              ("stream", r.stream_key), ("worker", r.runtime.worker_key)):
+            for role, key in (("anonymous", None), ("invalid", "invalid"), ("worker", r.runtime.worker_key)):
                 with self.subTest(model=name, role=role):
                     self.assertEqual(self.get("/" + name, key)[0], 403)
-            with self.subTest(model=name):
-                self.assertNotEqual(self.get("/" + name + "?k=" + r.host_key)[0], 200)
-                self.assertEqual(self.get("/" + name, r.host_key, "untrusted.example")[0], 404)
-                self.assertEqual(self.get("/" + name, r.host_key, origin="https://untrusted.example")[0], 403)
+            for role, key in (("host", r.host_key), ("stream", r.stream_key)):
+                with self.subTest(model=name, role=role):
+                    self.assertEqual(self.get("/" + name + "?k=" + key)[0], 403)
+                    self.assertEqual(self.get("/" + name + "?view=" + key)[0], 403)
+                    self.assertEqual(self.get("/" + name, key, "untrusted.example")[0], 404)
+                    self.assertEqual(self.get("/" + name, key, origin="https://untrusted.example")[0], 403)
 
     def test_no_public_static_path_to_the_models(self):
         static_paths = {path.resolve() for path in server.STATIC.values()}

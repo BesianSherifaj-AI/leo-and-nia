@@ -243,9 +243,26 @@ function made(s,n,a,op){
 const idleBeat=['think','stretch']
 // Any pen nobody uses, the closest one first.
 function pen(s,n,a,kind='pen'){
-  const p=s.people[n],mine=['held','heldLeft'].map(k=>p[k]).find(id=>id&&kindOf(id)===kind)
+  const p=s.people[n],mine=['held','heldLeft','belt','pocket'].map(k=>p[k]).find(id=>id&&kindOf(id)===kind)
   if(mine)return mine
   return Object.keys(s.items).filter(id=>kindOf(id)===kind&&!owner(s,id)&&!s.items[id].hidden).sort((x,y)=>far(s,a,x)-far(s,a,y))[0]
+}
+// Every pen can be in somebody's hand or pocket. After about 20 world seconds the wait is a result
+// the resident hears about, and what happens next is their own choice.
+const penWaits=13
+function fetchPen(s,n,a){
+  const ink=pen(s,n,a),h=ink?hold(s,n,ink,a):'wait'
+  if(h!=='wait'){
+    delete a.penWaits
+    if(!h)return null
+    a.drawPhase=h.some(op=>op.op==='drop'||op.op==='place')?'Putting something down':'Getting a pen'
+    return act(h)
+  }
+  a.drawPhase='No pen is free'
+  a.penWaits=(a.penWaits||0)+1
+  if(a.penWaits<=penWaits)return wait(1.5)
+  delete a.penWaits
+  return {fail:'No free pen is available.',stuck:true}
 }
 const far=(s,a,id)=>{const b=boardSpots.find(b=>b.id===(a.board||'wall'));return dist(s.items[id],b)}
 export function drawingIntent(s,n,a){
@@ -362,15 +379,14 @@ function finishSheet(s,n,a,title){
   return true
 }
 export function drawingStatus(s,n,a){
-  const {action,held}=s.people[n]
+  const {action}=s.people[n]
   if(a.finished)return 'Finishing the drawing'
   if(a.drawPhase?.startsWith('Waiting for '))return a.drawPhase
   if(action?.op==='draw'){
     if(action.put||action.prev)return 'Drawing'
     return action.started||action.reserved?'Positioning the pen':'Walking to the board'
   }
-  if(kindOf(held||'')!=='pen'||a.drawPhase==='Getting a pen'&&['approach','go','take','swap','retrieve','place','drop'].includes(action?.op))return 'Getting a pen'
-  return a.drawPhase||'Thinking about the next stroke'
+  return a.drawPhase||'Drawing'
 }
 
 // Somebody else who is already planning the next building.
@@ -409,8 +425,8 @@ const policies={
     const p=s.people[n],first=prepare(s,n,a)
     if(first)return first
     if(!a.finished){
-      const ink=pen(s,n,a),h=ink?hold(s,n,ink,a):'wait'
-      if(h){a.drawPhase='Getting a pen';return h==='wait'?wait(1.5):act(h)}
+      const fetch=fetchPen(s,n,a)
+      if(fetch)return fetch
       if(!atBoard(p,a.board)){a.drawPhase='Walking to the board';return act([toBoard(a)])}
       a.drawPhase='Thinking about the next stroke'
       if(!a.strokes)return {need:'drawing'}
@@ -648,9 +664,8 @@ const own={
       }
     }
     if(!a.finished){
-      const ink=pen(s,n,a),h=ink?hold(s,n,ink,a):'wait'
-      if(ink&&h&&h!=='wait'&&h.some(op=>op.op==='take'))a.tool=ink
-      if(h){a.drawPhase='Getting a pen';return h==='wait'?wait(1.5):act(h)}
+      const fetch=fetchPen(s,n,a)
+      if(fetch){if(fetch.act?.some(op=>op.op==='take'))a.tool=pen(s,n,a);return fetch}
       if(!atBoard(p,a.board)&&!['table','tablet','floor'].includes(a.place)){a.drawPhase='Walking to the board';return act([toBoard(a)])}
       a.drawPhase='Thinking about the next stroke'
       a.ops??=[]
@@ -1077,7 +1092,8 @@ function selected(s,n,a){
   // never a license to discard or move another possession.
   if(!kit&&a.kind!=='task'&&!a.job?.down&&result.act?.some(o=>o.op==='drop'||o.op==='place')&&p.held!==a.tool){
     const held=itemName(s,p.held)
-    return {fail:'The right hand is occupied: '+held+'. Put it down first (choose put down '+held+', or the step drop), then start again.'}
+    delete a.drawPhase
+    return {stuck:true,fail:'The right hand is occupied: '+held+'. Put it down first (choose put down '+held+', or the step drop), then start again.'}
   }
   if(result.need){
     const turns=a.kind==='site'?s.grid.makes.find(m=>m.id===a.make)?.turn:
@@ -1127,6 +1143,7 @@ function readback(s,n){
 
 export function pauseProgress(s,n,a){
   if(!a)return
+  delete a.penWaits
   const m=s.minds[n],p=s.people[n]
   if(a===m.doing&&!m.aside&&a.sent!==undefined){
     const left=p.queue.length+(p.action?1:0)

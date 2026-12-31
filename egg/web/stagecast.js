@@ -118,7 +118,7 @@ function graphics(){
   const ui=document.getElementById('ui'),root=node(ui,'div','stage-cast')
   const left=node(root,'div','stage-left')
   const wish=node(left,'section','stage-wish'),line=node(wish,'div','stage-line')
-  const label=node(line,'b','stage-label'),direct=node(line,'span','stage-direct',msg('Host control'))
+  const label=node(line,'b','stage-label')
   const text=node(wish,'p'),user=node(wish,'bdi','stage-author')
   const thanks=node(left,'div','stage-thanks'),refusal=node(left,'div','stage-refusal')
   thanks.setAttribute('role','status');refusal.setAttribute('role','status')
@@ -144,16 +144,15 @@ function graphics(){
   for(const el of [left,poll,caption])measure.observe(el)
   function update(s){
     const a=s.stage,chat=a.chat||{},q=chat.current,actors=names(a)
-    direct.hidden=!actors.some(n=>a.people[n].override)
     set(label,q?(q.mode==='order'?'Order':'Wish')+' for '+billing(q.who):'The Egg · On stage')
     set(text,q?.text||actors.join(' & ')||'The terrace')
     text.classList.toggle('long',text.textContent.length>65)
-    user.hidden=!q&&!chat.enabled
+    user.hidden=q?!q.user:!chat.enabled
     set(user,q?msg('From {name}',{name:q.user}):msg('Try !leo wave or !both dance'))
-    thanks.hidden=!chat.thanks
-    if(chat.thanks)set(thanks,msg('Thank you, {name}!',{name:chat.thanks.user}))
-    refusal.hidden=!chat.refusal
-    if(chat.refusal)set(refusal,chat.refusal.text)
+    thanks.hidden=!chat.thanks?.user
+    if(chat.thanks?.user)set(thanks,msg('Thank you, {name}!',{name:chat.thanks.user}))
+    refusal.hidden=!chat.refusal?.text
+    if(chat.refusal?.text)set(refusal,chat.refusal.text)
     const vote=chat.poll
     poll.hidden=!vote?.options?.length
     if(poll.hidden)return
@@ -163,7 +162,7 @@ function graphics(){
       const o=vote.options[i]
       li.hidden=!o
       if(!o)return
-      set(title,billing(o.who)+' · '+o.text)
+      set(title,billing(o.who)+' · '+(o.text||''))
       title.classList.toggle('long',title.textContent.length>65)
       set(count,String(o.votes))
       const share=(100*o.votes/total).toFixed(2)+'%'

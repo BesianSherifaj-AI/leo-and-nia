@@ -29,10 +29,9 @@ Object.assign(s,{time:2,show:{title:'Leo & Nia',bodies:'real',goal:{label:'Fill 
   caption:{id:1,at:0,until:8,elapsed:2,who:Object.keys(a.people)[0],text:q.get('long')?'I like the way the light moves through the trees in the afternoon. Look at those shadows.':'Look at the light on the glass.'}})
 if(q.has('bench'))s.caption=null
 if(q.has('shared')){
-  s.plot={name:'The Long Way Over',done:3,cells:Array(10).fill([0,0,0])}
-  for(const m of Object.values(s.minds)){m.doing={kind:'build'};m.label='Building'}
+  s.plot={at:1,name:'The Long Way Over',done:3,cells:Array(10).fill([0,0,0])}
+  for(const m of Object.values(s.minds)){m.doing={kind:'build',on:1};m.label='Building'}
 }
-if(q.has('thought'))s.minds.Nia.thought='I could use that blue in my drawing.'
 const get=window.fetch
 window.fetch=(url,...args)=>{
   if(url==='/api/connect')return Promise.resolve(new Response(JSON.stringify({role:'view',url:'fixture'})))

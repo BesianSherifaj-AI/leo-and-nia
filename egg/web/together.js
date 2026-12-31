@@ -5,7 +5,7 @@ const active=new WeakMap(),running=new WeakMap(),days=86400,epsilon=1e-6
 const offsets=[-.4,0,.3,.9],sides=['left','right'],readyCurl=[.5,.5,.5,.5,.5]
 const readyLead=.38,clapLead=.30
 const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x))
-const maxDelay=1800,maxAnswer=180,maxImage=750000
+const justPassed=30,maxDelay=1800,maxAnswer=180,maxImage=750000
 const kinds=['claps','raises a hand','throws','lets go','sits','starts to walk']
 const clean=(v,n)=>typeof v==='string'?v.replace(/\s+/g,' ').trim().slice(0,n):''
 const mod=(x,b)=>(x%b+b)%b
@@ -50,7 +50,7 @@ function planFor(mine,count){
   return out
 }
 
-export function createTogether(s,{ask,perform,prepare,publish,say,capture,report,available=()=>true,now=()=>performance.now()/1000}={}){
+export function createTogether(s,{ask,perform,failed,prepare,publish,say,capture,report,available=()=>true,now=()=>performance.now()/1000}={}){
   // Only explicit orders survive a restart. Keep live body identity and
   // callbacks out of the save, along with invitations and free choices.
   const bodies=new WeakMap()
@@ -95,12 +95,12 @@ export function createTogether(s,{ask,perform,prepare,publish,say,capture,report
     retain(q=>q.n!==n&&q.condition?.n!==n)
     results.delete(n);observed.delete(n);estimates.delete(n);spoken.delete(n);clearHands(n)
   }
-  function schedule(n,row,timing,{valid,priority=false,channel='Room'}={}){
+  function schedule(n,row,timing,{valid,priority=false,channel='Room',id}={}){
     if(!(priority?present(n):wants(n)))return 'You are unavailable for timed work.'
     if(pending.length>=48||pending.filter(q=>q.n===n).length>=8)return '8 timed actions per resident and 48 in the room are the limits.'
     const modes=['at','in','when'].filter(k=>Object.hasOwn(timing,k))
     if(modes.length!==1)return 'Choose exactly one timing field, at, in or when.'
-    const [mode]=modes,body=s.people[n],q={n,row,valid,priority,channel,expires:s.time+maxDelay}
+    const [mode]=modes,body=s.people[n],q={n,row,valid,priority,channel,expires:s.time+maxDelay,...(id?{id}:{})}
     if(mode==='in'){
       if(!validDelay(timing.in))return 'Relative timing needs 0 to 1800 seconds.'
       q.due=s.time+timing.in
@@ -109,7 +109,11 @@ export function createTogether(s,{ask,perform,prepare,publish,say,capture,report
       if(q.clock===null)return 'Absolute time needs HH:MM:SS.'
       q.previous=mod(clockSeconds(s),days)
       const ahead=mod(q.clock-Math.floor(q.previous),days)
-      if(ahead===0)q.due=s.time
+      // Egg clock seconds in one second of the world.
+      const pace=s.sky.sync||s.practiceRoom?1:(s.sky.rate??1)*60
+      // A clock time that went by while the answer was made is now, not tomorrow.
+      if(ahead===0||pace&&(days-ahead)/pace<=justPassed)q.due=s.time
+      else if(pace&&ahead/pace>maxDelay)return timing.at+' is more than '+maxDelay+' seconds away. It is '+clockStamp(s)+' now.'
       else if(!s.sky.sync&&!s.practiceRoom&&!s.sky.rate)return 'The Egg clock is stopped, '+ahead+' clock seconds before '+timing.at+'.'
     }else{
       q.condition=parseCondition(s,timing.when)
@@ -177,9 +181,9 @@ export function createTogether(s,{ask,perform,prepare,publish,say,capture,report
     }
     return null
   }
-  function fail(q,why){note(q.n,'Timed action ended. '+why)}
+  function fail(q,why){note(q.n,'Timed action ended. '+why);if(q.id)failed?.(q.n,q.id,why)}
   function run(q,start){
-    const issue=perform?.(q.n,q.row,start,q.channel)
+    const issue=perform?.(q.n,q.row,start,q.channel,q.id)
     if(issue)fail(q,issue)
   }
   function contactLeads(r,b){
@@ -359,7 +363,8 @@ export function createTogether(s,{ask,perform,prepare,publish,say,capture,report
     for(const r of rounds.values())if(r.people.has(n))return {what:r.what,clock:clockAt(s,r.due),ready:r.plans.size,people:r.people.size}
     return null
   }
-  const controller={before,after,word,needsWords,propose,accept,schedule,review,status,reset}
+  const holds=id=>pending.some(q=>q.id===id)
+  const controller={holds,before,after,word,needsWords,propose,accept,schedule,review,status,reset}
   active.set(s,controller)
   if(pending.length)running.set(s,controller)
   return controller
@@ -375,6 +380,8 @@ export function afterTogether(s,act){
 }
 export const togetherWord=(s,n,word)=>running.get(s)?.word(n,word)
 export const watchesWords=(s,n)=>running.get(s)?.needsWords(n)
+// Whether a step that was set for later is still to come.
+export const stillScheduled=(s,id)=>!!active.get(s)?.holds(id)
 export function scheduleStep(s,n,row,options){
   const spec=timedStep(row)
   if(!spec)return undefined

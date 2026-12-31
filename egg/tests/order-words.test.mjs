@@ -51,6 +51,28 @@ test('a question that was only looked at stays marked as unanswered until words 
   }
 })
 
+test('a look that was the whole order closes without a second question',async()=>{
+  for(const [text,steps,finished,acts] of [
+    ['Look at the piano.',[{do:'look',at:'piano'}],true,0],
+    ['Leo, can you look at the piano, please?',[{do:'look',at:'piano'}],true,0],
+    ['Wait a moment.',[{do:'wait',seconds:1}],true,0],
+    // Asked to look first and decide then, or asked for words: the next question comes.
+    ['Look at the piano.',[{do:'look',at:'piano'}],false,1],
+    ['What do you see?',[{do:'look',at:'piano'}],true,1],
+    ['Look at the piano and tell me its colour.',[{do:'look',at:'piano'}],true,1],
+    ['Shiko pianon dhe më trego ngjyrën.',[{do:'look',at:'piano'}],true,1],
+    // A look that fails is never a finished order.
+    ['Look at the unicorn.',[{do:'look',at:'unicorn'}],true,1]
+  ]){
+    const s=fresh()
+    const r=runWorld(s,kind=>kind==='hear'?{kind:'order',steps:steps.map(q=>({...q})),finished}:{steps:[],then:'finished'})
+    r.life.hear('Leo','Room',text,'Leo')
+    await r.until(()=>acts?r.acts().length:closed(s))
+    assert.equal(r.acts().length,acts,text+' '+finished)
+    if(/unicorn/.test(text))assert.match(r.acts()[0].done.join('\n'),/look at unicorn: did not work/)
+  }
+})
+
 test('words that came with the plan, as a reply or as a say step, count for the order',async()=>{
   const s=fresh()
   const r=runWorld(s,(kind,c,i)=>kind==='hear'?{kind:'order',task:'look and report',reply:'Let me look.',steps:[{do:'look',at:'piano'}],finished:false}:

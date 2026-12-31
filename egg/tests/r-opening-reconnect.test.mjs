@@ -99,7 +99,7 @@ test('a slate still prepares the covered world and stops drawing once visible',t
   }},render(...args){calls.push(args)}}
   const pixelController=createPixelController({floor:.5,down:.8,targetMs:10})
   const context={
-    requestAnimationFrame(){},fps:60,last:0,room:{view:()=>source},
+    document:{hidden:false},requestAnimationFrame(){},fps:60,last:0,room:{view:()=>source},
     buffer:{update(){},active:false},program:{screen:'break'},mutedProgram:true,
     $:()=>({hidden:true}),arenaCast:{hide(){}},scene,pixelController,viewerBuffer,
     tiers:{high:[1.5,2_600_000],medium:[1,2_100_000],low:[1,950_000]},tier:'medium'

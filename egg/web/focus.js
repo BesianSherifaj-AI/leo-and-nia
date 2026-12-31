@@ -84,7 +84,7 @@ export function focusDetail(s,n,seen,chosen,facts){
   const central=nearest&&nearest[1]<4+7*strength(s,n)?nearest[0]:null
   const row=chosen||(m.focus||f?.task?null:central),id=row?.id
   const subject=f?.task||row?.label||m.focus||(!lens.open?'eyes shut':lens.pitch>1?'up overhead':lens.pitch< -1?'down below':'straight ahead')
-  const line='Focus '+Math.round(strength(s,n)*100)+'% — '+clean(subject)+(f?.hold?' (held)':'')
+  const line='Gaze '+Math.round(strength(s,n)*100)+'% — '+clean(subject)+(f?.hold?' (held)':'')
   const out=[line,...facts]
   if(row?.atPoint){
     if(!chosen)out.push('In sight now — '+row.facts.filter(Boolean).join('. ').slice(0,240))

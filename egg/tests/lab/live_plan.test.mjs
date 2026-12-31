@@ -27,8 +27,8 @@ async function test(must,nested,finished){
     if(m.tasks.some(row=>row.status==='done'))break
   }
   const follow=calls.filter(([kind])=>kind==='act')
-  // An order with only a wait and no reply stays open for another decision.
-  assert.equal(follow.length,finished&&(!must||nested)?0:1)
+  // A finished plan needs no second question, also when it was only a wait that asks for no words.
+  assert.equal(follow.length,finished?0:1)
   if(follow.length){
     const done=follow[0][1].done
     assert.ok(done.some(t=>t.includes(nested?'finished':'waited 1')),JSON.stringify(done))

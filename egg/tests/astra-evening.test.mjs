@@ -1018,7 +1018,8 @@ for(const change of ['restart','switch','stop'])test('a private timed instructio
   await r.input('chat','Nia','Say a private word in three seconds.')
   await answerNia(r,{...plan,steps:[{do:'say',text:marker,timing:{in:3}}]})
   await r.tick(55)
-  assert.equal(r.s.minds.Nia.tasks[0].status,'done')
+  // The step is still to come, so its order is open.
+  assert.equal(r.s.minds.Nia.tasks[0].status,'active')
   let s=r.s
   if(change==='restart'){s=await r.restart();await r.input('model',local)}
   if(change==='switch')await r.input('model',{...local,generation:2})
@@ -1026,6 +1027,8 @@ for(const change of ['restart','switch','stop'])test('a private timed instructio
   assert.ok(!s.chat.some(c=>c.text===marker))
   await r.tick(220)
   assert.deepEqual(s.chat.filter(c=>c.text===marker).map(c=>c.channel),change==='stop'?[]:['Nia'])
+  assert.equal(s.minds.Nia.tasks[0].status,change==='stop'?'stopped':'done')
+  assert.equal(s.minds.Nia.tasks[0].result,change==='stop'?'Stopped':'said: “'+marker+'”')
   assert.ok(!r.packets.some(p=>p[0]==='A'&&p.includes(marker)))
   s=await r.restart()
   await r.input('model',local)

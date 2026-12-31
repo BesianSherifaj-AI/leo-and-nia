@@ -61,10 +61,13 @@ test('the eye-facing clock includes seconds',()=>{
   assert.match(whereText(s,'Leo'),/It is .*\b\d\d:\d\d:\d\d o’clock/)
 })
 test('a look-only order without reply words remains open for a real answer',async()=>{
-  const {s,life}=rig({hear:order([{do:'look',at:'piano'}],'look at the piano',{reply:''})})
-  life.hear('Leo','Room','look at the piano','Leo')
-  for(let i=0;i<5;i++)await Promise.resolve()
-  assert.equal(s.minds.Leo.doing?.fin,false)
+  // Only when the host asked for words. A plain “look at the piano” is done by looking.
+  for(const [text,fin] of [['what stands on the piano?',false],['look at the piano',true]]){
+    const {s,life}=rig({hear:order([{do:'look',at:'piano'}],text,{reply:''})})
+    life.hear('Leo','Room',text,'Leo')
+    for(let i=0;i<5;i++)await Promise.resolve()
+    assert.equal(s.minds.Leo.doing?.fin,fin,text)
+  }
 })
 test('private completion history names the private task',async()=>{
   const {s,life,run}=rig()

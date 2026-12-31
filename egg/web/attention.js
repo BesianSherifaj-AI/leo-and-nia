@@ -87,6 +87,19 @@ function targets(m,all,events){
   if(page<last)out.push({id:'page:'+(page+1),label:'More targets '+(page+2)+'/'+(last+1)})
   return out
 }
+// Loose things stand under what they lie on. A cut list says how much it leaves out.
+function inSight(seen,focus){
+  const names=(rows,most)=>{
+    const count=new Map()
+    for(const q of rows){const name=short(q.label,25);count.set(name,(count.get(name)||0)+1)}
+    const all=[...count].map(([name,c])=>c>1?c+' × '+name:name)
+    return all.slice(0,most).join(', ')+(all.length>most?', '+(all.length-most)+' more':'')
+  }
+  const groups=new Map()
+  for(const q of seen)if(q.on)groups.set(q.on,[...(groups.get(q.on)||[]),q])
+  const rest=seen.filter(q=>!q.on&&q.id!==focus)
+  return [...[...groups].map(([on,rows])=>on+': '+names(rows,6)+'.'),rest.length&&(groups.size?'Others: ':'')+names(rest,3)+'.'].filter(Boolean).join(' ')
+}
 function detail(focus,row){
   if(!focus)return []
   if(!row)return ['Unavailable now. The source is out of reach, changed or no longer sensed.']
@@ -97,9 +110,9 @@ function detail(focus,row){
 export function attention(s,n,decision=false){
   const m=s.minds[n],{all,events,seen,sounds,physical}=perception(s,n),focus=m.focus||null
   const summary=rows=>rows.filter(q=>q.id!==focus).slice(0,3).map(q=>short(q.label,25)).join(', ')
-  const sight=summary(seen),audio=summary(sounds),sensations=summary(physical.filter(q=>/^body:(contact:|nose$|taste:)/.test(q.id)))
+  const sight=inSight(seen,focus),audio=summary(sounds),sensations=summary(physical.filter(q=>/^body:(contact:|nose$|taste:)/.test(q.id)))
   const fringe=[
-    m.vision===false?'Vision off':sight&&'Also in view — '+sight,
+    m.vision===false?'Vision off':sight&&'Also in view (only what you see now) — '+sight,
     m.hearing===false?'Hearing off':audio&&'Other sounds — '+audio,
     sensations&&'Also sensed — '+sensations
   ].filter(Boolean)

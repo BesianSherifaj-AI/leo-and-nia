@@ -213,7 +213,7 @@ Append options to the copied link. Keep the key in that link private.
 
 * The default is `&cam=auto`. Choose `&style=documentary`, `&style=calm` or `&style=lively`. Use `&focus=off` to disable focus blur.
 * Use `&cam=wide` for the room, `&cam=Nia` for her eyes or `&follow=Nia` to watch her from outside. On stage use `&cam=stage` for the host's lens or pin `stage-full`, `stage-close` or `stage-orbit`.
-* `&ui=minimal` reduces the overlay. `&ui=none` hides it. The stream starts at medium quality and targets 60 frames per second. Try `&quality=high`, `&quality=low` or `&fps=30`. If the frame rate stays low the stream can reduce resolution.
+* `&ui=minimal` reduces the overlay. `&ui=none` hides it. The stream starts at medium quality and targets 30 frames per second. Try `&quality=high`, `&quality=low` or `&fps=60`. If the frame rate stays low the stream can reduce resolution.
 * `&voice=`, `&piano=`, `&effects=` and `&music=` take levels from 0 to 1. The piano setting covers all instruments. `&sound=0` mutes the stream.
 
 **Other platforms.** A local bridge can post chat to `http://127.0.0.1:18960/push?view=YOUR_STREAM_KEY` as `{"platform":"youtube","messages":[{"user":"Ana","text":"!draw a whale"}]}`. The stream key is the `view` value in the stream link.

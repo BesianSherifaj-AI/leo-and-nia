@@ -229,13 +229,16 @@ def _activities(c, options=START, field="together"):
             if names := names_(c, key):
                 lines.append(label + ": " + ", ".join(names[:24]))
         lines += ability_animals.facts(c, small=compact(c))
-        if c.get("holding") and _partners(c):
-            lines.append("give with who brings what you hold to that person directly.")
+        if _partners(c):
+            lines.append("give with who hands what you hold to that person. Bringing a thing ends with give.")
         if "snack" in options:
             lines.append("Take then eat needs two steps. Start snack with a listed target fetches and eats that fruit.")
         if not c.get("riding"):
-            loose = [name for name in names_(c, "small") if name not in (c.get("heldNames") or [])]
+            unseen = names_(c, "namedUnseen")
+            loose = [name for name in names_(c, "small") if name not in (c.get("heldNames") or []) and name not in unseen]
             lines.append("Take: " + ("hands full" if c.get("full") else ", ".join(_display(c, name) for name in loose) or "none in view") + ".")
+            if unseen:
+                lines.append("Take also, named by your host, not in view now: " + ", ".join(_display(c, name) for name in unseen) + ".")
         lines.append("Do wear with outfit " + ", ".join(OUTFITS) +
                      ', or style, hair, roots. Wait "help wear".')
         if c.get("explicitPause") and "sleep" in options:
@@ -296,7 +299,7 @@ def scene(c):
         out.append("You are wearing the " + c["outfit"] + " outfit.")
     for key, head, n in (("near", "In front of your eyes", 18), ("behind", "Not in view, but you know it is there", 14), ("things", "Gadgets and vehicles that somebody made", 8), ("others", "The others", 24), ("made", "What stands and hangs here because you made it", 8), ("news", "News", 6),
                          ("wishes", "Wishes of viewers", 4), ("queue", "Waiting for you", 6), ("heard", "You just heard", 5), ("said", "Last words in the room", 8)):
-        if c.get("attention") and key not in ("wishes", "queue", "news"):
+        if c.get("attention") and key not in ("others", "wishes", "queue", "news"):
             continue
         if c.get("private") and c.get("source") == "host" and key == "wishes":
             continue
@@ -735,7 +738,7 @@ def request(kind, c):
                  "For this viewer’s wish from the stream, the owner’s setting requires the act. kind order acts. kind cannot explains a real obstacle. " if stream else
                  "This is an Ask. kind yes acts with steps if you choose, no refuses. ") +
                 "kind talk is conversation. Optional reply precedes steps. A say step speaks later. "
-                "task names the work. Starts immediately unless outer when is after. Omit timing for immediate steps. "
+                "task names the work. Starts immediately unless outer when is after. Add timing only if the order names a time or signal. "
                 "finished true only if successful steps complete everything, "
                 "false to continue from results. remember writes a notebook line and searches your archive. forget removes matching memory from your prompt.\n" +
                 _activities(c))

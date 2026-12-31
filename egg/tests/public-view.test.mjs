@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {publicView} from '../web/public-view.js'
+import {publicActivity,publicView} from '../web/public-view.js'
+import {residentLook,residentSize} from '../web/bodies.js'
+import {createWorld} from '../web/engine.js'
+import {catalog} from '../web/agenda.js'
+import {readFileSync} from 'node:fs'
 import {connect} from '../web/remote.js'
 import {realWorker} from './screen-rig.mjs'
 import {personSnapshot} from '../web/snapshot.js'
@@ -126,6 +130,108 @@ test('paused Director gets a single complete update per heartbeat, Stage only ge
   assert.ok(read('D').every(p=>p.privateScene.minds.Leo.feeling==='private feeling'&&p.host.settings))
   assert.ok(!r.packets.some(p=>'ASPH'.includes(p[0])&&p.includes('private ')))
 }))
+
+// A paused world with the given state, and what the last public and Director packets say.
+const heard=(t,change,check)=>realWorker(t,async r=>{
+  await r.input('pause',true)
+  await change(r)
+  await r.input('attach')
+  await r.tick(120)
+  const last=(k,has)=>r.packets.filter(p=>p[0]===k).map(p=>JSON.parse(p.slice(1))).findLast(has)
+  await check(last('A',p=>p.snap?.minds).snap,last('D',p=>p.privateScene?.minds).privateScene,r)
+})
+
+test('the stage shows viewers their own filtered chat within fixed limits and nothing else',()=>{
+  const send=stage=>publicView('A',{snap:{stage}}).snap.stage
+  const chat={enabled:true,current:{who:'both',mode:'ask',user:'Aria',text:'Dance like robots'},
+    poll:{left:23,options:[{who:'Nia',text:'Spin',votes:34},{who:'Leo',text:'Wave',votes:0}]},
+    thanks:{user:'Sam'},refusal:{text:'Please keep stage wishes kind, safe and family-friendly.'}}
+  assert.deepEqual(send({chat}),{chat})
+  const secret='Orchid778',long='x'.repeat(111)
+  const noisy={enabled:secret,queue:[secret],waiting:secret,notice:secret,
+    current:{...chat.current,id:secret,kind:secret,viewer:secret,mode:secret,who:secret,user:'x'.repeat(27),text:long},
+    poll:{left:1e9,voters:[secret],options:[{id:secret,user:secret,who:'Leo',text:'a <b>',votes:-1}]},
+    thanks:{id:secret,user:'a\nb'},refusal:{id:secret,text:secret}}
+  assert.deepEqual(send({chat:noisy,people:{Leo:{on:true,override:true,mirror:true}}}),
+    {chat:{current:{},poll:{options:[{who:'Leo'}]},thanks:{},refusal:{}},people:{Leo:{on:true}}})
+})
+
+test('viewers read a fixed activity name, never the words of a task or a raw kind',t=>heard(t,({s})=>{
+  s.minds.Leo.doing={kind:'task',idea:'Orchid778 under the stairs',at:1}
+  s.minds.Nia.doing={kind:'draw',drawPhase:'Waiting for Leo',at:1}
+  s.people.Nia.held='pen1'
+},(a,d)=>{
+  assert.equal(a.minds.Leo.label,'Busy')
+  assert.equal(a.minds.Nia.label,'Paused')   // this test pauses the world, so the true state of the drawing is paused
+  assert.ok(!JSON.stringify(a.minds).includes('Orchid778'))
+  assert.equal(d.minds.Leo.label,'Orchid778 under the stairs')
+  assert.equal(d.minds.Nia.label,'Paused')
+}))
+
+test('viewers can tell who works on the same building',t=>heard(t,({s})=>{
+  s.minds.Leo.doing={kind:'build',on:12.5,at:1}
+  s.minds.Nia.doing={kind:'site',make:7,on:'Orchid778',at:1}
+},a=>{
+  assert.equal(a.minds.Leo.doing.on,12.5)
+  assert.equal(a.minds.Nia.doing.make,7)
+  assert.ok(!('on' in a.minds.Nia.doing))
+  const doing={kind:'site',on:'Orchid778',make:{idea:'Orchid778'}}
+  assert.deepEqual(publicView('A',{snap:{minds:{Leo:{doing}}}}).snap.minds.Leo.doing,{kind:'site'})
+}))
+
+test('the director of the stream hears that a drawing is finished',t=>heard(t,({s})=>{
+  s.minds.Leo.doing={kind:'draw',finished:true,at:1}
+  s.minds.Nia.doing={kind:'draw',at:1}
+},a=>{
+  assert.equal(a.minds.Leo.doing.finished,true)
+  assert.equal(a.minds.Nia.doing.finished,false)
+  assert.deepEqual(publicView('A',{snap:{minds:{Leo:{doing:{finished:'Orchid778'}}}}}).snap.minds.Leo.doing,{})
+}))
+
+test('the height and build of a resident reach every window as bounded numbers',()=>{
+  const send=look=>publicView('A',{snap:{cast:{Kim:{look}}}}).snap.cast.Kim.look
+  const look={size:1,height:1.9,build:-.4}
+  assert.deepEqual(send(look),look)
+  assert.deepEqual(residentLook('Kim',send(look)).build,-.4)
+  assert.equal(residentSize('nia',send(look)),1.9/1.68)
+  for(const bad of ['Orchid778',{name:'Orchid778'},9,NaN,true])assert.deepEqual(send({height:bad,build:bad}),{})
+})
+
+test('a new world shows no goal until the host names one',t=>heard(t,()=>{},async(a,d,r)=>{
+  assert.equal(a.show.goal.label,'')
+  const goal={label:'Fill the valley together',target:5,mode:'manual',now:2}
+  await r.input('setting','goal',goal);await r.tick(120)
+  assert.deepEqual(JSON.parse(r.packets.findLast(p=>p[0]==='A'&&p.includes('"show"')).slice(1)).snap.show.goal,goal)
+}))
+
+test('a goal that an older world saved keeps working',t=>{
+  const state=createWorld()
+  state.settings.goal={label:'Ten towers',target:10,mode:'manual',now:4}
+  return realWorker(t,async r=>{
+    await r.input('pause',true);await r.input('attach');await r.tick(120)
+    const sent=JSON.parse(r.packets.findLast(p=>p[0]==='A'&&p.includes('"show"')).slice(1)).snap.show.goal
+    assert.deepEqual(sent,{label:'Ten towers',target:10,mode:'manual',now:4})
+  },{state:JSON.parse(JSON.stringify(state))})
+})
+
+test('viewers learn whether chat is read, and the hints wait for it',t=>heard(t,()=>{},async(a,d,r)=>{
+  assert.equal(a.show.chatLive,false)
+  const show=()=>JSON.parse(r.packets.findLast(p=>p[0]==='A'&&p.includes('"show"')).slice(1)).snap.show
+  await r.input('chatLive',true);await r.tick(120)
+  assert.equal(show().chatLive,true)
+  await r.input('chatLive','my_channel');await r.tick(120)
+  assert.equal(show().chatLive,false)
+  const page=name=>readFileSync(new URL('../web/'+name,import.meta.url),'utf8')
+  assert.match(page('live.html'),/id="hint" hidden/)
+  assert.match(page('live.js'),/\$\('hint'\)\.hidden=s\.show\.chatLive!==true/)
+}))
+
+test('every catalog activity has a public name and the stream page never prints the kind',()=>{
+  for(const {label} of Object.values(catalog))assert.equal(publicActivity(label),label)
+  assert.equal(publicActivity('Listening to the stream'),'Listening to the stream')
+  for(const hidden of ['Listening to you','Busy for you','Waiting for Leo','water the tulips',undefined])assert.equal(publicActivity(hidden),undefined)
+  assert.doesNotMatch(readFileSync(new URL('../web/live.js',import.meta.url),'utf8'),/\|\|d\?\.kind/)
+})
 
 test('Director applies both halves before callback and keeps intervening scene deltas',async t=>{
   let socket,observed

@@ -9,7 +9,7 @@ import {blockLabel} from './blockkit.js'
 import {siteKey,mapLetter,B,cell,index,spot,kinds,palette,buildings,powered,dirs,dirNames,middle,reserved,isSolid} from './grid.js'
 import {cutOff} from './power.js'
 import {arenaInfo} from './arena.js'
-import {placeOf,byId,whereIs} from './open.js'
+import {placeOf,byId,whereIs,posture,handsText} from './open.js'
 import {solidAt} from './grid.js'
 import {survey,placements,missingText,programView} from './siteSurvey.js'
 import {formsIn,frameOf} from './forms.js'
@@ -24,7 +24,7 @@ import {hairJob} from './hair-mirror.js'
 import {clockStamp,dateText,season,skyText,moment} from './clock.js'
 import {bagText,storeAt,contents} from './store.js'
 import {chairUser,deskLabel,deskSolid,eggDesk,pcForStation,seatPC} from './deskstations.js'
-import {scheduleStep} from './together.js'
+import {scheduleStep,stillScheduled,timedStep} from './together.js'
 import {animalFacts,animalNames,animalsElsewhere,animalsNear,findAnimal} from './animals.js'
 import {armsText} from './heldarms.js'
 import {isFountain,fountainProblem,fountainActions} from './fountain.js'
@@ -120,12 +120,12 @@ export function candidates(s,n){
   if(!p)return out
   const lens=sightLine(s,n)
   if(!lens.open)return out
-  const add=(id,name,q,extra)=>{
+  const add=(id,name,q,extra,on)=>{
     if(!q)return
     const at={x:q.x,y:q.y??.85,z:q.z}
     if(!lens.sees(at,id.startsWith('person:')?name:null,id.startsWith('thing:part:')))return
     const d=dist(p,q)
-    out.push({id,label:name,d,atPoint:at,facts:[name+' is '+metres(d)+', '+side(p,q),...extra(d)].filter(Boolean)})
+    out.push({id,label:name,d,atPoint:at,facts:[name+' is '+metres(d)+', '+side(p,q),...extra(d)].filter(Boolean),...(on?{on}:{})})
   }
   for(const [who,b] of Object.entries(s.people)){
     if(who===n||b.away)continue
@@ -139,7 +139,7 @@ export function candidates(s,n){
     const t=kindOf(id)==='thing'&&byId(s,id)
     if(t?.big)continue
     add('thing:'+id,t?thingName(s,t):label(s,id),b,()=>[
-      liesOn(b,s)?'On '+liesOn(b,s):'',t&&text(t.what,120),t?.on?'Switched on':''])
+      liesOn(b,s)?'On '+liesOn(b,s):'',t&&text(t.what,120),t?.on?'Switched on':''],liesOn(b,s)?'On '+liesOn(b,s):b.y>.35?'Elsewhere':zone(b)==='in'?'On the floor':'On the ground')
   }
   for(const t of s.things)if(t.big)add('thing:'+t.id,thingName(s,t),t,()=>[text(t.what,120),t.rider&&'Rider: '+t.rider,t.on?'Switched on':isFountain(t)?'Switched off':''])
   for(const [name,[x,z]] of Object.entries(indoors)){
@@ -222,10 +222,27 @@ export function darkness(t,id,pin){
   return wire?'it has power, '+(wire.a===id+'.in'?wire.b:wire.a)+' gives 0':'it has power but no wire to '+id+'.in'
 }
 export const label=(s,id)=>kindOf(id)==='thing'?byId(s,id)?.name||'a gadget':id==='ball'?'basketball':kindOf(id)
+// The other bodies in one line each. A body out of sight gives its rough place and nothing more.
+export function peopleLines(s,n){
+  const p=s.people[n],lens=sightLine(s,n)
+  return Object.keys(s.people).filter(k=>k!==n&&!s.people[k].away).sort((a,b)=>dist(p,s.people[a])-dist(p,s.people[b])).slice(0,12).map(k=>{
+    const q=s.people[k],d=dist(p,q),name=k==='You'?'Your host (You)':k
+    if(!lens.sees(eyePoint(s,k),k))return name+': '+(s.practiceRoom?'':zone(q)==='in'?'in the Egg, ':'outside, ')+'not in view'
+    return name+': in view, '+metres(d)+', '+side(p,q)+', '+posture(s,q)+(d<10?', '+handsText(s,q):'')
+  })
+}
+function besideText(s,p){
+  if(s.practiceRoom||p.seated)return ''
+  const [d,name]=Object.entries(indoors).map(([name,[x,z]])=>{
+    const pc=pcForStation(name),q=pc?deskSolid(pc,s):{x,z}
+    return [q?dist(p,q):Infinity,pc?deskLabel(pc):'the '+name]
+  }).sort((a,b)=>a[0]-b[0])[0]
+  return d<=1.5?', '+(name==='the rug'?'on ':'by ')+name:''
+}
 export function whereText(s,n){
   const p=s.people[n],place=zone(p),t=s.sky.hour,hold=['held','heldLeft'].filter(k=>p[k]).map(k=>'the '+label(s,p[k])+' in your '+(k==='held'?'right':'left')+' hand'),away=['belt','pocket'].filter(k=>p[k]).map(k=>label(s,p[k])+' in your '+k)
   const ride=p.ride&&byId(s,p.ride)
-  let spot=place==='in'?'inside the Egg':place==='deck'?'on the terrace in front of the door':'outside in the open land'
+  let spot=place==='in'?'inside the Egg'+besideText(s,p):place==='deck'?'on the terrace in front of the door':'outside in the open land'
   if(place==='out'){const l=Object.entries(worldLandmarks(s)).sort((a,b)=>dist(p,a[1])-dist(p,b[1]))[0];if(dist(p,l[1])<9)spot='outside, by the '+l[0]}
   if(place==='out'&&Math.hypot(p.x,p.z)>30){
     const {metres,seconds}=homeTrip(p)
@@ -258,6 +275,28 @@ function helpState(s,n,id,around){
   if(part&&sightLine(s,n).sees(part.q,null,true))return part.name+' is '+(part.on?'on':'off')+'.'
   const site=s.grid.makes.find(m=>m.by===n&&('thing:site:'+m.id===name||m.name?.toLowerCase()===name))
   return site?powerText(s,site):''
+}
+// What the host calls by its name can be named in the answer, also out of view. Only the name is
+// given, no place and no state. A thing that does not exist adds nothing.
+export function hostNamed(s,n,words){
+  const said=String(words||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim(),out={small:[],places:[],rides:[],foodNames:[],objects:[]}
+  const names=(...list)=>list.some(v=>{const key=String(v||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();return key&&(' '+said+' ').includes(' '+key+' ')})
+  if(!said)return out
+  for(const [id,b] of Object.entries(s.items)){
+    if(b.hidden||carrier(s,id))continue
+    const t=kindOf(id)==='thing'&&byId(s,id),name=t?thingName(s,t):label(s,id)
+    if(t?.big||!names(name,...(t?[t.name,t.id]:[kindOf(id)])))continue
+    out.small.push(name)
+    if(edible(s,id))out.foodNames.push(name)
+    if(t)out.objects.push({id:t.id,name:t.name,label:name})
+  }
+  for(const t of storeAt(s,'egg').things)if(names(t.name))out.small.push(t.name)
+  for(const t of s.things)if(t.big&&names(t.name,t.id)){
+    out[t.does?.some(d=>d==='drive'||d==='fly')?'rides':'places'].push(thingName(s,t))
+    out.objects.push({id:t.id,name:t.name,label:thingName(s,t)})
+  }
+  for(const q of [...s.grid.makes,...s.world])if(q.name&&names(q.name))out.places.push(q.name)
+  return out
 }
 export function scene(s,n,attention,helpId){
   const p=s.people[n],m=s.minds[n]
@@ -320,7 +359,7 @@ export function scene(s,n,attention,helpId){
     return {...wardrobeView(s,n),controls,attention,arena:arenaInfo(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',
       feeling:m.feeling||'',goal:m.goal||'',thought:attention.focus?'':m.thought||'',book:(m.book||[]).map(r=>r.text),
       heldNames:held.map(id=>label(s,id)),helpName:attention.targets?.find(t=>t.id===helpId)?.label||helpId,
-       people,places:[...places],small:[...small],rides,machines,animals:animals.map(a=>a.name),animalFacts:animalFacts(s,n),animalNames:animalNames(s),animalsElsewhere:animalsElsewhere(s,n),
+       people,...(m.vision===false?{}:{others:peopleLines(s,n)}),places:[...places],small:[...small],rides,machines,animals:animals.map(a=>a.name),animalFacts:animalFacts(s,n),animalNames:animalNames(s),animalsElsewhere:animalsElsewhere(s,n),
       objects:things.map(t=>({id:t.id,name:t.name,label:thingName(s,t)})),
       labels:parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name),usable:[...modelActions(s,n),...names,...things.flatMap(t=>fountainActions(s,p,t)),...parts.map(o=>o.name)],
       foodNames,food:held.some(id=>edible(s,id)),holding:!!held.length,full:held.length===2,
@@ -404,7 +443,7 @@ export function compile(s,n,step){
     case 'walk':up();return job('walk '+(step.forward||0)+' m forward, '+(step.right||0)+' m right',[step.forward&&{op:'walk',amount:step.forward},step.right&&{op:'sidestep',amount:step.right}].filter(Boolean))
     case 'turn':up();return job('turn '+step.degrees+'°',[{op:'turn',amount:step.degrees}])
     case 'jump':up();return job('jump '+(step.times||1)+' times',Array.from({length:clamp(step.times||1,1,10)},()=>({op:'jump'})))
-    case 'sit':if(p.seated)return {text:'sit',ops:[],result:'Already sitting'};up();return job('sit on the bench',[{op:'sit',target:'bench'}])
+    case 'sit':if(p.seated&&p.seated!=='computer')return {text:'sit',ops:[],result:'Already sitting'};up();return job('sit on the bench',[{op:'sit',target:'bench'}])
     case 'stand':if(!p.seated&&!p.sitProgress&&!p.ground&&!p.ride)return {text:'stand',ops:[],result:'Standing'};up();return job('stand up',[])
     case 'sit on the ground':up();return job('sit down on the ground',[{op:'sitdown'}])
     case 'lie down':
@@ -532,11 +571,20 @@ function work(s,n,a,k){
     if((a.job.again=(a.job.again||0)+1)>4){settle(a,{ok:false,result:'It was interrupted too often'});return null}
     return k.act(a.job.ops)
   }
-  const step=a.jobs?.shift()
+  // A timed step whose moment came while the body was busy goes first.
+  const step=a.due?.shift()??a.jobs?.shift()
   if(!step)return null
   if(step.do){
     let root=a;while(root.under)root=root.under
-    const scheduled=scheduleStep(s,n,step,{priority:!!root.must,channel:root.secret?n:'Room'})
+    // Work on the list stays open until its timed steps have really run.
+    const id=a.kind==='task'&&a.row?'timed'+(s.jobId=(s.jobId||0)+1):undefined
+    const scheduled=scheduleStep(s,n,step,{priority:!!root.must,channel:root.secret?n:'Room',id})
+    if(scheduled===null&&id){
+      const {timing}=timedStep(step),when=timing.at?'at '+timing.at:timing.when?'when '+timing.when:'in '+timing.in+' seconds'
+      ;(a.timed??=[]).push({id,do:step.do})
+      note(a,'- '+step.do+': set for later, '+text(when,80)+'. Not done yet.')
+      return k.wait(.02)
+    }
     if(scheduled!==undefined){
       a.job={text:step.do,tool:step.do,ops:[]}
       settle(a,{ok:!scheduled,result:scheduled||'Timed step registered.'},s)
@@ -738,7 +786,15 @@ export function openPolicies(k){
       a.jobs??=[];a.log??=[]
       const job=work(s,n,a,k)
       if(job)return job
+      const lost=a.timed?.find(q=>!stillScheduled(s,q.id))
+      if(lost){
+        a.timed=a.timed.filter(q=>q!==lost)
+        a.job={text:lost.do,tool:lost.do,ops:[]}
+        settle(a,{ok:false,result:lost.why||'It was cancelled before its time came.'},s)
+        return wait(.02)
+      }
       if(a.then==='cannot')return {fail:a.reason||'It is not possible here'}
+      if(a.timed?.length&&(a.then==='finished'||a.fin))return wait(.1)
       if(a.then||a.fin)return done
       return {need:'act'}
     },
