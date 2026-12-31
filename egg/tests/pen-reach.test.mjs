@@ -188,3 +188,13 @@ test('an accepted after-this request cannot move the peer once the pickup has ex
   assert.equal(p.held,null)
   assert.equal(reply.asked.filter(([kind])=>kind==='act').length,0)
 })
+
+test('a pen in the hand of the other resident is named as that, not as a blocked way',()=>{
+  const s=createWorld(),p=s.people.Leo
+  Object.assign(s.people.Nia,{x:.6,z:-3.3,held:'pen'})
+  for(const op of ['approach','take']){
+    enqueue(s,'Leo',[{op,target:'pen'}])
+    for(let i=0;i<200&&(p.action||p.queue.length);i++)tick(s,.05)
+    assert.match(s.minds.Leo.result.result,/The pen is in Nia’s hand\./)
+  }
+})

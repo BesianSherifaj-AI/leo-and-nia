@@ -289,7 +289,24 @@ export function resumedDrawing(s,a,page){
   if(a.kept&&a.sheetRun!==page.sheetRun)return [...s.album,...s.gallery].find(g=>g.id===a.kept)
 }
 export function drawingSize(s,a,page){
-  return resumedDrawing(s,a,page)?.lines.length??(a.sheetRun&&page.sheetRun!==a.sheetRun&&!a.keepSheet?0:page.lines.length)
+  return resumedDrawing(s,a,page)?.lines.length??(a.sheetRun&&page.sheetRun!==a.sheetRun&&(!a.keepSheet||a.separate)?page.lines.filter(ownerInk).length:page.lines.length)
+}
+// The marks that a drawing has to leave alone. `separate` is a picture of its own beside the
+// host's ink: what residents drew there before makes room for it at the first contact.
+export function drawingBase(s,a,page){
+  const pic=resumedDrawing(s,a,page)
+  if(pic)return [...pic.lines.slice(0,a.keptBase||0),...page.lines.filter(ownerInk)]
+  return a.sheetRun&&page.sheetRun===a.sheetRun?page.lines.slice(0,page.sheetBase||0):a.separate?page.lines.filter(ownerInk):page.lines
+}
+// Words of the order kept the sheet, but nothing of the host is on it. The usual life cycle goes on:
+// the old picture moves to the album at the first contact. Everybody at this picture follows.
+export function freshSheet(s,a,page){
+  if(!a.keepSheet||page.sheetRun===a.sheetRun||page.lines.some(ownerInk))return false
+  for(const d of [a,...Object.values(s.minds).map(m=>m.doing)])if(d===a||d?.kind==='draw'&&d.sheetRun===a.sheetRun){
+    d.keepSheet=false;delete d.direction;delete d.below;delete d.separate
+    if(!d.surface)delete d.place
+  }
+  return true
 }
 export function sampleDrawing(s,n,p,a,page,actual,dt,end,beginInk){
   const mark=a.inkTarget,fail=why=>end(false,why)

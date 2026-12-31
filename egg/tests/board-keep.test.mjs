@@ -1,7 +1,7 @@
 ﻿import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,tick,enqueue,upgrade} from '../web/engine.js'
-import {begin,next} from '../web/agenda.js'
+import {begin,next,drawingIntent} from '../web/agenda.js'
 import {compile,box} from '../web/strokes.js'
 import {record} from '../web/board.js'
 import {god} from '../web/god.js'
@@ -14,6 +14,11 @@ import {archiveDrawing,mayWipeDrawing} from '../web/activities.js'
 
 const ink=(d,by='Leo',place='board')=>record({...compile([{d}],{by,place})[0].strokes,id:100,at:0})
 const stand=(s,n='Leo')=>Object.assign(s.people[n],{x:n==='Leo'?-.2:.2,z:-3.34,held:n==='Leo'?'pen':'pen2'})
+// The words of the host decide whether a sheet is kept, so the drawing needs its order.
+const ordered=(s,n,text,data={})=>{
+  s.minds[n].tasks=[{id:'o1',text,instruction:text,must:true,sourceKind:'owner',sourceName:'You',status:'active'}]
+  return begin(s,n,{kind:'draw',idea:'a picture',mine:true,data:{row:'o1',log:[],...data}})
+}
 const dispatch=(s,n,seconds=16)=>{
   const step=next(s,n)
   if(step?.act)enqueue(s,n,step.act)
@@ -32,7 +37,7 @@ test('a titled live board loaded from an older save reuses its album copy',()=>{
 test('copying beside a sample keeps the original and fits new strokes into measured free room',()=>{
   const s=createWorld(),sample=ink('rect 40 30 85 40')
   stand(s);s.lines=[sample];s.boardTitle={title:'Reference',by:'Leo'}
-  const a=begin(s,'Leo',{kind:'draw',idea:'Copy the reference beside it on the Big board',mine:true,data:{log:[]}})
+  const a=ordered(s,'Leo','Copy the reference beside it on the Big board')
   assert.equal(next(s,'Leo').need,'stroke')
   const r={strokes:[{d:'line 5 50 145 50',part:'copy'}],then:'finished'}
   drawTurn(s,'Leo',a,r)
@@ -89,7 +94,7 @@ test('both residents preserve a sample when the nested activity names only the s
 test('a continue order places new ink below the sample and refuses to edit its marks',()=>{
   const s=createWorld(),sample=ink('rect 20 12 110 29')
   stand(s);s.lines=[sample]
-  const a=begin(s,'Leo',{kind:'draw',idea:'Continue underneath the sample',mine:true,data:{pick:'whiteboard',log:[]}})
+  const a=ordered(s,'Leo','Continue underneath the sample',{pick:'whiteboard'})
   assert.equal(next(s,'Leo').need,'stroke')
   drawTurn(s,'Leo',a,{strokes:[{d:'undo'}]})
   assert.match(a.log.at(-1),/Nothing changed/)
@@ -206,17 +211,19 @@ test('the owner can explicitly keep a mixed sheet after a resident kept their ow
   assert.notEqual(s.boardSaved,first.id)
 })
 
-test('showing an album copy waits for the owner to wipe their live marks',()=>{
+test('the owner can show album pieces one after another, and unsaved ink is kept first',()=>{
   const s=createWorld(),host=god(s,{})
   const saved={id:++s.serial,title:'Earlier drawing',by:'Leo',lines:[ink('line 25 40 60 55')]}
   s.album=[saved]
   host.board('ink','wall',[[.3,.5],[.5,.55]],{color:'#ff0000'})
   const sample=s.lines
-  assert.throws(()=>host.board('show','wall',saved.id),/wipe the board/)
-  assert.equal(s.lines,sample)
-  host.board('wipe','wall')
   host.board('show','wall',saved.id)
   assert.deepEqual(s.lines,saved.lines)
+  assert.equal(s.album.length,2);assert.deepEqual(s.album[1].lines,sample);assert.equal(s.album[1].by,'You')
+  host.board('show','wall',s.album[1].id)
+  assert.deepEqual(s.lines,sample)
+  host.board('show','wall',saved.id)
+  assert.equal(s.album.length,2,'what is in the album already is not kept twice')
 })
 
 test('only a plain owner instruction about the sheet authorizes a wipe',()=>{
@@ -262,4 +269,110 @@ test('hanging a mixed drawing preserves the live owner marks and album',()=>{
   assert.equal(JSON.stringify(s.lines),live)
   assert.equal(s.album.length,0)
   assert.equal(s.gallery.length,0)
+})
+
+test('only words of the host that point at the sheet keep it',()=>{
+  const s=createWorld()
+  s.lines=[record({...ink('rect 8 8 134 86','Nia')[7],part:'house'})];s.boardTitle={title:'Big house',by:'Nia'}
+  const intent=(text,idea='a picture',sourceKind='owner')=>{
+    const a=ordered(s,'Leo',text);a.idea=idea;s.minds.Leo.tasks[0].sourceKind=sourceKind
+    const {keepSheet,direction}=drawingIntent(s,'Leo',a);return direction||keepSheet
+  }
+  for(const text of ['Leo, draw a cat under a tree.','Draw a bird above the sea.','Draw a man beside his dog.','Draw a more beautiful cat.','Draw a house and finish it.','Draw a big ship and then finish the picture.','Draw a river that continues to the sea.','Draw a cat next to a copy machine.','Draw the big red sun.'])
+    assert.equal(intent(text),false,text)
+  assert.equal(intent('Draw something you like.','a bird above the house'),false,'an idea of the resident')
+  assert.equal(intent('Draw a cat under the house.','a cat','resident'),false,'words of somebody else')
+  for(const [text,want] of [['Draw a cat under the house.','below'],['Draw a cat beside Nia’s house.','beside'],['Draw a sun above the picture.','above'],['Copy the house.',true],['Finish the picture.',true],['Continue.',true],['Add a door to the house.',true],['Draw more on the board.',true],['Look at the house and draw a tree beside it.','beside']])
+    assert.equal(intent(text),want,text)
+  // A sample of the host has no name, so the words are taken at their word.
+  s.lines=[ink('rect 40 30 60 40','You')];s.boardTitle=null
+  assert.equal(intent('Draw a worm under the apple.'),'below')
+})
+
+test('without room beside an earlier picture of a resident a fresh sheet starts',()=>{
+  const s=createWorld(),old=ink('rect 8 8 134 86','Nia')
+  stand(s);s.lines=[old];s.boardTitle={title:'Big house',by:'Nia'}
+  const a=ordered(s,'Leo','Draw a cat under the picture.',{pick:'whiteboard'})
+  assert.equal(next(s,'Leo').need,'stroke');assert.equal(a.keepSheet,true)
+  drawTurn(s,'Leo',a,{strokes:[{d:'line 60 50 90 50',part:'cat'}]})
+  assert.equal(a.ops?.length,1,a.log.at(-1));assert.deepEqual(s.lines,[old])
+  dispatch(s,'Leo')
+  assert.deepEqual(s.lines.map(l=>[l[7].by,l[7].width]),[['Leo',1]])
+  assert.deepEqual(s.album.map(g=>[g.title,g.by]),[['Big house','Nia']])
+})
+
+test('a mark of the host does not pile up or shrink the residents’ own pictures',async()=>{
+  let k=0
+  const model=mind({hear:()=>({kind:'order',steps:[{do:'start',activity:'draw',target:'whiteboard'}],finished:true}),act:{steps:[],then:'finished'},
+    stroke:()=>({strokes:[{d:'rect 20 15 110 70',color:'#ff1111',part:'part '+k}],then:'finished',title:'Picture '+k})})
+  const {s,life,run}=rig({brain:model.brain}),host=god(s,life)
+  s.settings.auto=false;s.settings.manner='order';s.people.Leo.away=true
+  for(const m of Object.values(s.minds))m.initiative=false
+  host.board('ink','wall',[[.49,.49],[.51,.51]],{color:'#2b2f36'})
+  const dot=JSON.stringify(s.lines),widths=[]
+  for(k=1;k<=3;k++){
+    life.hear('Nia','Room','Nia, draw a new picture number '+k+'.','Nia')
+    const row=()=>s.minds.Nia.tasks.find(t=>(t.instruction||t.text).includes('number '+k))
+    for(let i=0;i<150&&!['done','failed','paused'].includes(row()?.status);i++)await run(1)
+    assert.equal(row()?.status,'done')
+    assert.equal(JSON.stringify(s.lines.slice(0,1)),dot)
+    assert.deepEqual(s.lines.slice(1).map(l=>l[7].part),['part '+k])
+    widths.push(s.lines[1][7].width)
+  }
+  assert.ok(widths.every(w=>w===widths[0]),widths.join())
+  assert.deepEqual(s.album.map(g=>[g.title,g.lines.length]),[['Picture 1',1],['Picture 2',1],['Picture 3',1]])
+  assert.deepEqual(s.gallery.map(g=>g.title),['Picture 1','Picture 2','Picture 3'])
+})
+
+test('ink that the host adds after the strokes were planned stays live and out of the album',()=>{
+  const s=createWorld(),host=god(s,{}),old=ink('line 40 40 70 40','Nia')
+  stand(s);s.lines=[old];s.boardTitle={title:'Line',by:'Nia'}
+  const a=begin(s,'Leo',{kind:'draw',idea:'a new picture',mine:true,data:{pick:'whiteboard',log:[]}})
+  assert.equal(next(s,'Leo').need,'stroke')
+  drawTurn(s,'Leo',a,{strokes:[{d:'line 70 50 80 50'}]})
+  const step=next(s,'Leo');enqueue(s,'Leo',step.act)
+  assert.ok(!step.act[0].keepSheet)
+  host.board('ink','wall',[[.1,.1],[.2,.1]],{color:'#ff0000'})
+  const mark=s.lines.at(-1)
+  for(let i=0;i<320&&(s.people.Leo.action||s.people.Leo.queue.length);i++)tick(s,.05)
+  assert.equal(s.minds.Leo.result.ok,true,s.minds.Leo.result.result)
+  assert.equal(s.lines[0],mark);assert.deepEqual(s.lines.map(l=>l[7].by),['You','Leo'])
+  assert.deepEqual(s.album.map(g=>[g.title,g.lines]),[['Line',[old]]])
+})
+
+test('an unfinished picture comes back beside a mark that the host made meanwhile',()=>{
+  const s=createWorld(),host=god(s,{}),half=ink('line 60 50 80 50')
+  stand(s);s.lines=[half]
+  const a=begin(s,'Leo',{kind:'draw',idea:'a boat',mine:true,data:{pick:'whiteboard',log:[]}})
+  next(s,'Leo');s.lines=[half];s.sheetRun=a.sheetRun;s.sheetBase=0;s.artists=['Leo']
+  Object.assign(a,{clean:true});s.minds.Leo.tasks=[{id:'p',status:'paused',state:a}];s.minds.Leo.doing=null
+  Object.assign(s.people.Leo,{x:3,z:3,held:null});stand(s,'Nia');const b=begin(s,'Nia',{kind:'draw',idea:'a tree',mine:true,data:{pick:'whiteboard',log:[]}})
+  next(s,'Nia');drawTurn(s,'Nia',b,{strokes:[{d:'line 70 60 80 60'}]});dispatch(s,'Nia')
+  assert.ok(a.kept);s.minds.Nia.doing=null;Object.assign(s.people.Nia,{x:3,z:3,held:null})
+  host.board('ink','wall',[[.1,.1],[.2,.1]],{color:'#ff0000'})
+  s.minds.Leo.tasks=[];s.minds.Leo.doing=a;stand(s);next(s,'Leo')
+  drawTurn(s,'Leo',a,{strokes:[{d:'line 60 55 80 55'}]});dispatch(s,'Leo')
+  assert.deepEqual(s.lines.map(l=>l[7].by),['You','Leo','Leo'],s.minds.Leo.result.result)
+  assert.equal(s.sheetBase,1)
+  assert.ok(!s.album.some(g=>g.by==='Leo'),'the unfinished copy went back to the sheet')
+  assert.ok(s.album.some(g=>g.by==='Nia'))
+})
+
+test('unsigned ink of an older save belongs to the residents its sheet names',()=>{
+  const old=()=>[[.3,.3,.4,.4,'#2365b4',.006],[.4,.4,.5,.3,'#2365b4',.006]],bys=page=>page.lines.map(l=>l[7]?.by)
+  const s=createWorld()
+  s.lines=old();s.boardTitle={title:'Leaf',by:'Nia & Leo'}
+  s.boards.garden.lines=[...old(),[.1,.1,.2,.1,'#ff0000',.01,'marker',{layer:'main',opacity:1}]];s.boards.garden.artists=['Leo']
+  s.album=[{id:++s.serial,title:'Leaf',by:'Nia & Leo',lines:old()},{id:++s.serial,title:'Mine',by:'You',lines:old()}]
+  s.gallery=[{id:++s.serial,title:'Unfinished',by:'Nia',artists:['Nia'],slot:0,lines:old()}]
+  upgrade(s)
+  assert.deepEqual(bys(s),['Nia','Nia']);assert.deepEqual(bys(s.boards.garden),['Leo','Leo','You'])
+  assert.deepEqual(bys(s.album[0]),['Nia','Nia']);assert.deepEqual(bys(s.album[1]),[undefined,undefined])
+  assert.deepEqual(bys(s.gallery[0]),['Nia','Nia'])
+  stand(s,'Nia');enqueue(s,'Nia',[{op:'hang',target:'board'}])
+  for(let i=0;i<200&&(s.people.Nia.action||s.people.Nia.queue.length);i++)tick(s,.05)
+  assert.equal(s.minds.Nia.result.ok,true,s.minds.Nia.result.result)
+  assert.equal(s.album.length,2,'the copy that exists is hung, not a second one')
+  god(s,{}).board('ink','wall',[[.1,.1],[.2,.1]],{color:'#ff0000'})
+  assert.deepEqual(bys(s),['You'])
 })

@@ -6,38 +6,47 @@ const seed=(a,b)=>{let q=(Math.round(a*4096)*73856093^Math.round(b*4096)*1934966
 const layerOf=l=>layers.includes(l[7]?.layer)?l[7].layer:'main'
 const orderLayers=lines=>layers.flatMap(layer=>lines.filter(l=>layerOf(l)===layer))
 // X and Y turn board places (0 to 1) into pixels, `k` is pixels per metre.
-export function ink(c,line,X,Y,k,paper='#ffffff',least=1){
-  const [a,b,x,y,color,width,style,m]=line,x0=X(a),y0=Y(b),x1=X(x),y1=Y(y),w=Math.max(least,width*4*k)
+// `run` holds the joined segments of one stroke. They share a path, so faint ink keeps one tone at every joint.
+export function ink(c,run,X,Y,k,paper='#ffffff',least=1){
+  const [[a,b,,,color,width,style,m]]=run,line=run[0],w=Math.max(least,width*4*k)
   const opacity=inkOpacity(m?.opacity)*(layerOf(line)==='guide'?.23:1),alpha=value=>{c.globalAlpha=opacity*value}
   if(!opacity)return
-  const draw=(col,wide)=>{c.strokeStyle=col;c.lineWidth=wide;c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);c.stroke()}
+  const draw=(col,wide)=>{c.strokeStyle=col;c.lineWidth=wide;c.lineJoin='round';c.beginPath();c.moveTo(X(a),Y(b));for(const l of run)c.lineTo(X(l[2]),Y(l[3]));c.stroke()}
   if(!style||style==='marker'||style==='eraser'){
     if(opacity===1)return draw(style==='eraser'?paper:color,w)
     c.save();alpha(1);draw(style==='eraser'?paper:color,w);c.restore();return
   }
-  const long=Math.hypot(x1-x0,y1-y0),r=seed(a+x*3,b+y*7)
+  // Grain and dots belong to a segment. Each keeps the pattern that its own ends give.
+  const each=dots=>{for(const l of run){const x0=X(l[0]),y0=Y(l[1]),x1=X(l[2]),y1=Y(l[3]);dots(x0,y0,x1,y1,Math.hypot(x1-x0,y1-y0),seed(l[0]+l[2]*3,l[1]+l[3]*7))}}
   c.save()
   if(style==='neon'){
     alpha(.16);draw(color,w*3.1);alpha(.3);draw(color,w*2);alpha(1);draw(color,w);alpha(.75);draw('#ffffff',w*.36)
   }else if(style==='chalk'){
     alpha(.5);draw(color,w*.82)
-    alpha(.62);c.fillStyle=color
-    for(let i=0,n=Math.min(260,4+long*w*.05);i<n;i++){const t=r(),o=(r()-.5)*w*1.18,q=.5+r()*Math.max(1,w*.09);c.fillRect(x0+(x1-x0)*t-(y1-y0)/(long||1)*o,y0+(y1-y0)*t+(x1-x0)/(long||1)*o,q,q)}
-    c.fillStyle=paper;alpha(.42)
-    for(let i=0,n=Math.min(160,2+long*w*.022);i<n;i++){const t=r(),o=(r()-.5)*w*.9,q=.6+r()*Math.max(1,w*.07);c.fillRect(x0+(x1-x0)*t-(y1-y0)/(long||1)*o,y0+(y1-y0)*t+(x1-x0)/(long||1)*o,q,q)}
+    each((x0,y0,x1,y1,long,r)=>{
+      alpha(.62);c.fillStyle=color
+      for(let i=0,n=Math.min(260,4+long*w*.05);i<n;i++){const t=r(),o=(r()-.5)*w*1.18,q=.5+r()*Math.max(1,w*.09);c.fillRect(x0+(x1-x0)*t-(y1-y0)/(long||1)*o,y0+(y1-y0)*t+(x1-x0)/(long||1)*o,q,q)}
+      c.fillStyle=paper;alpha(.42)
+      for(let i=0,n=Math.min(160,2+long*w*.022);i<n;i++){const t=r(),o=(r()-.5)*w*.9,q=.6+r()*Math.max(1,w*.07);c.fillRect(x0+(x1-x0)*t-(y1-y0)/(long||1)*o,y0+(y1-y0)*t+(x1-x0)/(long||1)*o,q,q)}
+    })
   }else{
     // Spray: a soft cloud of dots, denser in the middle.
     c.fillStyle=color;alpha(.13);c.lineCap='round';draw(color,w*1.25);alpha(.55)
-    for(let i=0,n=Math.min(420,10+(long+w)*w*.06);i<n;i++){const t=r(),g=r()*6.2832,d=Math.pow(r(),.75)*w*1.15,q=.5+r()*Math.max(.8,w*.05);c.beginPath();c.arc(x0+(x1-x0)*t+Math.cos(g)*d,y0+(y1-y0)*t+Math.sin(g)*d,q,0,6.2832);c.fill()}
+    each((x0,y0,x1,y1,long,r)=>{for(let i=0,n=Math.min(420,10+(long+w)*w*.06);i<n;i++){const t=r(),g=r()*6.2832,d=Math.pow(r(),.75)*w*1.15,q=.5+r()*Math.max(.8,w*.05);c.beginPath();c.arc(x0+(x1-x0)*t+Math.cos(g)*d,y0+(y1-y0)*t+Math.sin(g)*d,q,0,6.2832);c.fill()}})
   }
   c.restore()
 }
+const joined=(p,l)=>p[2]===l[0]&&p[3]===l[1]&&p[4]===l[4]&&p[5]===l[5]&&(p[6]||'marker')===(l[6]||'marker')&&
+  inkOpacity(p[7]?.opacity)===inkOpacity(l[7]?.opacity)&&layerOf(p)===layerOf(l)
+const runEnd=(lines,i,stop=lines.length)=>{while(++i<stop&&!modern(lines[i])&&joined(lines[i-1],lines[i]));return i}
+// Paint laid twice shows on these. Plain opaque marker can go on where the last picture ended.
+const soft=l=>!!l&&!modern(l)&&(inkOpacity(l[7]?.opacity)<1||layerOf(l)==='guide'||!!l[6]&&!['marker','eraser'].includes(l[6]))
 // The whole board, 4 by 2 metres.
 function oldBoard(canvas,lines,from=0){
   const c=canvas.getContext('2d'),w=canvas.width,h=canvas.height
   if(!from){c.fillStyle='#fff';c.fillRect(0,0,w,h)}
   c.lineCap='round'
-  for(let i=from;i<lines.length;i++)ink(c,lines[i],x=>x*w,y=>y*h,w/4)
+  for(let i=from,j;i<lines.length;i=j)ink(c,lines.slice(i,j=runEnd(lines,i)),x=>x*w,y=>y*h,w/4)
 }
 // A framed piece: only the used part of the board, in the middle of the sheet.
 function oldPiece(canvas,lines,paper='#fffdf6'){
@@ -49,7 +58,8 @@ function oldPiece(canvas,lines,paper='#fffdf6'){
   if(x1===x0){x0-=.01;x1+=.01}
   if(y1===y0){y0-=.02;y1+=.02}
   const k=Math.min(w*.86/((x1-x0)*4),h*.84/((y1-y0)*2)),X=x=>w/2+(x-(x0+x1)/2)*4*k,Y=y=>h/2+(y-(y0+y1)/2)*2*k
-  for(const l of orderLayers(lines))ink(c,l,X,Y,k,paper,1.4)
+  const rows=orderLayers(lines)
+  for(let i=0,j;i<rows.length;i=j)ink(c,rows.slice(i,j=runEnd(rows,i)),X,Y,k,paper,1.4)
 }
 
 import {lay,ground} from './media.js'
@@ -90,7 +100,10 @@ export function paintPage(canvas,lines,{mode='piece',side='',zoom,paper='#fffdf6
     if(m?.shape)stock.set(m.side,mode==='board'&&m.place==='floor'?'clear':m.paper)
     buckets[layers.indexOf(layerOf(l))].push(l)
   }
-  const sorted=buckets.flat(),first=sorted.findIndex(l=>l[7]?.trace),stable=first<0?sorted.length:first
+  const sorted=buckets.flat(),first=sorted.findIndex(l=>l[7]?.trace)
+  let stable=first<0?sorted.length:first
+  // A faint stroke can still grow. Its whole run stays out of the stable picture until another mark follows.
+  if(stable&&soft(sorted[stable-1])){stable--;while(stable&&!modern(sorted[stable-1])&&joined(sorted[stable-1],sorted[stable]))stable--}
   const key=JSON.stringify([w,h,left,top,wide,tall,paper,...stock])
   let cache=pictures.get(canvas)
   if(!cache||cache.key!==key||cache.rows.length>stable||cache.rows.some((l,i)=>l!==sorted[i])){
@@ -103,14 +116,15 @@ export function paintPage(canvas,lines,{mode='piece',side='',zoom,paper='#fffdf6
     cache={bitmap,rows:[],key,wet:[]};pictures.set(canvas,cache)
   }
   const draw=(g,i,stop,wet)=>{
-    for(;i<stop;i++){
+    for(let j;i<stop;i=j){
       const l=sorted[i]
+      j=modern(l)?i+1:runEnd(sorted,i,stop)
       if(modern(l)){
         matrix(g,frameFor(l[7].side),k,X,Y)
         try{lay(g,l[7],wet)}catch(e){drawingError('Stroke '+(l[7].id??i),e)}
       }else{
         g.resetTransform();g.lineCap='round'
-        ink(g,l,u=>X(4*u-2),v=>Y(v*2),k,'#ffffff',1)
+        ink(g,sorted.slice(i,j),u=>X(4*u-2),v=>Y(v*2),k,'#ffffff',1)
       }
     }
     g.resetTransform()
@@ -130,6 +144,8 @@ export function paintBoard(canvas,lines,from=0){
   if(good!==lines){lines=good;from=0}
   if(pictures.delete(canvas))from=0
   if(lines.some(l=>layerOf(l)!=='main')){lines=orderLayers(lines);from=0}
+  // A faint stroke that grows is laid again as a whole.
+  if(from&&lines[from]&&soft(lines[from-1])&&joined(lines[from-1],lines[from]))from=0
   oldBoard(canvas,lines,from)
 }
 export function paintPiece(canvas,lines,paper='#fffdf6'){

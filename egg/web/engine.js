@@ -501,7 +501,7 @@ export function enqueue(s,name,actions){
       ...(handed?{hand}:{}),...(a.op==='take'&&target==='cube'&&a.hand===undefined?{both:true}:{}),
       ...(a.op==='take'&&a.partner!=null?{partner:a.partner}:{}),
       ...(a.op==='draw'&&a.strokes?.shape?{strokes:a.strokes}:{}),
-      ...(a.op==='draw'&&Number.isSafeInteger(a.sheetRun)?{sheetRun:a.sheetRun,keepSheet:!!a.keepSheet,kept:a.kept,keptBase:a.keptBase}:{}),
+      ...(a.op==='draw'&&Number.isSafeInteger(a.sheetRun)?{sheetRun:a.sheetRun,keepSheet:!!a.keepSheet,...(a.separate?{separate:true}:{}),kept:a.kept,keptBase:a.keptBase}:{}),
       amount:clamp(Number(a.amount)||0,-360,360),points:valid?a.points.map(t=>t.slice()):[],
       color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#2365b4',...(a.op==='draw'&&Number.isFinite(a.width)?{width:clamp(a.width,.002,.09)}:{}),
       ...(a.op==='draw'?{opacity:inkOpacity(a.opacity),layer:layers.includes(a.layer)?a.layer:'main'}:{}),
@@ -725,6 +725,7 @@ function penSpots(p,tray,item){
   return spots.filter(spot=>pickupReach({...spot,y:p.y},item).ok)
     .sort((a,b)=>dist(a,item)-dist(b,item)||dist(p,a)-dist(p,b))
 }
+const penTaken=(s,id,who)=>'The '+id+(s.people[who].held===id||s.people[who].heldLeft===id?' is in '+who+'’s hand.':' is with '+who+'.')
 function clearPenRoute(a){delete a.path;delete a.walkFailure;a.replans=0;a.slid=0;a.paceNow=0}
 // Return true at a free stance, a reason after bounded attempts, or wait.
 function reachPen(s,n,p,a,tray,item,dt){
@@ -1513,6 +1514,7 @@ function act(s,n,p,dt){
   if(op==='approach'||op==='look'||op==='search'||offerApproach){
     if(!id||id===n)return fail('Choose another visible target')
     if(op==='approach'&&b&&owner(s,id)===n)return fail('You already carry the '+id+'. Check hands, belt and pocket.')
+    if(op==='approach'&&b&&kindOf(id)==='pen'&&s.people[owner(s,id)])return fail(penTaken(s,id,owner(s,id)))
     if(!goal||a.scan||op==='search'&&s.minds[n]){
       if(!fixtures[id]){
         const located=search(s,n,p,a,id,dt)
@@ -1643,7 +1645,7 @@ function act(s,n,p,dt){
     if(a.lift)return p[slot]===id?lift():fail(label+' grip lost during lift.')
     if(p[slot]===id)return end(true,label+' hand already holds '+id)
     if(p[slot])return fail(label+' hand occupied by '+p[slot]+'. Choose a free hand.')
-    if(owner(s,id))return fail('The '+id+' is already carried or stored.')
+    if(owner(s,id))return fail(kindOf(id)==='pen'&&s.people[owner(s,id)]?penTaken(s,id,owner(s,id)):'The '+id+' is already carried or stored.')
     if(a.edgeLoad){
       const result=edgeLoad(s,n,p,a,b,assessment,dt)
       if(result!==false)fail(result||assessment.text)

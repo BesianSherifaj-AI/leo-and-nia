@@ -112,6 +112,8 @@ test('a person at the tray leaves room beside them, or feels that they stand in 
   for(const [x,z,free] of [[0,-3.5,true],[0,-3.1,true],[-.6,-3.3,false]]){
     const s=createWorld(),p=s.people.Leo,q=s.people.Nia
     Object.assign(p,{x:0,z:0});Object.assign(q,{x,z})
+    // One person never covers the whole tray. The cube stands in the free half.
+    if(!free)Object.assign(s.items.cube,{x:-.1,z:-3.35})
     enqueue(s,'Leo',[{op:'approach',target:'pen'},{op:'take',target:'pen'}])
     for(let i=0;i<2400&&(p.action||p.queue.length);i++)tick(s,.05)
     const r=s.minds.Leo.result,felt=JSON.stringify(q.sense?.felt||[])

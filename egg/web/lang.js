@@ -52,6 +52,8 @@ export function t(english,values){
 }
 
 export const msg=(english,values)=>({[messageMark]:true,english,values,toString(){return t(this.english,this.values)}})
+// The engine reports whom somebody waits for in plain English.
+export const statusLabel=label=>{const name=/^Waiting for (?!the )(.+)$/.exec(label||'')?.[1];return name?msg('Waiting for {name}',{name}):label}
 export const dateMessage=(value,options)=>({[messageMark]:true,toString(){return date(value,options)}})
 export const isMessage=value=>value?.[messageMark]===true
 

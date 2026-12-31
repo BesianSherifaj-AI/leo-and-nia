@@ -56,12 +56,19 @@ for(const from of ['You','Viewer GardenGuest','Nia'])test(from+' and the five-mi
 })
 
 test('1x has the same 1500-second session boundary',()=>{
-  const {a,row,frame,available}=fixture('You',1)
-  available(false)
+  const {a,row,frame}=fixture('You',1)
   frame(1499)
   assert.equal(row.status,'active')
   assert.equal(a.sessionSeconds,1499)
   frame(1)
+  assert.equal(row.status,'paused')
+})
+
+test('the work clock stands still while the minds are not ready',()=>{
+  const {a,row,frame,available}=fixture('You',1)
+  frame(1499);available(false);frame(600)
+  assert.equal(a.sessionSeconds,1499);assert.equal(row.status,'active')
+  available(true);frame(1)
   assert.equal(row.status,'paused')
 })
 
@@ -123,7 +130,8 @@ test('reloading preserves work already counted and excludes the gap before boot'
   await t.test('boot the saved worker with a fresh wall clock',t=>realWorker(t,async r=>{
     const a=r.s.minds.Leo.doing
     assert.equal(a.sessionSeconds,count)
-    await r.tick(2)
+    // The minds have no eyes yet in the very first step after a boot.
+    await r.tick(3)
     assert.ok(Math.abs(a.sessionSeconds-count-.03)<1e-7)
   },{state,started:1_600_000}))
 })
