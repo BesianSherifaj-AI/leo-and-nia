@@ -1,6 +1,6 @@
 // The page OBS shows. Options in the address:
 //   style=documentary|calm|lively   focus=on|off
-//   ui=full|minimal|none   fps=60   quality=high|medium|low   sound=1|0
+//   ui=full|minimal|none   fps=30   quality=high|medium|low   sound=1|0
 //   voice, piano, effects, music = 0 to 1          cam=auto|wide|the name of a resident
 //   follow=a name: the camera stays with that resident
 //   cam=stage follows the host's lens. stage-full, stage-close or stage-orbit pin it.
@@ -33,7 +33,7 @@ try{if(viewer)sessionStorage.setItem('egg-viewer',viewer);else viewer=sessionSto
 q.delete('view')
 history.replaceState(null,'',location.pathname+(q.size?'?'+q:''))
 const amount=(k,d)=>{const v=parseFloat(q.get(k));return Number.isFinite(v)?Math.max(0,Math.min(1,v)):d}
-const ui=q.get('ui')||'full',cam=q.get('cam')||'auto',fps=Math.max(10,Math.min(120,Number(q.get('fps'))||60))
+const ui=q.get('ui')||'full',cam=q.get('cam')||'auto',fps=Math.max(10,Math.min(120,Number(q.get('fps'))||30))
 const upright=q.get('shape')==='upright'
 if(upright)document.documentElement.dataset.shape='upright'
 let width=innerWidth,height=innerHeight
@@ -42,7 +42,7 @@ const worldSize=new ResizeObserver(([e])=>{width=e.contentRect.width;height=e.co
 worldSize.observe($('world'))
 const tiers={high:[1.5,2_600_000,2048],medium:[1,2_100_000,1536],low:[1,950_000,1024]}
 let tier=tiers[q.get('quality')]?q.get('quality'):'medium'
-const building=createSceneAsync($('world'),()=>{},false,null,{quality:tier,fps,people,assetHeaders:{'X-Room-Key':viewer},ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,fitSpeech:mode=>mode==='Live'||!q.get('follow')&&(cam==='auto'||cam==='arena'),edgeSpeech,tags:ui==='full'})
+const building=createSceneAsync($('world'),()=>{},false,null,{quality:tier,fps,people,studioBodies:true,assetHeaders:{'X-Room-Key':viewer},ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,fitSpeech:mode=>mode==='Live'||!q.get('follow')&&(cam==='auto'||cam==='arena'),edgeSpeech,tags:ui==='full'})
 let measureAfter=Infinity
 curtain(building,()=>room.s,document.body,fps).then(()=>{measureAfter=performance.now()+3000})
 const scene=await building
@@ -247,6 +247,8 @@ const stopPageRecorder=watchViewer(room,'stream')
 addEventListener('pagehide',stopPageRecorder,{once:true})
 let lastCast,last=performance.now(),frames=0,since=last,animation
 function frame(now){
+  // Nobody sees a hidden page. visibility() starts the loop again.
+  if(document.hidden)return
   animation=requestAnimationFrame(frame)
   const interval=1000/fps
   frame.deadline??=last
@@ -299,6 +301,14 @@ function frame(now){
   }
 }
 animation=requestAnimationFrame(frame)
+function visibility(){
+  cancelAnimationFrame(animation)
+  if(document.hidden)return
+  // The hidden time is no slow frame: start the clock and the rate afresh.
+  last=since=performance.now();frames=0;frame.deadline=null
+  animation=requestAnimationFrame(frame)
+}
+document.addEventListener('visibilitychange',visibility)
 window.egg={room,scene,director,sound}
 
 // Paginate the current spoken piece at word boundaries. Re-measure only
@@ -374,6 +384,7 @@ for(const b of boxes)observe.observe(b.node)
 function closeView(e){
   if(e.persisted)return
   removeEventListener('pagehide',closeView)
+  document.removeEventListener('visibilitychange',visibility)
   cancelAnimationFrame(animation);clearInterval(hintTimer)
   worldSize.disconnect();observe.disconnect();scene.dispose()
 }

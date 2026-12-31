@@ -344,7 +344,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(clip, kind="audio/wav")
             return self.respond({"pending": True}, 503) if self.server.voice.waiting(key) else self.respond({}, 404)
         if url.path in STUDIO_BODIES:
-            if (self._key(self.headers.get("X-Room-Key")) != "host" or
+            if (self._key(self.headers.get("X-Room-Key")) not in ("host", "stream") or
                     self.headers.get("Origin", self.server.origin) != self.server.origin):
                 return self.respond({}, 403)
             try:
