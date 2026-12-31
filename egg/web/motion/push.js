@@ -21,6 +21,8 @@ export function pushItem(s,n,p,a,b,dt,k,end){
         hand.x+=Math.cos(p.yaw)*out;hand.z+=Math.sin(p.yaw)*out;hand.y+=arc
       }
     }
+    // It may still glide after the palms let go. The report names the whole way.
+    if(b)r.distance=Math.max(r.distance,Math.hypot(b.x-r.x,b.z-r.z))
     if(u===1)end(true,String(msg('Pushed {item} {cm} cm.',{item:id,cm:(r.distance*100).toFixed(1)})))
     return
   }
@@ -29,11 +31,14 @@ export function pushItem(s,n,p,a,b,dt,k,end){
     return end(false,String(msg('Blocked by {obstacle}',{obstacle})))
   }
   if(!b||b.hidden)return end(false,'No object to push')
-  if(a.drive){
+  const release=()=>{
     const distance=Math.hypot(b.x-a.drive.x,b.z-a.drive.z)
-    if(distance>=.003){
-      a.recovery={t:a.t,bend:p.crouch,right:p.hand,left:p.left,distance}
-    }else if(a.t-a.drive.t>.2)return fail(k.driveProp(s,id,b,a.drive.nx,a.drive.nz,true)||id)
+    if(distance<.003)return false
+    a.recovery={t:a.t,bend:p.crouch,right:p.hand,left:p.left,distance,x:a.drive.x,z:a.drive.z}
+    return true
+  }
+  if(a.drive){
+    if(!release()&&a.t-a.drive.t>.2)return fail(k.driveProp(s,id,b,a.drive.nx,a.drive.nz,true)||id)
     return
   }
   if(p.held||k.owner(s,id))return end(false,'Need a free right hand and a loose object')
@@ -62,8 +67,8 @@ export function pushItem(s,n,p,a,b,dt,k,end){
   const start=a.load,t=unit((a.t-start.t)/.83),u=ease(t)
   const height=b.y+(large?.57*(itemHeight(id,b)||0):0)
   const moved=Math.hypot(start.x-b.x,start.z-b.z),extended=Math.hypot(d-front,p.y+.85-height)-.94
-  if(moved>.08)return end(false,id+' moved '+(moved*100).toFixed(1)+' cm during the approach.')
-  if(extended>0)return end(false,id+' is '+(extended*100).toFixed(1)+' cm beyond push reach.')
+  if(!a.stroke&&moved>.08)return end(false,id+' moved '+(moved*100).toFixed(1)+' cm during the approach.')
+  if(!a.stroke&&extended>0)return end(false,id+' is '+(extended*100).toFixed(1)+' cm beyond push reach.')
   a.pressure=ease(unit((t-.46)/.54))
   p.crouch=a.bend+(Math.max(0,Math.min(.72,(large?.872:1.005)-height+p.y))-a.bend)*u
   k.rest(p)
@@ -87,13 +92,30 @@ export function pushItem(s,n,p,a,b,dt,k,end){
   if(a.t<=a.contactAt)return
   // Advance an object only from the last solved palm contact.
   if(miss>.008){
-    if(a.t-a.contactAt>.45){
+    if(a.stroke||a.t-a.contactAt>.45){
       const hit=p.motor?.right?.blocked||(a.pair&&p.motor?.left?.blocked)
       return hit?fail(hit):end(false,'Palm missed the push face by '+(miss*100).toFixed(1)+' cm.')
     }
     return
   }
+  const from={x:b.x,z:b.z},vx=b.vx,vz=b.vz
   const obstruction=k.driveProp(s,id,b,sn,-cs)
   if(obstruction)return fail(obstruction)
-  a.drive={x:b.x,z:b.z,t:a.t,nx:sn,nz:-cs}
+  if(large){
+    // Build force through both planted hands. Re-sample the moving face
+    // rather than towing the prop or bypassing its collision response.
+    a.stroke??={t:a.t,...from}
+    const drive=unit((a.t-a.stroke.t)/.21)
+    if(d-front>.70||k.owner(s,id)){b.vx=vx;b.vz=vz;return end(false,'Lost contact during the push.')}
+    if(drive<1){
+      b.vx*=drive;b.vz*=drive
+      // Physics advances the box after the body pass on this tick.
+      for(const hand of a.pair?[p.hand,p.left]:[p.hand]){
+        hand.x+=b.vx*dt;hand.z+=b.vz*dt
+      }
+      return
+    }
+  }
+  a.drive={...(a.stroke||from),t:a.t,nx:sn,nz:-cs}
+  release()
 }
