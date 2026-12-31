@@ -9,7 +9,7 @@ import mind
 from safety import speech
 
 # Characters: (roomy model, small model).
-LIMITS = {"resume": (800, 420), "tasks": (220, 140), "skill": (520, 320), "social": (520, 300), "advice": (320, 220)}
+LIMITS = {"resume": (800, 420), "tasks": (220, 140), "skill": (520, 320), "social": (520, 300), "advice": (420, 280)}
 WHOLE = (1900, 1100)
 KINDS = ("act", "hear", "asked", "choose")
 
@@ -43,11 +43,23 @@ def _social(row):
     return ("You said: " if row.get("mine") else who + " said: ") + text
 
 
+def advice(c, small=False):
+    """What the quiet check found, with the catalogue's way out when it knows one."""
+    found = c.get("advice")
+    if not isinstance(found, dict) or not str(found.get("text") or "").strip():
+        return ""
+    line = "A quiet check of your own last steps: " + _say(found["text"], 300)
+    fix = knowledge.remedy(str(found.get("machine") or ""), found.get("result")) if found.get("machine") else ""
+    return mind.clip(line + (" The way out: " + fix if fix and fix not in line else ""), LIMITS["advice"][1 if small else 0])
+
+
 def blocks(c, kind, small=False):
-    """Lines for this turn, most needed first. A turn without recall gets none."""
-    recall = c.get("recall")
-    if kind not in KINDS or not isinstance(recall, dict):
+    """Lines for this turn, most needed first. A turn with nothing recalled gets none."""
+    if kind == "code":
+        return [note] if (note := advice(c, small)) else []
+    if kind not in KINDS:
         return []
+    recall = c.get("recall") if isinstance(c.get("recall"), dict) else {}
     size = lambda key: LIMITS[key][1 if small else 0]
     out = []
     resume = recall.get("resume")
@@ -55,9 +67,8 @@ def blocks(c, kind, small=False):
         out.append(mind.clip("You are back at work you had put aside: " + _say(resume.get("title"), 120) + ".\n"
                              + _say(resume["summary"], 700)
                              + "\nGo on from there. What is confirmed is done: do not order it again.", size("resume")))
-    advice = c.get("advice")
-    if isinstance(advice, str) and advice.strip():
-        out.append(mind.clip("A quiet check of your own last steps: " + _say(advice, 300), size("advice")))
+    if note := advice(c, small):
+        out.insert(0, note)
     skills = recall.get("skills")
     if isinstance(skills, list) and skills and isinstance(skills[0], dict):
         row = skills[0]

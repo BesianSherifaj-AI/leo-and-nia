@@ -47,6 +47,7 @@ import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
 import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,machineOf,mindBatch,mindAck,queueMind,recallView} from './taskcontext.js'
 import {printerStatus} from './printer.js'
+import {observe,adviceFor,noteLoad,mayReflect} from './observer.js'
 import {upgradeMind,archiveBatch,archiveAck,queueArchive,reviewDue,finishReview,failReview,forgetMemory,rowText} from './keep.js'
 import {pace} from './stagebeat.js'
 import {moveTurn} from './moves.js'
@@ -805,6 +806,24 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       return recallView(found,found.resume,Object.fromEntries(crew().map(k=>[s.minds[k].residentId,k])))
     }catch{return null}
   }
+  // The quiet check. It writes down what it saw and says one sentence; it never acts for anybody.
+  const watched={}
+  function watch(n,now){
+    if(!now&&(watched[n]||-Infinity)>s.time-2)return
+    watched[n]=s.time
+    const m=s.minds[n],seen=observe(s,n)
+    if(!seen)return
+    const at=Math.round(s.time)
+    if(seen.advice){queueMind(m,{type:'observer',cause:seen.advice.cause,evidence:seen.advice.evidence,advice:seen.advice.advice,at});changed()}
+    if(seen.closed)queueMind(m,{type:'observer',cause:seen.closed.cause,evidence:{},advice:seen.closed.text,outcome:'recovered',at})
+    if(seen.ignored?.ignored>=2&&mayReflect(m,s.time)){
+      // Said twice and it happened again. One longer thought about it, paid like any other, and then silence for ten minutes.
+      m.observer.reflected=s.time
+      const asked=deepThoughts.submit(n,{question:('Why does “'+seen.ignored.evidence.step+'” keep being refused, and what else could I do instead?').slice(0,240),picture:'none'})
+      queueMind(m,{type:'observer',cause:seen.ignored.cause,evidence:seen.ignored.evidence,advice:'',outcome:asked?'reflection asked':'reflection not possible',at})
+    }
+    if(mind)void flushMind(n)
+  }
   function forgetMemoryNow(n,word){
     const m=s.minds[n],removed=forgetMemory(m,word)
     m.forgetRevision=(m.forgetRevision||0)+1;m.archiveSearchRev=(m.archiveSearchRev||0)+1
@@ -934,6 +953,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(c.private&&m.privateHistoryUncertain){
         c.past=m.past||'';c.long=m.long||[];c.pages=m.pages||{};c.today=m.today||[];c.story=(Array.isArray(m.story)?m.story:[]).map(row=>String(row||''))
         c.lastMinutes=c.story.filter((row,i)=>Number.isFinite(m.rowTimes?.[i])&&s.time-m.rowTimes[i]<=900&&!/^— .+ —$/.test(row))
+      }
+      if(['hear','act','asked','choose','code'].includes(kind)){
+        const {image:_,...plain}=c;noteLoad(m,JSON.stringify(plain).length)
+        watch(n,true)  // A result may have landed since the last look.
+        const advice=adviceFor(m);if(advice)c.advice=advice
       }
       const recall=await recallFor(n,c,kind,work)
       if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
@@ -2084,6 +2108,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   const trayOpen=(from,id)=>s.people[from]?.action?.penAccess?.wait?.id===id
   function step(elapsed,workSeconds){
+    for(const n of crew())watch(n)
     stepBand(s)
     // The worker passes real, unpaused seconds. Offline simulations supply only world time.
     const realSeconds=elapsed??Math.max(0,s.time-lastTime)/pace(s)
