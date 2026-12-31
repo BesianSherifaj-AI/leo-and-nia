@@ -1847,6 +1847,17 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(s.plot?.asking===n)delete s.plot.asking
     a.pending=false
     const reason=error?'Decision failed: '+(kind==='void'?'the model gave no usable answer':why):why==='decline'?'Declined':'Stopped for now'
+    // A turn left open inside an activity that an order started ends that activity only. The order
+    // goes on: its owner reads what happened and says what comes next, or that it is over. After
+    // the third time the order itself rests.
+    if(row&&top.must&&!row.block&&!row.sharedOrder&&!a.with&&!a.priorityDecision&&a!==top&&m.doing===a&&(top.openTurns=(top.openTurns||0)+1)<3){
+      const label=catalog[a.kind].label.toLowerCase()+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')
+      a.why=label+' ended without a result: '+(error?'the decision failed ('+(kind==='void'?'the model gave no usable answer':String(why).replace(/[.\s]+$/,''))+')':why==='decline'?'you declined to go on with it':'you gave no decision for it')
+      a.left=true
+      finishDoing(s,n,false)
+      live(s,n,a.why[0].toUpperCase()+a.why.slice(1)+'. “'+row.text.slice(0,80)+'” is still open.',420,!!row.secret)
+      hold[n]=s.time+.2;changed();return true
+    }
     if(row?.block){delete a.priorityDecision;pauseBlocked(n,row)}
     else if(row&&top.must&&!a.with){
       suspend(n,false,!!a.priorityDecision);row.manual=true;row.result=reason
@@ -2126,6 +2137,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       const late=!demo()&&m.tasks.find(q=>q.soon&&ripe(q)&&can(n,q)&&
         (ownerRow(q)?root(m.doing).sourceKind!=='owner':!root(m.doing).must&&!ownerOutstanding(n)))
       if(late){suspend(n);perform(n,late);continue}
+      endOpenRest(n)
       if(demo()&&!m.doing.ask&&!m.doing.host&&!m.doing.guest){
         const row=upcoming(n)
         if(row&&(row.own||row.weight>0&&catalog[m.doing.kind].light)){finishDoing(s,n);continue}
@@ -2576,6 +2588,18 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // not made for two, a companion is only somebody nearby and nothing depends on them.
   const shared=new Set(['draw','site','football','build','music'])
   // Places for one person. Naming somebody here never sends them there as well.
+  // A rest without an end inside an order. It lasts as long as nothing else is asked for: a newer
+  // order ends it at once, an older one that was interrupted after five minutes, and half an hour
+  // is the longest. Then the resident is asked again and may well rest on.
+  function endOpenRest(n){
+    const m=s.minds[n],a=m.doing
+    if(a?.kind!=='rest'||!a.openEnd||a.since===undefined||a.stay===false)return
+    const long=s.time-a.since,mine=m.tasks.find(q=>q.id===root(a).row)
+    const other=m.tasks.find(q=>q!==mine&&q.must&&ripe(q)&&runnable(q)&&can(n,q)&&(long>=300||(q.given||0)>(mine?.given||0)))
+    if(!other&&long<1800)return
+    a.stay=false;renewWorkSession(a)
+    a.over=other?'You were awake the whole time. This rest had no end, and another order waits.':'You were awake for half an hour. This rest had no end, so you are asked again.'
+  }
   // One activity as a step of a bigger task. The task goes on when it is over.
   function nest(n,r){
     const {kind,idea}=r,m=s.minds[n],parent=m.doing,must=!!root(parent).must
@@ -2585,6 +2609,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!group&&clash(n,kind,idea))return back('Somebody is using that place')
     let data
     try{data=selection(n,kind,r)}catch(e){return back(e.message)}
+    if(must&&kind==='rest'&&!data.seconds)data.openEnd=true
     const goal=goalFor(kind,idea,{...orderSource(root(parent)),host:must,secret:parent.secret,data:{...data,must}})
     if(data.with&&goal.secret)return back('A private instruction cannot be sent to another person.')
     if(catalog[kind].duo){if(!data.with)return back('A partner was not selected.');return pair(n,goal)}

@@ -808,7 +808,7 @@ const own={
     a.since??=s.time
     if(!a.seconds&&a.stay!==false)return wait(1)
     if(a.seconds&&s.time-a.since<a.seconds)return wait(Math.min(1,a.seconds-(s.time-a.since)))
-    a.told='You were awake the whole time.'
+    a.told=a.over||'You were awake the whole time.'
     return done
   },
   watch(s,n,a){
