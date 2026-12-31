@@ -43220,6 +43220,25 @@
       "message": "music"
     },
     {
+      "id": "cmd.overheard",
+      "label": "Audience-originated message passes plain chat lines to the residents as news",
+      "category": "Internal",
+      "kind": "viewer-command",
+      "reason": "Audience-originated message passes plain chat lines to the residents as news.",
+      "aliases": [],
+      "sources": [
+        "egg/web/worker.js:doors"
+      ],
+      "effect": "unknown",
+      "scope": "unknown",
+      "message_types": [
+        "overheard"
+      ],
+      "message": {
+        "type": "overheard"
+      }
+    },
+    {
       "id": "cmd.pcInput",
       "label": "Desktop input dispatch",
       "category": "Internal",
@@ -44612,9 +44631,10 @@
             "quit",
             "request",
             "vote",
-            "thanks"
+            "thanks",
+            "overheard"
           ],
-          "reason": "Runtime.push serializes server model and quit calls and the three Audience.deliver events."
+          "reason": "Runtime.push serializes server model and quit calls and the four Audience.deliver events."
         },
         {
           "site": "egg/runtime.py:270 relay dispatch packet",
@@ -44623,7 +44643,8 @@
             "quit",
             "request",
             "vote",
-            "thanks"
+            "thanks",
+            "overheard"
           ],
           "reason": "The pending queue replays packets built by Runtime.push."
         },
