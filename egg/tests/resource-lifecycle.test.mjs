@@ -5,7 +5,7 @@ import {runInNewContext} from 'node:vm'
 import * as T from '../web/vendor/three.module.min.js'
 import {gadgets as kits} from '../web/kits.js'
 import {pattern,craft} from '../web/crafted.js'
-import {modelBatch,finishesFor} from '../web/model-batch.js'
+import {modelBatch,finishesFor,lensesFor} from '../web/model-batch.js'
 import {vehicleMounts} from '../web/vehiclekit.js'
 import {placedInstances} from '../web/placedInstances.js'
 import {printGeometry} from '../web/printslice.js'
@@ -36,30 +36,42 @@ function yard(){
   const group=(parent,x=0,y=0,z=0)=>{
     const g=new T.Group();parent.add(g);g.position.set(x,y,z);return g
   }
+  const finishes=finishesFor(keep)
   const run=runInNewContext(cut(read('outside.js'),'  function assemble(t){','  // ---------- Things in the air')+'\ngadgets',{
     T,gear,models,geos,group,mesh,keep,release,pattern,craft,modelBatch,printGeometry,thingSize,isMachine,
-    vehicleMounts,placedInstances,finishes:finishesFor(keep),ready:null,RAD:Math.PI/180,performance:{now:()=>0},
+    vehicleMounts,placedInstances,finishes,lenses:lensesFor(finishes,keep),ready:null,RAD:Math.PI/180,performance:{now:()=>0},
     fittings:noop,bake:noop,paint:()=>keep(new T.MeshStandardMaterial()),
     scrap:m=>{release(m.geometry);m.removeFromParent()},drawingError:(_label,error)=>{throw error}
   })
   return {run,gear,models,resources}
 }
 
-test('removed gadgets dispose their printed material and lens clones while keeping the shared finish',()=>{
+test('removed gadgets dispose their printed material and leave the finish and the glowing lens to the gadgets that share them',()=>{
   const {run,models,resources}=yard()
-  const drone={...structuredClone(kits.drone),id:'drone',on:false}
+  const drone={...structuredClone(kits.drone),id:'drone',on:false},twin={...structuredClone(drone),id:'twin'}
   const printed={...drone,id:'printed',printed:{block:'brick',count:1,span:.5}}
-  const state={people:{},things:[drone,printed],items:{drone:{x:0,y:0,z:0},printed:{x:1,y:0,z:0}},time:1}
+  const state={people:{},things:[drone,twin,printed],items:{drone:{x:0,y:0,z:0},twin:{x:2,y:0,z:0},printed:{x:1,y:0,z:0}},time:1}
+  const lensOf=id=>models.get(id).moving.find(part=>part.lens).m
   run(state)
-  const lens=models.get('drone').moving.find(part=>part.lens).m
-  const shared=lens.material,lit=lens.userData.lit
+  const shared=lensOf('drone').material
+  // Both lenses glow in the same colour and use one material.
+  drone.on=twin.on=true;run(state)
+  const lit=lensOf('drone').material
   const print=models.get('printed').body.children.find(m=>m.isMesh).material
-  assert.ok(lit&&lit!==shared)
+  assert.notEqual(lit,shared);assert.equal(lensOf('twin').material,lit)
   const counts=[print,lit,shared].map(disposals)
+  run({...state,things:[twin]})
+  assert.deepEqual(counts.map(read=>read()),[1,0,0])
+  assert.equal(lensOf('twin').material,lit)
+  const materials=()=>[...resources].filter(r=>r.isMaterial).length,kept=materials()
+  // Taken away and rebuilt any number of times: the same lens material, nothing left over.
+  for(let i=0;i<5;i++){run({...state,things:[twin]});run({...state,things:[drone,twin]})}
+  assert.equal(lensOf('drone').material,lit)
+  assert.equal(materials(),kept)
   run({...state,things:[]})
-  assert.deepEqual(counts.map(read=>read()),[1,1,0])
+  assert.deepEqual(counts.map(read=>read()),[1,0,0])
   assert.equal(resources.has(print),false)
-  assert.equal(resources.has(lit),false)
+  assert.equal(resources.has(lit),true)
   assert.equal(resources.has(shared),true)
 })
 

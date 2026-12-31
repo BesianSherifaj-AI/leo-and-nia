@@ -197,7 +197,6 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
     const own=[];o.root.traverse(m=>{if(m.isMesh&&!m.geometry.userData.shared&&!shared.has(m.geometry))own.push(m)})
     own.forEach(m=>scrap(m));o.root.removeFromParent()
     if(o.printMaterial)release(o.printMaterial)
-    for(const {m,lens} of o.moving)if(lens&&m.userData.lit)release(m.userData.lit)
   }
   const slots=['held','heldLeft','belt','pocket']
   const repeats=placedInstances(gear,assemble,o=>scrap(o.root))
