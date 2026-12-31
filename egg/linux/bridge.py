@@ -7,7 +7,7 @@ and a disk image of its own. The screens (Xvfb) stay outside, so a broken comput
 
 Network: machines -> bridge 10.77.0.0/24 -> own router namespace -> slirp4netns -> internet. The router drops every
 address that is not public, so the host's PC, its other Linux systems, the home network and VPNs stay out of reach."""
-import fcntl, io, json, mmap, os, queue, re, shlex, shutil, signal, struct, subprocess, sys, threading, time, zlib
+import fcntl, hmac, io, json, mmap, os, queue, re, shlex, shutil, signal, struct, subprocess, sys, tempfile, threading, time, zlib
 from PIL import Image
 from Xlib import X, XK, display as xdisplay
 from Xlib.error import XError
@@ -49,6 +49,8 @@ def send(msg, data=b""):
             sys.stdout.buffer.write(struct.pack(">I", len(j)) + j + data); sys.stdout.buffer.flush()
         except (BrokenPipeError, ValueError, OSError):
             ending.set()
+            return False
+        return True
 
 
 # ---------------------------------------------------------------- network
@@ -188,7 +190,7 @@ class Hands:
             self.fake(X.KeyRelease, self.shift)
 
     def type(self, text, rate, stop):
-        syms = [self.sym(c) for c in text if c in "\n\t" or c.isprintable()]; i = 0; gap = 1 / rate if rate > 0 else .0015; due = time.monotonic()
+        syms = [self.sym(c) for c in text if c in "\n\t" or c.isprintable()]; i = typed = 0; gap = 1 / rate if rate > 0 else .0015; due = time.monotonic()
         while i < len(syms):
             part, own = [], set()
             while i < len(syms) and len(own) < 40:
@@ -199,16 +201,17 @@ class Hands:
                 time.sleep(.12); due = time.monotonic()
             for s in part:
                 if stop():
-                    return
-                self.tap(s); self.d.sync(); due += gap
+                    return typed, len(syms)
+                self.tap(s); self.d.sync(); typed += 1; due += gap
                 while (remaining := due - time.monotonic()) > 0:
                     if stop():
-                        return
+                        return typed, len(syms)
                     time.sleep(min(.05, remaining))
                 if stop():
-                    return
+                    return typed, len(syms)
             if i < len(syms):
                 time.sleep(.3)
+        return typed, len(syms)
 
     def press(self, keys):
         parts = [p for p in re.split(r"\+(?!$)", keys.replace(" ", "") or "space")]; hold, last = [], None
@@ -271,6 +274,7 @@ class Machine:
         except (OSError, ValueError):
             pass
         self.state, self.why, self.since, self.leader = "off", "", time.time(), None
+        self.boot = 0
         self.fps, self.width, self.quality, self.serial = 0, W, 72, 0
         self.fb, self.pixels, self.hands, self.jobs = None, 0, None, queue.Queue(200)
         self.wake, self.cut = threading.Event(), threading.Event()
@@ -286,12 +290,14 @@ class Machine:
     def set(self, state, why=""):
         if (state, why) == (self.state, self.why):
             return
+        if state == "on" and self.state != "on":
+            self.boot += 1
         self.state, self.why, self.since = state, why, time.time()
-        send({"event": "state", "pc": self.name, "state": state, "why": why}); self.wake.set()
+        send({"event": "state", "pc": self.name, "state": state, "why": why, "boot": self.boot}); self.wake.set()
 
     def info(self):
         L = self.disk + "/layers"
-        return {"state": self.state, "why": self.why, "since": round(time.time() - self.since), "ip": PCS[self.name]["ip"], "user": self.name, "installed": os.path.exists(self.home + "/disk.img"),
+        return {"state": self.state, "why": self.why, "since": round(time.time() - self.since), "boot": self.boot, "ip": PCS[self.name]["ip"], "user": self.name, "installed": os.path.exists(self.home + "/disk.img"),
                 "frozen": len(os.listdir(L)) - 1 if os.path.isdir(L) else 0, "fresh": self.conf["fresh"], "internet": self.conf["internet"], "filter": self.conf["filter"]}
 
     def need(self):
@@ -342,10 +348,13 @@ class Machine:
 
     def unmount(self, place):
         for _ in range(20):
-            if not os.path.ismount(place) or sh("umount", place, check=False).returncode == 0:
+            if not os.path.ismount(place):
+                return
+            sh("umount", place, check=False, timeout=2)
+            if not os.path.ismount(place):
                 return
             time.sleep(.15)
-        sh("umount", "-l", place, check=False)
+        raise No("The computer disk is still mounted")
 
     def share(self):
         """Memory for this computer. All WSL systems live in one small machine, and the host's own work comes first."""
@@ -414,8 +423,10 @@ class Machine:
         return None
 
     def halt(self):
-        n = self.name; self.leader = self.hands = None
-        if sh("systemctl", "is-active", "--quiet", f"egg-pc-{n}", check=False).returncode == 0:
+        n = self.name; service = f"egg-pc-{n}"
+        status = lambda: sh("systemctl", "show", "--property=ActiveState", "--value", service, check=False).stdout.strip()
+        stopped = ("inactive", "failed")
+        if status() not in stopped:
             pid = self.find()
             if pid:
                 try:
@@ -423,10 +434,14 @@ class Machine:
                 except OSError:
                     pass
                 end = time.time() + 10
-                while time.time() < end and sh("systemctl", "is-active", "--quiet", f"egg-pc-{n}", check=False).returncode == 0:
+                while time.time() < end and status() not in stopped:
                     time.sleep(.2)
-            sh("systemctl", "stop", f"egg-pc-{n}", check=False, timeout=30)
-        sh("systemctl", "reset-failed", f"egg-pc-{n}", check=False)
+            if status() not in stopped:
+                sh("systemctl", "stop", service, timeout=30)
+            if status() not in stopped:
+                raise No("The computer service did not stop")
+        self.leader = self.hands = None
+        sh("systemctl", "reset-failed", service, check=False)
         self.unmount(self.root)
         sh("systemctl", "stop", f"egg-screen-{n}", check=False)
         self.fb = None
@@ -445,17 +460,33 @@ class Machine:
         if was != "off" or change is None:
             self.start()
 
-    def freeze(self):
-        D = self.disk; have = sorted(os.listdir(D + "/layers"))
+    def freeze_layers(self):
+        have = sorted(os.listdir(self.disk + "/layers"))
         if len(have) >= 40:
             raise No("There are 40 freeze points already. Go back to the first one before you make more")
+        return have
+
+    def freeze(self):
+        D = self.disk; have = self.freeze_layers()
         if os.path.isdir(D + "/system") and os.listdir(D + "/system"):
             os.rename(D + "/system", f"{D}/layers/{int(have[-1]) + 1:03d}")
 
     def original(self):
-        self.wipe()
-        for x in sorted(os.listdir(self.disk + "/layers"))[1:]:
-            shutil.rmtree(f"{self.disk}/layers/{x}", ignore_errors=True)
+        D = self.disk; layers = D + "/layers"; have = sorted(os.listdir(layers))
+        if have[:1] != ["000"] or not os.path.isdir(layers + "/000"):
+            raise No("The original freeze point could not be restored")
+        old = tempfile.mkdtemp(prefix="old-", dir=D); moved = []
+        try:
+            for src in [f"{layers}/{x}" for x in have[1:]] + [f"{D}/{x}" for x in ("system", "work") if os.path.isdir(f"{D}/{x}")]:
+                dst = f"{old}/{os.path.basename(src)}"; os.rename(src, dst); moved.append((src, dst))
+            if os.listdir(layers) != have[:1]:
+                raise No("The original freeze point could not be restored")
+        except (No, OSError):
+            for src, dst in reversed(moved):
+                os.rename(dst, src)
+            os.rmdir(old)
+            raise
+        threading.Thread(target=shutil.rmtree, args=(old,), kwargs={"ignore_errors": True}, daemon=True).start()
 
     def password(self, hashed):
         p = self.root + "/etc/shadow"; rows = open(p).read().splitlines(); st = os.stat(p)
@@ -512,8 +543,9 @@ class Machine:
             try:
                 mark = zlib.crc32(memoryview(self.fb)[self.pixels:self.pixels + self.stride * H])
                 if mark != last:
-                    last = mark; w, h, data = self.grab(self.width, self.quality); self.serial += 1
-                    send({"event": "screen", "pc": self.name, "n": self.serial, "w": w, "h": h}, data)
+                    w, h, data = self.grab(self.width, self.quality); self.serial += 1
+                    if send({"event": "screen", "pc": self.name, "n": self.serial, "w": w, "h": h}, data):
+                        last = mark
             except (No, ValueError, OSError, TypeError):
                 pass
             time.sleep(max(.02, 1 / fps - time.time() + t))
@@ -546,14 +578,15 @@ class Machine:
     def work(self):
         while True:
             q, data = self.jobs.get()
-            if q["op"] == "gone":
-                if self.state == "on" and not self.find():
-                    self.halt(); self.set("off", "It was switched off from the inside")
-                continue
+            gone = q["op"] == "gone"
             a = {"id": q.get("id")}; body = b""
             if q["op"] in URGENT:
                 self.cut.clear()
             try:
+                if gone:
+                    if self.state == "on" and not self.find():
+                        self.halt(); self.set("off", "It was switched off from the inside")
+                    continue
                 r = getattr(self, "do_" + q["op"])(q, data)
                 if isinstance(r, tuple):
                     r, body = r
@@ -564,12 +597,18 @@ class Machine:
                 a.update({"ok": False, "why": "It took too long"})
             except (RuntimeError, OSError, ValueError, TypeError, KeyError) as e:
                 log(self.name, q["op"], repr(e)); a.update({"ok": False, "why": str(e)[:300] or type(e).__name__})
-            send(a, body)
+            if not a["ok"] and (gone or self.state in ("starting", "stopping")):
+                self.set("failed", a["why"])
+            if not gone:
+                send(a, body)
 
     def do_start(self, q, _): self.start(); return self.info()
     def do_stop(self, q, _): self.stop(); return self.info()
     def do_restart(self, q, _): self.again(); return self.info()
-    def do_freeze(self, q, _): self.again(self.freeze); return self.info()
+    def do_freeze(self, q, _):
+        if self.state == "on" or os.path.ismount(self.disk):
+            self.freeze_layers()
+        self.again(self.freeze); return self.info()
     def do_restore(self, q, _): self.again(self.wipe); return self.info()
     def do_original(self, q, _): self.again(self.original); return self.info()
 
@@ -589,6 +628,15 @@ class Machine:
         self.conf["hash"] = sh("openssl", "passwd", "-6", "-stdin", input=t + "\n", stdin=None).stdout.strip(); self.save()
         if self.state == "on":
             self.password(self.conf["hash"])
+
+    def do_password_status(self, q, _):
+        hashed = self.conf["hash"]; t = q.get("text")
+        salt = re.fullmatch(r"\$6\$([./0-9A-Za-z]{1,16})\$[./0-9A-Za-z]+", hashed)
+        matched = False
+        if salt and isinstance(t, str) and 8 <= len(t) <= 64 and t.isprintable() and ":" not in t:
+            check = sh("openssl", "passwd", "-6", "-salt", salt[1], "-stdin", input=t + "\n", stdin=None).stdout.strip()
+            matched = hmac.compare_digest(check, hashed)
+        return {"configured": bool(hashed), "matched": matched}
 
     def do_watch(self, q, _):
         self.width, self.quality, self.fps = int(q.get("width") or W), int(q.get("quality") or 72), max(0, min(8, float(q.get("fps") or 0))); self.wake.set()
@@ -617,7 +665,10 @@ class Machine:
         n = int(q.get("amount", 3))
         if n:
             self.hand().click(*self.at(q), 5 if n > 0 else 4, min(100, abs(n)), .008)
-    def do_type(self, q, _): self.hand().type(str(q.get("text", ""))[:4000].replace("\r\n", "\n").replace("\r", "\n"), max(0, min(500, float(q.get("rate") or 0))), lambda: ending.is_set() or self.cut.is_set())
+    def do_type(self, q, _):
+        typed, total = self.hand().type(str(q.get("text", ""))[:4000].replace("\r\n", "\n").replace("\r", "\n"), max(0, min(500, float(q.get("rate") or 0))), lambda: ending.is_set() or self.cut.is_set())
+        if typed < total:
+            return {"ok": False, "why": "Typing was interrupted", "interrupted": True, "typed": typed}
     def do_keydown(self, q, _): self.hand().hold(str(q.get("key", ""))[:24], True)
     def do_keyup(self, q, _): self.hand().hold(str(q.get("key", ""))[:24], False)
 
@@ -774,18 +825,72 @@ class Machine:
 
     def do_get(self, q, _):
         self.need(); p = self.path(q); most = max(1, min(32 << 20, int(q.get("max") or 32 << 20)))
-        size = self.inside("stat -Lc %s " + shlex.quote(p) + " && test -f " + shlex.quote(p), check=False)
-        if size.returncode:
+        script = '''import os, stat, sys
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NONBLOCK)
+except OSError:
+    sys.exit(2)
+with os.fdopen(fd, "rb") as f:
+    before = os.fstat(fd)
+    if not stat.S_ISREG(before.st_mode):
+        sys.exit(2)
+    size = before.st_size
+    if size > int(sys.argv[2]):
+        print(size)
+        sys.exit(3)
+    data = f.read(size + 1)
+    after = os.fstat(fd)
+    if len(data) != size or (size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+        sys.exit(4)
+    sys.stdout.buffer.write(data)
+'''
+        r = self.inside(f"exec python3 -I -c {shlex.quote(script)} {shlex.quote(p)} {most}", check=False, text=False, timeout=60)
+        if r.returncode == 2:
             raise No("There is no file " + p)
-        if int(size.stdout) > most:
-            raise No(f"The file has {int(size.stdout) / 1e6:.1f} MB, the limit is {most / 1e6:.0f} MB")
-        d = self.inside(f"head -c {most} " + shlex.quote(p), text=False, timeout=60).stdout; return {"path": p, "size": len(d)}, d
+        if r.returncode == 3:
+            raise No(f"The file has {int(r.stdout) / 1e6:.1f} MB, the limit is {most / 1e6:.0f} MB")
+        if r.returncode or len(r.stdout) > most:
+            raise No("The file could not be read completely")
+        return {"path": p, "size": len(r.stdout)}, r.stdout
 
     def do_put(self, q, data):
         self.need(); p = self.path(q)
         if data is None:
             raise No("There are no bytes")
-        self.inside("mkdir -p " + shlex.quote(os.path.dirname(p)) + " && cat > " + shlex.quote(p), text=False, data=data, timeout=60); return {"path": p, "size": len(data)}
+        script = '''import os, stat, sys, tempfile
+p = os.path.realpath(sys.argv[1])
+folder = os.path.dirname(p)
+os.makedirs(folder, exist_ok=True)
+fd, tmp = tempfile.mkstemp(prefix=".egg-put-", dir=folder)
+try:
+    with os.fdopen(fd, "wb") as f:
+        try:
+            mode = os.stat(p).st_mode
+        except FileNotFoundError:
+            mask = os.umask(0)
+            os.umask(mask)
+            mode = 0o666 & ~mask
+        else:
+            if not stat.S_ISREG(mode):
+                sys.exit(1)
+        size = 0
+        while part := sys.stdin.buffer.read(65536):
+            f.write(part)
+            size += len(part)
+        if size != int(sys.argv[2]):
+            sys.exit(1)
+        os.fchmod(fd, mode & 0o777)
+        f.flush()
+        os.fsync(fd)
+    os.replace(tmp, p)
+finally:
+    try:
+        os.unlink(tmp)
+    except FileNotFoundError:
+        pass
+'''
+        self.inside(f"exec python3 -I -c {shlex.quote(script)} {shlex.quote(p)} {len(data)}", text=False, data=data, timeout=60)
+        return {"path": p, "size": len(data)}
 
     def space(self, d):
         """The disk of a computer grows on demand, so the real disk below can be the smaller one."""
@@ -837,7 +942,7 @@ def main():
             if not mine:
                 send({"id": q.get("id"), "ok": False, "why": "Another open Egg uses the two computers. Close it first"}); continue
             if op == "hello":
-                send({"id": q.get("id"), "ok": True, "version": VERSION, "width": W, "height": H, "pcs": {k: m.info() for k, m in machines.items()}}); continue
+                send({"id": q.get("id"), "ok": True, "version": VERSION, "width": W, "height": H, "passwordStatus": True, "pcs": {k: m.info() for k, m in machines.items()}}); continue
             m = machines.get(q.get("pc"))
             if not m or not isinstance(op, str) or not hasattr(m, "do_" + op):
                 send({"id": q.get("id"), "ok": False, "why": "Unknown computer or order"}); continue

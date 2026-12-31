@@ -14,18 +14,27 @@ _ROOTS = codecs.decode(
     "zbgureshpxre nffubyr ovgpu onfgneq qvyqb betnfz znfgheong", "rot13").split()
 # Short roots match whole words only. Longer ones also match inside a word.
 _WHOLE = {r for r in _ROOTS if len(r) <= 4}
-_INSIDE = [r for r in _ROOTS if len(r) > 4]
+_WORD_START = codecs.decode("encvfg", "rot13")
+_INSIDE = [r for r in _ROOTS if len(r) > 4 and r != _WORD_START]
 # These also start longer forms, so any word that begins with one is out.
-_STEMS = tuple(codecs.decode("shpx fuvg phag jnax snttb", "rot13").split())
+_STEMS = (*codecs.decode("shpx fuvg phag jnax snttb", "rot13").split(), _WORD_START)
 _LEET = str.maketrans("013457@$!|", "oieastasii")
 _LINK = re.compile(r"(?:https?://|www\.|\b[\w-]+\.(?:com|net|org|gg|tv|io|ru|xyz|link|shop|me|co)\b)", re.I)
 _PERSONAL = re.compile(r"\b[\w.+-]+@[\w-]+\.\w+\b|(?:\+?\d[\s().-]?){9,}")
 
 
 def tidy(text, limit=160):
-    """Printable, single-line text without stacked combining marks."""
+    """Printable, single-line text with bounded combining marks."""
     text = unicodedata.normalize("NFKC", str(text or ""))
-    text = "".join(c for c in text if c.isprintable() and unicodedata.category(c) not in ("Mn", "Me", "Cf", "Co"))
+    clean, marks = [], 0
+    for c in text:
+        kind = unicodedata.category(c)
+        if not c.isprintable() or kind in ("Cf", "Co"):
+            continue
+        marks = marks + 1 if kind.startswith("M") else 0
+        if marks <= 4:
+            clean.append(c)
+    text = "".join(clean)
     text = re.sub(r"(.)\1{4,}", r"\1\1\1", re.sub(r"\s+", " ", text)).strip()
     return text[:limit]
 
@@ -34,7 +43,7 @@ def allowed(text):
     text = tidy(text, None).lower()
     if _LINK.search(text) or _PERSONAL.search(text):
         return False
-    plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).translate(_LEET)
+    plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.category(c).startswith("M")).translate(_LEET)
     words = re.findall(r"[a-z]+", plain)
     squeezed = [re.sub(r"(.)\1+", r"\1", w) for w in words]
     for word in (*words, *squeezed):

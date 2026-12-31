@@ -300,6 +300,8 @@ class Engine:
                 for data,line in ([result] if isinstance(result,tuple) else result):
                     chunks.append((data,line))
                     yield data,dict(line),line.get("joinOut",False) or part is not parts[-1]
+                if key in self.cache:
+                    continue
                 self.cache[key]=chunks
                 self.cache_bytes+=sum(len(data) for data,_ in chunks)
                 while len(self.cache)>64 or self.cache_bytes>12_000_000 and len(self.cache)>1:

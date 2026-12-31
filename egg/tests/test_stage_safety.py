@@ -3,13 +3,22 @@ import json
 from pathlib import Path
 import sys
 import unittest
+import unicodedata
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from stagechat import REFUSAL, StageChat
-from safety import speech
+from safety import allowed, speech, tidy
 
 
 class StageSafetyTest(unittest.TestCase):
+    def test_word_boundary_and_orthographic_marks(self):
+        self.assertTrue(allowed("The therapist and the physiotherapists have arrived."))
+        for text in ("rapist", "rapists", "r4p1st", "a r a p i s t", "r\u034fapist"):
+            self.assertFalse(allowed(text), text)
+        for text in ("हिन्दी में लिखें", "กิ้งก่า", "عَرَبِيّ", "Përshëndetje"):
+            self.assertEqual(tidy(text), unicodedata.normalize("NFKC", text))
+        self.assertEqual(len(tidy("x" + "\u0338" * 20)), 5)
+
     def test_long_spoken_lines_check_the_suffix_and_keep_mixed_scripts(self):
         self.assertEqual(speech("A quiet garden. " * 38 + "viewer@example.invalid", 650), "")
         self.assertEqual(speech("Leo 你好，今天一起画画。"), "Leo 你好,今天一起画画。")
