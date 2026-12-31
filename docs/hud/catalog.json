@@ -812,7 +812,7 @@
         "material": "first eligible palette entry",
         "color": "#bc9263"
       },
-      "default_source": "egg/web/blockstudio.js:12,74?77; egg/web/blockcatalog.js:22",
+      "default_source": "egg/web/blockstudio.js:12,74–77; egg/web/blockcatalog.js:22",
       "owner": "egg/web/blockkit.js:saveBlock",
       "validator": "egg/web/blockkit.js:85-100",
       "readers": [
@@ -832,7 +832,7 @@
       "conflicts_with": "unknown",
       "permission": "unknown",
       "confidence": "verified in code",
-      "note": "Changing the material sets the colour to that material?s colour.",
+      "note": "Changing the material sets the colour to that material’s colour.",
       "route": "command:blockKit",
       "risk": "consequential",
       "aliases": [
@@ -6699,7 +6699,7 @@
       "message": "resident('edit', name, {look:{beard:value}})",
       "persist": "world save",
       "apply": "live",
-      "effect_probe": "Inspect the resident?s rendered appearance.",
+      "effect_probe": "Inspect the resident’s rendered appearance.",
       "reset": "none",
       "undo": "reversible by setting the old value",
       "depends_on": [],
@@ -6741,7 +6741,7 @@
       "message": "resident('edit', name, {look:{body:value}})",
       "persist": "world save",
       "apply": "live",
-      "effect_probe": "Inspect the resident?s rendered appearance.",
+      "effect_probe": "Inspect the resident’s rendered appearance.",
       "reset": "none",
       "undo": "reversible by setting the old value",
       "depends_on": [],
@@ -7248,7 +7248,7 @@
       "message": "resident('edit', name, {look:{hair:value}})",
       "persist": "world save",
       "apply": "live",
-      "effect_probe": "Inspect the resident?s rendered appearance.",
+      "effect_probe": "Inspect the resident’s rendered appearance.",
       "reset": "none",
       "undo": "reversible by setting the old value",
       "depends_on": [],
@@ -7291,7 +7291,7 @@
       "message": "resident('edit', name, {look:{headwear:value}})",
       "persist": "world save",
       "apply": "live",
-      "effect_probe": "Inspect the resident?s rendered appearance.",
+      "effect_probe": "Inspect the resident’s rendered appearance.",
       "reset": "none",
       "undo": "reversible by setting the old value",
       "depends_on": [],
@@ -7451,7 +7451,7 @@
       "message": "resident('edit', name, {look:{outfit:value}})",
       "persist": "world save",
       "apply": "live",
-      "effect_probe": "Inspect the resident?s rendered appearance.",
+      "effect_probe": "Inspect the resident’s rendered appearance.",
       "reset": "none",
       "undo": "reversible by setting the old value",
       "depends_on": [],
@@ -7490,7 +7490,7 @@
       "message": "resident('edit', name, {look:{pants:value}})",
       "persist": "world save",
       "apply": "live",
-      "effect_probe": "Inspect the resident?s rendered appearance.",
+      "effect_probe": "Inspect the resident’s rendered appearance.",
       "reset": "none",
       "undo": "reversible by setting the old value",
       "depends_on": [],
@@ -7529,7 +7529,7 @@
       "message": "resident('edit', name, {look:{roots:value}})",
       "persist": "world save",
       "apply": "live",
-      "effect_probe": "Inspect the resident?s rendered appearance.",
+      "effect_probe": "Inspect the resident’s rendered appearance.",
       "reset": "none",
       "undo": "reversible by setting the old value",
       "depends_on": [],
@@ -7568,7 +7568,7 @@
       "message": "resident('edit', name, {look:{shirt:value}})",
       "persist": "world save",
       "apply": "live",
-      "effect_probe": "Inspect the resident?s rendered appearance.",
+      "effect_probe": "Inspect the resident’s rendered appearance.",
       "reset": "none",
       "undo": "reversible by setting the old value",
       "depends_on": [],
@@ -7607,7 +7607,7 @@
       "message": "resident('edit', name, {look:{size:value}})",
       "persist": "world save",
       "apply": "live",
-      "effect_probe": "Inspect the resident?s rendered appearance.",
+      "effect_probe": "Inspect the resident’s rendered appearance.",
       "reset": "none",
       "undo": "reversible by setting the old value",
       "depends_on": [],
@@ -7646,7 +7646,7 @@
       "message": "resident('edit', name, {look:{skin:value}})",
       "persist": "world save",
       "apply": "live",
-      "effect_probe": "Inspect the resident?s rendered appearance.",
+      "effect_probe": "Inspect the resident’s rendered appearance.",
       "reset": "none",
       "undo": "reversible by setting the old value",
       "depends_on": [],
@@ -7685,7 +7685,7 @@
       "message": "resident('edit', name, {look:{style:value}})",
       "persist": "world save",
       "apply": "live",
-      "effect_probe": "Inspect the resident?s rendered appearance.",
+      "effect_probe": "Inspect the resident’s rendered appearance.",
       "reset": "none",
       "undo": "reversible by setting the old value",
       "depends_on": [],
@@ -7724,7 +7724,7 @@
       "message": "resident('edit', name, {look:{tag:value}})",
       "persist": "world save",
       "apply": "live",
-      "effect_probe": "Inspect the resident?s rendered appearance.",
+      "effect_probe": "Inspect the resident’s rendered appearance.",
       "reset": "none",
       "undo": "reversible by setting the old value",
       "depends_on": [],
@@ -7763,7 +7763,7 @@
       "message": "resident('edit', name, {look:{wear:value}})",
       "persist": "world save",
       "apply": "live",
-      "effect_probe": "Inspect the resident?s rendered appearance.",
+      "effect_probe": "Inspect the resident’s rendered appearance.",
       "reset": "none",
       "undo": "reversible by setting the old value",
       "depends_on": [],
@@ -8262,7 +8262,7 @@
       "sources": [
         "egg/web/notes.js:297"
       ],
-      "effect": "Carries a voice?s left or right hand assignment into note metadata.",
+      "effect": "Carries a voice’s left or right hand assignment into note metadata.",
       "apply_detail": "when the score is parsed"
     },
     {
@@ -8818,7 +8818,7 @@
           "handler": "egg/stagechat.py:StageChat.command -> _configure",
           "permission": "owner only",
           "undo": "undoable (set the previous values again, without restoring stage state cleared by disabling)",
-          "arguments": "op=set; enabled and auto boolean; cooldown integer 0?300, limit 1?5, seconds 10?120",
+          "arguments": "op=set; enabled and auto boolean; cooldown integer 0–300, limit 1–5, seconds 10–120",
           "reason": "The host-only stage API stores the switches and limits in memory and disabling requests also clears the current wish and poll state."
         }
       }
@@ -8994,7 +8994,7 @@
     },
     {
       "id": "plan.angle",
-      "label": "Turn ?",
+      "label": "Turn °",
       "category": "World editor",
       "menu_path": "World editor > Selection",
       "scope": "window",
@@ -9768,7 +9768,7 @@
       "id": "plan.bin",
       "label": "Deleted object",
       "category": "World editor",
-      "menu_path": "World editor > Bin ? 7 days",
+      "menu_path": "World editor > Bin · 7 days",
       "scope": "window",
       "type": "choice",
       "unit": "unknown",
@@ -9805,7 +9805,7 @@
     },
     {
       "id": "plan.factor",
-      "label": "Scale ?",
+      "label": "Scale ×",
       "category": "World editor",
       "menu_path": "World editor > Selection",
       "scope": "window",
@@ -10337,7 +10337,7 @@
     },
     {
       "id": "plan.size",
-      "label": "Scale ?",
+      "label": "Scale ×",
       "category": "World editor",
       "menu_path": "World editor > Plans & construction",
       "scope": "window",
@@ -10578,7 +10578,7 @@
     },
     {
       "id": "plan.yaw",
-      "label": "Turn ?",
+      "label": "Turn °",
       "category": "World editor",
       "menu_path": "World editor > Plans & construction",
       "scope": "window",
@@ -11396,7 +11396,7 @@
         "egg/web/scene.js:91",
         "egg/web/screen-app.js:330"
       ],
-      "effect": "Changes this window?s base rendering quality.",
+      "effect": "Changes this window’s base rendering quality.",
       "storage_keys": [
         "egg.quality"
       ],
@@ -14347,7 +14347,7 @@
       "route": "command:resident",
       "risk": "reversible",
       "aliases": [],
-      "effect": "Overrides the resident?s current feeling.",
+      "effect": "Overrides the resident’s current feeling.",
       "message_types": [
         "resident"
       ]
@@ -14386,7 +14386,7 @@
       "route": "command:resident",
       "risk": "reversible",
       "aliases": [],
-      "effect": "Sets the resident?s food meter.",
+      "effect": "Sets the resident’s food meter.",
       "message_types": [
         "resident"
       ]
@@ -14425,7 +14425,7 @@
       "route": "command:resident",
       "risk": "reversible",
       "aliases": [],
-      "effect": "Overrides the resident?s current goal.",
+      "effect": "Overrides the resident’s current goal.",
       "message_types": [
         "resident"
       ]
@@ -14611,7 +14611,7 @@
       "route": "command:resident",
       "risk": "reversible",
       "aliases": [],
-      "effect": "Scales the resident?s model imagination setting.",
+      "effect": "Scales the resident’s model imagination setting.",
       "message_types": [
         "resident"
       ]
@@ -15086,7 +15086,7 @@
       "route": "command:resident",
       "risk": "reversible",
       "aliases": [],
-      "effect": "Controls capture of the resident?s visual observations.",
+      "effect": "Controls capture of the resident’s visual observations.",
       "message_types": [
         "resident"
       ]
@@ -17527,7 +17527,7 @@
       "conflicts_with": [],
       "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
-      "note": "UI offers 128, 208 and 320; validator accepts integer widths 128?512.",
+      "note": "UI offers 128, 208 and 320; validator accepts integer widths 128–512.",
       "route": "settings.apply:world.settings",
       "risk": "consequential",
       "aliases": [
@@ -18709,7 +18709,7 @@
       "message": "sky {sync:boolean}",
       "persist": "world save",
       "apply": "next tick",
-      "effect_probe": "The world clock shows the computer?s current time on the next tick.",
+      "effect_probe": "The world clock shows the computer’s current time on the next tick.",
       "reset": "Turn on Same time as my PC.",
       "undo": "reversible by setting the old value",
       "depends_on": [],
@@ -18978,7 +18978,7 @@
           "handler": "egg/web/stageroom.js:createStageRoom/command -> checked",
           "permission": "owner only",
           "undo": "undoable (set bpm back to its previous value)",
-          "arguments": "op=set; data.bpm integer 60?180",
+          "arguments": "op=set; data.bpm integer 60–180",
           "reason": "The host room route stores the validated beats-per-minute value in stage state."
         }
       }
@@ -19079,7 +19079,7 @@
           "handler": "egg/web/stageroom.js:createStageRoom/command -> checked",
           "permission": "owner only",
           "undo": "undoable (set light back to its previous value)",
-          "arguments": "op=set; data.light finite number 0?1",
+          "arguments": "op=set; data.light finite number 0–1",
           "reason": "The host room route stores the stage light level after numeric range validation."
         }
       }
@@ -19173,7 +19173,7 @@
           "handler": "egg/web/stageroom.js:createStageRoom/command -> checked",
           "permission": "owner only",
           "undo": "undoable (reset the setting values manually, without recovering released controls or cleared stage chat)",
-          "arguments": "op=set; data keys active/beat/marks booleans, backdrop=dusk/tide/open, camera=full/close/orbit, speed=1/.5/.25, light=0?1 finite, bpm=60?180 integer; unknown keys rejected",
+          "arguments": "op=set; data keys active/beat/marks booleans, backdrop=dusk/tide/open, camera=full/close/orbit, speed=1/.5/.25, light=0–1 finite, bpm=60–180 integer; unknown keys rejected",
           "reason": "The host room route stores the supplied stage settings and turning active off releases both residents and resets stage chat."
         }
       }
@@ -21596,7 +21596,7 @@
       "route": "page:app",
       "risk": "view",
       "aliases": [],
-      "effect": "Enable or mute this window?s audio output."
+      "effect": "Enable or mute this window’s audio output."
     },
     {
       "id": "view.camera",
@@ -22977,7 +22977,7 @@
           "handler": "egg/web/workshop.js:apply -> edit",
           "permission": "owner only",
           "undo": "undoable (re-enter the previous points if retained)",
-          "arguments": "rev=current; points=3?32 pairs of finite numbers; current draft must be an editable solid",
+          "arguments": "rev=current; points=3–32 pairs of finite numbers; current draft must be an editable solid",
           "reason": "The host workbench stores the sketch profile on the draft for later solid operations (owner route: remote.transmit requires a live host socket)."
         }
       }
@@ -23350,7 +23350,7 @@
           "handler": "egg/web/workshop.js:apply -> assembly; egg/web/circuits.js:checkAssembly; egg/web/machineKit.js:settings",
           "permission": "owner only",
           "undo": "undoable (restore the previous value if known)",
-          "arguments": "rev=current; id=existing assembly part; key and finite value must be supported by that part: channel integer 1?99, grip 0?2, kg .001?1000, ratio .05?20, fill/open 0?1, pitch -1?1, limitA .01?50, period .1?3600, rangeM .1?500, loadKg 0?50, strokeM .001?2",
+          "arguments": "rev=current; id=existing assembly part; key and finite value must be supported by that part: channel integer 1–99, grip 0–2, kg .001–1000, ratio .05–20, fill/open 0–1, pitch -1–1, limitA .01–50, period .1–3600, rangeM .1–500, loadKg 0–50, strokeM .001–2",
           "reason": "The host workbench stores a part parameter and assembly validation enforces the part-specific setting and range (owner route: remote.transmit requires a live host socket)."
         }
       }
@@ -23871,13 +23871,13 @@
       "persist": "world save",
       "apply": "next tick",
       "effect_probe": "At Stage pace 1× with speech slowdown inactive, compare simulated time per wall second over 20 fixture ticks.",
-      "reset": "Choose 1?.",
+      "reset": "Choose 1×.",
       "undo": "reversible by setting the old value",
       "depends_on": [],
       "conflicts_with": [],
       "permission": "Authenticated Studio and PRIVATE Director",
       "confidence": "verified in code",
-      "note": "Buttons offer 1?, 3? and 10?; fixed physics step remains 1/60 second.",
+      "note": "Buttons offer 1×, 3× and 10×; fixed physics step remains 1/60 second.",
       "route": "settings.apply:world.sim",
       "risk": "consequential",
       "aliases": [
@@ -24578,7 +24578,7 @@
       "category": "appearance",
       "trigger": "Studio > Resident appearance",
       "message": "unknown",
-      "handler": "egg/web/wearpanel.js:wearPanel.send ? egg/web/worker.js:doors.resident ? egg/web/god.js:god.edit",
+      "handler": "egg/web/wearpanel.js:wearPanel.send → egg/web/worker.js:doors.resident → egg/web/god.js:god.edit",
       "arguments": "who: existing resident selected in panel; ids: 0–14 catalogue IDs with one per layer; colours[id].color #RRGGBB, pattern plain/stripes/checks, sleeve long/short, print ID up to 32 chars with 1–4500 saved stroke lines when selected",
       "effect": "Applies outfit edits.",
       "undo": "undoable (reapply the previous outfit from a retained selection)",
@@ -24593,7 +24593,7 @@
       "scope": "unknown",
       "command_verdicts": {
         "appearance.outfit.apply": {
-          "handler": "egg/web/wearpanel.js:wearPanel.send ? egg/web/worker.js:doors.resident ? egg/web/god.js:god.edit",
+          "handler": "egg/web/wearpanel.js:wearPanel.send → egg/web/worker.js:doors.resident → egg/web/god.js:god.edit",
           "permission": "owner only",
           "undo": "undoable (reapply the previous outfit from a retained selection)",
           "arguments": "who: existing resident selected in panel; ids: 0–14 catalogue IDs with one per layer; colours[id].color #RRGGBB, pattern plain/stripes/checks, sleeve long/short, print ID up to 32 chars with 1–4500 saved stroke lines when selected",
@@ -26595,7 +26595,7 @@
       "id": "desk.code.accept",
       "label": "accept",
       "category": "code",
-      "trigger": "Egg workspace ? code ? Send action",
+      "trigger": "Egg workspace > code > Send action",
       "message": "program, app, body=\"accept ...\", app",
       "handler": "egg/web/desksoftware.js:software",
       "arguments": "body: accept <name>; exact incoming package name; ≤12 installs unless replacing existing package",
@@ -26627,7 +26627,7 @@
       "id": "desk.code.copy",
       "label": "copy",
       "category": "code",
-      "trigger": "Egg workspace ? code ? Send action",
+      "trigger": "Egg workspace > code > Send action",
       "message": "program, app, body=\"copy ...\", app",
       "handler": "egg/web/desksoftware.js:software (copy)",
       "arguments": "op=copy; uses current program source, no argument",
@@ -26659,7 +26659,7 @@
       "id": "desk.code.install",
       "label": "install",
       "category": "code",
-      "trigger": "Egg workspace ? code ? Send action",
+      "trigger": "Egg workspace > code > Send action",
       "message": "program, app, body=\"install ...\", app",
       "handler": "egg/web/desksoftware.js:software",
       "arguments": "body: install <name>; exact saved filename, not installed, ≤12 installs, source must pass checkSource and compile",
@@ -26692,7 +26692,7 @@
       "id": "desk.code.launch",
       "label": "launch",
       "category": "code",
-      "trigger": "Egg workspace ? code ? Send action",
+      "trigger": "Egg workspace > code > Send action",
       "message": "program, app, body=\"launch ...\", app",
       "handler": "egg/web/desksoftware.js:software → egg/web/deskprogram.js:runComputer",
       "arguments": "body: launch <name>; exact installed name with nonblank source",
@@ -26724,7 +26724,7 @@
       "id": "desk.code.list",
       "label": "list",
       "category": "code",
-      "trigger": "Egg workspace ? code ? Send action",
+      "trigger": "Egg workspace > code > Send action",
       "message": "program, app, body=\"list ...\", app",
       "handler": "egg/web/desksoftware.js:software",
       "arguments": "body: list; no argument",
@@ -26756,7 +26756,7 @@
       "id": "desk.code.new",
       "label": "new",
       "category": "code",
-      "trigger": "Egg workspace ? code ? Send action",
+      "trigger": "Egg workspace > code > Send action",
       "message": "program, app, body=\"new ...\", app",
       "handler": "egg/web/desksoftware.js:software",
       "arguments": "body: new [name]; defaults to Untitled.py; no filename check until save; body ≤32400 chars before transport",
@@ -26789,7 +26789,7 @@
       "id": "desk.code.paste",
       "label": "paste",
       "category": "code",
-      "trigger": "Egg workspace ? code ? Send action",
+      "trigger": "Egg workspace > code > Send action",
       "message": "program, app, body=\"paste ...\", app",
       "handler": "egg/web/desksoftware.js:software",
       "arguments": "body: paste; no argument; nonempty clipboard; combined source ≤400 lines and ≤32000 chars",
@@ -26822,7 +26822,7 @@
       "id": "desk.code.play",
       "label": "play",
       "category": "code",
-      "trigger": "Egg workspace ? maker ? Send action",
+      "trigger": "Egg workspace > maker > Send action",
       "message": "program, app, body=\"play ...\", app",
       "handler": "egg/web/desksoftware.js:software → egg/web/apps/maker.js:gameSource → egg/web/deskprogram.js:runComputer",
       "arguments": "body: play; no argument; source generated from the Maker tab",
@@ -26854,7 +26854,7 @@
       "id": "desk.code.save",
       "label": "save",
       "category": "code",
-      "trigger": "Egg workspace ? code ? Send action",
+      "trigger": "Egg workspace > code > Send action",
       "message": "program, app, body=\"save ...\", app",
       "handler": "egg/web/desksoftware.js:software → egg/web/deskprogram.js:saveFile",
       "arguments": "body: save [name]; existing title required if omitted; name 1–40 chars with no ASCII controls or reserved object names; nonblank source ≤400 lines and ≤32000 chars; ≤60 files",
@@ -26886,7 +26886,7 @@
       "id": "desk.code.share",
       "label": "share",
       "category": "code",
-      "trigger": "Egg workspace ? code ? Send action",
+      "trigger": "Egg workspace > code > Send action",
       "message": "program, app, body=\"share ...\", app",
       "handler": "egg/web/desksoftware.js:software (share)",
       "arguments": "arg=installed program name followed by a pipe and an existing person; inbox limit 12",
@@ -26918,7 +26918,7 @@
       "id": "desk.code.step",
       "label": "step",
       "category": "code",
-      "trigger": "Egg workspace ? code ? Send action",
+      "trigger": "Egg workspace > code > Send action",
       "message": "program, app, body=\"step ...\", app",
       "handler": "egg/web/desksoftware.js:software → egg/web/deskprogram.js:debugStep",
       "arguments": "body: step; no argument; nonblank active source",
@@ -26951,7 +26951,7 @@
       "id": "desk.code.uninstall",
       "label": "uninstall",
       "category": "code",
-      "trigger": "Egg workspace ? code ? Send action",
+      "trigger": "Egg workspace > code > Send action",
       "message": "program, app, body=\"uninstall ...\", app",
       "handler": "egg/web/desksoftware.js:software (uninstall)",
       "arguments": "arg: exact installed program name",
@@ -26983,7 +26983,7 @@
       "id": "desk.code.update",
       "label": "update",
       "category": "code",
-      "trigger": "Egg workspace ? code ? Send action",
+      "trigger": "Egg workspace > code > Send action",
       "message": "program, app, body=\"update ...\", app",
       "handler": "egg/web/desksoftware.js:software (update)",
       "arguments": "arg: exact saved and already installed filename whose source passes checkSource and compile",
@@ -27016,7 +27016,7 @@
       "id": "desk.code.write",
       "label": "write",
       "category": "code",
-      "trigger": "Egg workspace ? code ? Send action",
+      "trigger": "Egg workspace > code > Send action",
       "message": "program, app, body=\"write ...\", app",
       "handler": "egg/web/desksoftware.js:software",
       "arguments": "body: write <nonblank source>; ≤400 lines and ≤32000 chars",
@@ -27049,7 +27049,7 @@
       "id": "desk.database.add",
       "label": "add",
       "category": "database",
-      "trigger": "Egg workspace ? app ? Send action",
+      "trigger": "Egg workspace > app > Send action",
       "message": "program, app, body=\"add ...\", app",
       "handler": "egg/web/deskdocs.js:documentAction",
       "arguments": "body: add <nonblank row text>; field text must already exist; combined document ≤32000 chars",
@@ -27081,7 +27081,7 @@
       "id": "desk.diary.entry",
       "label": "entry",
       "category": "diary",
-      "trigger": "Egg workspace ? app ? Send action",
+      "trigger": "Egg workspace > app > Send action",
       "message": "program, app, body=\"entry ...\", app",
       "handler": "egg/web/deskdocs.js:documentAction → egg/web/deskdrive.js:store",
       "arguments": "body: entry <nonblank text>; combined diary ≤32000 chars; destination must pass virtual storage limits",
@@ -27113,7 +27113,7 @@
       "id": "desk.document.append",
       "label": "append",
       "category": "document",
-      "trigger": "Egg workspace ? app ? Send action",
+      "trigger": "Egg workspace > app > Send action",
       "message": "program, app, body=\"append ...\", app",
       "handler": "egg/web/deskdocs.js:documentAction (append)",
       "arguments": "app: writer routed to document action; arg: appended text; resulting document max 32000 chars",
@@ -27145,7 +27145,7 @@
       "id": "desk.document.line",
       "label": "line",
       "category": "document",
-      "trigger": "Egg workspace ? app ? Send action",
+      "trigger": "Egg workspace > app > Send action",
       "message": "program, app, body=\"line ...\", app",
       "handler": "egg/web/deskdocs.js:documentAction (line)",
       "arguments": "arg: decimal line number 1–current line count+1 then text; empty text removes line; result max 32000 chars",
@@ -27177,7 +27177,7 @@
       "id": "desk.document.page",
       "label": "page",
       "category": "document",
-      "trigger": "Egg workspace ? app ? Send action",
+      "trigger": "Egg workspace > app > Send action",
       "message": "program, app, body=\"page ...\", app",
       "handler": "egg/web/deskdocs.js:documentAction",
       "arguments": "body: page <number>; 1–5 digits, 0–99999; Table 0–4; Slides also clamps to available pages",
@@ -27209,7 +27209,7 @@
       "id": "desk.handoff",
       "label": "Give file",
       "category": "workspace",
-      "trigger": "Egg workspace ? Give file or drop file",
+      "trigger": "Egg workspace > Give file or drop file",
       "message": "program, app, {kind:\"handoff\",to,name,text}, files, pc",
       "handler": "egg/web/deskpanel.js:computerPanel.handoff → egg/web/deskedit.js:hostDesk",
       "arguments": "what=app, name=files, src={kind:handoff,to,name,text}; existing person; filename without slash or backslash; text without NUL, ≤32000 chars by UI and storage; UI accepts UTF-8 .txt/.md/.csv/.py/.json/.tsv files ≤128000 bytes; .py requires unique name and normal program limits",
@@ -27466,7 +27466,7 @@
       "id": "desk.notes.show",
       "label": "show",
       "category": "notes",
-      "trigger": "Egg workspace ? notes ? Send action",
+      "trigger": "Egg workspace > notes > Send action",
       "message": "program, app, body=\"show ...\", app",
       "handler": "egg/web/deskdocs.js:documentAction",
       "arguments": "body: /show <index>; unsigned decimal existing index, 0–29 over the merged reversed notes list",
@@ -27498,7 +27498,7 @@
       "id": "desk.panel.copy_code",
       "label": "Copy code",
       "category": "workspace",
-      "trigger": "Egg workspace ? Copy code",
+      "trigger": "Egg workspace > Copy code",
       "message": "unknown",
       "handler": "egg/web/deskpanel.js:computerPanel → copy",
       "arguments": "current screen source or editor text; system clipboard permission required",
@@ -27527,7 +27527,7 @@
       "id": "desk.panel.edit_current",
       "label": "Edit current",
       "category": "workspace",
-      "trigger": "Egg workspace ? Edit current",
+      "trigger": "Egg workspace > Edit current",
       "message": "unknown",
       "handler": "egg/web/deskpanel.js:computerPanel (Edit current callback)",
       "arguments": "none; current app and text are read from the selected desktop",
@@ -27556,7 +27556,7 @@
       "id": "desk.panel.open_editor",
       "label": "Open",
       "category": "workspace",
-      "trigger": "Egg workspace ? Open",
+      "trigger": "Egg workspace > Open",
       "message": "unknown",
       "handler": "egg/web/deskpanel.js:computerPanel (Open callback)",
       "arguments": "requires nonempty source(); uses read().screen.title",
@@ -27585,7 +27585,7 @@
       "id": "desk.panel.save_picture",
       "label": "Save Egg picture",
       "category": "workspace",
-      "trigger": "Egg workspace ? Save Egg picture",
+      "trigger": "Egg workspace > Save Egg picture",
       "message": "unknown",
       "handler": "egg/web/deskpanel.js:computerPanel.save",
       "arguments": "none; requires canvas toBlob success; filename desktop.png",
@@ -27614,7 +27614,7 @@
       "id": "desk.panel.send_action",
       "label": "Send action",
       "category": "workspace",
-      "trigger": "Egg workspace ? Send action",
+      "trigger": "Egg workspace > Send action",
       "message": "program, app, body, current app, pc",
       "handler": "egg/web/deskpanel.js:computerPanel → submit; egg/web/deskedit.js:hostDesk (app)",
       "arguments": "nonempty body, textarea max 32400 chars; app=active desktop app; pc=selected desk; operation-specific checks downstream",
@@ -27669,7 +27669,7 @@
       "id": "desk.search.backspace",
       "label": "Backspace",
       "category": "workspace",
-      "trigger": "Egg desktop search ? Backspace",
+      "trigger": "Egg desktop search > Backspace",
       "message": "unknown",
       "handler": "egg/web/desktop.js:createDesktop → input",
       "arguments": "e.type=keydown; e.key=Backspace; an open launcher menu; query max 48 chars",
@@ -27698,7 +27698,7 @@
       "id": "desk.slides.back",
       "label": "back",
       "category": "slides",
-      "trigger": "Egg workspace ? app ? Send action",
+      "trigger": "Egg workspace > app > Send action",
       "message": "program, app, body=\"back ...\", app",
       "handler": "egg/web/deskdocs.js:documentAction",
       "arguments": "body: back; no argument; previous slide index must exist",
@@ -27730,7 +27730,7 @@
       "id": "desk.slides.next",
       "label": "next",
       "category": "slides",
-      "trigger": "Egg workspace ? app ? Send action",
+      "trigger": "Egg workspace > app > Send action",
       "message": "program, app, body=\"next ...\", app",
       "handler": "egg/web/deskdocs.js:documentAction (next)",
       "arguments": "app=slides; op=next; current page+1 must exist",
@@ -27762,7 +27762,7 @@
       "id": "desk.slides.present",
       "label": "present",
       "category": "slides",
-      "trigger": "Egg workspace ? app ? Send action",
+      "trigger": "Egg workspace > app > Send action",
       "message": "program, app, body=\"present ...\", app",
       "handler": "egg/web/deskdocs.js:documentAction (present)",
       "arguments": "app=slides; op=present; nonblank slide document and valid page",
@@ -27795,7 +27795,7 @@
       "id": "desk.slides.show",
       "label": "show",
       "category": "slides",
-      "trigger": "Egg workspace ? slides ? Send action",
+      "trigger": "Egg workspace > slides > Send action",
       "message": "program, app, body=\"show ...\", app",
       "handler": "egg/web/deskdocs.js:documentAction",
       "arguments": "body: show <number>; decimal integer 1 through slide count",
@@ -27827,7 +27827,7 @@
       "id": "desk.slides.stop",
       "label": "stop",
       "category": "slides",
-      "trigger": "Egg workspace ? app ? Send action",
+      "trigger": "Egg workspace > app > Send action",
       "message": "program, app, body=\"stop ...\", app",
       "handler": "egg/web/deskdocs.js:documentAction (stop)",
       "arguments": "app=slides; op=stop; valid current page",
@@ -27860,7 +27860,7 @@
       "id": "desk.table.focus",
       "label": "focus",
       "category": "table",
-      "trigger": "Egg workspace ? app ? Send action",
+      "trigger": "Egg workspace > app > Send action",
       "message": "program, app, body=\"focus ...\", app",
       "handler": "egg/web/deskdocs.js:documentAction",
       "arguments": "body: focus <cell>; A1–H50 case-insensitive; page derived every ten rows",
@@ -27893,7 +27893,7 @@
       "id": "desk.wiki.read",
       "label": "read",
       "category": "wiki",
-      "trigger": "Egg workspace ? app ? Send action",
+      "trigger": "Egg workspace > app > Send action",
       "message": "program, app, body=\"read ...\", app",
       "handler": "egg/web/deskdocs.js:documentAction",
       "arguments": "body: read <name>; case-insensitive exact saved wiki basename or world landmark",
@@ -27929,7 +27929,7 @@
       "message": "expression cue move {part:\"release gaze\", amount:0}",
       "handler": "egg/web/express.js:apply",
       "arguments": "unknown",
-      "effect": "Clears the expression track?s gaze target when the cue takes effect.",
+      "effect": "Clears the expression track’s gaze target when the cue takes effect.",
       "undo": "unknown",
       "permission": "unknown",
       "risk": "consequential",
@@ -30551,7 +30551,7 @@
         "op": "design"
       },
       "handler": "egg/web/blockcommands.js:blockCommand -> egg/web/blockkit.js:saveBlock/checkBlock",
-      "arguments": "cmd.op=design or preview; name normalized 1?32 chars, no reserved names or version suffix; form from blockForms; material and face details through checkBlock; faces north/east/south/west/up/down; rules max 6 or chip max 1000 chars; opacity .05?1, bouncy bool or 0?1, weight .01?500, hardness 0?10, smell max 48 plain chars; carved voxels or custom shelf ref; 128 versions and 800000-byte library cap",
+      "arguments": "cmd.op=design or preview; name normalized 1–32 chars, no reserved names or version suffix; form from blockForms; material and face details through checkBlock; faces north/east/south/west/up/down; rules max 6 or chip max 1000 chars; opacity .05–1, bouncy bool or 0–1, weight .01–500, hardness 0–10, smell max 48 plain chars; carved voxels or custom shelf ref; 128 versions and 800000-byte library cap",
       "effect": "Processes save block design or preview block.",
       "undo": "not undoable",
       "permission": "owner only",
@@ -30570,7 +30570,7 @@
           "handler": "egg/web/blockcommands.js:blockCommand -> egg/web/blockkit.js:saveBlock/checkBlock",
           "permission": "owner only",
           "undo": "not undoable",
-          "arguments": "cmd.op=design or preview; name normalized 1?32 chars, no reserved names or version suffix; form from blockForms; material and face details through checkBlock; faces north/east/south/west/up/down; rules max 6 or chip max 1000 chars; opacity .05?1, bouncy bool or 0?1, weight .01?500, hardness 0?10, smell max 48 plain chars; carved voxels or custom shelf ref; 128 versions and 800000-byte library cap",
+          "arguments": "cmd.op=design or preview; name normalized 1–32 chars, no reserved names or version suffix; form from blockForms; material and face details through checkBlock; faces north/east/south/west/up/down; rules max 6 or chip max 1000 chars; opacity .05–1, bouncy bool or 0–1, weight .01–500, hardness 0–10, smell max 48 plain chars; carved voxels or custom shelf ref; 128 versions and 800000-byte library cap",
           "reason": "The supplied handler is unspecified and the host block command saves a new library version for design or opens a temporary preview."
         }
       }
@@ -31196,7 +31196,7 @@
       "trigger": "Computers panel",
       "message": "unknown",
       "handler": "egg/web/computerview.js:computerView/putFile -> egg/pc_routes.py:computer_post -> egg/computers.py:Computers._handle",
-      "arguments": "first selected file; safe basename joined to current /drive folder; pc=leo or nia; valid base64 data ?12000000 decoded bytes; current session and no in-flight upload",
+      "arguments": "first selected file; safe basename joined to current /drive folder; pc=leo or nia; valid base64 data ≤12000000 decoded bytes; current session and no in-flight upload",
       "effect": "Processes upload.",
       "undo": "not undoable",
       "permission": "owner only",
@@ -31213,7 +31213,7 @@
           "handler": "egg/web/computerview.js:computerView/putFile -> egg/pc_routes.py:computer_post -> egg/computers.py:Computers._handle",
           "permission": "owner only",
           "undo": "not undoable",
-          "arguments": "first selected file; safe basename joined to current /drive folder; pc=leo or nia; valid base64 data ?12000000 decoded bytes; current session and no in-flight upload",
+          "arguments": "first selected file; safe basename joined to current /drive folder; pc=leo or nia; valid base64 data ≤12000000 decoded bytes; current session and no in-flight upload",
           "reason": "The supplied handler is unspecified and the Upload callback transfers a file via the host-and-origin-gated computer endpoint without a rollback action."
         }
       }
@@ -31577,7 +31577,7 @@
         "op": "poll"
       },
       "handler": "egg/stagechat.py:StageChat.command",
-      "arguments": "op=poll; optional ids must equal first 2?3 queued wish IDs; requests enabled, no active poll and at least 2 wishes; duration from seconds setting 10?120",
+      "arguments": "op=poll; optional ids must equal first 2–3 queued wish IDs; requests enabled, no active poll and at least 2 wishes; duration from seconds setting 10–120",
       "effect": "Broadcasts a ballot for the first eligible wishes.",
       "undo": "undoable (cancel the live poll before it closes, without reversing exposure of ballot text)",
       "permission": "owner only",
@@ -31597,7 +31597,7 @@
           "handler": "egg/stagechat.py:StageChat.command",
           "permission": "owner only",
           "undo": "undoable (cancel the live poll before it closes, without reversing exposure of ballot text)",
-          "arguments": "op=poll; optional ids must equal first 2?3 queued wish IDs; requests enabled, no active poll and at least 2 wishes; duration from seconds setting 10?120",
+          "arguments": "op=poll; optional ids must equal first 2–3 queued wish IDs; requests enabled, no active poll and at least 2 wishes; duration from seconds setting 10–120",
           "reason": "The host-only stage API publishes the first two or three wishes as a ballot."
         }
       }
@@ -32572,7 +32572,7 @@
       "trigger": "Studio > Build > Fabricator",
       "message": "blockKit {op:'cancel', id}",
       "handler": "egg/web/printer.js:printerCommand",
-      "arguments": "op=cancel; id optional numeric-coercible job ID, default first queued job; count defaults to 1 and must be integer 1?64 if supplied",
+      "arguments": "op=cancel; id optional numeric-coercible job ID, default first queued job; count defaults to 1 and must be integer 1–64 if supplied",
       "effect": "Cancels a waiting printer job.",
       "undo": "not undoable",
       "permission": "unknown",
@@ -32593,7 +32593,7 @@
           "handler": "egg/web/printer.js:printerCommand",
           "permission": "unknown",
           "undo": "not undoable",
-          "arguments": "op=cancel; id optional numeric-coercible job ID, default first queued job; count defaults to 1 and must be integer 1?64 if supplied",
+          "arguments": "op=cancel; id optional numeric-coercible job ID, default first queued job; count defaults to 1 and must be integer 1–64 if supplied",
           "reason": "The host or the job's resident author can cancel it, losing used material and releasing only the remaining stock, a permission combination the catalogue vocabulary does not express."
         }
       }
@@ -32605,7 +32605,7 @@
       "trigger": "Studio > Build > Fabricator",
       "message": "blockKit {op:'pause', id}",
       "handler": "egg/web/printer.js:printerCommand",
-      "arguments": "op=pause or resume; optional id numeric-coercible, default first job; count defaults to 1, integer 1?64 if provided",
+      "arguments": "op=pause or resume; optional id numeric-coercible, default first job; count defaults to 1, integer 1–64 if provided",
       "effect": "Pauses the selected printer job.",
       "undo": "undoable (resume the same queued job)",
       "permission": "unknown",
@@ -32626,7 +32626,7 @@
           "handler": "egg/web/printer.js:printerCommand",
           "permission": "unknown",
           "undo": "undoable (resume the same queued job)",
-          "arguments": "op=pause or resume; optional id numeric-coercible, default first job; count defaults to 1, integer 1?64 if provided",
+          "arguments": "op=pause or resume; optional id numeric-coercible, default first job; count defaults to 1, integer 1–64 if provided",
           "reason": "The by equals You or job author check permits host and owning resident to change pause state, a combination outside the catalogue vocabulary."
         }
       }
@@ -32671,7 +32671,7 @@
       "trigger": "Studio > Build > Fabricator",
       "message": "blockKit {op:'refill'}",
       "handler": "egg/web/printer.js:printerCommand",
-      "arguments": "op=refill; optional name resolves to plain stock block without a custom type or part; count integer 1?64 with named stock, limited by inventory and spool room; no name uses reserve",
+      "arguments": "op=refill; optional name resolves to plain stock block without a custom type or part; count integer 1–64 with named stock, limited by inventory and spool room; no name uses reserve",
       "effect": "Refills printer spools.",
       "undo": "not undoable",
       "permission": "unknown",
@@ -32692,7 +32692,7 @@
           "handler": "egg/web/printer.js:printerCommand",
           "permission": "unknown",
           "undo": "not undoable",
-          "arguments": "op=refill; optional name resolves to plain stock block without a custom type or part; count integer 1?64 with named stock, limited by inventory and spool room; no name uses reserve",
+          "arguments": "op=refill; optional name resolves to plain stock block without a custom type or part; count integer 1–64 with named stock, limited by inventory and spool room; no name uses reserve",
           "reason": "The handler spends reserve or the actor's own stock, using the Egg chest for You and the bag for a resident, a combination outside the catalogue vocabulary."
         }
       }
@@ -32725,7 +32725,7 @@
       "trigger": "Studio > Build > Fabricator",
       "message": "blockKit {op:'take', id}",
       "handler": "egg/web/printer.js:printerCommand -> take; egg/web/printer.js:collectPrint for the resident collection path",
-      "arguments": "op=take; optional id must numerically match tray item; count defaults to 1 and if supplied is integer 1?64; recipient must have room as checked by take",
+      "arguments": "op=take; optional id must numerically match tray item; count defaults to 1 and if supplied is integer 1–64; recipient must have room as checked by take",
       "effect": "Collects the item on the printer tray.",
       "undo": "not undoable",
       "permission": "unknown",
@@ -32746,7 +32746,7 @@
           "handler": "egg/web/printer.js:printerCommand -> take; egg/web/printer.js:collectPrint for the resident collection path",
           "permission": "unknown",
           "undo": "not undoable",
-          "arguments": "op=take; optional id must numerically match tray item; count defaults to 1 and if supplied is integer 1?64; recipient must have room as checked by take",
+          "arguments": "op=take; optional id must numerically match tray item; count defaults to 1 and if supplied is integer 1–64; recipient must have room as checked by take",
           "reason": "The owner can collect from the tray and a resident can collect through a physical action, while the final command checks the tray and recipient capacity."
         }
       }
@@ -32825,7 +32825,7 @@
         ]
       },
       "handler": "egg/web/worker.js:resident -> egg/web/god.js:add -> egg/web/cast.js:addResident",
-      "arguments": "what=add; a={count rounded and clamped 1?29, name optional unique and up to 16 normalized chars starting with a letter, persona up to 400, look, voice, at optional placement}; world cap 30 residents",
+      "arguments": "what=add; a={count rounded and clamped 1–29, name optional unique and up to 16 normalized chars starting with a letter, persona up to 400, look, voice, at optional placement}; world cap 30 residents",
       "effect": "Runs the resident add operation.",
       "undo": "undoable (remove the new resident if still eligible, without restoring intervening world changes)",
       "permission": "owner only",
@@ -32845,7 +32845,7 @@
           "handler": "egg/web/worker.js:resident -> egg/web/god.js:add -> egg/web/cast.js:addResident",
           "permission": "owner only",
           "undo": "undoable (remove the new resident if still eligible, without restoring intervening world changes)",
-          "arguments": "what=add; a={count rounded and clamped 1?29, name optional unique and up to 16 normalized chars starting with a letter, persona up to 400, look, voice, at optional placement}; world cap 30 residents",
+          "arguments": "what=add; a={count rounded and clamped 1–29, name optional unique and up to 16 normalized chars starting with a letter, persona up to 400, look, voice, at optional placement}; world cap 30 residents",
           "reason": "The host-only room command creates residents at valid housing positions, applying name and world capacity checks as it goes."
         }
       }
@@ -33639,7 +33639,7 @@
         ]
       },
       "handler": "egg/web/stage.js:createStage/command -> steps, motor and run",
-      "arguments": "op=move; who=Leo/Nia/both; active Stage; move preset from stageMoves or steps array 1?24, max 48 body frames total; saved pose seconds .1?10; body frames 1?24 each, joints via jointLimits, time .1?6, turn ?360, crouch 0?.8, step/side ?1.5, jump=true; dance moves 1?12 and tenths 3?30; scalar turn ?360, walk/sidestep ?8 nonzero, tilt ?90, gaze ?103, hold .05?10, raise .6?1.97, crouch 0?.8, dance 3?20; pose joint/amount via jointLimits; targets from dances/emotes or left/right as applicable",
+      "arguments": "op=move; who=Leo/Nia/both; active Stage; move preset from stageMoves or steps array 1–24, max 48 body frames total; saved pose seconds .1–10; body frames 1–24 each, joints via jointLimits, time .1–6, turn ±360, crouch 0–.8, step/side ±1.5, jump=true; dance moves 1–12 and tenths 3–30; scalar turn ±360, walk/sidestep ±8 nonzero, tilt ±90, gaze ±103, hold .05–10, raise .6–1.97, crouch 0–.8, dance 3–20; pose joint/amount via jointLimits; targets from dances/emotes or left/right as applicable",
       "effect": "Directs resident stage behavior.",
       "undo": "undoable (use Thaw or Release to stop and restore saved joints, crouch and pitch, without reversing travel)",
       "permission": "owner only",
@@ -33664,7 +33664,7 @@
           "handler": "egg/web/stage.js:createStage/command -> steps, motor and run",
           "permission": "owner only",
           "undo": "undoable (use Thaw or Release to stop and restore saved joints, crouch and pitch, without reversing travel)",
-          "arguments": "op=move; who=Leo/Nia/both; active Stage; move preset from stageMoves or steps array 1?24, max 48 body frames total; saved pose seconds .1?10; body frames 1?24 each, joints via jointLimits, time .1?6, turn ?360, crouch 0?.8, step/side ?1.5, jump=true; dance moves 1?12 and tenths 3?30; scalar turn ?360, walk/sidestep ?8 nonzero, tilt ?90, gaze ?103, hold .05?10, raise .6?1.97, crouch 0?.8, dance 3?20; pose joint/amount via jointLimits; targets from dances/emotes or left/right as applicable",
+          "arguments": "op=move; who=Leo/Nia/both; active Stage; move preset from stageMoves or steps array 1–24, max 48 body frames total; saved pose seconds .1–10; body frames 1–24 each, joints via jointLimits, time .1–6, turn ±360, crouch 0–.8, step/side ±1.5, jump=true; dance moves 1–12 and tenths 3–30; scalar turn ±360, walk/sidestep ±8 nonzero, tilt ±90, gaze ±103, hold .05–10, raise .6–1.97, crouch 0–.8, dance 3–20; pose joint/amount via jointLimits; targets from dances/emotes or left/right as applicable",
           "reason": "The host room route runs validated physical movement steps on the residents and supersedes their prior stage overrides."
         }
       }
@@ -33685,7 +33685,7 @@
         ]
       },
       "handler": "egg/web/stage.js:createStage/command",
-      "arguments": "op=pose; data.who=Leo/Nia/both; Stage active; data.name 1?40 chars, trimmed, no controls and must match a saved pose",
+      "arguments": "op=pose; data.who=Leo/Nia/both; Stage active; data.name 1–40 chars, trimmed, no controls and must match a saved pose",
       "effect": "Directs resident stage behavior.",
       "undo": "undoable (use Thaw or Release to stop holding the pose)",
       "permission": "owner only",
@@ -33705,7 +33705,7 @@
           "handler": "egg/web/stage.js:createStage/command",
           "permission": "owner only",
           "undo": "undoable (use Thaw or Release to stop holding the pose)",
-          "arguments": "op=pose; data.who=Leo/Nia/both; Stage active; data.name 1?40 chars, trimmed, no controls and must match a saved pose",
+          "arguments": "op=pose; data.who=Leo/Nia/both; Stage active; data.name 1–40 chars, trimmed, no controls and must match a saved pose",
           "reason": "The host room route freezes the chosen resident or residents in a saved pose."
         }
       }
@@ -33726,7 +33726,7 @@
         ]
       },
       "handler": "egg/web/stage.js:createStage/command",
-      "arguments": "op=pull; who=Leo/Nia/both; Stage active; part=leftHand/rightHand/leftFoot/rightFoot/head; x,y,z finite within ?4 metres; hands must not be braced or holding anything",
+      "arguments": "op=pull; who=Leo/Nia/both; Stage active; part=leftHand/rightHand/leftFoot/rightFoot/head; x,y,z finite within ±4 metres; hands must not be braced or holding anything",
       "effect": "Directs resident stage behavior.",
       "undo": "undoable (use Drop, Thaw or Release, or let the pull expire)",
       "permission": "owner only",
@@ -33749,7 +33749,7 @@
           "handler": "egg/web/stage.js:createStage/command",
           "permission": "owner only",
           "undo": "undoable (use Drop, Thaw or Release, or let the pull expire)",
-          "arguments": "op=pull; who=Leo/Nia/both; Stage active; part=leftHand/rightHand/leftFoot/rightFoot/head; x,y,z finite within ?4 metres; hands must not be braced or holding anything",
+          "arguments": "op=pull; who=Leo/Nia/both; Stage active; part=leftHand/rightHand/leftFoot/rightFoot/head; x,y,z finite within ±4 metres; hands must not be braced or holding anything",
           "reason": "The host room route applies a short-lived limb or head pull and replaces an existing stage override when starting a new grab."
         }
       }
@@ -34874,7 +34874,7 @@
         }
       },
       "handler": "egg/web/workshop.js:shape via apply; egg/web/solids.js:compileSolid",
-      "arguments": "rev=current; id=fresh printable node ID up to 20 chars; size=three dimensions in (0,128] m; optional at=three coordinates within ?512 m and rot=three angles within ?3600?",
+      "arguments": "rev=current; id=fresh printable node ID up to 20 chars; size=three dimensions in (0,128] m; optional at=three coordinates within ±512 m and rot=three angles within ±3600°",
       "effect": "Edits or processes a workshop design.",
       "undo": "undoable (remove the new node and select the prior root if there was one)",
       "permission": "owner only",
@@ -34897,7 +34897,7 @@
           "handler": "egg/web/workshop.js:shape via apply; egg/web/solids.js:compileSolid",
           "permission": "owner only",
           "undo": "undoable (remove the new node and select the prior root if there was one)",
-          "arguments": "rev=current; id=fresh printable node ID up to 20 chars; size=three dimensions in (0,128] m; optional at=three coordinates within ?512 m and rot=three angles within ?3600?",
+          "arguments": "rev=current; id=fresh printable node ID up to 20 chars; size=three dimensions in (0,128] m; optional at=three coordinates within ±512 m and rot=three angles within ±3600°",
           "reason": "A host workbench request adds an ellipsoid node and makes it the solid root, and an existing resident at the computer can issue its own edit through apply (owner route: remote.transmit requires a live host socket)."
         }
       }
@@ -35000,7 +35000,7 @@
       "message": "send(value) invokes write([\"out\", value])",
       "handler": "egg/web/circuits.js:write",
       "arguments": "unknown",
-      "effect": "Writes a numeric or boolean value to the chip?s out pin during program execution.",
+      "effect": "Writes a numeric or boolean value to the chip’s out pin during program execution.",
       "undo": "unknown",
       "permission": "unknown",
       "risk": "consequential",
@@ -35033,7 +35033,7 @@
         }
       },
       "handler": "egg/web/workshop.js:assembly via apply; egg/web/circuits.js:checkAssembly",
-      "arguments": "rev=current; links=1?12 two-element pin pairs, or a and b; each endpoint is an existing compatible part.pin name up to 48 chars; at most 256 total links",
+      "arguments": "rev=current; links=1–12 two-element pin pairs, or a and b; each endpoint is an existing compatible part.pin name up to 48 chars; at most 256 total links",
       "effect": "Edits or processes a workshop design.",
       "undo": "undoable (disconnect the same endpoint pairs)",
       "permission": "owner only",
@@ -35056,7 +35056,7 @@
           "handler": "egg/web/workshop.js:assembly via apply; egg/web/circuits.js:checkAssembly",
           "permission": "owner only",
           "undo": "undoable (disconnect the same endpoint pairs)",
-          "arguments": "rev=current; links=1?12 two-element pin pairs, or a and b; each endpoint is an existing compatible part.pin name up to 48 chars; at most 256 total links",
+          "arguments": "rev=current; links=1–12 two-element pin pairs, or a and b; each endpoint is an existing compatible part.pin name up to 48 chars; at most 256 total links",
           "reason": "The host request adds assembly links subject to circuit validation, and the workbench also supports edits in an eligible resident's own draft (owner route: remote.transmit requires a live host socket)."
         }
       }
@@ -35233,7 +35233,7 @@
         }
       },
       "handler": "egg/web/workshop.js:assembly via apply; egg/web/sheet.js:sheet",
-      "arguments": "rev=current; links=1?12 existing pairs, or a and b; endpoint names up to 48 chars; sheet also accepts a lone part ID to disconnect its wires",
+      "arguments": "rev=current; links=1–12 existing pairs, or a and b; endpoint names up to 48 chars; sheet also accepts a lone part ID to disconnect its wires",
       "effect": "Edits or processes a workshop design.",
       "undo": "undoable (reconnect the same endpoint pairs if still valid)",
       "permission": "owner only",
@@ -35257,7 +35257,7 @@
           "handler": "egg/web/workshop.js:assembly via apply; egg/web/sheet.js:sheet",
           "permission": "owner only",
           "undo": "undoable (reconnect the same endpoint pairs if still valid)",
-          "arguments": "rev=current; links=1?12 existing pairs, or a and b; endpoint names up to 48 chars; sheet also accepts a lone part ID to disconnect its wires",
+          "arguments": "rev=current; links=1–12 existing pairs, or a and b; endpoint names up to 48 chars; sheet also accepts a lone part ID to disconnect its wires",
           "reason": "The host workbench removes existing links, comparing endpoints in either order and rejecting a missing link (owner route: remote.transmit requires a live host socket)."
         }
       }
@@ -35900,7 +35900,7 @@
         }
       },
       "handler": "egg/web/workshop.js:apply -> egg/web/deskprogram.js:saveFile",
-      "arguments": "rev=current; file=nonreserved printable name of 1?30 chars; text=up to 6000 chars and 400 lines; at most 60 files",
+      "arguments": "rev=current; file=nonreserved printable name of 1–30 chars; text=up to 6000 chars and 400 lines; at most 60 files",
       "effect": "Runs the program workshop operation.",
       "undo": "undoable (for an overwrite, resave retained prior source as a new version when available)",
       "permission": "owner only",
@@ -35920,7 +35920,7 @@
           "handler": "egg/web/workshop.js:apply -> egg/web/deskprogram.js:saveFile",
           "permission": "owner only",
           "undo": "undoable (for an overwrite, resave retained prior source as a new version when available)",
-          "arguments": "rev=current; file=nonreserved printable name of 1?30 chars; text=up to 6000 chars and 400 lines; at most 60 files",
+          "arguments": "rev=current; file=nonreserved printable name of 1–30 chars; text=up to 6000 chars and 400 lines; at most 60 files",
           "reason": "The host workbench writes or overwrites a computer file, retaining up to four earlier differing versions (owner route: remote.transmit requires a live host socket)."
         }
       }
@@ -36375,7 +36375,7 @@
         }
       },
       "handler": "egg/web/workshop.js:apply -> egg/web/sheet.js:lines and sheet",
-      "arguments": "rev=current; one op=sheet with text up to 6000 chars, parsed as 1?80 commands split on semicolons or newlines; revise requires prior sheet, and preview has a dedicated path",
+      "arguments": "rev=current; one op=sheet with text up to 6000 chars, parsed as 1–80 commands split on semicolons or newlines; revise requires prior sheet, and preview has a dedicated path",
       "effect": "Runs the sheet workshop operation.",
       "undo": "unknown",
       "permission": "owner only",
@@ -36395,7 +36395,7 @@
           "handler": "egg/web/workshop.js:apply -> egg/web/sheet.js:lines and sheet",
           "permission": "owner only",
           "undo": "unknown",
-          "arguments": "rev=current; one op=sheet with text up to 6000 chars, parsed as 1?80 commands split on semicolons or newlines; revise requires prior sheet, and preview has a dedicated path",
+          "arguments": "rev=current; one op=sheet with text up to 6000 chars, parsed as 1–80 commands split on semicolons or newlines; revise requires prior sheet, and preview has a dedicated path",
           "reason": "The host workbench parses and applies a batch whose effects and reversibility depend on the commands (owner route: remote.transmit requires a live host socket)."
         }
       }
@@ -38999,7 +38999,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39053,7 +39053,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39107,7 +39107,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39161,7 +39161,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39215,7 +39215,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39269,7 +39269,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39323,7 +39323,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39377,7 +39377,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39431,7 +39431,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39485,7 +39485,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39539,7 +39539,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39593,7 +39593,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39647,7 +39647,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39701,7 +39701,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39755,7 +39755,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39809,7 +39809,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39863,7 +39863,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39917,7 +39917,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -39971,7 +39971,7 @@
       "conflicts_with": [],
       "permission": "unknown",
       "confidence": "partly",
-      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s?.",
+      "note": "Compound source constant: x/y/z in degrees, speed degrees/s, acceleration degrees/s².",
       "route": "none",
       "risk": "none",
       "aliases": [],
@@ -40063,7 +40063,7 @@
           "handler": "egg/web/engine.js:act → egg/web/arena.js:arenaCommand",
           "permission": "resident",
           "undo": "not undoable",
-          "arguments": "command: normalized text up to 220 chars. invite OTHER GAME [ROUNDS] [SECONDS], fixture OTHER [ROUNDS] [SECONDS], league GAME, join/leave/endleague, accept/refuse/ready/quit/timeout/resume, status/help; games boxing/wrestling/fencing/duel/chess/draughts/race/obstacles/basketball/football/tennis/archery/tag/hide/quiz/dance/robots/cars; seconds integer 15?3600, rounds integer 1 (sparring 1?5). course: 2?12 distinct solid x,y,z cells; robot: own full-size machine on mat; stop; plan STANCE RANGE GUARD BPM MOVES [if TEST MOVE] with stance orthodox/southpaw, range .6?3 m, guard high/body/open, bpm 40?150, 1?8 moves allowed by game, and test open/near/tired/attack. Game play: move (legal board notation), ask QUESTION|ANSWER (question <=108 chars), answer TEXT, found, tag, vote OTHER, pass, shoot or tennis return with speed 1?18, elevation -30..85 and azimuth -80..80",
+          "arguments": "command: normalized text up to 220 chars. invite OTHER GAME [ROUNDS] [SECONDS], fixture OTHER [ROUNDS] [SECONDS], league GAME, join/leave/endleague, accept/refuse/ready/quit/timeout/resume, status/help; games boxing/wrestling/fencing/duel/chess/draughts/race/obstacles/basketball/football/tennis/archery/tag/hide/quiz/dance/robots/cars; seconds integer 15–3600, rounds integer 1 (sparring 1–5). course: 2–12 distinct solid x,y,z cells; robot: own full-size machine on mat; stop; plan STANCE RANGE GUARD BPM MOVES [if TEST MOVE] with stance orthodox/southpaw, range .6–3 m, guard high/body/open, bpm 40–150, 1–8 moves allowed by game, and test open/near/tired/attack. Game play: move (legal board notation), ask QUESTION|ANSWER (question <=108 chars), answer TEXT, found, tag, vote OTHER, pass, shoot or tennis return with speed 1–18, elevation -30..85 and azimuth -80..80",
           "reason": "The dispatcher can change match or league state and checks arena availability, membership and phase, and worker.thought resolves the pending turn ID and life.js verifies the current resident epoch before applying the reply."
         }
       },
@@ -40087,7 +40087,7 @@
           "handler": "egg/web/blockcommands.js:prepareTurn → egg/web/plans.js:siteEditor → egg/web/plans.js:placeCommand",
           "permission": "resident",
           "undo": "unknown",
-          "arguments": "program: JSON object {op:'editor',cmd}. cmd.op lock/area/rights/brush/edit/move/copy/remove/restore/undo/redo/bin/list/hide/inspect/share/save/preview/check/build/hand. lock uses id and on, area name/a/b, rights resident/allow, edit ops, move/copy id/at, remove/restore id, inspect make, share name/on; plan save/preview/check/build/hand use name 1?64 chars, source or usable saved plan, optional x/y/z/scale/turn. Brush requires actor You, points up to 120, radius .2?10, height .04?10. Placement and plan syntax are validated by the per-op editor functions and compilePlan.",
+          "arguments": "program: JSON object {op:'editor',cmd}. cmd.op lock/area/rights/brush/edit/move/copy/remove/restore/undo/redo/bin/list/hide/inspect/share/save/preview/check/build/hand. lock uses id and on, area name/a/b, rights resident/allow, edit ops, move/copy id/at, remove/restore id, inspect make, share name/on; plan save/preview/check/build/hand use name 1–64 chars, source or usable saved plan, optional x/y/z/scale/turn. Brush requires actor You, points up to 120, radius .2–10, height .04–10. Placement and plan syntax are validated by the per-op editor functions and compilePlan.",
           "reason": "The build-site reply can queue construction or edit plans and world objects under the caller's rights, and worker.thought resolves the pending turn ID and life.js verifies the current resident epoch before applying the reply."
         }
       },
@@ -40375,7 +40375,7 @@
           "handler": "egg/web/engine.js:act → egg/web/open.js:open",
           "permission": "resident",
           "undo": "not undoable",
-          "arguments": "to/target: known name up to 40 chars or coordinates {x,z} clamped to ?130 m; radius .6?14 m before ring selection, times .1?50, speed .4?2.4, reverse/run truthy flags",
+          "arguments": "to/target: known name up to 40 chars or coordinates {x,z} clamped to ±130 m; radius .6–14 m before ring selection, times .1–50, speed .4–2.4, reverse/run truthy flags",
           "reason": "Circle selects a navigable ring and moves the actor along it, and worker.thought resolves the pending turn ID and life.js verifies the current resident epoch before applying the reply."
         }
       },
@@ -40535,7 +40535,7 @@
           "handler": "egg/web/activities.js:activity → egg/web/activities.js:ownDance for custom moves",
           "permission": "resident",
           "undo": "not undoable",
-          "arguments": "target groove/spin/robot/wave/bounce (fallback groove), amount 3?20 s (default 8); or moves: 1?12 {move,tenths} entries, finite tenths clamped 3?30, move a step left/right/forward/back, turn left/right, spin, jump, crouch, sway, arms up/wide/down/forward, right/left arm up, clap, nod, shake head, bow or freeze",
+          "arguments": "target groove/spin/robot/wave/bounce (fallback groove), amount 3–20 s (default 8); or moves: 1–12 {move,tenths} entries, finite tenths clamped 3–30, move a step left/right/forward/back, turn left/right, spin, jump, crouch, sway, arms up/wide/down/forward, right/left arm up, clap, nod, shake head, bow or freeze",
           "reason": "Dance runs a validated sequence or preset and updates the actor's needs, and worker.thought resolves the pending turn ID and life.js verifies the current resident epoch before applying the reply."
         }
       },
@@ -40930,7 +40930,7 @@
       ],
       "command_verdicts": {
         "action.fire": {
-          "handler": "egg/web/engine.js:act ? egg/web/cloth-panel.js:clothAction or egg/web/open.js:open and useThing",
+          "handler": "egg/web/engine.js:act → egg/web/cloth-panel.js:clothAction or egg/web/open.js:open and useThing",
           "permission": "resident",
           "undo": "not undoable",
           "arguments": "id: optional gadget ID up to 12 chars; to/target: known name up to 40 chars or coordinate object; effect depends on resolved gadget",
@@ -41480,7 +41480,7 @@
           "handler": "egg/web/engine.js:act → egg/web/moves.js:advanceMove",
           "permission": "resident",
           "undo": "not undoable",
-          "arguments": "cmd try/play/edit/routine/keep/teach/learn/review; name/to/by/as 1?48 nonblank chars; keys 1?96 with strictly increasing t in [0,90], values from moves.js limits (numeric ?10000, soft 0?1), optional left/right triples ?10 m and jump bool or 0/1; changes 1?96 of {t, at?, remove?, values?}; routine/moves 1?24 names or named keyframe groups; bpm 20?300, sync/replace true flags, finite beatAt with absolute value <1e12",
+          "arguments": "cmd try/play/edit/routine/keep/teach/learn/review; name/to/by/as 1–48 nonblank chars; keys 1–96 with strictly increasing t in [0,90], values from moves.js limits (numeric ±10000, soft 0–1), optional left/right triples ±10 m and jump bool or 0/1; changes 1–96 of {t, at?, remove?, values?}; routine/moves 1–24 names or named keyframe groups; bpm 20–300, sync/replace true flags, finite beatAt with absolute value <1e12",
           "reason": "The move dispatcher can perform, edit, save, teach or learn moves, and worker.thought resolves the pending turn ID and life.js verifies the current resident epoch before applying the reply."
         }
       },
@@ -41506,7 +41506,7 @@
       ],
       "command_verdicts": {
         "action.muscle": {
-          "handler": "egg/web/muscles.js:muscleAction; egg/web/engine.js:tick ? egg/web/muscles.js:observeMuscles",
+          "handler": "egg/web/muscles.js:muscleAction; egg/web/engine.js:tick → egg/web/muscles.js:observeMuscles",
           "permission": "resident",
           "undo": "not undoable",
           "arguments": "cmd tense/relax; muscle: listed profile, side left/right/both, seconds .1–20; tense level 0–1, relax rejects level",
@@ -44373,7 +44373,7 @@
           "handler": "egg/web/drawing.js:geometry",
           "permission": "unknown",
           "undo": "unknown",
-          "arguments": "d nonblank string up to 750 chars; SVG path or polygon/polyline/line coordinates, circle/ellipse/rect/rectangle/triangle dimensions or rays; finite numbers within ?1000, positive dimensions, rays count integer 2?24 with inner radius below outer",
+          "arguments": "d nonblank string up to 750 chars; SVG path or polygon/polyline/line coordinates, circle/ellipse/rect/rectangle/triangle dimensions or rays; finite numbers within ±1000, positive dimensions, rays count integer 2–24 with inner radius below outer",
           "reason": "This function parses drawing geometry for the planner without any direct UI or role gate."
         }
       }
@@ -44477,7 +44477,7 @@
           "handler": "egg/computers.py:request and Computers._handle",
           "permission": "owner only",
           "undo": "unknown",
-          "arguments": "op=get; pc=leo or nia; path within /drive, at most 512 chars and no empty, relative or invalid segments; max integer 1?12000000",
+          "arguments": "op=get; pc=leo or nia; path within /drive, at most 512 chars and no empty, relative or invalid segments; max integer 1–12000000",
           "reason": "The computer bridge read operation backs the host file interface and pc_routes.computer_post checks host role and origin."
         }
       },
@@ -45458,7 +45458,7 @@
           "handler": "egg/ability_music.py:request",
           "permission": "unknown",
           "undo": "unknown",
-          "arguments": "context; schema includes wave=sine/triangle/square/sawtooth and attack 0?2 or brightness/wobble/echo 0?1, each numeric control also accepting a string up to 12 chars",
+          "arguments": "context; schema includes wave=sine/triangle/square/sawtooth and attack 0–2 or brightness/wobble/echo 0–1, each numeric control also accepting a string up to 12 chars",
           "reason": "The function constructs a resident decision schema without playing music or checking a page role."
         }
       },
@@ -45671,7 +45671,7 @@
           "handler": "egg/voice.py:_speech",
           "permission": "unknown",
           "undo": "unknown",
-          "arguments": "text, rate, pitch, tone; volume 0?100, rate/pitch ?10 to 10, or pause item at/ms with ms 1?2000",
+          "arguments": "text, rate, pitch, tone; volume 0–100, rate/pitch −10 to 10, or pause item at/ms with ms 1–2000",
           "reason": "The synthesizer builds speech markup from per-utterance tone entries without a page role check."
         }
       },
@@ -45760,7 +45760,7 @@
           "handler": "egg/computers.py:request and Computers._handle",
           "permission": "owner only",
           "undo": "undoable (set fps=0 to clear leases)",
-          "arguments": "op=watch; pc=leo or nia; fps integer 0?8; width integer 64?1920; quality integer 1?100",
+          "arguments": "op=watch; pc=leo or nia; fps integer 0–8; width integer 64–1920; quality integer 1–100",
           "reason": "The host-only bridge request starts screen capture leasing or clears leases via pc_routes.computer_post role and origin checks."
         }
       },
@@ -46770,7 +46770,7 @@
           "handler": "egg/web/solids.js:compileSolid -> cellField; egg/web/shelf.js:importSolid",
           "permission": "unknown",
           "undo": "unknown",
-          "arguments": "id=internal solid node ID; cells=1?16000 integer coordinate triples within ?512; unit=(0,2] m; optional at and rot=triples within +/-512 m and +/-3600 degrees",
+          "arguments": "id=internal solid node ID; cells=1–16000 integer coordinate triples within ±512; unit=(0,2] m; optional at and rot=triples within +/-512 m and +/-3600 degrees",
           "reason": "The compiler consumes imported cell data automatically and workshop apply rejects an op named cells."
         }
       },
