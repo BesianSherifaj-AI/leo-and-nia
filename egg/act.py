@@ -238,7 +238,7 @@ def _activities(c, options=START, field="together"):
             loose = [name for name in names_(c, "small") if name not in (c.get("heldNames") or []) and name not in unseen]
             lines.append("Take: " + ("hands full" if c.get("full") else ", ".join(_display(c, name) for name in loose) or "none in view") + ".")
             if unseen:
-                lines.append("Named by your host, not in view now: " + ", ".join(_display(c, name) for name in unseen) + ".")
+                lines.append("Take also, named by your host, not in view now: " + ", ".join(_display(c, name) for name in unseen) + ".")
         lines.append("Do wear with outfit " + ", ".join(OUTFITS) +
                      ', or style, hair, roots. Wait "help wear".')
         if c.get("explicitPause") and "sleep" in options:

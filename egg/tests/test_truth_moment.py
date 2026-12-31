@@ -22,13 +22,13 @@ class TruthMoment(unittest.TestCase):
         c = dict(name="Leo", people=["Nia", "You"], small=["block", "apple"], namedUnseen=["apple"], available=[])
         lines = act._activities(c).splitlines()
         self.assertIn("Take: block.", lines)
-        self.assertIn("Named by your host, not in view now: apple.", lines)
+        self.assertIn("Take also, named by your host, not in view now: apple.", lines)
         self.assertNotIn("Named by your host", act._activities({**c, "namedUnseen": []}))
         # It can still be named in a step.
         self.assertIn("apple", str(act.steps_schema(c, listed=True)))
 
     def test_the_guide_tells_how_hands_and_looks_work(self):
-        for words in ("the other must take it", "Check the result before saying it was given", "Look first, answer next turn",
+        for words in ("the other must take it", "Check its result", "never greet", "Look first, answer next turn",
                       "right hand first, drop empties both", "greet needs a free right hand"):
             self.assertIn(words, mind.MOVEMENT)
         for words in ("give only offers", "Look first, answer next turn"):
