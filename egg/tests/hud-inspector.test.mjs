@@ -301,3 +301,35 @@ test('1440 × 900 reserves the middle, mirrors the rail and collapses at narrow 
   assert.equal(document.activeElement, $('world'))
   assert.equal(rect(rail).width, 26)
 })
+
+test('the inspector badges are one Tab stop with arrow keys', async () => {
+  const studio = await loadStudio({observer: {enabled: true, labels: true, dock: false, diagnostics: false}})
+  const {frame, $, sent, reset} = studio
+  studio.choose('leo')
+  frame(250)
+  reset()
+  const scroll = $('observer-inspector-readings')
+  const shown = scroll.querySelectorAll('li').filter(row => !row.hidden).map(row => row.querySelector('.observer-badge'))
+  const stops = () => shown.filter(badge => badge.getAttribute('tabindex') === '0')
+  const press = (key, target, more = {}) => {
+    const event = {key, target, preventDefault() { this.defaultPrevented = true }, ...more}
+    scroll.onkeydown(event)
+    return !!event.defaultPrevented
+  }
+  assert.ok(shown.length > 3)
+  assert.equal(stops().length, 1)
+  stops()[0].focus()
+  const first = shown.indexOf(document.activeElement)
+  assert.equal(press('ArrowDown', document.activeElement), true)
+  assert.equal(document.activeElement, shown[first+1])
+  assert.deepEqual(stops(), [shown[first+1]])
+  press('End', document.activeElement)
+  assert.equal(document.activeElement, shown.at(-1))
+  press('ArrowDown', document.activeElement)
+  assert.equal(document.activeElement, shown.at(-1))
+  press('Home', document.activeElement)
+  assert.equal(document.activeElement, shown[0])
+  assert.equal(press('ArrowDown', scroll), false, 'the arrows still scroll the page of readings')
+  assert.equal(press('ArrowDown', shown[0], {ctrlKey: true}), false)
+  assert.equal(sent.length, 0)
+})

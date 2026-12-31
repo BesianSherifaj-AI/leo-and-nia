@@ -179,6 +179,23 @@ export function createInspector(region, redraw, owned = action => action, disclo
   const scroll = h('div.observer-telemetry', {id: 'observer-inspector-readings', tabindex: '0',
     'aria-label': msg('Inspector readings')}, header, link, info, freeze, empty, readout)
   region.append(toggle, handleLine, scroll)
+  // The badges share one Tab stop. Up, Down, Home and End move between the shown ones.
+  const shownBadges = () => [4,0,1,2,3].flatMap(i => [...groups[i].children]) // the order on screen
+    .filter(row => !row.hidden).map(row => row.querySelector('.observer-badge'))
+  scroll.onkeydown = owned(event => {
+    if (event.ctrlKey || event.altKey || event.metaKey) return
+    const shown = shownBadges()
+    const at = shown.indexOf(event.target)
+    const to = {ArrowDown: at+1, ArrowUp: at-1, Home: 0, End: shown.length-1}[event.key]
+    if (at < 0 || to === undefined) return
+    event.preventDefault()
+    const next = shown[Math.max(0,Math.min(shown.length-1,to))]
+    tabStop(next)
+    next.focus()
+  })
+  function tabStop(badge) {
+    for (const field of fields.values()) attribute(field.badge,'tabindex',field.badge === badge ? 0 : -1)
+  }
 
   function setFrozen(on) {
     frozen = on
@@ -273,6 +290,7 @@ export function createInspector(region, redraw, owned = action => action, disclo
         ['doing','pending','speaking','recent'].includes(id) ? 1 : type === 'score' ? 3 : 2
       if (!fields.has(id)) fields.set(id,makeRow(groups[group],id,type === 'score',disclose))
       const field = fields.get(id)
+      field.badge.onfocus ??= owned(() => tabStop(field.badge))
       const hidden = (type === 'pose' || type === 'event' && id !== 'event') && kind === 'not-measured'
       if (hidden) field.close()
       if (!!field.node.hidden !== hidden) field.node.hidden = hidden
@@ -299,6 +317,8 @@ export function createInspector(region, redraw, owned = action => action, disclo
         if (kind === 'observed' && field.meter.getAttribute('value') !== String(value)) field.meter.setAttribute('value',value)
       }
     }
+    const shown = shownBadges()
+    if (!shown.some(badge => badge.getAttribute('tabindex') === '0')) tabStop(shown[0])
     const poseKey = JSON.stringify(signals.filter(({type}) => type === 'pose').map(({value}) => value))
     if (lastPose !== poseKey) { updatePose(signals); lastPose = poseKey }
   }
