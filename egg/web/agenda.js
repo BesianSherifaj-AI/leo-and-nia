@@ -255,7 +255,7 @@ function fetchPen(s,n,a){
   if(h!=='wait'){
     delete a.penWaits
     if(!h)return null
-    a.drawPhase='Getting a pen'
+    a.drawPhase=h.some(op=>op.op==='drop'||op.op==='place')?'Putting something down':'Getting a pen'
     return act(h)
   }
   a.drawPhase='No pen is free'
@@ -386,7 +386,7 @@ export function drawingStatus(s,n,a){
     if(action.put||action.prev)return 'Drawing'
     return action.started||action.reserved?'Positioning the pen':'Walking to the board'
   }
-  if(a.drawPhase==='No pen is free')return a.drawPhase
+  if(['No pen is free','Putting something down'].includes(a.drawPhase))return a.drawPhase
   if(kindOf(held||'')!=='pen'||a.drawPhase==='Getting a pen'&&['approach','go','take','swap','retrieve','place','drop'].includes(action?.op))return 'Getting a pen'
   return a.drawPhase||'Thinking about the next stroke'
 }
@@ -1094,7 +1094,8 @@ function selected(s,n,a){
   // never a license to discard or move another possession.
   if(!kit&&a.kind!=='task'&&!a.job?.down&&result.act?.some(o=>o.op==='drop'||o.op==='place')&&p.held!==a.tool){
     const held=itemName(s,p.held)
-    return {fail:'The right hand is occupied: '+held+'. Put it down first (choose put down '+held+', or the step drop), then start again.'}
+    delete a.drawPhase
+    return {stuck:true,fail:'The right hand is occupied: '+held+'. Put it down first (choose put down '+held+', or the step drop), then start again.'}
   }
   if(result.need){
     const turns=a.kind==='site'?s.grid.makes.find(m=>m.id===a.make)?.turn:

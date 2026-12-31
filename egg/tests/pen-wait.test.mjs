@@ -56,3 +56,27 @@ test('a pen in the own pocket counts as a pen',()=>{
   draw(s)
   assert.deepEqual(next(s,'Leo').act,[{op:'retrieve',target:'pocket'}])
 })
+
+test('an ordered drawing with an apple in the hand rests at once with the true reason',async()=>{
+  const {s,life,run}=rig({brain:mind({}).brain});quiet(s)
+  s.people.Leo.held='apple'
+  const row=life.order('Leo',{text:'Draw a tree',goal:goalFor('draw','a tree')}),labels=[]
+  await run(.5,()=>labels.push(life.label('Leo')))
+  assert.equal(row.status,'paused')
+  assert.match(row.block.reason,/right hand is occupied: apple/)
+  assert.equal(row.block.tries,1)
+  assert.match(s.minds.Leo.lastFail,/right hand is occupied: apple/)
+  assert.ok(!labels.includes('Getting a pen'),labels.join())
+  // The apple is still the resident's own business.
+  assert.equal(s.people.Leo.held,'apple')
+})
+
+test('the eraser goes back to the tray before the pen, and the label says so',async()=>{
+  const {s,life,run}=rig({brain:mind({}).brain});quiet(s)
+  s.people.Leo.held='eraser'
+  draw(s)
+  const labels=[]
+  await run(25,()=>{const q=life.label('Leo');if(labels.at(-1)!==q)labels.push(q)})
+  const down=labels.indexOf('Putting something down'),pen=labels.indexOf('Getting a pen')
+  assert.ok(down>=0&&pen>down,labels.join())
+})
