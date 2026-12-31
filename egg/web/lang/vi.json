@@ -2115,5 +2115,15 @@
   "Wide view could not be drawn": "Không thể dựng góc nhìn rộng",
   "Wide view: capture failed": "Góc nhìn rộng: không chụp được ảnh",
   "Order wishes wait for Send to Orders.": "Lời đề nghị ở chế độ Ra lệnh chờ bạn bấm Gửi vào mục Lệnh.",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Ở chế độ Yêu cầu cư dân tự quyết định. Ở chế độ Ra lệnh họ phải thực hiện hành động. Người xem không có quyền quyết định chuyện riêng tư. Với nội dung tự do cư dân tự nghĩ ra màn trình diễn."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Ở chế độ Yêu cầu cư dân tự quyết định. Ở chế độ Ra lệnh họ phải thực hiện hành động. Người xem không có quyền quyết định chuyện riêng tư. Với nội dung tự do cư dân tự nghĩ ra màn trình diễn.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "Ở mức 0 % không thấy mực. Hãy tăng độ mờ của cọ.",
+  "{first} and {second}": "{first} và {second}",
+  "The Big board is showing slides.": "Bảng lớn đang hiển thị các trang chiếu.",
+  "The stream is showing an album piece.": "Luồng phát đang chiếu một tác phẩm trong album.",
+  "Game vote": "Phiếu chọn trò chơi",
+  "Cheer": "Cổ vũ",
+  "Held until you allow it.": "Tạm giữ đến khi bạn cho phép.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Không thể mang {item}: tải trọng là {mass} kg, và chủ phòng đã tắt tùy chọn Mang vật nặng.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Đã đặt {item} xuống: tải trọng là {mass} kg, và chủ phòng đã tắt tùy chọn Mang vật nặng.",
+  "Waiting for {name}": "Đang chờ {name}"
 }

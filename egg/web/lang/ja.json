@@ -2115,5 +2115,15 @@
   "Wide view could not be drawn": "広角表示を生成できませんでした",
   "Wide view: capture failed": "広角表示: 撮影失敗",
   "Order wishes wait for Send to Orders.": "命令モードのリクエストは「指示」に送るを押すまで待機します。",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "「お願い」では住人が自分で選びます。「命令」では行動を実行する必要があります。私的なことに視聴者が介入する権限はありません。自由入力では住人が自分で演技を考えます。"
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "「お願い」では住人が自分で選びます。「命令」では行動を実行する必要があります。私的なことに視聴者が介入する権限はありません。自由入力では住人が自分で演技を考えます。",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "不透明度が0 %だとインクが見えません. ブラシの不透明度を上げてください.",
+  "{first} and {second}": "{first}と{second}",
+  "The Big board is showing slides.": "大型ボードにスライドを表示しています.",
+  "The stream is showing an album piece.": "配信でアルバムの作品を紹介しています.",
+  "Game vote": "ゲームへの投票",
+  "Cheer": "応援",
+  "Held until you allow it.": "許可するまで保留されます.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "{item}を運べません: 荷物は{mass} kgで, ホスト設定で重い物を運ぶオプションが無効です.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "{item}を置きました: 荷物は{mass} kgで, ホスト設定で重い物を運ぶオプションが無効です.",
+  "Waiting for {name}": "{name}を待っています"
 }

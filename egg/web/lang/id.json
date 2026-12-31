@@ -2115,5 +2115,15 @@
   "Wide view could not be drawn": "Tampilan luas tidak bisa dirender",
   "Wide view: capture failed": "Tampilan luas: gagal ditangkap",
   "Order wishes wait for Send to Orders.": "Permintaan dalam mode Perintah menunggu tombol Kirim ke Perintah ditekan.",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Dalam mode Tanya mereka bebas memilih. Dalam mode Perintah mereka wajib melakukan tindakan itu. Penonton tidak berwenang atas urusan pribadi. Untuk teks bebas penghuni merancang pertunjukan sendiri."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Dalam mode Tanya mereka bebas memilih. Dalam mode Perintah mereka wajib melakukan tindakan itu. Penonton tidak berwenang atas urusan pribadi. Untuk teks bebas penghuni merancang pertunjukan sendiri.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "Tinta tidak terlihat pada 0 %. Naikkan opasitas kuas.",
+  "{first} and {second}": "{first} dan {second}",
+  "The Big board is showing slides.": "Papan besar sedang menampilkan slide.",
+  "The stream is showing an album piece.": "Siaran sedang menampilkan karya dari album.",
+  "Game vote": "Pilihan gim",
+  "Cheer": "Sorakan",
+  "Held until you allow it.": "Ditahan sampai kamu izinkan.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "{item} tidak bisa dibawa: bebannya {mass} kg, dan opsi Membawa barang berat dinonaktifkan di pengaturan tuan rumah.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "{item} diletakkan kembali: bebannya {mass} kg, dan opsi Membawa barang berat dinonaktifkan di pengaturan tuan rumah.",
+  "Waiting for {name}": "Menunggu {name}"
 }

@@ -2117,5 +2117,15 @@
   "Wide view could not be drawn": "चौड़ा दृश्य नहीं बन सका",
   "Wide view: capture failed": "चौड़ा दृश्य: कैप्चर नहीं हो सका",
   "Order wishes wait for Send to Orders.": "आदेश मोड की इच्छाएँ तब तक रुकी रहेंगी जब तक आप आदेशों की सूची में भेजें नहीं दबाते।",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "पूछें मोड में वे खुद तय करते हैं। आदेश मोड में उन्हें काम करना होता है। निजी मामलों में दर्शकों को फ़ैसला लेने का अधिकार नहीं है। मुक्त टेक्स्ट पर वे अपना प्रदर्शन खुद तय करते हैं।"
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "पूछें मोड में वे खुद तय करते हैं। आदेश मोड में उन्हें काम करना होता है। निजी मामलों में दर्शकों को फ़ैसला लेने का अधिकार नहीं है। मुक्त टेक्स्ट पर वे अपना प्रदर्शन खुद तय करते हैं।",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "0 % पर स्याही नहीं दिखती. ब्रश की अपारदर्शिता बढ़ाएँ.",
+  "{first} and {second}": "{first} और {second}",
+  "The Big board is showing slides.": "बड़े बोर्ड पर स्लाइड्स दिख रही हैं.",
+  "The stream is showing an album piece.": "स्ट्रीम पर एल्बम की एक कृति दिखाई जा रही है.",
+  "Game vote": "गेम के लिए वोट",
+  "Cheer": "हौसला-अफ़ज़ाई",
+  "Held until you allow it.": "आपकी अनुमति मिलने तक अनुरोध रोका गया है.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "{item} नहीं उठा सकते: भार {mass} kg है, और मेज़बान की सेटिंग में भारी सामान उठाने का विकल्प बंद है.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "{item} नीचे रख दिया गया: भार {mass} kg है, और मेज़बान की सेटिंग में भारी सामान उठाने का विकल्प बंद है.",
+  "Waiting for {name}": "{name} का इंतज़ार"
 }

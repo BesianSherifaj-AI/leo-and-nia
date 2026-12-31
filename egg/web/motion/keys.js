@@ -125,7 +125,9 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
         const reachBack=row<.002?(small?.027:.018):small&&row<.021?.006:0
         const reachIn=small&&q.point.seated?.007:row>.055&&row<.06?(q.finger===3?.033:q.finger===2?.018:0):row>.035&&row<.04&&q.finger===3?.010:0
         if(reachBack||reachIn)goal=across(goal,f,0,0,reachIn-reachBack)
-        if(small&&row>=.002&&q.point.preparing)goal.y+=.007
+        // Raise the shorter hand gently after a stroke and drop it in time for the next one.
+        const rise=small&&row>=.002&&q.point.preparing?.007:0,last=start.rise||0
+        goal.y+=start.rise=Math.max(last-.21*dt,Math.min(last+.1*dt,rise))
         // Give the idle fingers clearance while the broader hand reaches the number row.
         if(!small&&row<.002&&(q.finger===3||q.finger===4))goal.y+=.004
       }

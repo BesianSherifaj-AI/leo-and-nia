@@ -51,10 +51,22 @@ test('F8 an exact target inside the table reports the furniture blocking it',()=
 test('F8 a destination occupied by Nia names her when Leo cannot get there',()=>{
   const s=field(),p=s.people.Leo
   Object.assign(s.people.Nia,{x:0,z:18})
-  p.z=16.3
-  for(let x=-6;x<=6;x++)for(let y=0;y<4;y++)put(s,x,y,34,['stone',0])
+  p.z=15.9
+  for(let x=-3;x<=3;x++)for(let z=33;z<=39;z++)if(Math.abs(x)===3||z===33||z===39)for(let y=0;y<4;y++)put(s,x,y,z,['stone',0])
   const r=run(s,{op:'go',to:{x:0,z:18}})
   assert.ok(r&&!r.ok&&/Nia/.test(r.result),'Nia occupies the destination. After '+s.time.toFixed(1)+' seconds Leo reports '+(r?.result||'nothing')+' at '+p.x+', '+p.z)
+})
+
+for(const from of [16.3,15.2])test('F8 Leo walks around a wall to a free spot beside Nia, starting '+(18-from).toFixed(1)+' m away',()=>{
+  const s=field(),p=s.people.Leo,q=s.people.Nia
+  Object.assign(q,{x:0,z:18})
+  p.z=from
+  for(let x=-6;x<=6;x++)for(let y=0;y<4;y++)put(s,x,y,34,['stone',0])
+  const r=run(s,{op:'go',to:{x:0,z:18}})
+  assert.equal(r?.result,'Stopped beside the spot: Nia is standing on it.')
+  assert.ok(r.ok)
+  assert.deepEqual([q.x,q.z],[0,18])
+  assert.ok(p.z>17.5&&Math.abs(Math.hypot(p.x-q.x,p.z-q.z)-.64)<=.045,'Leo stands at '+p.x+', '+p.z)
 })
 
 test('F8 an occupied destination with a clear approach uses the adjacent spot',()=>{

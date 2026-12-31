@@ -192,7 +192,7 @@ test('saved occupants at the old stool spot first go to the piano station',async
   }
 })
 
-for(const mode of ['document','app input','named key','plain text'])test('seated '+mode+' uses fitted fingertips on the keys and above the home row at each real desk',async t=>{
+for(const mode of ['document','app input','named key','plain text','540 character document','2100 character document'])test('seated '+mode+' uses fitted fingertips on the keys and above the home row at each real desk',async t=>{
   const results=[],model=JSON.parse(await readFile(new URL('./desk-model/keys.json',import.meta.url)))
   for(const name of ['Leo','Nia']){
     const pc=name.toLowerCase(),s=createWorld(),p=s.people[name],dt=1/60
@@ -219,12 +219,13 @@ for(const mode of ['document','app input','named key','plain text'])test('seated
       tick(s,dt);poseFitted(b,motion,p,{name,s,dt,t:s.time,alive:true})
     }
     assert.equal(p.seated,'computer')
-    const script='abcdefghijklmnopqrstuvwxyz0123456789 qwert asdfg zxcvb yuiop hjkl nm 12345 67890'
-    const named=mode==='named key'
-    const route=mode==='document'?{do:'save it',program:script}:named?{do:'key',name:'ArrowRight'}:{do:'open app',name:script}
+    const line='abcdefghijklmnopqrstuvwxyz0123456789 qwert asdfg zxcvb yuiop hjkl nm 12345 67890',long=parseInt(mode)||0
+    const script=long?(line+' ').repeat(Math.ceil(long/82)).slice(0,long):line
+    const named=mode==='named key',document=mode.endsWith('document')
+    const route=document?{do:'save it',program:script}:named?{do:'key',name:'ArrowRight'}:{do:'open app',name:script}
     const seconds=mode==='plain text'?0:withDesk(s,pc,()=>startTyping(s,name,{},route))
     enqueue(s,name,[{op:'type',pc,seconds,standing:false,...(mode==='plain text'?{text:script}:{})}])
-    const desk=eggDesk(s,pc).desk,source=mode==='document'?desk.doc.typing:desk?.input
+    const desk=eggDesk(s,pc).desk,source=document?desk.doc.typing:desk?.input
     const at=source?.at??desk?.at,rate=source?.rate
     for(let i=0;i<(named?1:36);i++){
       if(!source)break
@@ -233,14 +234,22 @@ for(const mode of ['document','app input','named key','plain text'])test('seated
       assert.equal(released.key,named?'Right':script[i]);assert.equal(loaded.key,released.key)
       assert.ok(released.depth===0&&Math.abs(loaded.depth-.0035)<1e-8)
     }
+    if(long){
+      // The real time of a long text. Nothing may hurry the fingers to an earlier end.
+      assert.equal(rate,name==='Leo'?5.4:4)
+      assert.ok(Math.abs(seconds-long/rate-.34)<1e-9)
+    }
+    // Watch every finger for the first 600 characters, and the opening and the last 100 of a longer text.
+    const began=s.time,watched=t=>long<600||t<25||t>seconds-25
     const travel=new Map()
     let press=0,hover=0,outside=0,worst=0,samples=0,miss,highHover,lowHover,edge
     const timing=seatedFrameTiming(()=>poseFitted(b,motion,p,{name,s,dt,t:s.time,alive:true}))
-    for(let i=0;i<40/dt&&(p.action||p.queue.length);i++){
+    for(let i=0;i<Math.max(40,seconds+2)/dt&&(p.action||p.queue.length);i++){
       tick(s,dt)
+      if(!watched(s.time-began))continue
       timing.frame(p.motor.instrument==='desk'&&[p.motor.left,p.motor.right].some(h=>h.seatedKeys))
       const key=source?typingKey(s,pc):p.action?.lastKey
-      if(p.seated!=='computer'||p.motor.instrument!=='desk')continue
+      if(p.seated!=='computer'||p.motor.instrument!=='desk'||!watched(s.time-began-1)&&s.time-began>2)continue
       for(const [side,suffix] of [['left','_l'],['right','_r']]){
         const h=p.motor[side]
         if(h.keyed<1)continue
@@ -289,7 +298,7 @@ for(const mode of ['document','app input','named key','plain text'])test('seated
     }
     t.diagnostic(name+' press '+(press*1000).toFixed(1)+' mm, hover '+(hover*1000).toFixed(1)+' mm, outside '+(outside*1000).toFixed(1)+' mm, low '+(worst*1000).toFixed(1)+' mm '+JSON.stringify(miss))
     if(hover>.020||worst<0||outside>=.001)t.diagnostic(JSON.stringify({highHover,lowHover,edge}))
-    if(mode==='document')t.diagnostic(name+' '+timing.report())
+    if(document)t.diagnostic(name+' '+timing.report())
     const full=(named?['Right']:[...script.slice(0,36)]).filter(k=>travel.get(k)?.[1]>=.0031)
     results.push({name,press,hover,outside,worst,samples,full:full.length,done:s.minds[name].result?.ok})
     b.dispose()

@@ -2121,5 +2121,15 @@
   "Wide view could not be drawn": "Nie udało się wygenerować szerokiego widoku",
   "Wide view: capture failed": "Szeroki widok: nie udało się zarejestrować obrazu",
   "Order wishes wait for Send to Orders.": "Życzenia w trybie Rozkaz czekają na kliknięcie Wyślij do Rozkazów.",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "W trybie Prośba mieszkańcy wybierają sami. W trybie Rozkaz muszą wykonać działanie. Widzowie nie decydują o sprawach prywatnych. Na podstawie dowolnego tekstu mieszkańcy sami wymyślają występ."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "W trybie Prośba mieszkańcy wybierają sami. W trybie Rozkaz muszą wykonać działanie. Widzowie nie decydują o sprawach prywatnych. Na podstawie dowolnego tekstu mieszkańcy sami wymyślają występ.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "Przy 0 % atrament jest niewidoczny. Zwiększ krycie pędzla.",
+  "{first} and {second}": "{first} i {second}",
+  "The Big board is showing slides.": "Na dużej tablicy wyświetlają się slajdy.",
+  "The stream is showing an album piece.": "W transmisji widać pracę z albumu.",
+  "Game vote": "Głos na grę",
+  "Cheer": "Oklaski",
+  "Held until you allow it.": "Wstrzymano do czasu twojej zgody.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Nie można nieść przedmiotu {item}: ładunek waży {mass} kg, a opcja Dźwiganie ciężarów jest wyłączona w ustawieniach gospodarza.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Odłożono przedmiot {item}: ładunek waży {mass} kg, a opcja Dźwiganie ciężarów jest wyłączona w ustawieniach gospodarza.",
+  "Waiting for {name}": "Oczekiwanie na {name}"
 }

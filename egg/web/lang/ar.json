@@ -2125,5 +2125,15 @@
   "Wide view could not be drawn": "تعذّر عرض اللقطة الواسعة",
   "Wide view: capture failed": "اللقطة الواسعة: تعذّر الالتقاط",
   "Order wishes wait for Send to Orders.": "تنتظر الأمنيات في وضع الأمر الضغط على إرسال إلى «الأوامر».",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "في وضع الطلب يختارون بأنفسهم. في وضع الأمر عليهم تنفيذ الفعل. لا سلطة للمشاهدين في الأمور الخاصة. ويبتكرون أداءهم بأنفسهم عند تلقي نص حر."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "في وضع الطلب يختارون بأنفسهم. في وضع الأمر عليهم تنفيذ الفعل. لا سلطة للمشاهدين في الأمور الخاصة. ويبتكرون أداءهم بأنفسهم عند تلقي نص حر.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "لا يظهر الحبر عند 0 %. زِد عتامة الفرشاة.",
+  "{first} and {second}": "{first} و{second}",
+  "The Big board is showing slides.": "تعرض اللوحة الكبيرة الشرائح.",
+  "The stream is showing an album piece.": "يعرض البث عملًا من الألبوم.",
+  "Game vote": "تصويت للعبة",
+  "Cheer": "تشجيع",
+  "Held until you allow it.": "الطلب معلّق حتى تسمح به.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "يتعذّر حمل {item}: وزن الحمولة {mass} kg, وخيار حمل الأشياء الثقيلة معطّل في إعدادات المضيف.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "تم وضع {item} أرضًا: وزن الحمولة {mass} kg, وخيار حمل الأشياء الثقيلة معطّل في إعدادات المضيف.",
+  "Waiting for {name}": "بانتظار {name}"
 }

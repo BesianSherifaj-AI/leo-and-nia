@@ -2119,5 +2119,15 @@
   "Wide view could not be drawn": "Não foi possível gerar a vista ampla",
   "Wide view: capture failed": "Vista ampla: falha na captura",
   "Order wishes wait for Send to Orders.": "Os pedidos em modo Ordem ficam pendentes até clicar em Enviar para Ordens.",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "No modo Pedido os residentes escolhem. No modo Ordem têm de executar a ação. Os espectadores não têm autoridade sobre assuntos privados. Com texto livre os residentes inventam a sua própria atuação."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "No modo Pedido os residentes escolhem. No modo Ordem têm de executar a ação. Os espectadores não têm autoridade sobre assuntos privados. Com texto livre os residentes inventam a sua própria atuação.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "A 0 % a tinta não se vê. Aumente a opacidade do pincel.",
+  "{first} and {second}": "{first} e {second}",
+  "The Big board is showing slides.": "O quadro grande está a mostrar diapositivos.",
+  "The stream is showing an album piece.": "A transmissão está a mostrar uma obra do álbum.",
+  "Game vote": "Voto para escolher o jogo",
+  "Cheer": "Torcida",
+  "Held until you allow it.": "Pendente até dar autorização.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Não é possível transportar {item}: a carga pesa {mass} kg, e a opção Transportar peso está desativada nas definições do anfitrião.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "O objeto {item} foi pousado: a carga pesa {mass} kg, e a opção Transportar peso está desativada nas definições do anfitrião.",
+  "Waiting for {name}": "À espera de {name}"
 }

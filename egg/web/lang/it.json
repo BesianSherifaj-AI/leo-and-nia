@@ -2119,5 +2119,15 @@
   "Wide view could not be drawn": "Impossibile generare la visuale ampia",
   "Wide view: capture failed": "Visuale ampia: acquisizione non riuscita",
   "Order wishes wait for Send to Orders.": "I desideri in modalità Ordine restano in sospeso finché non premi Invia a Ordini.",
-  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Con Richiesta decidono loro. Con Ordine devono eseguire l’azione. Gli spettatori non hanno voce in capitolo nelle questioni private. Per il testo libero i residenti inventano la propria esibizione."
+  "Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.": "Con Richiesta decidono loro. Con Ordine devono eseguire l’azione. Gli spettatori non hanno voce in capitolo nelle questioni private. Per il testo libero i residenti inventano la propria esibizione.",
+  "Ink at 0 % cannot be seen. Raise the brush opacity.": "Allo 0 % l’inchiostro non si vede. Aumenta l’opacità del pennello.",
+  "{first} and {second}": "{first} e {second}",
+  "The Big board is showing slides.": "La lavagna grande mostra le diapositive.",
+  "The stream is showing an album piece.": "In diretta si vede un’opera dell’album.",
+  "Game vote": "Voto per il gioco",
+  "Cheer": "Tifo",
+  "Held until you allow it.": "In attesa della tua autorizzazione.",
+  "Cannot carry {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "Impossibile trasportare {item}: il carico pesa {mass} kg, e l’opzione Trasportare pesi è disattivata nelle impostazioni del gestore.",
+  "Set down {item}: the load is {mass} kg, and Heavy carrying is turned off in the host settings.": "L’oggetto {item} è stato posato: il carico pesa {mass} kg, e l’opzione Trasportare pesi è disattivata nelle impostazioni del gestore.",
+  "Waiting for {name}": "In attesa di {name}"
 }
