@@ -35,6 +35,9 @@ export const surfaces={
 const called={piano:'the piano',computer:'the desk by the computer','nia computer':'Nia’s desk',kitchen:'the kitchen counter',game:'the game table',table:'the table',bench:'the bench',tray:'the tray of the big board'}
 const under=(b,s)=>Object.entries({...surfaces,...roomTops(s)}).find(([,t])=>Math.abs(b.x-t.x)<=t.rx&&Math.abs(b.z-t.z)<=t.rz&&b.y>t.top&&b.y<t.top+.3)?.[0]
 export const liesOn=(b,s)=>called[under(b,s)]||''
+// The loose things on one piece of furniture, or null when nothing can lie there.
+export const lyingOn=(s,key)=>surfaces[key]||roomTops(s)[key]?
+  Object.keys(s.items).filter(id=>!s.items[id].hidden&&!Object.values(s.people).some(p=>[p.held,p.heldLeft,p.belt,p.pocket].includes(id))&&under(s.items[id],s)===key):null
 // The places on the floor from where a hand gets to something that lies on furniture.
 export function reachFrom(b,s){
   const k=under(b,s),t=roomSolids(s)[k]||surfaces[k],out=[]

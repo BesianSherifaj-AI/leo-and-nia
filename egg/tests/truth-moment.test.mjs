@@ -35,3 +35,25 @@ test('the gaze line does not borrow the name of the focus gauge',()=>{
   const s=room()
   assert.match(attention(s,'Leo').detail[0],/^Gaze \d+% — /)
 })
+
+test('examine lists what lies on the table and what a person really does and holds',()=>{
+  const s=room()
+  const table=examine(s,'table')
+  assert.match(table,/On it: .*apple.*orange/);assert.doesNotMatch(table,/It is table/)
+  Object.assign(s.people.Nia,{held:null,heldLeft:'orange',seated:'bench'})
+  let nia=examine(s,'Nia')
+  assert.match(nia,/Nia is seated on the bench, holds orange in the left hand, looks/)
+  s.people.Nia.asleep=true
+  nia=examine(s,'Nia')
+  assert.match(nia,/Nia is asleep/);assert.doesNotMatch(nia,/awake/)
+})
+
+test('a failed take names the holder in view and nobody out of view',()=>{
+  const s=room(),{Leo,Nia}=s.people
+  Object.assign(Leo,{x:3.45,z:2});Object.assign(Nia,{x:3.45,z:.2,held:'orange'})
+  const take=()=>run(s,{op:'take',target:'orange',hand:'right'})
+  assert.match(String(take()),/Nia has the orange \(right hand\)/)
+  Leo.yaw=Math.PI
+  Object.assign(Nia,{held:null,pocket:'orange'})
+  assert.doesNotMatch(String(take()),/Nia/)
+})
