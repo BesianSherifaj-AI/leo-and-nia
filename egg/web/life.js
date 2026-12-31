@@ -10,7 +10,7 @@ import {createQuick} from './quickturn.js'
 // engine. The scripted demo with its built-in library runs only when the host picks
 // it or when there is no model on this PC, and it is labelled.
 import {enqueue,halt,setWalkHold,say as post} from './engine.js'
-import {catalog,boardFor,possible,begin,finishDoing,next,pauseProgress,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar,noteSteps,drawSurfaceText,sleeping,drawingIntent,drawingStatus} from './agenda.js'
+import {catalog,boardFor,possible,begin,finishDoing,next,pauseProgress,freeWork,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar,noteSteps,drawSurfaceText,sleeping,drawingIntent,drawingStatus} from './agenda.js'
 import {freeDrawingRoom,fitDrawingOps,drawingBase,freshSheet} from './board.js'
 import {advanceWorkSession,sessionLimit,renewWorkSession} from './work-session.js'
 import {settle as settleJob,compile,scene,hostNamed,surroundings,doingText,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,whereText,label as itemName,candidates} from './agent.js'
@@ -3536,6 +3536,14 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function clearEyes(n){if(sampleEyes)memory.clear(n)}
   // Without a mind the open work waits where it is. Steps the body already has still finish.
   const frozen=n=>!demo()&&!ready()&&!s.people[n].action&&!s.people[n].queue.length
+  // After a restart nobody is put back to work of their own unasked. It waits where it was left and is one
+  // option of the next free choice. Sleep, rest and everything the host ordered go on as they were.
+  if(!demo()&&s.settings.auto)crew().forEach(n=>{
+    const m=s.minds[n],a=root(m.doing)
+    if(!a?.mine||!m.initiative||!freeWork(s,n,m.doing)||a.with||a.guest||a.mate||a.secret||a.ask||m.pair||!longer.includes(a.kind))return
+    const row=suspend(n)
+    if(row)live(s,n,'The world was started again. What you were doing waits: '+row.text+'. You can go on with it or not.')
+  })
   return {step,reset:resetLife,modelLost,pause,hasOrders:()=>!!s.timedOrders?.length||crew().some(n=>s.minds[n].orders.some(q=>q.must)||s.minds[n].pending.some(hostOrder)),clearEyes,request,drop,keepHeld,approve,vote,openPoll,thank,cancel,direct,tell:(n,text,ask,by)=>tell(n,text,ask,{...by,again:true}),facts,
     thinking:n=>thinking[n]&&!thinking[n].queued?thinking[n].key||(s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null):s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null,
     modelState:n=>thinking[n]?.sent||deepThoughts.state(n)==='thinking'?'thinking':thinking[n]||deepThoughts.state(n)==='waiting'?'waiting':'idle',
