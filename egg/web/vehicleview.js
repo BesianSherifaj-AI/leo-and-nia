@@ -84,7 +84,7 @@ export function vehicleView(parent,t,solids,gl,scene){
     if(!gl||!p.mirror||!camera||root.position.distanceToSquared(camera)>3.2||time<next)return
     next=time+.16
     if(!target){
-      target=new T.WebGLRenderTarget(224,64)
+      target=new T.WebGLRenderTarget(224,64,{colorSpace:T.SRGBColorSpace})
       mirrorCam=new T.PerspectiveCamera(28,3.5,.15,115)
       target.texture.repeat.x=-1;target.texture.offset.x=1
       mat.mirror.map=target.texture;mat.mirror.needsUpdate=true
