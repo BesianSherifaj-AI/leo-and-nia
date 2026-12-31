@@ -85,6 +85,7 @@ function aimBones(body){
       eye.side=limit(Math.atan2(target.x,-target.z),28*rad)
       eye.up=limit(Math.atan2(target.y,Math.hypot(target.x,target.z)),25*rad)
       eyeQ.setFromEuler(angles.set(limit(eye.up+dy,25*rad),-limit(eye.side+dx,28*rad),0))
+      eye.turn=(eye.turn||new Quaternion()).copy(eyeQ)
       eye.b.quaternion.copy(headInv).multiply(eyeQ).multiply(eye.rest)
     }
     return anglesBySide
@@ -300,11 +301,17 @@ function articulate(v,sample){
 
 export function createFace(body,{name=''}={}){
   body.head?.setIdentity?.(name)
-  const available=body.shapes&&new Set(body.shapes)
-  const steer=aimBones(body),blink=eyelids(name,available),skin=createComplexion(body)
+  const own=body.shapes&&new Set(body.shapes)
+  let available=own,eyes
+  const has={has:key=>available.has(key)}
+  const aim=aimBones(body),steer=(...a)=>eyes=aim(...a)
+  const blink=eyelids(name,own&&has),skin=createComplexion(body)
   const tissue=createTissue(body)
   let last={}
   return {update(p,info){
+    // The detailed body arrives later than the base rig and brings its own movements.
+    const studio=body.studioFace
+    available=studio?.names??own
     const v={...(p.face?.pulls??p.face?.v)},dt=info.alive?Math.max(0,info.dt||0):null
     detail(v,p.face,available,info.mouth?.shapes)
     blink(p,gazeAngles(p),dt,!!(info.mouth||p.speaking),steer,v)
@@ -316,6 +323,7 @@ export function createFace(body,{name=''}={}){
       if(available&&!available.has(key)){delete v[key];continue}
       body.shape(key,unit(v[key]))
     }
+    if(studio&&eyes)for(const side of ['Left','Right'])if(eyes[side]?.turn)studio.look(side,eyes[side].turn)
     skin.update(p,info,v)
     body.head?.update?.(info)
     last=v

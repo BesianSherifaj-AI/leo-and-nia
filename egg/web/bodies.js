@@ -61,8 +61,9 @@ const women=new Set(['bun','long','bob','curly'])
 export const bodyOf=(name,look)=>look.body==='man'?'leo':look.body==='woman'?'nia':name==='Leo'?'leo':name==='Nia'?'nia':women.has(look.style)?'nia':'leo'
 const usesIntegratedRig=(name,look)=>name.toLowerCase()===bodyOf(name,look)
 export const lifelike=s=>!s.practiceRoom&&(s.show?.bodies??s.settings?.bodies??'real')!=='simple'
-// Both approved integrated rigs and their Studio outfits have fixed facial geometry.
-export const fixedFace=(s,name)=>lifelike(s)&&usesIntegratedRig(name,s.cast?.[name]?.look||looks[name]||looks.You)
+// The approved integrated rigs have fixed facial geometry. The detailed Studio body moves its face.
+const moving=new Map()
+export const fixedFace=(s,name)=>!moving.get(name)?.studioFace&&lifelike(s)&&usesIntegratedRig(name,s.cast?.[name]?.look||looks[name]||looks.You)
 // Everything a hand, foot or knee reaches is a point in the world. A smaller or taller person reaches it
 // exactly while touching something, and otherwise moves like their own size.
 export function bodyPose(p,k){
@@ -198,6 +199,7 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
             const run=async()=>{
               const [m,{studioPrepare}]=await Promise.all([import('./__ln_preview.mjs'),import('./__ln_polish5.mjs')])
               if(ctl.signal.aborted||o.gone||o.ticket!==ticket)return
+              moving.set(name,body)
               await m.attach(body,studioPrepare(prepare,spec,body.hairDye),spec,ctl.signal,headers)
             }
             await Promise.race([run(),new Promise(resolve=>{timer=setTimeout(()=>{ctl.abort();resolve()},360000)})])

@@ -2,6 +2,7 @@
 import * as T from './vendor/three.module.min.js'
 import {GLTFLoader} from './vendor/GLTFLoader.js'
 import {poseDriver,check} from './__ln_pose.mjs'
+import {loadFace,installFace} from './studio-face.mjs'
 const labels=['Studio outfit','Face and hands','Features','Hair']
 const maxBytes=80*1024**2,maxTriangles=2_200_000,maxVertices=1_500_000
 const states=new Map()
@@ -343,10 +344,12 @@ export async function attach(body,prepare,spec,signal,headers){
   const record={state,body}
   states.get(id)?.close?.('replaced')
   states.set(id,record)
-  let driver,scene,flex
+  let driver,scene,flex,face
   function release(reason){
     record.close=null;record.body=null
     state.status=reason
+    if(body.studioFace===face)body.studioFace=null
+    face?.dispose()
     try{flex?.sync(false)}catch{state.status="pose or mesh invalid"}
     if(scene)dispose(scene)
     driver?.dispose()
@@ -355,6 +358,8 @@ export async function attach(body,prepare,spec,signal,headers){
   try{
     check(headers?.['X-Room-Key']&&prepare&&spec.body.toLowerCase()===id&&body.rig?.who===id,'body')
     check(Number.isInteger(spec.bytes)&&spec.bytes>0&&spec.bytes<=maxBytes,'preview size')
+    // The body is shown with a still face when its movements cannot be read.
+    const moving=loadFace(id,signal).catch(e=>{if(!signal.aborted)console.warn('Still face for '+id+': '+e.message)})
     const r=await fetch(new URL('./__ln_'+id+'.glb',import.meta.url),{headers,mode:'same-origin',cache:'no-store',credentials:'omit',redirect:'error',signal})
     check(r.ok,'asset')
     const raw=await r.arrayBuffer()
@@ -373,6 +378,11 @@ export async function attach(body,prepare,spec,signal,headers){
     const hands=bodyIndex(fit.meshes[1],driver.target.Head)
     stage='GPU preparation'
     check(!signal.aborted,'expired')
+    const movements=await moving
+    if(movements){
+      check(movements.body===spec.sha256,'face of another body')
+      face=installFace(scene,movements)
+    }
     await prepare(scene)
     check(!signal.aborted&&states.get(id)===record,'cancelled')
     state.prepared=true
@@ -389,9 +399,10 @@ export async function attach(body,prepare,spec,signal,headers){
     check(draw.ready(),'mesh')
     record.close=mount(body,scene,()=>{
       check(draw.ready(),'outfit unavailable')
-      state.mm=driver.sync();flex.sync()
+      state.mm=driver.sync();flex.sync();face?.sync()
     },release,draw.hideHead)
     state.status='attached'
+    if(face)body.studioFace=face
   }catch{release(stage);if(!signal.aborted)console.warn('Using the standard rig for '+id+' ('+stage+')')}
 }
 

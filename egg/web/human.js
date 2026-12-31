@@ -1211,7 +1211,7 @@ export async function loadHuman(who,look={},options={}){
   }
   const refused=rig&&rigShape(who)
   function shape(name,value){
-    if(rig)return refused.shape(name,value)
+    if(rig)return body.studioFace?body.studioFace.shape(name,value):refused.shape(name,value)
     if(portrait)return portrait.shape?.(name,Number.isFinite(value)?T.MathUtils.clamp(value,0,1):0)
     if(!(name in weights))return
     weights[name]=Number.isFinite(value)?T.MathUtils.clamp(value,0,1):0
