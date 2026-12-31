@@ -1,0 +1,60 @@
+# DRAFT, not active. It lies in docs/ on purpose: GitHub runs only files in .github/workflows.
+# To switch it on, the owner copies it there himself. It was never run; see README.md beside it.
+# It runs the offline tests only: no model, no browser, no saves, no keys, no deployment.
+name: tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: static, args: "--suite static"}
+          - {name: python, args: "--suite python"}
+          # The slow file alone (about 194 s on the owner's PC), so it does not hold a shard back.
+          - {name: js-body, args: "--only egg/tests/body.test.mjs"}
+          - {name: js-a-c, args: "--suite js --only egg/tests/a --only egg/tests/b --only egg/tests/c"}
+          - {name: js-d-l, args: "--suite js --only egg/tests/d --only egg/tests/e --only egg/tests/f --only egg/tests/g --only egg/tests/h --only egg/tests/i --only egg/tests/j --only egg/tests/k --only egg/tests/l"}
+          - {name: js-m-r, args: "--suite js --only egg/tests/m --only egg/tests/n --only egg/tests/o --only egg/tests/p --only egg/tests/q --only egg/tests/r"}
+          - {name: js-s-z, args: "--suite js --only egg/tests/s --only egg/tests/t --only egg/tests/u --only egg/tests/v --only egg/tests/w --only egg/tests/x --only egg/tests/y --only egg/tests/z --only room/"}
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 1}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - run: pip install -r requirements.txt
+      - run: node tools/test-all/run.mjs ${{ matrix.args }} --jobs 4 --python "$(which python)" --work "$RUNNER_TEMP/test-all"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-${{ matrix.name }}
+          path: ${{ runner.temp }}/test-all/*.json
+          if-no-files-found: ignore
+
+  windows-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 1}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - run: pip install -r requirements.txt
+      # The game runs on Windows: start-up checks and the files that deal with saves and worlds.
+      - run: node tools/test-all/run.mjs --suite static --only test_save_integrity --only test_worlds --only test_server --only damaged-save --jobs 2
