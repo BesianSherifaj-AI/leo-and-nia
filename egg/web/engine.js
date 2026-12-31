@@ -56,8 +56,16 @@ import {initAnimals,stepAnimals} from './animals.js'
 import {upgradePowers,stepPowers,spend,refusal} from './powers.js'
 import {wearArms,beginArms,stepArms,restoreArms,lowering,landing} from './heldarms.js'
 import {msg} from './lang.js' // L12 floor pickup
+// Stamps on the world itself that a clock starting again would leave in the future.
+// A stamp ahead of the clock never comes due: sight would stop for good.
+function dropFutureStamps(s){
+  if(s.sensed>s.time)delete s.sensed
+  if(s.flight?.at>s.time)delete s.flight
+  if(s.boxOpen>s.time+1.5)delete s.boxOpen
+}
 export function upgrade(s){
   recoverSaved(s)
+  dropFutureStamps(s)
   let serial=s.drawSerial||0
   for(const page of [s,...Object.values(s.boards||{}),...(s.album||[]),...(s.gallery||[])])
     for(const l of page.lines||[])if(Number.isSafeInteger(l[7]?.id))serial=Math.max(serial,l[7].id)
@@ -347,7 +355,7 @@ export function reset(s,kind){
   const crew=Object.keys(s.minds).filter(n=>!fresh.minds[n]),home=housing(s)
   const again=()=>{for(const n of crew){const spot=home.free({x:0,z:12});s.people[n]=body(spot.x,spot.z,spot.yaw);snapPose(s,n)}}
   if(kind==='Everything'){
-    const cast=s.cast;Object.assign(s,fresh);s.cast=cast;clearDrawing(s)
+    const cast=s.cast;Object.assign(s,fresh);s.cast=cast;clearDrawing(s);dropFutureStamps(s)
     for(const n of crew){s.minds[n]=home.mind();s.skills[n]={};s.drafts[n]='';s.hoops[n]={shots:0,made:0,run:0};s.game.score[n]=0}
     again();workshop.reset(s,kind);return
   }
@@ -2573,6 +2581,6 @@ export function tick(s,seconds,stage){
     afterTogether(s,act)
     stepAnimals(s,dt)
     stepPowers(s,dt)
-    if(!s.sensed||s.time-s.sensed>.125){sense(s);s.sensed=s.time}
+    if(!s.sensed||s.time<s.sensed||s.time-s.sensed>.125){sense(s);s.sensed=s.time}
   }
 }

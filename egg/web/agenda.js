@@ -89,6 +89,16 @@ export const sleeping=p=>!!p&&(p.asleep||p.action?.op==='nap'||p.queue?.some(q=>
 // Each drawing place by its own name, and the sheet it belongs to.
 export const drawSurfaces={whiteboard:{place:'board',board:'wall'},easel:{place:'easel',board:'wall'},table:{place:'table',board:'wall'},floor:{place:'floor',board:'wall'},tablet:{place:'tablet',board:'wall'},'garden wall':{place:'wall',board:'garden'}}
 export function drawTargets(s,n){return Object.keys(drawSurfaces).filter(k=>{const q=drawSurfaces[k];return boardFor(s,n,{wish:q.board})===q.board})}
+// Only what this resident carries or saw. Where the pens really are is not told.
+function penMemory(s,n){
+  const p=s.people[n],m=s.minds[n]
+  if(['held','heldLeft','belt','pocket'].some(k=>p[k]&&kindOf(p[k])==='pen'))return 'You carry a pen.'
+  const seen=Object.entries(m.map||{}).filter(([id,q])=>kindOf(id)==='pen'&&s.items[id]&&q.at<=s.time).sort((a,b)=>!!a[1].carriedBy-!!b[1].carriedBy||b[1].at-a[1].at)[0]?.[1]
+  if(!seen)return 'You have seen no pen in the last 3 minutes.'
+  const board=boardSpots.find(b=>dist(b,seen)<2.5)
+  const where=seen.carriedBy?'with '+(seen.carriedBy==='You'?'your host':seen.carriedBy):board?'at the '+board.name:Math.hypot(seen.x,seen.z)<7?'inside the Egg':'outside'
+  return 'You last saw a pen '+where+', '+Math.max(0,Math.round(s.time-seen.at))+' s ago.'
+}
 export function drawSurfaceText(s,n){
   const free=drawTargets(s,n),groups={}
   for(const k of Object.keys(drawSurfaces))if(!free.includes(k))(groups[drawSurfaces[k].board]??=[]).push(k)
@@ -97,6 +107,7 @@ export function drawSurfaceText(s,n){
     return keys.join(', ')+' ('+(users.length?users.join(', ')+' draws there':'the door is locked')+')'
   })
   let text='Draw targets: whiteboard is the big board on the wall. tablet is the pen tablet that lies on the desk of Leo’s computer: you draw on it with start draw, not with start computer and not on the whiteboard. easel, table, floor and garden wall are paper or paint in those places.'
+  text+=' Every drawing surface, also the easel, needs a pen from a tray. '+penMemory(s,n)
   if(taken.length)text+=' Not free now: '+taken.join(', ')+'.'
   const who=chairUser(s,'leo',n);if(who)text+=' '+who+' sits at that desk, there is room beside.'
   return text
@@ -584,7 +595,7 @@ const policies={
     const p=s.people[n]
     if(a.step)return down(p)?act([{op:'stand'}]):done
     if(p.held)return act(emptyHand(p,a))
-    if(!down(p)&&a.fails<2)return act([{op:'sit',target:'bench'}])
+    if(!down(p)&&a.fails<(freeWork(s,n,a)?1:2))return act([{op:'sit',target:'bench'}])
     if(!a.text)return {need:'note'}
     a.step=1
     return act([{op:'write',text:a.text}])
@@ -1107,6 +1118,29 @@ function selected(s,n,a){
   return result
 }
 
+// In free time nothing repeats a failed step for them: the true result goes back to the resident, who
+// decides. Only somebody in the way is worth a second and third try. Work the host asked for keeps its tries.
+const passingTries=2
+const stepKey=o=>o.op+'|'+(o.target??o.to??'')
+const sameReason=(a,b)=>String(a).replace(/[\d.]+/g,'#')===String(b).replace(/[\d.]+/g,'#')
+export function freeWork(s,n,a){
+  let r=a;while(r?.under)r=r.under
+  return !!a?.mine&&!r.must&&!r.host&&!s.minds[n].tasks.find(q=>q.id===r.row)?.must
+}
+const passing=(s,n,why)=>/^(?:interrupted|stopped)\b/i.test(why)||
+  /\b(?:blocked by|in the way|stands? (?:where|in|on)|step aside)\b/i.test(why)&&Object.keys(s.people).some(k=>k!==n&&new RegExp('\\b'+k.replace(/[^\p{L}\p{N}]/gu,'.')+'(?![\\p{L}\\p{N}])','u').test(why))
+function noteFailure(s,n,a){
+  const m=s.minds[n],why=m.result.result,ops=a.tried||[],i=(m.results||0)-a.sent-1,key=ops[i]??stepKey(m.result)
+  const old=a.failed,count=old?.key===key&&sameReason(old.why,why)?old.count+1:1
+  a.failed={key,why,before:ops.slice(0,Math.max(0,i)),count,passing:passing(s,n,why)}
+  return count>(a.failed.passing?passingTries:1)
+}
+// The same step again, with nothing new before it.
+function repeats(a,ops){
+  const f=a.failed,keys=ops.map(stepKey),i=keys.indexOf(f?.key)
+  return i>=0&&!f.passing&&keys.slice(0,i).every(k=>f.before.includes(k))
+}
+
 // Read a finished batch without dispatching the next step. A host order
 // may interrupt after the body finished but before the next life tick.
 function readback(s,n){
@@ -1133,6 +1167,7 @@ function readback(s,n){
     if(m.result&&!m.result.ok){
       a.fails++;a.why=m.result.result
       if(a.kind==='computer'&&m.result.op==='type')a.typed=false
+      if(freeWork(s,n,a)&&noteFailure(s,n,a)){a.sent=undefined;return {fail:a.why}}
     }
     else if(a.fails)a.fails-=.5
     a.sent=undefined
@@ -1179,6 +1214,13 @@ export function next(s,n){
   if(!a.mine&&s.time-a.at>(a.kind==='build'?900:420))return {fail:'It took too long'}
   if(!a.mine&&!Object.hasOwn(policies,a.kind))return {fail:'This activity needs a language model.'}
   const result=a.mine?selected(s,n,a):policies[a.kind](s,n,a)
-  if(result.act?.length)a.sent=m.results||0
+  if(result.need)delete a.failed
+  if(result.act?.length){
+    if(freeWork(s,n,a)){
+      if(repeats(a,result.act))return {fail:a.failed.why}
+      a.tried=result.act.map(stepKey)
+    }
+    a.sent=m.results||0
+  }
   return result
 }

@@ -98,7 +98,7 @@ class IntentTest(unittest.TestCase):
             self.assertEqual({k:result[k] for k in answer}, answer)
             messages, schema = brain.call_args.args
             self.assertIn("look around", str(messages))
-            self.assertIn("If you have no plans", str(messages))
+            self.assertNotIn("If you have no plans", str(messages))
             self.assertNotIn("Start computer with screen", str(messages))
             self.assertNotIn("Choose computer with screen", str(messages))
             self.assertFalse(resident._fits(dict(do="look around", target="leo computer"), schema))

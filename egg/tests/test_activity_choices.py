@@ -31,6 +31,18 @@ class ActivityChoices(unittest.TestCase):
         self.assertTrue(resident._fits(dict(do="walk outside", target="pond"), schema))
         self.assertFalse(resident._fits(dict(do="computer", target="pond"), schema))
 
+    def test_free_time_states_facts_and_pushes_toward_nothing(self):
+        c = {**self.c, "options": ["computer", "look around", "walk outside", "talk", "drawing or painting"],
+             "activityNames": {"outside": "walk outside", "wander": "look around", "draw": "drawing or painting"},
+             "sharedActivities": ["drawing or painting"]}
+        first, later = act.free_time(c), act.free_time({**c, "recentActivities": ["look around", "computer"]})
+        for text in (first, later):
+            for nudge in ("favor", "exploration", "invite someone", "care about", "new interest"):
+                self.assertNotIn(nudge, text)
+            self.assertIn("the 'with' field works only for drawing or painting.", text)
+        self.assertIn("Recent activities, latest last: look around → computer. "
+                      "You can continue one of these, start something else or do nothing.", later)
+
     def test_single_partner_does_not_override_a_choice(self):
         self.assertIn("invite Nia", act.request("choose", self.c)[1])
         choice = lambda **kw: act.checked("choose", self.c, kw, express.read)
