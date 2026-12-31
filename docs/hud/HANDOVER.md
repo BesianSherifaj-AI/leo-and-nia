@@ -68,7 +68,38 @@ iterations) are listed with "cannot be read here": the game has no safe way to r
 
 ## Benchmark
 
-BENCHMARK_SECTION
+The benchmark kit is built and tested: six scenarios (S1 camera and labels, S2 eye-frame race, S3 evidence and
+privacy, S4 input, S5 load, S6 narrow and zoomed windows), shot lists for 1440 x 900 at pixel ratio 1 (28 runs in the
+order A, B, B, A, A, B with 10 s warm-up and 30 s windows), a narrow window, pixel ratio 2 and 200 % zoom, and a
+report builder that fills `docs/hud/BENCHMARK.md` from the run records. Real readings and proposals are kept apart
+there; an empty or "unavailable" cell means not measured.
+
+**Measured without a browser** (fixtures that drive the real HUD code, `docs/hud/bench/offline/`):
+
+| Scenario | Reading | Result |
+|---|---|---|
+| S2 eye-frame race, 9 steps | frames shown for the wrong resident / false "fresh" claims / writes to the world | 0 / 0 / 0 |
+| S3 evidence, 5 steps | invented successes / invented intent / forced movements | 0 / 0 / 0 |
+| S3 privacy | selection or search marks in the settings packets / owner marks in the worker's output | 0 / 0 |
+| S3 HUD off against HUD on | worker packets that differ, of 84 compared pairs | 0 |
+| S4 input | writes on the first press of a change that asks for confirmation / writes per confirmed change / incidental writes | 0 / 1 / 0 |
+| S4 failures | a refused change and a timed-out change each end in a read-back of the true value | 1 / 1 |
+
+**Measured in a browser** (isolated copy, demo world, processor drawing only):
+
+- A speed change through the dock, `D:\LeoNia-scratch\day0\viz\hud3\run.json`: world pace 1.00, then after
+  "World speed" 3 and Apply pressed twice 2.99 world seconds per real second ("Applied at tick 2,033. Confirmed by
+  world readback.", the top bar shows 3x), then back to 1.00 the same way.
+- Timing trial, S1 pair 1 (`docs/hud/bench/runs/trial-processor-2026-12-31.json`, build 8d467d0, 1440 x 900, pixel
+  ratio 1, 10 s warm-up, 30 s window): with the HUD off the page drew 1 picture in the window, with the HUD on 0.
+  Frame timing needs at least 20 intervals. **So no frame time, draw rate or label cost could be measured:** the
+  software renderer under the 20 % processor limit is far too slow for it. The worksheet lists that pair as unavailable.
+
+**Not measured:** every timing reading of S1 and S5 (frame interval p50 and p95, draws per second, HUD processor
+share, label placement cost), label anchor error in pixels, and the browser evidence runs of S1, S4, S5 and S6.
+They need a graphics card: about 30 minutes for the desktop list with
+`py -3.11 -X utf8 D:\LeoNia-scratch\day0\tools\viz.py --tree . --name bench --shots docs\hud\bench\shots\desktop.json`
+changed to draw on the card. That run is the owner's decision.
 
 ## Limits
 
