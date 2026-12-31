@@ -3,15 +3,25 @@
 The engine asks the mind store before a turn and sends the answer along as c["recall"]. Nothing else of
 the store reaches a prompt. Each block has its own limit and all of them together have one."""
 import json
+import re
 
 import knowledge
 import mind
 from safety import speech
 
 # Characters: (roomy model, small model).
-LIMITS = {"resume": (800, 420), "tasks": (220, 140), "skill": (520, 320), "social": (520, 300), "advice": (420, 280)}
+LIMITS = {"resume": (800, 420), "tasks": (220, 140), "skill": (520, 320), "social": (520, 300),
+          "advice": (420, 280), "intent": (400, 240)}
 WHOLE = (1900, 1100)
 KINDS = ("act", "hear", "asked", "choose")
+# A lookup score below this has no alias hit: full-text noise only.
+STRONG = 1.0
+# Stored lines that would look like a prompt heading if they started a line of their own.
+_HEADING = re.compile(
+    r"^(?:how to use the |about the |you are back at work|a quiet check|this worked for you|"
+    r"between you and the others|put aside for later|deep thinking|requested help|"
+    r"results, latest last|latest result|for focus:|your open intention)",
+    re.I)
 
 
 def request(store, data):
@@ -26,12 +36,20 @@ def request(store, data):
 
 def _say(value, limit):
     """Words that somebody said."""
-    return mind.clip(speech(str(value or ""), limit + 40), limit)
+    return _plain(mind.clip(speech(str(value or ""), limit + 40), limit))
 
 
 def _fact(value, limit):
     """A receipt of the engine. Job numbers such as #1 stay as they are."""
-    return mind.clip(str(value or ""), limit)
+    return _plain(mind.clip(str(value or ""), limit))
+
+
+def _plain(text):
+    """One line of stored text that cannot open a prompt heading of its own."""
+    text = " ".join(str(text or "").split())
+    if _HEADING.match(text):
+        text = "“" + text + "”"
+    return text
 
 
 def _social(row):
@@ -49,14 +67,128 @@ def _social(row):
     return ("You said: " if row.get("mine") else who + " said: ") + text
 
 
+def _order(c):
+    return " ".join(str(c.get(key) or "") for key in ("text", "task", "instruction"))
+
+
+def _stations(c):
+    return tuple(s.get("id") for s in c.get("stations") or [] if isinstance(s, dict) and s.get("id"))
+
+
+def _guide_covers(c, small, subject):
+    """True when this turn already carries the machine or topic guide, or its manual."""
+    shown = knowledge.guide(c, small) + "\n" + knowledge.guide({**c, "stations": []}, small)
+    if f"How to use the {subject}:" in shown or f"About the {subject}:" in shown:
+        return True
+    asked = str(c.get("help") or "").strip()
+    if not asked:
+        return False
+    named = knowledge.find(asked) or asked
+    return named == subject or asked.lower().startswith(subject)
+
+
+def _holds(c, needs):
+    """Whether the turn already shows that this prerequisite is met. Unknown counts as unmet."""
+    text = str(needs or "").lower()
+    held = [str(x).lower() for x in (c.get("heldNames") or [])]
+    if "free hand" in text or "hands are free" in text or "both hands" in text:
+        return not c.get("full")
+    if "at a computer" in text or "free desk" in text:
+        return bool(c.get("app") or isinstance(c.get("workshop"), dict) or c.get("computer"))
+    if "phone is in your hand" in text:
+        return any("phone" in name for name in held) or "phone" in str(c.get("holding") or "").lower()
+    if "food is in your hand" in text:
+        return bool(c.get("food") or c.get("holding"))
+    return False
+
+
+def _unmet(c, subject):
+    for row in knowledge.prerequisites(subject):
+        if not _holds(c, row.get("needs")):
+            return row
+    return None
+
+
+def intent(c, small=False):
+    """One short catalogue block for what this turn is trying to do, or nothing."""
+    order = _order(c)
+    if not order.strip():
+        return ""
+    found = knowledge.lookup(order, here=_stations(c), limit=3)
+    if not found or found[0]["score"] < STRONG:
+        return ""
+    best = found[0]
+    if _guide_covers(c, small, best["id"]):
+        return ""
+    limit = LIMITS["intent"][1 if small else 0]
+    lines = [f"For this order, the {best['id']}: " + _fact(best.get("purpose"), 160)]
+    if need := _unmet(c, best["id"]):
+        lines.append("Needed first: " + _fact(need.get("needs"), 80) + " " + _fact(need.get("get"), 120))
+    steps = knowledge.procedure(best["id"])
+    if steps:
+        lines.append("First step: " + _fact(steps[0].get("step"), 140))
+    return mind.clip(" ".join(lines), limit)
+
+
+def _subjects(found):
+    ids = []
+    machine = str(found.get("machine") or "").strip()
+    if machine:
+        ids.append(machine)
+    blob = " ".join(str(found.get(key) or "") for key in ("result", "text", "machine"))
+    for row in knowledge.lookup(blob, limit=3):
+        if row["score"] >= STRONG and row["id"] not in ids:
+            ids.append(row["id"])
+    return ids
+
+
+def _after(subject, result):
+    """knowledge.after, including a refusal that does not already say 'did not work'."""
+    text = str(result or "")
+    for form in (text, "did not work. " + text, "Workshop error: " + text):
+        if move := knowledge.after(subject, form):
+            return move
+    return ""
+
+
+def _prerequisite_step(subject, refusal):
+    low = str(refusal or "").lower()
+    if not low.strip():
+        return ""
+    for row in knowledge.rows("select needs, get, says from prerequisite where subject = ? order by position", subject):
+        mark = str(row.get("says") or "")
+        needs = str(row.get("needs") or "")
+        if mark and mark.lower() in low:
+            return row["get"]
+        if needs and needs.lower().rstrip(".") in low:
+            return row["get"]
+    return ""
+
+
+def _way_out(found):
+    """The catalogue's one next step after this refusal, or an empty string."""
+    machine = str(found.get("machine") or "")
+    result = str(found.get("result") or "")
+    refusal = (result + " " + str(found.get("text") or "")).strip()
+    if machine:
+        if fix := knowledge.remedy(machine, result):
+            return fix
+    for subject in _subjects(found):
+        if fix := _after(subject, result or refusal):
+            return fix
+        if fix := _prerequisite_step(subject, refusal):
+            return fix
+    return ""
+
+
 def advice(c, small=False):
     """What the quiet check found, with the catalogue's way out when it knows one."""
     found = c.get("advice")
     if not isinstance(found, dict) or not str(found.get("text") or "").strip():
         return ""
     line = "A quiet check of your own last steps: " + _fact(found["text"], 300)
-    fix = knowledge.remedy(str(found.get("machine") or ""), found.get("result")) if found.get("machine") else ""
-    return mind.clip(line + (" The way out: " + fix if fix and fix not in line else ""), LIMITS["advice"][1 if small else 0])
+    fix = _way_out(found)
+    return mind.clip(line + (" The way out: " + _fact(fix, 160) if fix and fix not in line else ""), LIMITS["advice"][1 if small else 0])
 
 
 def deep_state(c):
@@ -77,7 +209,8 @@ def deep_state(c):
 def blocks(c, kind, small=False):
     """Lines for this turn, most needed first. A turn with nothing recalled gets none."""
     if kind == "code":
-        return [t for t in (advice(c, small), deep_state(c)) if t]
+        extra = intent(c, small)
+        return [t for t in (advice(c, small), extra, deep_state(c)) if t]
     if kind not in KINDS:
         return []
     recall = c.get("recall") if isinstance(c.get("recall"), dict) else {}
@@ -90,6 +223,8 @@ def blocks(c, kind, small=False):
         out.append("\n".join((head, _fact(resume["summary"], size("resume") - len(head) - len(closing) - 2), closing)))
     if note := advice(c, small):
         out.insert(0, note)
+    if note := intent(c, small):
+        out.append(note)
     if note := deep_state(c):
         out.append(note)
     skills = recall.get("skills")
@@ -114,8 +249,20 @@ def blocks(c, kind, small=False):
         out.append(mind.clip("Put aside for later: " + "; ".join(_say(t.get("title"), 60) for t in tasks) + ".", size("tasks")))
     whole, kept = WHOLE[1 if small else 0], []
     for line in out:
+        if len(line) > size_of(line, small):
+            line = mind.clip(line, size_of(line, small))
         if len(line) + 1 > whole:
             break
         kept.append(line)
         whole -= len(line) + 1
     return kept
+
+
+def size_of(line, small):
+    """The tightest block limit that still fits this line's heading, else the whole-turn cap."""
+    heads = (("A quiet check", "advice"), ("For this order", "intent"), ("You are back", "resume"),
+             ("This worked", "skill"), ("Between you", "social"), ("Put aside", "tasks"))
+    for head, key in heads:
+        if str(line).startswith(head):
+            return LIMITS[key][1 if small else 0]
+    return WHOLE[1 if small else 0]

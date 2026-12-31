@@ -32,6 +32,7 @@ create table if not exists skill_run (          -- a sequence the engine confirm
   id integer primary key, owner text not null, machine text not null, intent text not null,
   steps text not null check (json_valid(steps)), result text not null,
   uses integer not null default 1, at real not null, stale integer not null default 0, secret integer not null default 0,
+  failed integer not null default 0,  -- last reuse of this sequence did not work: not offered until it works again
   unique (owner, machine, steps)
 );
 create table if not exists social (
@@ -126,6 +127,9 @@ class Store:
                 if db.execute("pragma quick_check").fetchone()[0] != "ok":
                     raise sqlite3.DatabaseError("damaged")
                 db.executescript(SCHEMA)
+            elif db.execute("pragma quick_check").fetchone()[0] != "ok":
+                raise sqlite3.DatabaseError("damaged")
+            self._migrate(db)
         except BaseException:
             db.close()  # A damaged file is left as it is, and unlocked.
             raise
@@ -133,22 +137,31 @@ class Store:
             db.close()
         return db
 
+    @staticmethod
+    def _migrate(db):
+        cols = {row[1] for row in db.execute("pragma table_info(skill_run)")}
+        if "failed" not in cols:
+            db.execute("alter table skill_run add column failed integer not null default 0")
+
     @contextmanager
     def session(self):
         """The file is open only while one request runs, so a world folder can be moved or deleted at any other time."""
         with self.lock:
-            if self.depth == 0:
-                if not self.path.exists():
-                    self._open()  # The folder was emptied meanwhile: start a new file with its tables.
-                self.db = self._open(False)
-            self.depth += 1
+            opened = False
             try:
+                if self.depth == 0:
+                    if not self.path.exists():
+                        raise sqlite3.DatabaseError("missing")
+                    self.db = self._open(False)
+                self.depth += 1
+                opened = True
                 yield self.db
             finally:
-                self.depth -= 1
-                if self.depth == 0:
-                    self.db.close()
-                    self.db = None
+                if opened:
+                    self.depth -= 1
+                    if self.depth == 0 and self.db is not None:
+                        self.db.close()
+                        self.db = None
 
     def close(self):
         pass  # Nothing stays open between requests.
@@ -161,6 +174,13 @@ class Store:
         if self.off:
             return 0
         time = math.ceil(_number(time))  # Rows carry whole seconds, rounded: the second of the save still counts.
+        try:
+            return self._rebase(time)
+        except (sqlite3.Error, OSError) as exc:
+            self._disable(exc)
+            return 0
+
+    def _rebase(self, time):
         with self.session():
             self.db.execute("begin")
             self.db.execute("delete from applied where at > ?", (time,))
@@ -181,30 +201,44 @@ class Store:
             self.db.execute("commit")
             return count
 
+    def _disable(self, exc):
+        """The game goes on. Task memory stays off and no handle stays open."""
+        self.off = f"Task memory is off ({type(exc).__name__})."
+        db, self.db = self.db, None
+        if db is not None:
+            try:
+                db.close()
+            except sqlite3.Error:
+                pass
+
     def handle(self, data):
         """The engine's one door. An unknown request is refused, never guessed."""
         if not isinstance(data, dict):
             raise ValueError("Invalid memory request.")
         if self.off:
             return {"off": self.off}
-        with self.session():
-            op = data.get("op")
-            if op == "rebase":
-                return {"hidden": self.rebase(data.get("time"))}
-            mind = self.mind(data.get("owner"))
-            if op == "event":
-                rows = data.get("rows")
-                if not isinstance(rows, list) or len(rows) > 64:
-                    raise ValueError("Invalid memory request.")
-                stored = mind.write(rows)
-                return {"stored": stored, "refused": mind.refused}
-            if op == "recall":
-                private = bool(data.get("private"))  # A turn others hear carries nothing from an order given in private.
-                found = mind.recall(_text(data.get("machine"), 24), _text(data.get("words"), 600), _number(data.get("time")), private)
-                if data.get("task"):
-                    found["resume"] = mind.task(_text(data["task"], 40), private)
-                return found
-            raise ValueError("Invalid memory request.")
+        try:
+            with self.session():
+                op = data.get("op")
+                if op == "rebase":
+                    return {"hidden": self.rebase(data.get("time"))}
+                mind = self.mind(data.get("owner"))
+                if op == "event":
+                    rows = data.get("rows")
+                    if not isinstance(rows, list) or len(rows) > 64:
+                        raise ValueError("Invalid memory request.")
+                    stored = mind.write(rows)
+                    return {"stored": stored, "refused": mind.refused}
+                if op == "recall":
+                    private = bool(data.get("private"))  # A turn others hear carries nothing from an order given in private.
+                    found = mind.recall(_text(data.get("machine"), 24), _text(data.get("words"), 600), _number(data.get("time")), private)
+                    if data.get("task"):
+                        found["resume"] = mind.task(_text(data["task"], 40), private)
+                    return found
+                raise ValueError("Invalid memory request.")
+        except (sqlite3.Error, OSError) as exc:
+            self._disable(exc)
+            return {"off": self.off}
 
 
 class Mind:
@@ -282,10 +316,21 @@ class Mind:
             raise ValueError("Invalid skill record.")
         raw = _json(steps, 2400)
         at = _number(row.get("at"))
-        db.execute("insert into skill_run (owner, machine, intent, steps, result, at, secret) values (?,?,?,?,?,?,?) "
-                   "on conflict (owner, machine, steps) do update set uses = uses + 1, at = excluded.at, "
-                   "result = excluded.result, intent = excluded.intent, secret = excluded.secret, stale = 0",
-                   (self.owner, machine, _text(row.get("intent"), 240), raw, _text(row.get("result"), 240), at, 1 if row.get("secret") else 0))
+        failed = 1 if row.get("failed") or row.get("ok") is False else 0
+        if failed:
+            # A reuse that did not work: keep the sequence, mark the last reuse, do not count another success.
+            changed = db.execute("update skill_run set failed = 1, at = ?, stale = 0 where owner = ? and machine = ? and steps = ?",
+                                 (at, self.owner, machine, raw)).rowcount
+            if not changed:
+                db.execute("insert into skill_run (owner, machine, intent, steps, result, uses, at, secret, failed) "
+                           "values (?,?,?,?,?,0,?,?,1)",
+                           (self.owner, machine, _text(row.get("intent"), 240), raw, _text(row.get("result"), 240), at,
+                            1 if row.get("secret") else 0))
+        else:
+            db.execute("insert into skill_run (owner, machine, intent, steps, result, at, secret, failed) values (?,?,?,?,?,?,?,0) "
+                       "on conflict (owner, machine, steps) do update set uses = uses + 1, at = excluded.at, "
+                       "result = excluded.result, intent = excluded.intent, secret = excluded.secret, stale = 0, failed = 0",
+                       (self.owner, machine, _text(row.get("intent"), 240), raw, _text(row.get("result"), 240), at, 1 if row.get("secret") else 0))
         db.execute("delete from skill_run where owner = ? and machine = ? and id not in "
                    "(select id from skill_run where owner = ? and machine = ? order by at desc limit ?)",
                    (self.owner, machine, self.owner, machine, SKILLS))
@@ -366,23 +411,25 @@ class Mind:
                 "version": row["version"], "at": row["at"]}
 
     def skills(self, machine, text="", now=0.0, limit=1, private=True):
-        rows = self._rows("select machine, intent, steps, result, uses, at from skill_run where owner = ? and machine = ? and stale = 0"
-                          + ("" if private else " and secret = 0"), self.owner, machine)
+        """Rank = relevance × recency. Relevance is shared intent words plus 0.2 for each success, at most five.
+        Recency halves after twenty minutes of world time and never reaches zero. A sequence whose last reuse
+        failed is left out until a later success clears that mark. Ties go to the more recent row."""
+        rows = self._rows("select machine, intent, steps, result, uses, at from skill_run where owner = ? and machine = ? "
+                          "and stale = 0 and failed = 0" + ("" if private else " and secret = 0"), self.owner, machine)
         want = words(text)
-        ranked = sorted(rows, key=lambda r: (-(len(want & words(r["intent"])) + min(r["uses"], 5) * .2) * _fresh(now, r["at"]), -r["at"]))
+        ranked = sorted(rows, key=lambda r: (-_skill_rank(r, want, now), -r["at"]))
         return [{"machine": r["machine"], "intent": r["intent"], "steps": json.loads(r["steps"]), "result": r["result"], "uses": r["uses"]}
                 for r in ranked[:limit]]
 
     def social(self, text="", now=0.0, limit=3):
-        """Open promises and projects first, then what shares words with the matter at hand."""
+        """Rank = relevance × recency. Relevance is shared words, plus 1.5 while a promise or project is still open.
+        Recency is the same half-life as for skills. A settled row with no shared word is left out."""
         rows = self._rows("select s.* from social s join social_seen n on n.id = s.id where n.owner = ? and s.stale = 0 "
                           "order by s.at desc limit 120", self.owner)
         want = words(text)
 
         def score(r):
-            shared = len(want & words(r["text"]))
-            waiting = r["status"] == "open" and r["kind"] in ("promise", "project")
-            return (shared + (1.5 if waiting else 0)) * _fresh(now, r["at"])
+            return _social_rank(r, want, now)
         ranked = [r for r in sorted(rows, key=lambda r: (-score(r), -r["at"])) if score(r) > 0]
         return [{"id": r["id"], "kind": r["kind"], "text": r["text"], "by": r["made_by"], "to": r["made_to"],
                  "mine": r["made_by"] == self.owner, "status": r["status"], "at": r["at"], "private": bool(r["private"])}
@@ -408,3 +455,16 @@ class Mind:
 def _fresh(now, at):
     """Half as strong after twenty minutes of world time, never nothing."""
     return 1 / (1 + max(0.0, now - at) / 1200)
+
+
+def _skill_rank(row, want, now):
+    """Relevance times recency: more shared words and more successes win, then the more recent row."""
+    relevance = len(want & words(row["intent"])) + min(row["uses"], 5) * .2
+    return relevance * _fresh(now, row["at"])
+
+
+def _social_rank(row, want, now):
+    """Relevance times recency: shared words, and a bonus while a promise or project is still open."""
+    shared = len(want & words(row["text"]))
+    waiting = row["status"] == "open" and row["kind"] in ("promise", "project")
+    return (shared + (1.5 if waiting else 0)) * _fresh(now, row["at"])

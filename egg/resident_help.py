@@ -129,4 +129,27 @@ def help_for(c, target):
         lines.append("take unavailable. " + ("Both hands are full." if c.get("full") else NEEDS["take"]))
     if not lines and key in targets:
         lines.append("Available for focus. No other operation confirmed.")
-    return (key + ": " + "\n".join(lines)) if lines else "Unavailable or unknown id: " + tidy(key, 96)
+    if lines:
+        return key + ": " + "\n".join(lines)
+    if deeper := _catalogue(key, c):
+        return deeper
+    return "Unavailable or unknown id: " + tidy(key, 96)
+
+
+def _catalogue(key, c):
+    """help WORDS that names no known manual: the catalogue entry those words mean, or a short list of names."""
+    here = tuple(knowledge.here(c))
+    found = [row for row in knowledge.lookup(key, here=here, limit=3) if row["score"] >= 1.0]
+    if not found:
+        return ""
+    if len(found) >= 2 and found[1]["score"] >= found[0]["score"] * 0.85:
+        return "Several things match. Ask help for one of: " + ", ".join(row["id"] for row in found) + "."
+    best = found[0]
+    lines = [best["purpose"]]
+    for row in knowledge.prerequisites(best["id"]):
+        lines.append("Needed: " + row["needs"] + " " + row["get"])
+    steps = knowledge.procedure(best["id"])
+    if steps:
+        lines.append("Step by step, with what you read when it worked:")
+        lines.extend(row["step"] + " → " + row["feedback"].strip() for row in steps)
+    return "\n".join(lines)
