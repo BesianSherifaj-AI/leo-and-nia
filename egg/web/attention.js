@@ -17,9 +17,9 @@ function key(...parts){
 const names=new WeakMap()
 function named(row,kind,at,text,where){
   const [x,y,z]=where||[],q=names.get(row)
-  if(q&&q.kind===kind&&q.at===at&&q.text===text&&!q.where===!where&&Object.is(q.x,x)&&Object.is(q.y,y)&&Object.is(q.z,z))return q.id
+  if(q&&q.kind===kind&&q.at===at&&q.text===text&&Object.is(q.where,where?true:where)&&Object.is(q.x,x)&&Object.is(q.y,y)&&Object.is(q.z,z))return q.id
   const id=kind+':'+key(at,text,where)
-  names.set(row,{kind,at,text,where:!!where,x,y,z,id})
+  names.set(row,{kind,at,text,where:where?true:where,x,y,z,id})
   return id
 }
 function changes(s,n){

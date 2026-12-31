@@ -23,7 +23,7 @@ test('a remembered event name follows every change of its row',()=>{
   const row={at:99,what:'a knock',from:{x:1,y:1,z:2}};m.heard=[row]
   const id=()=>interrupts(s,'Leo')[0].id,seen=new Set([id()])
   assert.ok(seen.has(id()))
-  for(const change of [{at:99.5},{what:'a bell'},{from:{x:1,y:1,z:3}},{from:null}]){
+  for(const change of [{at:99.5},{what:'a bell'},{from:{x:1,y:1,z:3}},{from:null},{from:0},{from:false},{from:''}]){
     Object.assign(row,change);const now=id()
     assert.ok(!seen.has(now),JSON.stringify(change));seen.add(now)
     m.heard=[{...row}];assert.equal(id(),now,'a fresh copy has the same name');m.heard=[row]
