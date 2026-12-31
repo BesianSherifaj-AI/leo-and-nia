@@ -1,0 +1,37 @@
+// What a resident is told about the moment is what is really there: who holds what, what lies
+// where, which way they look and who has the thing they reach for.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createWorld,tick,enqueue} from '../web/engine.js'
+import {scene,whereText,compile} from '../web/agent.js'
+import {attention} from '../web/attention.js'
+import {eyeText,eyeInfo} from '../web/eyeframe.js'
+
+function room(){
+  const s=createWorld(),{Leo,Nia,You}=s.people
+  Object.assign(Leo,{x:3.45,z:3,yaw:0});Object.assign(Nia,{x:4.6,z:-1.2,yaw:Math.PI});Object.assign(You,{x:3.45,z:5.4,yaw:0})
+  return s
+}
+const told=s=>scene(s,'Leo',attention(s,'Leo'))
+function run(s,action){
+  enqueue(s,'Leo',[action])
+  for(let i=0;i<1200;i++){tick(s,.05);if(!s.people.Leo.action&&!s.people.Leo.queue.length)break}
+  return s.minds.Leo.practice.at(-1).result
+}
+function examine(s,to){
+  return run(s,{op:'examine',to,name:to})
+}
+
+test('the compass word follows the heading in degrees',()=>{
+  const s=room()
+  for(const [yaw,word] of [[0,'NORTH'],[Math.PI/2,'EAST'],[Math.PI,'SOUTH'],[-Math.PI/2,'WEST']]){
+    s.people.Leo.yaw=yaw
+    const h=Math.round(eyeInfo(s,'Leo').heading)
+    assert.ok(eyeText(s,'Leo').includes('heading '+word+' '+h+'°'),eyeText(s,'Leo'))
+  }
+})
+
+test('the gaze line does not borrow the name of the focus gauge',()=>{
+  const s=room()
+  assert.match(attention(s,'Leo').detail[0],/^Gaze \d+% — /)
+})

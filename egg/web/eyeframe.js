@@ -77,7 +77,7 @@ export function eyeInfo(s,n){
 
 export function eyeText(s,n){
   const i=eyeInfo(s,n),direction=i.pitch>=0?Math.round(i.pitch)+'° up':Math.round(-i.pitch)+'° down'
-  const ticks=compass(i.heading*Math.PI/180).toUpperCase()+' '+Math.round(i.heading)+'°'
+  const ticks=compass(i.heading).toUpperCase()+' '+Math.round(i.heading)+'°'
   const heardLine=i.heard.map(row=>row.at+' '+row.text).join('; ')||'none'
   const value=v=>v==null?'—':Math.round(v)
   return clean(`${i.date} ${i.time} ${clean(i.name,16)} · heading ${ticks} · ${direction} · ${i.zoom.toFixed(1)}x · ${i.place} · ${i.light} · energy ${value(i.energy)} focus ${value(i.focus)} · R ${clean(i.right,12)} L ${clean(i.left,12)} · heard ${heardLine}`,280)
@@ -108,7 +108,7 @@ export function paintEyeFrame(ctx,picture,info,size='normal'){
   const tickLine=Array.from({length:8},(_,i)=>compassTicks[(idx+i+6)%8]).join('  ')
   const pitch=Number(info.pitch)||0,tilt=pitch>=0?Math.round(pitch)+'° up':Math.round(-pitch)+'° down'
   const top=[`${info.date||''} ${info.time||''} · ${clean(info.name,24)}`,
-    `${tickLine} · ${String(compass(heading*Math.PI/180)).toUpperCase()} ${Math.round(heading)}° · ${tilt}`,
+    `${tickLine} · ${String(compass(heading)).toUpperCase()} ${Math.round(heading)}° · ${tilt}`,
     `${clean(info.place||'Egg',22)} · ${clean(info.light||'light unavailable',24)} · ${zoomValue(1,info.zoom).toFixed(1)}x`]
   const headerWidth=l.width-14
   for(let i=0;i<top.length;i++)rects.push(drawText(ctx,top[i],7,14+i*(f+4),headerWidth,f))
