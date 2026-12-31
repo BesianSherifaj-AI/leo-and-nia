@@ -3,6 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync,readdirSync} from 'node:fs'
+import {publicView} from '../web/public-view.js'
 import {screens,themes} from '../web/studiowire.js'
 
 const web=new URL('../web/',import.meta.url)
@@ -36,6 +37,16 @@ test('no sentence of the Stream panel is written in English past the dictionary'
   const found=[...rest.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map(match=>match[1]).filter(value=>/[A-Za-z]{3,} [a-z]{2,}/.test(value))
   // The name a test message is sent under goes to the server and is not shown as a label.
   assert.deepEqual(found,['Test viewer '])
+})
+
+test('the thoughts switch says what it does: thoughts stay in Director and never reach viewers',()=>{
+  const body=panel(),live=read('live.js')
+  assert.ok(!body.includes('Show their thoughts'))
+  assert.match(body,/msg\('Show longer thoughts in Director'\),\(\)=>!!S\(\)\.thoughts/)
+  assert.match(body,/msg\('The stream never shows thoughts, because they can touch on private talks'\)/)
+  assert.doesNotMatch(live,/\.thought\b/)
+  const secret='Orchid778',doing={kind:'draw',title:secret,thought:secret,ask:secret}
+  assert.deepEqual(publicView('A',{snap:{minds:{Leo:{thought:secret,doing}}}}).snap.minds.Leo,{doing:{kind:'draw'}})
 })
 
 test('the lines of the Stream panel are in the English dictionary, the window count with one and many',()=>{

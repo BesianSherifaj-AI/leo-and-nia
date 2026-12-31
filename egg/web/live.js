@@ -101,9 +101,9 @@ function choose(s,now){
 }
 const tone=(s,n)=>{const l=s.cast?.[n]?.look;return l?.tag||l?.shirt||'#4e6db6'}
 function plate(n){
-  const root=el('div',null,'plate'),head=el('header'),name=el('b',n),label=el('span'),title=el('p'),mind=el('em'),bar=el('i'),fill=el('u')
-  head.append(name,label);bar.append(fill);root.append(head,title,mind,bar);$('cast').append(root)
-  return {root,name,label,title,mind,bar,fill}
+  const root=el('div',null,'plate'),head=el('header'),name=el('b',n),label=el('span'),title=el('p'),bar=el('i'),fill=el('u')
+  head.append(name,label);bar.append(fill);root.append(head,title,bar);$('cast').append(root)
+  return {root,name,label,title,bar,fill}
 }
 const alerts=[];let alertUntil=0,seen=null,trayId
 function showAlert(now){
@@ -143,10 +143,6 @@ function slow(s){
     text(p.name,shared?crew.join(' & '):n)
     text(p.label,m.thinking&&!d?msg('Thinking'):m.label==='Free'?msg('Free time'):(d?.kind==='draw'?drawingText(m.label):activityText(m.label))||(d?activityText('Busy'):msg('Free time')))
     text(p.title,d?.ask?msg('{activity} for {request}',{activity:building?s.plot.name:d?.title||'',request:d.ask}):(building?s.plot.name:d?.title||'')||'')
-    // What they think of their own work, in their own words.
-    const speaker=shared?crew.find(n=>n===director.subject)||crew[0]:n,voice=s.minds[speaker]
-    const thought=voice.doing?.thought||voice.thought||''
-    text(p.mind,shared&&thought?speaker+'  '+thought:thought);p.mind.hidden=!p.mind.textContent
     const share=building&&!s.plot.open?s.plot.done/s.plot.cells.length:building?null:d?.progress
     p.bar.hidden=!Number.isFinite(share);p.fill.style.width=100*Math.min(1,share||0)+'%'
   })
