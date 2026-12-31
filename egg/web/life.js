@@ -1546,6 +1546,21 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(kind==='draw'&&mate)data.side='left'
     return data
   }
+  // The seeded random numbers of the world itself, so that a saved world repeats.
+  function shuffled(list){
+    const out=[...list]
+    for(let i=out.length-1;i>0;i--){
+      s.rng=(Math.imul(s.rng||20261,1664525)+1013904223)>>>0
+      const j=Math.floor(s.rng/4294967296*(i+1));[out[i],out[j]]=[out[j],out[i]]
+    }
+    return out
+  }
+  // Three interrupted drawings are one “go on with” drawing, the latest. What the host ordered always shows.
+  function latestPerKind(rows){
+    const last=new Map(),kind=q=>root(q.state)?.kind||q.goal?.kind||'task'
+    for(const q of rows)if(!ownerRow(q)&&!((last.get(kind(q))?.left??-1)>(q.left??0)))last.set(kind(q),q)
+    return rows.filter(q=>ownerRow(q)||last.get(kind(q))===q)
+  }
   function choose(n,thread){
     if(!demo()&&!ready())return
     const goal=take(n)
@@ -1559,12 +1574,13 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     let can,old,open_,putDown,options,list
     function prepare(){
       can=possible(s,n).filter(k=>named[k])
-      old=m.tasks.filter(q=>ripe(q)&&!q.secret&&(!q.from||q.voluntary&&q.state)&&(!ownerOutstanding(n)||ownerRow(q)&&runnable(q))).slice(-3)
+      old=latestPerKind(m.tasks.filter(q=>ripe(q)&&!q.secret&&(!q.from||q.voluntary&&q.state)&&(!ownerOutstanding(n)||ownerRow(q)&&runnable(q)))).slice(-3)
       open_=s.grid.makes.filter(q=>q.open&&!q.printed&&(q.name||q.idea)).slice(-3)
       // Full hands stop some work. Putting the thing down is a choice like any other.
       const p=s.people[n],full=[p.held,p.heldLeft].filter(Boolean)
       putDown=full.length?'put down '+full.map(id=>itemName(s,id)).join(' and '):''
-      options=[...can.map(k=>named[k]),...(putDown?[putDown]:[]),...old.map(q=>'go on with: '+q.text),...open_.filter(q=>can.includes('site')&&!old.some(o=>o.state?.make===q.id)).map(q=>'go on building “'+(q.name||q.idea)+'”')]
+      // No activity stands first by habit: the order of the list is new in every question.
+      options=shuffled([...can.map(k=>named[k]),...(putDown?[putDown]:[]),...old.map(q=>'go on with: '+q.text),...open_.filter(q=>can.includes('site')&&!old.some(o=>o.state?.make===q.id)).map(q=>'go on building “'+(q.name||q.idea)+'”')])
       const taken=['music','draw','hoops','computer','cook','stargaze'].filter(k=>!can.includes(k)&&users(n,k).length).map(k=>named[k]+' ('+users(n,k).join(', ')+')')
       data.sharedActivities=can.filter(k=>shared.has(k)).map(k=>named[k])
       list=wishes(n)
