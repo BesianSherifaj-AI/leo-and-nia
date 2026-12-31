@@ -60,7 +60,7 @@ import {B} from './grid.js'
 import {siteKit,prepareTurn,finishTurn} from './blockcommands.js'
 import {blockForms} from './blockcatalog.js'
 import {createPlaces,placesOf} from './turnplaces.js'
-import {retryKind,waitingWords,orderParts,witness,judge,patience,hostStop,sleepIntent,deliveredOrder,orderNeedsWords,missingOrderThing,otherOrderWord,remainingTrip,countedOrder,limitLaps,interruptedLaps,handOver,notHanded,replacesOrder,releases} from './orderbook.js'
+import {retryKind,waitingWords,orderParts,witness,judge,patience,hostStop,sleepIntent,deliveredOrder,asksWords,orderNeedsWords,missingOrderThing,otherOrderWord,remainingTrip,countedOrder,limitLaps,interruptedLaps,handOver,notHanded,replacesOrder,releases} from './orderbook.js'
 import {msg} from './lang.js'
 
 const pick=(list,r=Math.random)=>list[Math.floor(r()*list.length)]
@@ -3011,7 +3011,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(r.forget)forgetMemoryNow(n,r.forget)
       const heldReply=r.reply&&otherOrderWord(s,n,item,null,r.reply)
       if(heldReply){r.reply='';delete r.express;delete r.tone}
-      if(must&&r.kind==='cannot'&&!plain_(r.reply)||
+      // A question and an order for a thing that is not here end in words. Any other refusal may stay silent.
+      if(r.kind==='cannot'&&(orderObstacle||wordsRequired)&&!plain_(r.reply)||
          wordsRequired&&r.kind==='talk'&&!heldReply&&!plain_(r.reply)&&!plain_(data.wordsOnly))throw Error('Invalid decision')
       if(r.kind==='stop'){
         if(!must)return
@@ -3045,8 +3046,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       }
       if(r.kind==='order'||r.kind==='yes'||heldReply&&r.kind==='talk'){
         const promoted=!!item.renewed,when=(owner||promoted?overtaken(n,item):ownerOutstanding(n)||must&&overtaken(n,item))?'after':promoted?'now':r.when
-        const replyWords=plain_(r.reply)||plain_(data.wordsOnly)
-        const finished=!!r.steps?.length&&r.finished&&(!wordsRequired||replyWords||r.steps.some(step=>step.do==='say'&&plain_(step.text)))
+        const replyWords=plain_(r.reply)||plain_(data.wordsOnly),onlyLooking=Array.isArray(r.steps)&&r.steps.length>0&&r.steps.every(step=>['look','examine','wait'].includes(step?.do))
+        const finished=!!r.steps?.length&&r.finished&&(!wordsRequired&&!(must&&onlyLooking&&asksWords(n,wish||text))||replyWords||r.steps.some(step=>step.do==='say'&&plain_(step.text)))
         settle(n,item)
         const row=order(n,{text:viewer?wish||text:r.task||text,instruction:must?String(wish||text).slice(0,1800):undefined,
           ...provenance,steps:r.steps,fin:finished,when,secret,given:item.given??item.seq,soft:!must,woke,choice:!!viewer&&!must,promoted,

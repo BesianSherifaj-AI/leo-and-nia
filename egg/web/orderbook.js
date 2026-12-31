@@ -383,28 +383,35 @@ export function sleepIntent(n,row){
 // is an order in polite form. Anything else is done when its finished look has succeeded.
 const wantsWords=/[?]|\b(?:tell|say|describe|report|explain|answer|reply|count|read|what|who|whose|which|where|when|why|how|whether|if)\b|(?<!\p{L})(?:trego\p{L}*|thuaj\p{L}*|përshkruaj\p{L}*|përgjigju|numëro|lexo|çfarë|çka|kush|cili|cila|ku|pse|si)(?!\p{L})/iu
 export const asksWords=(n,text)=>wantsWords.test(addressed(n,text).replace(/^(?:can|could|will|would) you (?:please )?((?:look|glance|examine|wait|watch)\b[^?]*)\?+$/,'$1'))
+// Only a plain question or a clause that itself orders speech makes spoken words part of the work.
+// “until I say so”, “when you are done” and “Can you jump?” ask for deeds.
+const speechClause=/^(?:(?:please|also|now|just|then) )*(?:(?:can|could|will|would) you (?:please )?)?(?:tell|say|describe|report|explain|answer|reply|count|trego\p{L}*|thuaj\p{L}*|përshkruaj\p{L}*|përgjigju|numëro)(?!\p{L}| nothing)/u
+const questionStart=/^(?:(?:what|who|whose|which|why|how)(?!\p{L}| about)|(?:where|when)(?:'s| (?:is|are|was|were|do|does|did|can|could|will|would)\b)|(?:çfarë|çka|kush|cili|cila|ku|pse|si)(?!\p{L}))/u
+const politeOrder=/^(?:(?:can|could|will|would) you (?!see|hear|feel|remember|think|know|understand|like|want\b)|(?:why don't you|why not|how about|let's|shall we)\b)/
 export function orderNeedsWords(s,n,text){
   if(!asksWords(n,text))return false
+  const said=addressed(n,text).replace(/’/g,"'").replace(/["“][^"”]*["”]/g,' ').replace(/[, ]+(?:ok|okay|alright|right|please)\s*\?+/g,' ')
+  if(said.split(/[,;:.!?\n]+|(?<!\p{L})(?:and|then|dhe|pastaj)(?!\p{L})/u).some(q=>speechClause.test(q.trim())))return true
+  if(!said.split(/[.!;\n]+/).some(q=>!politeOrder.test(q.trim())&&(q.includes('?')||questionStart.test(q.trim()))))return false
   const {parts,rest}=orderParts(s,n,text)
   return rest||!parts.length
 }
 
 // Only direct object requests qualify. A subject to draw, a name to say, a
-// pronoun, or a qualified description is not an exact room-object name.
+// pronoun, or a qualified description is not an exact room-object name. “Take a bow”
+// and “give me a hug” name no object, and what the residents have or make under
+// another word is never called missing.
+const otherWords=/^(?:it|this|that|them|some|something|anything|everything|nothing|one|another|ready|up|out|home|here|there|outside|inside|off|in|through|away|dressed|comfortable|care|turns|charge|part|speed|pace|water|food|drink|snack|fruit|juice|meal|breakfast|lunch|dinner|cake|cookies?|pie|pizza|soup|salad|bread|sandwich|tea|coffee|phones?|tablet|marker|pencil|crayon|brush|paintbrush|rubber|can|box|computer|laptop|screen|camera|picture|photo|drawing|painting|sketch|note|letter|paper|story|song|gadget|machine|toy|flowers?|plants?|seeds?|trees?|leaf|leaves|grass|wood|stone|rock|brick|blocks?|thing|things|red|blue|green|yellow|orange|pink|purple|white|black|brown|grey|gray|other|left|right|first|last|big|small)$/
 export function missingOrderThing(s,n,words){
   const text=addressed(n,words).replace(/\s+/g,' ').replace(/^(?:can|could|will|would) you (?:please )?/,'').replace(/\?+$/,'').replace(tail,'')
   if(/\b(?:not|don't|never|if|when|until|unless|without|or|instead of)\b/.test(text))return ''
-  const hand=handOver(s,n,text)
-  const names=hand?[hand.thing]:[]
   for(const clause of text.split(/\s*(?:[,;.!]|\b(?:and then|and|then)\b)\s*/)){
-    const direct=/^(?:please )?(?:go (?:and )?)?(bring|fetch|get|pick up|take|grab|eat) (?:me )?(the |an? )?([\p{L}][\p{L}-]*)(?: (?:to|for) me)?$/u.exec(clause.replace(tail,''))
-    if(direct?.[1]==='take'&&/^(?:break|breather|look|nap|rest|seat|walk|lead)$/.test(direct[3]))continue
-    if(direct&&(direct[2]||/^(?:bring|fetch|pick up|grab)$/.test(direct[1])))names.push(direct[3])
-  }
-  for(const thing of names){
-    if(!/^\p{L}[\p{L}-]*$/u.test(thing)||/^(?:it|this|that|them|some|something|anything|everything|nothing|one|another|ready|up|out|home|here|there|outside|inside|off|in|through|away|dressed|comfortable|care|turns|charge|part|speed|pace|water|food|drink|snack|fruit|juice)$/.test(thing))continue
+    const thing=/^(?:please )?(?:(?:go (?:and )?)?(?:bring|fetch|pick up|grab)(?: me)?|go (?:and )?get(?: me)?|get me) (?:the |an? )?(\p{L}[\p{L}-]*)(?: (?:to|for) me)?$/u.exec(clause.replace(tail,''))?.[1]
+    if(!thing||otherWords.test(thing))continue
     const forms=[thing,...(thing.endsWith('s')?[thing.slice(0,-1)]:[])]
-    if(forms.some(name=>whereIs(s,n,name)||Object.keys(s.items||{}).some(id=>same(label(s,id),name))))continue
+    const stored=Object.values(s.grid?.stores||{}).flatMap(q=>q?.things||[])
+    if(forms.some(name=>whereIs(s,n,name)||Object.keys(s.items||{}).some(id=>same(label(s,id),name))||
+      stored.some(q=>String(q?.name||'').toLowerCase().includes(name))))continue
     return {name:thing,fact:'No object named “'+thing+'” exists in the room.'}
   }
   return ''

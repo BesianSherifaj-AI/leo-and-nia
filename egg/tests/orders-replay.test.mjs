@@ -51,7 +51,7 @@ const tower='Design a spiral tower with twenty coloured rings in the workshop on
 const plan=(steps,extra={})=>({after:3,value:{kind:'order',task:'the order',steps,finished:false,...extra}})
 
 test('long1: an order that meets two busy places waits and is served before any free thought',async()=>{
-  const r=room((kind,c)=>kind==='choose'?{after:c.name==='Leo'?11:14,value:{do:'nothing',minutes:1}}:kind==='hear'?plan([{do:'turn',degrees:30}],{finished:true}):{after:4,value:turn},{places:2,third:'Mira'})
+  const r=room((kind,c)=>kind==='choose'?{after:c.name==='Leo'?11:14,value:{do:'nothing',minutes:1}}:kind==='hear'?plan([{do:'turn',degrees:30}],{finished:true}):{after:4,value:c.name==='Nia'?{...turn,say:'Peas in spring, then kale in autumn.'}:turn},{places:2,third:'Mira'})
   for(const m of Object.values(r.s.minds))m.initiative=true
   r.s.minds.Nia.initiative=false
   assert.ok(await r.run(20,()=>r.open.length===2),'both places are busy')

@@ -1262,8 +1262,8 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
             out = dict(do="workshop", workshop={"rev": result["rev"], "ops": ops}, say=line)
     else:
         if kind == "hear" and c.get("must"):
-            if (raw.get("kind") == "cannot" or c.get("wordsRequired") and raw.get("kind") == "talk"
-                    and not c.get("wordsOnly")) and not act._worded(line):
+            if (raw.get("kind") == "cannot" and (c.get("orderObstacle") or c.get("wordsRequired"))
+                    or c.get("wordsRequired") and raw.get("kind") == "talk" and not c.get("wordsOnly")) and not act._worded(line):
                 raise act.NoWords("Your host has heard no words. Give your answer in reply.")
         if kind == "phrase" and "rows" in raw:
             if raw.get("abc") or raw.get("notes") or raw.get("action") not in ("studio","play","write","append","layer","voice","edit"):

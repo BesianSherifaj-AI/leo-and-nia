@@ -6,7 +6,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,tick} from '../web/engine.js'
 import {createLife} from '../web/life.js'
-import {missingOrderThing} from '../web/orderbook.js'
+import {missingOrderThing,orderNeedsWords} from '../web/orderbook.js'
 
 const cue={at:'start',after:0,seconds:1,moves:[{part:'nod',amount:.5}],look:[],right:[],left:[]}
 function fresh(){
@@ -85,6 +85,7 @@ test('an absent requested object permits only a spoken cannot in the original ch
 test('idioms and alternatives do not trigger an absent-object refusal',()=>{
   const s=fresh()
   for(const text of ['Take a seat.', 'Take a break.', 'Take a nap.', 'Take a look.',
+    'Take a bow.', 'Take the stairs.', 'Give me a hug.', 'Get a grip.', 'Get the phone.', 'Bring me the tablet.', 'Pick up the marker.', 'Bring me a cake.',
     'Bring me a unicorn, or bring me an apple.', 'Draw a dragon.', 'Say unicorn.']){
     assert.equal(missingOrderThing(s,'Leo',text),'',text)
   }
@@ -189,4 +190,12 @@ test('a bare stop ends the work and the host message is asked once more, not los
   await r2.until(()=>r2.calls.length===2)
   for(let i=0;i<200;i++){tick(s2,.05);r2.life.step(.05);await new Promise(resolve=>setImmediate(resolve))}
   assert.equal(r2.calls.length,2)
+})
+
+test('only a question or a clause that orders speech needs spoken words',()=>{
+  const s=fresh()
+  for(const text of ['What do you see right now?','Leo, what do you see','Tell me your plan.','Go to the piano and tell me what you see.','Can you see Nia?','Say hello.','Trego si je.'])
+    assert.equal(orderNeedsWords(s,'Leo',text),true,text)
+  for(const text of ['Keep both hands up until I say to lower them.','Stand where Nia is.','When you are done, sit down.','Can you jump?','Walk to the pond, ok?','Do whatever I say.','Look at Nia.'])
+    assert.equal(orderNeedsWords(s,'Leo',text),false,text)
 })
