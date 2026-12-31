@@ -71,7 +71,7 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
   const main=el('main'),nav=el('nav'),top=el('div','top'),title=el('div','title'),name=el('b','name'),sub=el('div','sub')
   const callBar=el('aside'),log=el('div','log'),footer=el('footer'),form=el('form'),field=el('textarea'),status=el('div','status'),file=el('input'),preview=el('div','preview')
   const picker=el('dialog'),viewer=el('dialog','viewer')
-  let data={names:[],messages:[]},to=[],attachment,voice=false,lastClip,active=true,lastRead='',previous,recordTo
+  let data={names:[],messages:[]},to=[],attachment,voice=false,lastClip,waitingClip,clipAudio,active=true,lastRead='',previous,recordTo
   const drafts=new Map()
   let talking=false,needsRecipient=false,sending=false
   const callKey=call=>call?.live.includes(host)&&call.live.length>1?JSON.stringify([call.at,call.live]):''
@@ -141,7 +141,7 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
       img.onkeydown=e=>{if(e.key==='Enter')img.click()}
       b.append(img)
     }
-    if(m.voice)b.append(button(msg('Play voice note'),'',()=>{enable();send({action:'play',id:m.id})},'play',msg('Voice note')))
+    if(m.voice)b.append(button(msg('Play voice note'),'',()=>{enable();waitingClip=null;send({action:'play',id:m.id})},'play',msg('Voice note')))
     if(m.text)b.append(el('span',m.picture||m.voice?'caption':'',m.text))
     row.append(b)
     const meta=el('small','meta')
@@ -318,6 +318,16 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
   const events=new AbortController()
   log.addEventListener('scroll',read,{signal:events.signal,passive:true})
   document.addEventListener('visibilitychange',read,{signal:events.signal})
+  // A browser refuses sound before the first gesture. The same clip gets its next try with one.
+  const retry=()=>{const id=waitingClip;waitingClip=null;if(id){notice('');playClip(id)}}
+  for(const kind of ['click','keydown'])document.addEventListener(kind,retry,{signal:events.signal})
+  function playClip(id){
+    playOnce(id,()=>(clipAudio=new Audio('/voice/'+encodeURIComponent(id)+'.wav?k='+encodeURIComponent(key))).play()).catch(()=>{
+      if(!active||lastClip!==id)return
+      waitingClip=id;notice(msg('Enable audio to hear this voice note.'))
+    })
+  }
+  function stop(){active=false;waitingClip=null;events.abort();mic?.stop();clipAudio?.pause?.()}
   render();resize()
   return {notice,read,update(h){
     if(h.phone&&h.phone!==previous){
@@ -340,10 +350,10 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
       render()
     }
     if(h.phoneClip&&lastClip!==h.phoneClip){
-      lastClip=h.phoneClip
-        playOnce(lastClip,()=>new Audio('/voice/'+encodeURIComponent(lastClip)+'.wav?k='+encodeURIComponent(key)).play()).catch(()=>notice(msg('Enable audio to hear this voice note.')))
+      lastClip=h.phoneClip;waitingClip=null
+      playClip(lastClip)
     }
-  },dispose(){active=false;events.abort();mic?.stop();shadow.replaceChildren()}}
+  },stop,dispose(){stop();shadow.replaceChildren()}}
 }
 
 export function studioPhone(room,key,anchor,{note}={}){

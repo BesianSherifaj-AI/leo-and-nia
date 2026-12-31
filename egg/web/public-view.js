@@ -69,6 +69,15 @@ function project(rule,v){
 }
 // The fixed activity name as a viewer may read it, or undefined for anything else.
 export const publicActivity=label=>typeof label==='string'?project(schema.scene.minds['*'].label,label):undefined
+// The owner's own mail and call, for authenticated Phone windows only (audience M).
+// Never a public view: publicView refuses M, and mail between residents is dropped here too.
+export function ownerPhone(packet){
+  const out=project(schema.M,packet),phone=out?.ownerPhone?.phone
+  if(!out?.ownerPhone||!Object.keys(out.ownerPhone).length)return null
+  if(phone?.messages)phone.messages=phone.messages.filter(m=>m&&(m.from==='You'||m.to?.includes('You')))
+  if(phone?.call?.lines&&!phone.call.live?.includes('You'))phone.call.lines=[]
+  return out
+}
 export function publicView(kind,packet){
   if(!['A','S','P','H','preferences','signal'].includes(kind)||!packet||typeof packet!=='object'||Array.isArray(packet))return null
   const out=project(schema[kind],packet)

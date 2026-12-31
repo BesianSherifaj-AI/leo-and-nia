@@ -44,7 +44,7 @@ const viewport=()=>width/Math.max(1,height)
 const worldSize=new ResizeObserver(([e])=>{width=e.contentRect.width;height=e.contentRect.height})
 worldSize.observe($('world'))
 const tiers={high:[1.5,2_600_000,2048],medium:[1,2_100_000,1536],low:[1,950_000,1024]}
-let tier=tiers[q.get('quality')]?q.get('quality'):'medium'
+let tier=Object.hasOwn(tiers,q.get('quality'))?q.get('quality'):'medium'
 const building=createSceneAsync($('world'),()=>{},false,null,{quality:tier,fps,people,studioBodies:true,assetHeaders:{'X-Room-Key':viewer},ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,fitSpeech:mode=>mode==='Live'||!q.get('follow')&&(cam==='auto'||cam==='arena'),edgeSpeech,tags:ui==='full'})
 let measureAfter=Infinity
 curtain(building,()=>room.s,document.body,fps).then(()=>{measureAfter=performance.now()+3000})
@@ -56,9 +56,10 @@ const focusEnabled=q.get('focus')!=='off'
 const canBlur=()=>focusEnabled&&(scene.picture.quality==='high'||scene.picture.quality==='cinema')
 const director=createDirector({aspect:viewport,canBlur,style:q.get('style')})
 const manualDirector=createManualDirector({aspect:viewport,canBlur})
-const sound=createSound(viewer,{voice:amount('voice',1),piano:amount('piano',.75),effects:amount('effects',.6),music:amount('music',.18)},q.get('sound')==='1'?null:createFloor('guest'))
-scene.hear(sound.mouth)
 const muted=q.get('sound')==='0'
+// A muted page never speaks, so it need not ask who else does.
+const sound=createSound(viewer,{voice:amount('voice',1),piano:amount('piano',.75),effects:amount('effects',.6),music:amount('music',.18)},muted||q.get('sound')==='1'?null:createFloor('guest'))
+scene.hear(sound.mouth)
 if(!muted){sound.start();addEventListener('pointerdown',()=>sound.start())}
 document.body.className=ui==='minimal'?'minimal':''
 const stageCast=createStageCast(ui)

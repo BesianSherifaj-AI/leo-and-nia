@@ -1,6 +1,6 @@
 export default {
   "patterns": {
-    "uuid":"[0-9a-fA-F-]{36}", "clip":"[a-fA-F0-9]{8}-[0-9]+", "color":"#[0-9a-fA-F]{6}",
+    "uuid":"[0-9a-fA-F-]{36}", "clip":"[a-fA-F0-9]{8}-[0-9]+", "noteClip":"note-[0-9a-fA-F-]{36}", "photo":"data:image/(?:jpeg|png|webp);base64,[a-zA-Z0-9+/]+={0,2}", "color":"#[0-9a-fA-F]{6}",
     "timestamp":"[0-9]{1,16}(?:[.][0-9]+)?", "cameraReference":"(?:(person|item|thing):[^\\u0000-\\u001f]{1,96})?",
     "personName":"[^\\u0000-\\u001f<>{}|\\[\\]\\\\]{1,16}", "viewerName":"[^\\u0000-\\u001f<>{}|\\[\\]\\\\]{1,26}", "viewerWish":"[^\\u0000-\\u001f<>{}|\\[\\]\\\\]{1,110}",
     "gardenEvent":"(planted a|watered the|harvested a) (carrot|potato|tomato|onion|corn|basil|pumpkin|strawberry|sunflower|tulip|lavender)"
@@ -16,6 +16,10 @@ export default {
   }},
   "P": {"host": {"saved": "=Loaded|Saved|Saving…|Save failed", "phone": {
     "names": [true], "owners":{"*":"uuid"}, "messages": [], "call": {"live": [true], "ringing": [true], "from": true, "at": true, "next": "number", "lines": []}
+  }}},
+  "M": {"ownerPhone": {"clip": "noteClip", "failed": "boolean", "reply": "uuid", "phone": {
+    "names": [true], "owners":{"*":"uuid"}, "messages": [{"$": "id from text at clock voice", "to": [true], "read": {"*": "number"}, "picture": "photo"}],
+    "call": {"live": [true], "ringing": [true], "from": true, "at": true, "next": "number", "lines": [{"$": "from text at clock"}]}
   }}},
   "H": {"error": "=The save failed, so the room stays open.|Not connected right now.|Message not sent. Check the text and recipient.|That did not work. See Director.", "note": "=Stop first.|This ride is off.|This step can no longer be undone.|This step can no longer be redone.|Undo only covers changes made since the world was opened|There is nothing to redo.|Leo is standing there.|Nia is standing there.|You are standing there.|The building has changed since it was stamped.|That building already exists.|This area is locked.|That cell is occupied.|Ask recorded in chat only. Mind is offline. Connect a model and send again for a reply.|Activity unavailable while offline. Use a built-in order or Stage.|Planning is offline. Use a built-in order or Stage.|Chat only. No residents are here.|Chat only. The recipient and the address disagree. Check both before sending an order.|Chat only. Try “walk two steps forward”, “turn right” or “jump”. Ask needs a connected model.|Order could not start. Check the resident panel.|Message not sent. Check the text and recipient.|Sounded the horn.|Signalling left.|Signalling right.|Indicators off.|Dents repaired.|No boot fitted.|No wipers fitted.|lights on.|lights off.|wipers on.|wipers off.|boot on.|boot off.", "receipt": "uuid", "ok": true},
   "preferences":{"crewWidth":"number","sideWidth":"number","crewState":"=closed|normal|full","sideState":"=closed|normal|full","graphics":{"base":"=low|mid|high","detail":"number","auto":"boolean","shadows":"=off|low|medium|high","effects":"=low|medium|high","surfaces":"=low|medium|high","size":"=low|medium|high","world":"=simple|full"},"quality":"=low|mid|high","$":"tags master voice piano effects music panel crew side speech sayNow liveMicDelay guiRepair"},
