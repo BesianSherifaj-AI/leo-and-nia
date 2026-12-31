@@ -2521,5 +2521,6 @@
   "Hand pace: {value}": "手の速さ: {value}",
   "AI World": "AI World",
   "The microphone was disconnected.": "マイクの接続が切れました。",
-  "Director could not open. Close this window and try again.": "Director を開けませんでした。このウィンドウを閉じて、もう一度お試しください。"
+  "Director could not open. Close this window and try again.": "Director を開けませんでした。このウィンドウを閉じて、もう一度お試しください。",
+  "Voice note audio unavailable. The text is saved.": "ボイスメッセージの音声は利用できません。テキストは保存されています。"
 }

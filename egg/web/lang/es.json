@@ -2529,5 +2529,6 @@
   "Hand pace: {value}": "Ritmo de las manos: {value}",
   "AI World": "AI World",
   "The microphone was disconnected.": "El micrófono se ha desconectado.",
-  "Director could not open. Close this window and try again.": "No se pudo abrir Director. Cierra esta ventana e inténtalo de nuevo."
+  "Director could not open. Close this window and try again.": "No se pudo abrir Director. Cierra esta ventana e inténtalo de nuevo.",
+  "Voice note audio unavailable. The text is saved.": "El audio de la nota de voz no está disponible. El texto está guardado."
 }

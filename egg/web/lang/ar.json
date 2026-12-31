@@ -2541,5 +2541,6 @@
   "Hand pace: {value}": "سرعة اليدين: {value}",
   "AI World": "AI World",
   "The microphone was disconnected.": "تم فصل الميكروفون.",
-  "Director could not open. Close this window and try again.": "تعذّر فتح Director. أغلق هذه النافذة وحاول مرة أخرى."
+  "Director could not open. Close this window and try again.": "تعذّر فتح Director. أغلق هذه النافذة وحاول مرة أخرى.",
+  "Voice note audio unavailable. The text is saved.": "صوت الرسالة الصوتية غير متاح. النص محفوظ."
 }

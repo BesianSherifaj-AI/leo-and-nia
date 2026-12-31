@@ -2525,5 +2525,6 @@
   "Hand pace: {value}": "Hand pace: {value}",
   "AI World": "AI World",
   "The microphone was disconnected.": "The microphone was disconnected.",
-  "Director could not open. Close this window and try again.": "Director could not open. Close this window and try again."
+  "Director could not open. Close this window and try again.": "Director could not open. Close this window and try again.",
+  "Voice note audio unavailable. The text is saved.": "Voice note audio unavailable. The text is saved."
 }

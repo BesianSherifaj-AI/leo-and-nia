@@ -2521,5 +2521,6 @@
   "Hand pace: {value}": "Kecepatan tangan: {value}",
   "AI World": "AI World",
   "The microphone was disconnected.": "Mikrofon terputus.",
-  "Director could not open. Close this window and try again.": "Director tidak dapat dibuka. Tutup jendela ini dan coba lagi."
+  "Director could not open. Close this window and try again.": "Director tidak dapat dibuka. Tutup jendela ini dan coba lagi.",
+  "Voice note audio unavailable. The text is saved.": "Audio pesan suara tidak tersedia. Teksnya tersimpan."
 }

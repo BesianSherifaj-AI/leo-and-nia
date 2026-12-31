@@ -2533,5 +2533,6 @@
   "Hand pace: {value}": "Темп рук: {value}",
   "AI World": "AI World",
   "The microphone was disconnected.": "Мікрофон від’єднано.",
-  "Director could not open. Close this window and try again.": "Не вдалося відкрити Director. Закрийте це вікно й спробуйте ще раз."
+  "Director could not open. Close this window and try again.": "Не вдалося відкрити Director. Закрийте це вікно й спробуйте ще раз.",
+  "Voice note audio unavailable. The text is saved.": "Звук голосової нотатки недоступний. Текст збережено."
 }

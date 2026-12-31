@@ -2521,5 +2521,6 @@
   "Hand pace: {value}": "手部速度：{value}",
   "AI World": "AI World",
   "The microphone was disconnected.": "麦克风已断开连接。",
-  "Director could not open. Close this window and try again.": "无法打开 Director。请关闭此窗口后重试。"
+  "Director could not open. Close this window and try again.": "无法打开 Director。请关闭此窗口后重试。",
+  "Voice note audio unavailable. The text is saved.": "语音留言的音频不可用。文字已保存。"
 }

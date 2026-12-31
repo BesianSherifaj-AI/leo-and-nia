@@ -2529,5 +2529,6 @@
   "Hand pace: {value}": "Ritmul mâinilor: {value}",
   "AI World": "AI World",
   "The microphone was disconnected.": "Microfonul a fost deconectat.",
-  "Director could not open. Close this window and try again.": "Director nu s-a putut deschide. Închide această fereastră și încearcă din nou."
+  "Director could not open. Close this window and try again.": "Director nu s-a putut deschide. Închide această fereastră și încearcă din nou.",
+  "Voice note audio unavailable. The text is saved.": "Sunetul mesajului vocal nu este disponibil. Textul este salvat."
 }
