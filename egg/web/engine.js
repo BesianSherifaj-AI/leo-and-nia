@@ -2045,7 +2045,7 @@ function act(s,n,p,dt){
     }
     if(op==='place'){
       const t=a.place??=placePoint(s,p,id,item,a)
-      if(!t)return fail(a.blocker?obstacleText(a.blocker):id==='floor'?'No clear floor within reach. Move away from furniture.':flat(s,id)&&dist(p,flat(s,id))<1.3?'There is no free space left there for this':'No clear reach. Approach a free edge of '+(id||'the requested surface')+'.')
+      if(!t)return fail((a.blocker?obstacleText(a.blocker)+'. ':'')+(id==='floor'?'No clear floor within reach. Move away from furniture.':flat(s,id)&&dist(p,flat(s,id))<1.3?'There is no free space left there for this':'No clear reach. Approach a free edge of '+(id||'the requested surface')+'.'))
       const solved=p.hand
       const floor=id==='floor',phase=floor?clamp(a.t/.94,0,1):f,u=floor?ease5(phase):phase
       // Leave a small gap to the floor while the fingers open. Gravity
