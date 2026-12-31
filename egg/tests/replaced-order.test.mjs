@@ -91,9 +91,9 @@ test('an interrupted trip does not resume after a newer order for another place'
 
 test('which plain orders contradict each other',()=>{
   const s=createWorld()
-  for(const [older,newer] of [['Go to the garden.','Come here.'],['Sit on the bench.','Go to the table.'],['Come here.','Leo, sit down.'],['Sit down.','Stand up.']])
+  for(const [older,newer] of [['Go to the garden.','Come here.'],['Sit on the bench.','Go to the table.'],['Sit down.','Stand up.'],['Sit on the bench.','Stand up.']])
     assert.equal(contradictsOrder(s,'Leo',older,newer),true,older+' '+newer)
-  for(const [older,newer] of [['Go to the garden.','Jump twice.'],['Go to the garden.','Stand up.'],['Draw a star.','Come here.'],['Go to the garden and jump.','Come here.'],['Go to the garden.','Go to the table first.'],
+  for(const [older,newer] of [['Come here.','Leo, sit down.'],['Go to the table.','Sit.'],['Go to the garden.','Jump twice.'],['Go to the garden.','Stand up.'],['Draw a star.','Come here.'],['Go to the garden and jump.','Come here.'],['Go to the garden.','Go to the table first.'],
     ['Go to the garden.','Come here and then wave.']])
     assert.equal(contradictsOrder(s,'Leo',older,newer),false,older+' '+newer)
 })

@@ -332,12 +332,13 @@ export function replacesOrder(s,n,words){
 // Two plain orders about where the body ends up cannot both be kept: after “go to the garden”, “come here”
 // is the last word. Without this he came, and then walked off to the garden again. An order that holds
 // more than one place, or any other work, stays open as before.
-const ends={come:'place',go:'place',sit:'place',stand:'up'}
+// A bare “sit down” names no place: after “come here” it means come and sit, so it closes nothing.
+const ends={come:()=>'place',go:()=>'place',sit:q=>q.on?'place':'seat',stand:()=>'up'}
 export function contradictsOrder(s,n,older,newer){
   if(goesOn.test(String(newer||'').toLowerCase().replace(/[’]/g,"'")))return false
-  const only=words=>{const {parts,rest}=orderParts(s,n,words);return !rest&&parts.length===1?ends[parts[0].kind]:''}
+  const only=words=>{const {parts,rest}=orderParts(s,n,words);return !rest&&parts.length===1?ends[parts[0].kind]?.(parts[0])||'':''}
   const before=only(older),now=only(newer)
-  return now==='place'&&!!before||now==='up'&&/\bsit\b|\bseat\b/i.test(String(older))&&before==='place'
+  return now==='place'&&!!before||now==='up'&&(before==='seat'||before==='place'&&/\bsit\b|\bseat\b/i.test(String(older)))
 }
 
 // “Do whatever you want” is permission, not an order. Only the release and small talk around it may be in
@@ -400,11 +401,14 @@ export const asksWords=(n,text)=>wantsWords.test(addressed(n,text).replace(/^(?:
 const stayUp='(?:stay|staying|remain|remaining|keep|keeping) standing\\b',sitDown='(?:sit|sitting)(?: down)?\\b'
 const postureClash=[new RegExp('\\b'+sitDown+'[^.!?;]*\\b(?:and|but|while)\\s+(?:also\\s+)?'+stayUp),
   new RegExp('\\b'+stayUp+'[^.!?;]*\\bwhile (?:you(?: are|\'re)? )?'+sitDown)]
-const placeClash=/^(?:come|go|walk|run|jump)\b[^.!?;,]*\bwithout moving(?: at all)?$/
+// “Jump without moving” and “run without moving” can be done on the spot, so only a named way somewhere counts.
+const placeClash=/^(?:come|go|(?:walk|run|jump) (?:to|over|into|across|up to)\b)[^.!?;,]*\bwithout moving(?: at all)?$/
 export function orderConflict(n,words){
   const text=addressed(n,String(words||'').replace(/[’]/g,"'").replace(/["“][^"”]*["”]/g,' '))
-  if(/\b(?:not|don't|never|or|if|when|until|unless|instead)\b/.test(text))return ''
-  return postureClash.some(q=>q.test(text))?'posture':placeClash.test(text)?'place':''
+  // A doubt or a “not” up to the clash takes it away; one in a later sentence (“…, do not move”) does not.
+  const doubt=/\b(?:not|don't|never|or|if|when|until|unless|instead)\b/,hit=postureClash.map(q=>q.exec(text)).find(Boolean)
+  if(hit)return doubt.test(text.slice(0,hit.index+hit[0].length))?'':'posture'
+  return !doubt.test(text)&&placeClash.test(text)?'place':''
 }
 const conflictFacts={posture:'One body cannot sit and stay standing at the same time.',place:'A body cannot get to another place without moving.'}
 export const conflictFact=(n,words)=>conflictFacts[orderConflict(n,words)]||''

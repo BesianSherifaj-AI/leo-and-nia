@@ -96,10 +96,10 @@ test('a colour, a size or a plain place does not hide that a thing is absent',()
 })
 
 test('only two things at the same time are a contradiction',()=>{
-  for(const text of ['Leo, sit down on the bench and stay standing the whole time.','Stay standing while you sit on the bench.','Go to the garden without moving.'])
+  for(const text of ['Leo, sit down on the bench and stay standing the whole time.','Stay standing while you sit on the bench.','Go to the garden without moving.','Sit and stay standing, do not move.','Walk to the table without moving at all.'])
     assert.ok(orderConflict('Leo',text),text)
   for(const text of ['Sit down, then stand up.','Sit on the bench and then stay standing.','Do not sit down and stay standing.','Sit down or stay standing.','Sit down and do not move.',
-    'Pick up the ball and do nothing else.','Turn around without moving.','Stay standing.','Go to the garden.'])
+    'Pick up the ball and do nothing else.','Turn around without moving.','Jump without moving.','Run without moving.','If you like, sit and stay standing.','Stay standing.','Go to the garden.'])
     assert.equal(orderConflict('Leo',text),'',text)
 })
 
