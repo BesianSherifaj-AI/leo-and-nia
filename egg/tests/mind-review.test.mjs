@@ -92,3 +92,24 @@ test('one advice per kind of trouble in five minutes, and changing numbers are t
   for(let i=0;i<8;i++){t.time+=3;t.minds.Nia.practice.push({at:t.time,op:'operate',machine:'printer',cmd:{op:'print'},ok:false,result:'Cannot reserve 28 units. '+(9+i)+' free of 240.'});if(observe(t,'Nia')?.advice)seen++}
   assert.equal(seen,1)
 })
+
+test('advice ignored twice brings one reflection, and no second one for ten minutes',async()=>{
+  const s=world(),b=mindBridge(),m=s.minds.Leo
+  try{
+    const life=mk(s,b.mind,async kind=>kind==='deepthink'?{answer:'My hands are full. I put something down first.'}:{mode:'pass'})
+    // The engine itself stops a repeated step after a few tries; here the refusals are written as the engine
+    // writes them, to drive the watcher to its limit.
+    const refuse=()=>m.practice.push({at:s.time,op:'collect',ok:false,result:'I need a free hand at the printer tray.'})
+    for(let i=0;i<110;i++){
+      refuse()
+      for(let k=0;k<100;k++){tick(s,.05);life.step(.05)}  // five seconds
+      await pause()
+    }
+    for(let i=0;i<300&&m.mindPending?.length;i++)await sleep(10)
+    const {events}=await b.peek(m.residentId)
+    const reflections=events.filter(e=>/reflection/.test(e.outcome))
+    assert.equal(reflections.length,1,events.map(e=>e.cause+'/'+e.outcome+'@'+e.at).join(', '))
+    assert.ok(events.filter(e=>e.advice&&!e.outcome).length<=2,'550 seconds hold at most two advices for one cause')
+    assert.equal(m.tasks.length,0,'the watcher started no work of its own')
+  }finally{await b.close()}
+})
