@@ -7,6 +7,8 @@ export {names,layer,lookup as knownSurface} from './material-data.js'
 // Textures have one shared owner per page. All compiled materials reference the
 // same mutable bindings, so changing tier never rebuilds the shader or meshes.
 const resolution = Object.freeze({low:128, medium:256, high:256, cinema:256})
+// Floors and paths are seen at a flat angle. Without this their pattern turns to mush a few steps away.
+const sharpness = Object.freeze({low:1, medium:4, high:4, cinema:8})
 const details = ['oak','marble']
 const daylight={value:1},rain={value:0},outsideOnly={value:false},seconds={value:0}
 export function setSurfaceWeather(value,external=false,time=0,hour=15){
@@ -20,7 +22,7 @@ const bindings = surfaces.map((_,i)=>({base:{value:null}, normal:{value:null}, i
 let reflectRoom
 let quality='high', bank=null, job=null, renderer=null
 
-function textures({base,normal,size,depth}) {
+function textures({base,normal,size,depth},anisotropy) {
   const make = (pixels, color) => {
     const t = new T.DataArrayTexture(pixels,size,size,depth)
     t.name = color ? 'Surfaces / sRGB + roughness' : 'Surfaces / normals + occlusion'
@@ -29,6 +31,7 @@ function textures({base,normal,size,depth}) {
     t.magFilter = T.LinearFilter
     t.minFilter = T.LinearMipmapLinearFilter
     t.generateMipmaps = true
+    t.anisotropy = anisotropy
     t.needsUpdate = true
     return t
   }
@@ -125,7 +128,8 @@ export function loadMaterials(q=quality) {
         if (error) throw Error(error)
         // Keep only one large mip bank resident while a quality change uploads.
         if(bank&&bank.quality!==quality)install(null)
-        next={...textures(data.main),detail:data.extra ? textures(data.extra) : null,quality}
+        const sharp=sharpness[quality]
+        next={...textures(data.main,sharp),detail:data.extra ? textures(data.extra,sharp) : null,quality}
         await prewarm(next,worker)
         if (job?.worker!==worker) { release(next); return }
         job=null

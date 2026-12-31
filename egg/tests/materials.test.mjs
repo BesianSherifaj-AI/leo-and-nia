@@ -79,6 +79,7 @@ try {
   const bank=await cinema
   assert.ok(bank.base.isDataArrayTexture && bank.base.generateMipmaps)
   assert.equal(bank.base.colorSpace,T.SRGBColorSpace)
+  for(const map of [bank.base,bank.normal,bank.detail.base,bank.detail.normal])assert.equal(map.anisotropy,8)
   assert.equal(bank.normal.colorSpace,T.NoColorSpace)
   assert.equal(bank.base.wrapS,T.RepeatWrapping)
   assert.equal(bank.base.image.depth,56)
@@ -98,6 +99,7 @@ try {
   workers[3].complete()
   const close=await high
   assert.equal(close.base.image.depth,56)
+  assert.equal(close.base.anisotropy,4)
   assert.equal(close.detail.base.image.width,512)
   assert.equal(close.detail.base.image.depth,8)
   assert.equal(material('plank').surfaceUniforms.surfaceBase.value,close.detail.base)
