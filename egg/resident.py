@@ -602,7 +602,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         if kind in ("choose", "act", "line") and not c.get("private"):
             fields["nextStep"] = words(160)
             task += '\nOptional private nextStep keeps an intention across days. Omit to retain, "" to clear. It starts no work.'
-    thought = {**obj(question={**words(240), "minLength": 1}, picture={**words(90), "minLength": 1}),
+    thought = {**obj(question={**words(240), "minLength": 1}, picture={**words(90), "minLength": 1}, mode=one(["deep"])),
                "required": ["question", "picture"]}
     fields["think"] = {"anyOf": [fields["think"], thought]} if "think" in fields else thought
     if spoken in fields:

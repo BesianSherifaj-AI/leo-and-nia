@@ -3,6 +3,7 @@ import {settingsObject} from './settings-transaction.js'
 
 const choices=(...values)=>v=>values.includes(v)
 const flag=v=>typeof v==='boolean'
+const within=(low,high)=>v=>Number.isFinite(v)&&v>=low&&v<=high
 const text=v=>typeof v==='string'&&v.length<=4096
 export const powerKeys=['run','jump','highJump','fly','teleport','carry','thought','search','read']
 const motion={mode:choices('off','list','sheet','both'),tiles:choices(4,6,9,12,20,40),
@@ -11,7 +12,7 @@ const powers=Object.fromEntries(powerKeys.map(key=>[key,flag]))
 const goal={label:text,target:Number.isFinite,now:Number.isFinite,mode:choices('builds','manual')}
 const world={
   motion,auto:flag,approve:flag,voice:flag,names:flag,bubbles:flag,captions:flag,
-  bodies:choices('real','simple'),hidePlace:flag,gather:flag,figures:flag,thoughts:flag,freeEnergy:flag,
+  bodies:choices('real','simple'),hidePlace:flag,gather:flag,figures:flag,thoughts:flag,freeEnergy:flag,deepCost:within(0,100),deepCooldown:within(0,7200),deepSeconds:within(30,600),
   powers,manner:choices('ask','order'),wishes:choices('free','always'),
   printer:Number.isFinite,memory:Number.isFinite,chatty:Number.isFinite,poll:Number.isFinite,
   book:Number.isFinite,heat:Number.isFinite,language:text,title:text,goal

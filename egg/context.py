@@ -25,7 +25,13 @@ def request(store, data):
 
 
 def _say(value, limit):
+    """Words that somebody said."""
     return mind.clip(speech(str(value or ""), limit + 40), limit)
+
+
+def _fact(value, limit):
+    """A receipt of the engine. Job numbers such as #1 stay as they are."""
+    return mind.clip(str(value or ""), limit)
 
 
 def _social(row):
@@ -48,15 +54,30 @@ def advice(c, small=False):
     found = c.get("advice")
     if not isinstance(found, dict) or not str(found.get("text") or "").strip():
         return ""
-    line = "A quiet check of your own last steps: " + _say(found["text"], 300)
+    line = "A quiet check of your own last steps: " + _fact(found["text"], 300)
     fix = knowledge.remedy(str(found.get("machine") or ""), found.get("result")) if found.get("machine") else ""
     return mind.clip(line + (" The way out: " + fix if fix and fix not in line else ""), LIMITS["advice"][1 if small else 0])
+
+
+def deep_state(c):
+    """Where a deep thinking session stands, in one line."""
+    d = c.get("deepState")
+    if not isinstance(d, dict):
+        return ""
+    if d.get("state") == "thinking":
+        return f"Deep thinking is running: {int(d.get('elapsed') or 0)} of {int(d.get('limit') or 0)} seconds. Its answer comes by itself."
+    if d.get("state") == "interrupted":
+        return ("Your deep thinking was interrupted. The same question in mode deep goes on at no further cost: “"
+                + _say(d.get("question"), 120) + "”")
+    if d.get("state") == "cooling":
+        return f"Deep thinking needs a rest for {int(d.get('left') or 0)} more seconds."
+    return ""
 
 
 def blocks(c, kind, small=False):
     """Lines for this turn, most needed first. A turn with nothing recalled gets none."""
     if kind == "code":
-        return [note] if (note := advice(c, small)) else []
+        return [t for t in (advice(c, small), deep_state(c)) if t]
     if kind not in KINDS:
         return []
     recall = c.get("recall") if isinstance(c.get("recall"), dict) else {}
@@ -64,18 +85,20 @@ def blocks(c, kind, small=False):
     out = []
     resume = recall.get("resume")
     if isinstance(resume, dict) and resume.get("summary"):
-        out.append(mind.clip("You are back at work you had put aside: " + _say(resume.get("title"), 120) + ".\n"
-                             + _say(resume["summary"], 700)
-                             + "\nGo on from there. What is confirmed is done: do not order it again.", size("resume")))
+        closing = "Go on from there. What is confirmed is done: do not order it again."
+        head = "You are back at work you had put aside: " + _say(resume.get("title"), 120).rstrip(".") + "."
+        out.append("\n".join((head, _fact(resume["summary"], size("resume") - len(head) - len(closing) - 2), closing)))
     if note := advice(c, small):
         out.insert(0, note)
+    if note := deep_state(c):
+        out.append(note)
     skills = recall.get("skills")
     if isinstance(skills, list) and skills and isinstance(skills[0], dict):
         row = skills[0]
         steps = json.dumps(row.get("steps") or [], ensure_ascii=False, separators=(",", ":"))
         if len(steps) <= size("skill") - 150:
             out.append(mind.clip(f"This worked for you before at the {_say(row.get('machine'), 24)} (“{_say(row.get('intent'), 100)}”): "
-                                 f"steps {steps} gave: {_say(row.get('result'), 120)}", size("skill")))
+                                 f"steps {steps} gave: {_fact(row.get('result'), 120)}", size("skill")))
     social = [r for r in recall.get("social") or [] if isinstance(r, dict)][:3]
     if social:
         out.append(mind.clip("Between you and the others:\n" + "\n".join(map(_social, social)), size("social")))

@@ -28,7 +28,8 @@ Take, catch, throw, kick, eat, use switches, gadgets or the chest, control machi
 start goes to a project. idea describes it, target names object or place, together invites or alone, posture keep, sit or stand. build uses the rug, outside build is full size, invent simple gadgets, the workshop working machines. Optional screen for computer is linux or egg.
 Phone, animals, arena, materials, wardrobe, roads, garage have steps. Fly, teleport and high jump cost energy. Long thoughts, web search, reading cost focus. Use wait help for fields and limits."""
 SMALL_MOVEMENT = "Steps run in order. go uses names, walk metres forward/right, turn degrees right. Use body for poses: each names at least one part that moves, both_arms or one arm. After an order the arms stay there, rest lowers them. hold hand at exact height takes a height in centimetres. give only offers, check the result. Look first, answer next turn. Move, handle things, drive, change clothes or care for animals. Start opens a project. The optional screen field for computer is linux or egg. Build on the rug or use outside build for full size."
-THINK = 'For a longer thought use think with question and picture: none, eyes, board, easel, phone, screen, photo:NAME, drawing:NAME or model:NAME.'
+THINK = ('For a longer thought use think with question and picture: none, eyes, board, easel, phone, screen, photo:NAME, drawing:NAME or model:NAME. '
+         'Add mode "deep" only for hard code, design or problem work on your current task: it takes minutes, costs most of your energy once and then needs a rest.')
 
 
 def choice_format(*, nested=False):

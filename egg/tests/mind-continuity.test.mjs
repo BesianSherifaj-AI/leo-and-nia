@@ -78,7 +78,7 @@ for(const restart of [false,true])test('a print is put aside for the workshop an
     assert.match(back[0].c.recall.resume.summary,/Queue #1 oak plank by Leo/)
     // What Leo read, from the real prompt code.
     const [read,away]=evidence([back[0],seen.filter(q=>q.kind==='act'&&!q.c.recall?.resume).at(-1)])
-    assert.match(read,/You are back at work you had put aside: Leo, print four oak planks\./)
+    assert.match(read,/You are back at work you had put aside: Leo, print four oak planks\.\nConfirmed: Queued #1 4 oak plank/)
     assert.match(read,/do not order it again/)
     assert.doesNotMatch(read,/tester|battery|workshop sheet/i,'nothing of the lamp is in the printer context')
     assert.doesNotMatch(read,/pause: Holds your own waiting job/,'the whole manual is not sent')

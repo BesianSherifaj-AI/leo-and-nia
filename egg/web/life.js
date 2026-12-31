@@ -3,7 +3,7 @@ import {contactFacts,contactHint,setContactOrderCheck,liveContactAsk,answerConta
 import {programInfo} from './deskprogram.js'
 import {planCells} from './site-turn.js'
 import {createDeepThoughts,sentence as thoughtSentence} from './deepthink.js'
-import {spend,refund,restoreFocus,powerFacts,refusal} from './powers.js'
+import {deepSettings,spend,refund,restoreFocus,powerFacts,refusal} from './powers.js'
 import {byHost,dropArms,heldHand,keptOrder} from './heldarms.js'
 import {createQuick} from './quickturn.js'
 import {meetViewer,viewerFacts,viewerBrief,chatNews} from './viewers.js'
@@ -738,14 +738,32 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     }
     return null
   }
+  // The larger context of a deep session: the task, where it stands, its last results and the source at hand.
+  async function deepContext(n){
+    const m=s.minds[n],a=m.doing,task=root(a),row=task?.row&&m.tasks.find(q=>q.id===task.row)
+    const out={mode:'deep',seconds:deepSettings(s).seconds}
+    if(a){
+      const record=row?taskCheckpoint(s,n,row,a,{dry:true}):null
+      out.task=String(row?.text||task.idea||a.idea||'').slice(0,400)
+      out.machine=record?.machine||(a.kind==='computer'?'workshop':'')
+      out.standing=record?.summary||''
+      out.log=(a.log||[]).slice(-16).map(l=>String(l).slice(0,300))
+      if(a.kind==='computer'&&s.monitor?.by===n&&typeof s.monitor.program==='string')out.program=s.monitor.program.slice(0,12000)
+    }
+    if(mind){
+      const found=await bounded(Promise.resolve(mind('recall',{owner:m.residentId,words:(out.task||'')+' '+(m.goal||''),stations:out.machine?[out.machine]:[],near:out.machine||'',time:Math.round(s.time)})).catch(()=>null),1500)
+      if(found?.skills?.length)out.skills=found.skills.slice(0,3)
+    }
+    return out
+  }
   const deepThoughts=createDeepThoughts({s,model,ready,canSee:(n,current)=>!!current?.ready&&current.sees!==false&&s.minds[n]?.vision!==false,
     defer:(n,resumeThought)=>(waiting[n]??=[]).push({resumeThought}),
-    capture:thoughtPicture,reserve:reserveThought,
+    capture:thoughtPicture,reserve:reserveThought,deep:{settings:()=>deepSettings(s)},
     send:async(n,request,image,timeout,onRequest,signal)=>{
       const m=s.minds[n],base=facts(n)
       const view=request.picture==='eyes'?image:null
       const result=await brain('deepthink',{name:n,persona:base.persona,cast:base.cast,language:base.language,where:base.where,powerFacts:base.powerFacts,private:true,timeout:Math.max(.001,timeout/1000),
-        question:request.question,picture:request.picture,image:view?.image??image,canSee:!!model()?.sees&&m?.vision!==false,
+        question:request.question,picture:request.picture,image:view?.image??image,canSee:!!model()?.sees&&m?.vision!==false,...(request.mode==='deep'?await deepContext(n):{}),
         mood:Object.fromEntries(Object.entries(m?.mood||{}).filter(([key,value])=>['energy','focus','fun','social','create'].includes(key)&&Number.isFinite(value)))},undefined,timeout,undefined,view?.capturedAt,onRequest,signal)
       return result?.answer
     },
@@ -753,7 +771,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     done:(n,row)=>{
       const m=s.minds[n];if(!m)return
       m.longThoughtSeq=(m.longThoughtSeq||0)+1
-      const item={id:m.longThoughtSeq,question:row.question,picture:row.picture,answer:thoughtSentence(row.answer),at:s.time}
+      const item={id:m.longThoughtSeq,question:row.question,picture:row.picture,answer:thoughtSentence(row.answer,row.mode==='deep'?2600:1100),at:s.time}
+      // What deep thinking found is kept as the resident's own lesson, for nobody else.
+      if(row.mode==='deep'&&mind){queueMind(m,{type:'social',id:'d'+m.residentId.slice(0,8)+'-'+m.longThoughtSeq,kind:'lesson',private:true,text:('About “'+row.question+'”: '+item.answer).slice(0,300),source:'deep thinking',at:Math.round(s.time)});void flushMind(n)}
       if((m.longThoughts||[]).length>=6)archiveThought(n,m.longThoughts[0])
       m.longThoughts=[...(m.longThoughts||[]),item].slice(-6)
       const text='Your longer thought about "'+item.question+'": '+item.answer
@@ -958,6 +978,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         const {image:_,...plain}=c;noteLoad(m,JSON.stringify(plain).length)
         watch(n,true)  // A result may have landed since the last look.
         const advice=adviceFor(m);if(advice)c.advice=advice
+        const deep=deepThoughts.progress(n);if(deep)c.deepState=deep
       }
       const recall=await recallFor(n,c,kind,work)
       if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')

@@ -1,5 +1,5 @@
 const pictures=new Set(['none','eyes','board','easel','phone','screen'])
-const limit=1100,queueLimit=6
+const limit=1100,deepLimit=2600,queueLimit=6,resumeWithin=1800
 
 export function request(value){
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('A longer thought needs a question and a picture.')
@@ -8,7 +8,8 @@ export function request(value){
   const picture=value.picture.trim()
   if(!question||question.length>240||/[\u0000-\u001f]/.test(question))throw Error('The longer-thought question must be 1 to 240 plain characters.')
   if(!pictures.has(picture)&&!(/^(?:photo|drawing|model):[^:\u0000-\u001f]{1,80}$/.test(picture)))throw Error('Choose none, eyes, board, easel, phone, screen, or a named photo, drawing or model.')
-  return {question,picture}
+  if(value.mode!==undefined&&value.mode!=='deep')throw Error('The only mode of a longer thought is deep.')
+  return value.mode==='deep'?{question,picture,mode:'deep'}:{question,picture}
 }
 
 export function sentence(value,max=limit){
@@ -44,7 +45,7 @@ export function modelPicture(canvas,piece){
   return canvas.toDataURL('image/jpeg',.92)
 }
 
-export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,capture,send,reserve,busy,spend,refund,done,failed,changed,now=()=>Date.now()}){
+export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,capture,send,reserve,busy,spend,refund,done,failed,changed,deep,now=()=>Date.now()}){
   const active=new Map(),queues=new Map()
   let serial=0
   const cancelled=job=>job.stopped||active.get(job.name)!==job
@@ -79,8 +80,17 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
   }
   function clearTimer(job){if(job.timer){clearTimeout(job.timer);job.timer=null}}
   function reject(job,error){
-    if(job.paid){refund(s,job.name,job.paid);job.paid=0}
-    if(!job.stopped)failed(job.name,job.request,error)
+    const m=s.minds?.[job.name]
+    if(job.deep&&job.accepted&&job.stopped){
+      // An accepted session that was interrupted keeps its charge and may go on later without another.
+      if(m)m.deep={state:'interrupted',question:job.request.question,at:s.time,paid:job.paid||m.deep?.paid||0}
+      job.paid=0
+      failed(job.name,job.request,'It was interrupted. Ask the same question in mode deep again to go on; that costs nothing more.')
+      return
+    }
+    if(job.paid){refund(s,job.name,job.deep?{amount:job.paid,field:'energy'}:job.paid);job.paid=0}
+    if(job.deep&&m?.deep?.state==='thinking'){if(job.resume)m.deep={state:'interrupted',question:job.request.question,at:s.time,paid:job.resume};else delete m.deep}
+    if(!job.stopped)failed(job.name,job.request,error+(job.deep&&job.accepted?' The energy was given back.':''))
   }
   async function run(name){
     if(active.has(name))return
@@ -108,7 +118,13 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
       if(cancelled(job))throw Error(job.reason||'Longer thought cancelled.')
       if(!ready())return void queue.unshift(job)
       if(job.request.picture!=='none'&&!image)throw Error('The requested picture is unavailable. No focus was spent.')
-      const paid=spend(s,name,'thought',{picture:job.request.picture!=='none'})
+      const paid=job.deep?(job.resume?{ok:true,cost:0}:spend(s,name,'deep')):spend(s,name,'thought',{picture:job.request.picture!=='none'})
+      if(job.deep&&!paid?.ok)throw Error(paid?.reason||'Deep thinking costs '+paid?.cost+' energy; '+Math.ceil(paid?.missing??0)+' missing. No energy was spent.')
+      if(job.deep){
+        job.accepted=true
+        s.minds[name].deep={state:'thinking',question:job.request.question,started:s.time,limit:job.seconds,paid:job.resume?job.resume:paid.cost}
+        changed()
+      }
       if(!paid?.ok){
         if(paid?.reason)throw Error(paid.reason)
         const cost=paid?.cost??(job.request.picture==='none'?8:10),missing=paid?.missing??cost,seconds=Number(paid?.seconds)||0
@@ -123,9 +139,10 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
       },job.requestAbort.signal),job,deadline+3000)
       job.requestAbort=null
       if(cancelled(job))throw Error(job.reason||'Longer thought cancelled.')
-      const answer=sentence(raw)
+      const answer=sentence(raw,job.deep?deepLimit:limit)
       if(!answer)throw Error('The model returned no complete longer thought.')
       job.paid=0
+      if(job.deep)s.minds[name].deep={state:'cooling',question:job.request.question,until:s.time+deep.settings().cooldown,ended:s.time}
       done(name,{...job.request,answer,at:now()})
     }catch(error){reject(job,error?.message||String(error))}
     finally{
@@ -142,8 +159,26 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
     try{req=request(value)}catch(error){failed(name,{question:'',picture:'none'},error.message);return false}
     const queue=queues.get(name)||[]
     if(queue.length+(active.has(name)?1:0)>=queueLimit){failed(name,req,'Six longer thoughts are already queued.');return false}
-    const seconds=model()?.provider==='local'?300:150
-    queue.push({id:++serial,name,request:req,seconds,deadline:now()+seconds*1000,paid:0,stopped:false,timer:null})
+    let seconds=model()?.provider==='local'?300:150,resume=0
+    if(req.mode==='deep'){
+      // Everything that can refuse is checked before a single point is spent.
+      const set=deep?.settings(),m=s.minds?.[name]
+      let old=m?.deep
+      const no=why=>{failed(name,req,why+' No energy was spent.');return false}
+      if(!set?.on)return no('Deep thinking is turned off in host settings.')
+      if(queue.some(j=>j.deep)||active.get(name)?.deep)return no('A deep thinking session is already running.')
+      // A session the game was closed on counts as interrupted.
+      if(old?.state==='thinking')m.deep={state:'interrupted',question:old.question,at:s.time,paid:old.paid}
+      old=m?.deep
+      if(old?.state==='cooling'&&old.until>s.time)return no('Deep thinking is cooling down for '+Math.ceil(old.until-s.time)+' more seconds.')
+      if(old?.state==='interrupted'&&s.time-old.at<=resumeWithin&&old.question===req.question)resume=old.paid||1e-9
+      else{
+        const have=Number(m?.mood?.energy)
+        if(!s.settings?.freeEnergy&&Number.isFinite(have)&&have+1e-9<set.cost)return no('Deep thinking costs '+set.cost+' energy and you have '+Math.floor(have)+'. Rest or eat first.')
+      }
+      seconds=set.seconds
+    }
+    queue.push({id:++serial,name,request:req,seconds,deadline:now()+seconds*1000,paid:0,stopped:false,timer:null,...(req.mode==='deep'?{deep:true,resume}:{})})
     queues.set(name,queue)
     void run(name)
     changed()
@@ -154,7 +189,7 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
     queues.delete(name)
     for(const job of queued){job.stopped=true;reject(job,reason)}
     const job=active.get(name)
-    if(job){job.stopped=true;job.reason=reason;if(job.paid){refund(s,name,job.paid);job.paid=0}job.cancel?.(reason);job.requestAbort?.abort();clearTimer(job)}
+    if(job){job.stopped=true;job.reason=reason;if(job.paid&&!(job.deep&&job.accepted)){refund(s,name,job.paid);job.paid=0}job.cancel?.(reason);job.requestAbort?.abort();clearTimer(job)}
     changed()
   }
   const state=name=>{
@@ -162,5 +197,14 @@ export function createDeepThoughts({s,model,ready=()=>!s.paused,defer,canSee,cap
     if(job&&!job.stopped)return job.generating?'thinking':'waiting'
     return queues.get(name)?.length?'waiting':'idle'
   }
-  return {submit,cancel,cancelAll:reason=>{for(const name of new Set([...active.keys(),...queues.keys()]))cancel(name,reason)},active:name=>active.has(name),queued:name=>queues.get(name)?.length||0,state}
+  // For the resident's own view: where a deep session stands.
+  function progress(name){
+    const d=s.minds?.[name]?.deep
+    if(!d)return null
+    if(d.state==='thinking')return {state:'thinking',elapsed:Math.max(0,Math.round(s.time-d.started)),limit:d.limit}
+    if(d.state==='interrupted')return s.time-d.at<=resumeWithin?{state:'interrupted',question:d.question}:null
+    if(d.state==='cooling')return d.until>s.time?{state:'cooling',left:Math.ceil(d.until-s.time)}:null
+    return null
+  }
+  return {progress,submit,cancel,cancelAll:reason=>{for(const name of new Set([...active.keys(),...queues.keys()]))cancel(name,reason)},active:name=>active.has(name),queued:name=>queues.get(name)?.length||0,state}
 }

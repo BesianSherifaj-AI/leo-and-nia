@@ -1,7 +1,10 @@
 """Bounded second-pass thoughts over the same local model and optional inline picture."""
 import re
 
+import json
+
 import inference
+import knowledge
 import mind
 import safety
 
@@ -59,6 +62,25 @@ def messages(context):
               if key in ("energy", "focus", "fun", "social", "create") and isinstance(value, (int, float))]
     if gauges:
         facts.append("Gauges: " + ", ".join(gauges) + ".")
+    deep = context.get("mode") == "deep"
+    if deep:
+        # A deep session reads its own task at length: where it stands, the last results, the source and the manual.
+        system += ("\n\nThis is deep thinking about one task. Work it through step by step, test your idea against the facts below, "
+                   "and end with a concrete plan or solution you can carry out next.")
+        # These lines are the engine's own receipts. Job numbers such as #1 stay as they are.
+        for label, key, limit in (("Task", "task", 400), ("Where the work stands", "standing", 900)):
+            if text := mind.clip(str(context.get(key) or ""), limit):
+                facts.append(label + ": " + text)
+        rows = [mind.clip(row, 300) for row in (context.get("log") or [])[-16:] if isinstance(row, str)]
+        if rows:
+            facts.append("Latest results, newest last:\n" + mind.excerpt("\n".join(rows), 2500))
+        if isinstance(context.get("program"), str) and context["program"].strip():
+            facts.append("Current program:\n" + mind.excerpt(context["program"], 6000))
+        if manual := knowledge.manual(str(context.get("machine") or "")):
+            facts.append("How the " + str(context["machine"])[:24] + " is worked:\n" + mind.excerpt(manual, 3000))
+        for row in [r for r in context.get("skills") or [] if isinstance(r, dict)][:3]:
+            steps = json.dumps(row.get("steps") or [], ensure_ascii=False, separators=(",", ":"))
+            facts.append(mind.clip("Worked before (“" + safety.speech(row.get("intent", ""), 100) + "”): " + steps, 600))
     facts.append("Question: " + question)
     facts.append("Picture: " + picture + (". Use the inline picture." if image else ". No picture was supplied."))
     user = [{"type": "text", "text": "\n".join(facts)}]
@@ -84,10 +106,11 @@ def finish(value, maximum=1100):
 
 def think(context):
     prompt = messages(context)
+    deep = context.get("mode") == "deep"
     timeout = context.get("timeout", 150)
-    timeout = max(.001, min(300, float(timeout))) if isinstance(timeout, (int, float)) else 150
-    answer = inference.complete(prompt, temperature=.65, tokens=2500, timeout=timeout, rank=9, thinking=True)
-    result = finish(answer)
+    timeout = max(.001, min(600 if deep else 300, float(timeout))) if isinstance(timeout, (int, float)) else 150
+    answer = inference.complete(prompt, temperature=.65, tokens=4000 if deep else 2500, timeout=timeout, rank=9, thinking=True)
+    result = finish(answer, 2600 if deep else 1100)
     if not result:
         raise ValueError("The local model returned no longer thought.")
     return {"answer": result}

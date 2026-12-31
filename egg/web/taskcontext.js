@@ -34,7 +34,7 @@ function waiting(state){
 }
 
 // Put aside: what was confirmed, what is still open, what comes next.
-export function checkpoint(s,n,row,state,{status='suspended',station=''}={}){
+export function checkpoint(s,n,row,state,{status='suspended',station='',dry=false}={}){
   const m=s.minds[n],a=top(state),work=workOf(m,row)
   const ok=work.filter(r=>r.ok),last=work.at(-1),left=waiting(state)
   const log=(a?.log||[]).slice(-4).map(l=>text(String(l).replace(/^- /,''),160))
@@ -48,7 +48,7 @@ export function checkpoint(s,n,row,state,{status='suspended',station=''}={}){
   const record={type:'task',id:row.id,status,machine:machineOf(m,row,state),kind:a?.kind||'task',title:text(row.text||a?.idea,160),
     summary:text(parts.filter(Boolean).join('. ').replace(/\.\./g,'.'),700),
     checkpoint:{left,turn:a?.turn||0,next:text(state?.nextStep,160),steps:ok.map(stepOf).filter(Boolean).slice(-12)},results,at:Math.round(s.time)}
-  queueMind(m,record)
+  if(!dry)queueMind(m,record)
   return record
 }
 

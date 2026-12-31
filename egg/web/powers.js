@@ -37,8 +37,14 @@ export function upgradePowers(s){
   }
   return s
 }
+// Deep thinking: one charge of body energy for a whole session. The host sets the numbers.
+export function deepSettings(s){
+  const g=s.settings||{},num=(v,d,a,b)=>Number.isFinite(v)?clamp(v,a,b):d
+  return {cost:num(g.deepCost,70,0,100),cooldown:num(g.deepCooldown,600,0,7200),seconds:num(g.deepSeconds,300,30,600),on:g.powers?.thought!==false}
+}
 function disabled(s,kind){return s.settings?.powers?.[kind]===false}
 function amountFor(kind,options){
+  if(kind==='deep')return deepSettings({settings:options.settings}).cost
   if(kind==='thought')return 8+(options.picture&&options.picture!=='none'?2:0)
   if(kind==='teleport')return 8+.15*Math.max(0,Number(options.distance)||0)
   return focusCosts[kind]??energyCosts[kind]??0
@@ -53,7 +59,7 @@ function ready(s,n,kind){
 export function spend(s,n,kind,options={}){
   const stopped=ready(s,n,kind)
   if(stopped)return stopped.unmetered?{...stopped,field:fieldFor(kind),cost:0,requested:amountFor(kind,options)}:stopped
-  const field=fieldFor(kind),cost=amountFor(kind,options),mood=moodOf(s,n)
+  const field=fieldFor(kind),cost=amountFor(kind,kind==='deep'?{settings:s.settings}:options),mood=moodOf(s,n)
   if(field==='energy'&&s.settings?.freeEnergy)return {ok:true,cost:0,field,requested:cost}
   const have=clamp(Number(mood[field])||0,0,100),missing=Math.max(0,cost-have)
   if(missing>1e-9)return {ok:false,kind,field,cost,have,missing,seconds:missing/Math.max(.001,recoveryRate(s,n,field))}
