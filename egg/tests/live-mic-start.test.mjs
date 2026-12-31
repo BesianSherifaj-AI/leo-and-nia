@@ -14,13 +14,13 @@ const boxLine=take(/^const box=/)
 const prefsLine=take(/^const prefs=/)
 const storedLine=take(/^try\{Object\.assign\(prefs/)
 const micLine=take(/^prefs\.liveMic=/)
-const keepLine=take(/^  keep\(\)\{box\(localStorage/)
+const keepLine=source.match(/^  keep\(\)\{\n[\s\S]*?^  \}/m)?.[0]
 assert.ok(boxLine&&prefsLine&&storedLine&&micLine&&keepLine)
 
 test('live microphone is off at start and is not saved',()=>{
   const stored={egg:JSON.stringify({liveMic:true,quality:'high',liveMicDelay:1000,privateDraft:'PRIVATE_TRANSCRIPT'})}
   const localStorage={getItem:key=>stored[key]??null,setItem:(key,value)=>stored[key]=value}
-  const app=vm.runInNewContext(`${boxLine}\n${prefsLine}\n${storedLine}\n${micLine}\nconst app={${keepLine}}; ({prefs,keep:app.keep.bind(app)})`,{localStorage,publicView,stepPreference})
+  const app=vm.runInNewContext(`${boxLine}\n${prefsLine}\n${storedLine}\n${micLine}\nconst app={${keepLine}}; ({prefs,keep:app.keep.bind(app)})`,{localStorage,publicView,stepPreference,observe(){}})
   assert.equal(app.prefs.liveMic,false)
   assert.equal(app.prefs.quality,'high')
   assert.equal(app.prefs.liveMicDelay,1000)

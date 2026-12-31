@@ -44,7 +44,7 @@ test('H gives the first Studio draw the new canvas dimensions and aspect before 
     const viewer={picture,viewportSize:screen.size}
     const view=(s,mode,aspect)=>{draws.push(aspect)}
     let repaint=false
-    const invalidate=()=>{repaint=true},toast=()=>{},msg=s=>s
+    const invalidate=()=>{repaint=true},toast=()=>{},msg=s=>s,observe=()=>{}
     ${syncViewport}
     const scene={syncViewport}
     ${clean}
