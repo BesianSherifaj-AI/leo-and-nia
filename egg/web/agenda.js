@@ -1128,7 +1128,7 @@ export function freeWork(s,n,a){
   return !!a?.mine&&!r.must&&!r.host&&!s.minds[n].tasks.find(q=>q.id===r.row)?.must
 }
 const passing=(s,n,why)=>/^(?:interrupted|stopped)\b/i.test(why)||
-  /\b(?:blocked by|in the way|stands? (?:where|in|on)|step aside)\b/i.test(why)&&Object.keys(s.people).some(k=>k!==n&&new RegExp('\\b'+k.replace(/[^\p{L}\p{N}]/gu,'.')+'(?![\\p{L}\\p{N}])','u').test(why))
+  /\b(?:blocked by|in the way|occupies|stands? (?:where|in|on)|step aside)\b/i.test(why)&&Object.keys(s.people).some(k=>k!==n&&new RegExp('\\b'+k.replace(/[^\p{L}\p{N}]/gu,'.')+'(?![\\p{L}\\p{N}])','u').test(why))
 function noteFailure(s,n,a){
   const m=s.minds[n],why=m.result.result,ops=a.tried||[],i=(m.results||0)-a.sent-1,key=ops[i]??stepKey(m.result)
   const old=a.failed,count=old?.key===key&&sameReason(old.why,why)?old.count+1:1
