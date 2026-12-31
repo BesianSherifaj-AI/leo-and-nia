@@ -793,14 +793,16 @@ def _serve(args, data, settings, session, reopen):
     saved = True
     try:
         waiting = asked = False
+        until = 0
         while True:
             try:
                 if presses:
                     presses.clear()
                     raise KeyboardInterrupt
-                if room.done.wait(12 if waiting else .5):
+                # Short waits: on Windows a long wait would hide the next Ctrl+C until it ends.
+                if room.done.wait(.5):
                     break
-                if waiting:
+                if waiting and time.monotonic() >= until:
                     print("Save not confirmed. The room is still open. Check the studio or press Ctrl+C to retry.", flush=True)
                     waiting = False
             except KeyboardInterrupt:
@@ -811,6 +813,7 @@ def _serve(args, data, settings, session, reopen):
                 print("\nSaving…", flush=True)
                 room.runtime.push("quit")
                 waiting = asked = True
+                until = time.monotonic() + 12
     finally:
         room.shutdown()
         room.close_all()

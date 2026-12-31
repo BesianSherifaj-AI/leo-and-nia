@@ -198,9 +198,10 @@ class ContinueLauncherTest(unittest.TestCase):
         room = Mock(save_file=self.save, studio_url="studio", live_url="stream")
         room.done.wait.side_effect = [KeyboardInterrupt(), False, True]
         args = ["server.py", "--no-window", "--data", str(self.world)]
+        clock = iter(range(0, 10**9, 100))  # The wait is cut in short steps: the 12 s pass between two of them.
         with patch.object(sys, "argv", args), patch.object(server, "Room", return_value=room), \
                 patch.object(server, "running", return_value=None), patch("builtins.print") as notices, \
-                patch.object(server.threading, "Thread"):
+                patch.object(server.threading, "Thread"), patch.object(server.time, "monotonic", lambda: next(clock)):
             self.assertEqual(server.main(), 0)
         room.runtime.push.assert_called_once_with("quit")
         self.assertEqual(room.done.wait.call_count, 3)
