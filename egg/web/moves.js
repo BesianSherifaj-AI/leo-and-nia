@@ -619,7 +619,8 @@ export function reviewImage(s,n){
     c.fillStyle='#24374d';c.fillText(p.t+(trial.report.bpm?' beat':' s'),x0,y0-h+38)
     c.restore()
   }
-  return canvas.toDataURL('image/png')
+  // A JPEG, like every picture a mind is shown: the Egg sends no other kind (inference._messages).
+  return canvas.toDataURL('image/jpeg',.9)
 }
 // Keep a full resident-authored draft private. Limit model context even for a
 // long combined routine. The complete, inspectable record remains in the save.
