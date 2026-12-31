@@ -826,11 +826,55 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       return recallView(found,found.resume,Object.fromEntries(crew().map(k=>[s.minds[k].residentId,k])))
     }catch{return null}
   }
+  // What residents owe each other and what they agreed. Both sides can recall it, nobody else.
+  const idOf=k=>s.minds[k]?.residentId
+  function promised(n,row,to){
+    const m=s.minds[n]
+    if(!mind||!idOf(to)||row.secret)return
+    row.promise='p'+m.residentId.slice(0,8)+'-'+row.id
+    queueMind(m,{type:'social',id:row.promise,kind:'promise',text:String(row.text).slice(0,300),to:idOf(to),source:to+' asked at '+clockStamp(s),at:Math.round(s.time)})
+    void flushMind(n)
+  }
+  function settled(n,row,status){
+    if(!row.promise||!mind)return
+    queueMind(s.minds[n],{type:'social',id:row.promise,status:status==='done'?'kept':status==='failed'?'broken':'dropped',at:Math.round(s.time)})
+    delete row.promise
+  }
+  // An agreement or an idea that was said aloud between residents. Each one who heard it may recall it.
+  function heardTogether(n){
+    const m=s.minds[n]
+    if(!mind||!m.talkNotes?.length)return
+    m.socialKept??=[]
+    for(const l of m.talkNotes){
+      const key=String(l.id??l.part??l.text).slice(0,40)
+      if(!['agreement','idea'].includes(l.keep)||m.socialKept.includes(key)||l.who===n||!idOf(l.who))continue
+      m.socialKept=[...m.socialKept,key].slice(-12)
+      // The speaker writes it, so that it is theirs; the hearers are named as present.
+      const speaker=s.minds[l.who],present=crew().filter(k=>k!==l.who&&s.minds[k].talkNotes?.some(q=>(q.id??q.part??q.text)===(l.id??l.part??l.text))).map(idOf)
+      queueMind(speaker,{type:'social',id:'c'+speaker.residentId.slice(0,8)+'-'+key.replace(/[^\w-]/g,'').slice(0,24)+'-'+Math.round(s.time),kind:l.keep==='idea'?'lesson':'conversation',
+        status:'noted',text:String(l.text).slice(0,300),present,source:'said at '+(l.clock||clockStamp(s)),at:Math.round(s.time)})
+      void flushMind(l.who)
+    }
+  }
+  // How many decisions, how large and how long: summed per kind and written once a minute.
+  const tally={}
+  function counted(n,kind,c,ms){
+    const {image:_,...plain}=c,row=(tally[n]??={})[kind]??={calls:0,chars:0,modelMs:0}
+    row.calls++;row.chars+=JSON.stringify(plain).length;row.modelMs+=Math.max(0,ms)
+  }
+  function writeTally(n,force){
+    const m=s.minds[n],rows=tally[n]
+    if(!mind||!rows||!force&&s.time-(m.tallyAt??-Infinity)<60)return
+    m.tallyAt=s.time;delete tally[n]
+    for(const [kind,row] of Object.entries(rows))queueMind(m,{type:'metric',kind,...row,at:Math.round(s.time)})
+    void flushMind(n)
+  }
   // The quiet check. It writes down what it saw and says one sentence; it never acts for anybody.
   const watched={}
   function watch(n,now){
     if(!now&&(watched[n]||-Infinity)>s.time-2)return
     watched[n]=s.time
+    heardTogether(n);writeTally(n)
     const m=s.minds[n],seen=observe(s,n)
     if(!seen)return
     const at=Math.round(s.time)
@@ -980,7 +1024,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         const advice=adviceFor(m);if(advice)c.advice=advice
         const deep=deepThoughts.progress(n);if(deep)c.deepState=deep
       }
-      const recall=await recallFor(n,c,kind,work)
+      const recall=mind?await recallFor(n,c,kind,work):null  // Without task memory the turn starts at once, as before.
       if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
       if(recall)c.recall=recall
       const notice=thoughtNotices.get(n)?.shift()
@@ -1139,7 +1183,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       try{
         if(generation!==model()?.generation)throw Error('The model changed during this decision.')
         observationAt=eyeCapturedAt||observationAt||Date.now();observationKind=c.image?'saw':'noticed'
-        const answer=await think(n,kind,c,first,generation,eyeCapturedAt),linuxBatch=kind==='code'&&answer?.do==='linux'
+        const answer=await think(n,kind,c,first,generation,eyeCapturedAt)
+        counted(n,kind,c,(monotonic()-began)*1000)
+        const linuxBatch=kind==='code'&&answer?.do==='linux'
         const result=pcs.clean(n,linuxBatch?{...answer,do:'pc'}:answer,kind==='code'&&!!computer?.linux)
         if(linuxBatch)result.do='linux'
         return result
@@ -2566,7 +2612,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!row)return null
     if(row.sharedOrder)closeSharedConsent(n,row.sharedOrder)
     row.status=status;row.result=String(result||'').slice(0,200);row.ended=Math.round(s.time);
-    if(mind){if(status==='done')taskSkill(s,n,row);taskClose(s,n,row,status);if(resuming[n]?.id===row.id)delete resuming[n];void flushMind(n)}
+    if(mind){settled(n,row,status);if(status==='done')taskSkill(s,n,row);taskClose(s,n,row,status);if(resuming[n]?.id===row.id)delete resuming[n];void flushMind(n)}
     delete row.state;delete row.plan;delete row.saw;delete row.parts;delete row.why;delete row.planRetryAt;delete row.skippedWord;delete row.hand;delete row.handTold;clearBlock(row)
     if(row.sharedOrder)pruneDrawingOrders(s)
     changed();return row
@@ -3366,6 +3412,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         join(q.from)
       }else{
         const row=addRow(n,{text:q.text,from:q.from,...residentSource(q.from),goal:q.goal,trayWait:q.trayWait,trayFrom:q.from})
+        promised(n,row,q.from)
         if(now&&!busy){suspend(n);perform(n,row)}
       }
       const a=!q.sharedOrder&&root(s.minds[q.from].doing)

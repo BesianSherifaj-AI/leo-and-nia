@@ -89,7 +89,8 @@ for(const restart of [false,true])test('a print is put aside for the workshop an
     assert.equal(s.minds.Leo.mindPending.length,0)
     const leo=await bridge.peek(s.minds.Leo.residentId,{machine:'printer',words:'print oak planks'})
     assert.deepEqual(leo.tasks,[])
-    assert.deepEqual(leo.skills[0].steps,[print,take])
+    assert.deepEqual(leo.skills[0].steps.filter(q=>q.do!=='wait'),[print,take])
+    assert.ok(leo.skills[0].steps.some(q=>q.do==='wait'&&q.seconds>0),'the waiting time between the steps is kept')
     const nia=await bridge.peek(s.minds.Nia.residentId,{machine:'printer',words:'print oak planks'})
     assert.deepEqual([nia.tasks,nia.skills],[[],[]])
   }finally{await bridge.close()}

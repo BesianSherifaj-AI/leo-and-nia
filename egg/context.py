@@ -101,7 +101,14 @@ def blocks(c, kind, small=False):
                                  f"steps {steps} gave: {_fact(row.get('result'), 120)}", size("skill")))
     social = [r for r in recall.get("social") or [] if isinstance(r, dict)][:3]
     if social:
-        out.append(mind.clip("Between you and the others:\n" + "\n".join(map(_social, social)), size("social")))
+        rows, left = ["Between you and the others:"], size("social") - 30
+        for line in map(_social, social):
+            if len(line) + 1 > left:
+                break
+            rows.append(line)
+            left -= len(line) + 1
+        if len(rows) > 1:
+            out.append("\n".join(rows))
     tasks = [r for r in recall.get("tasks") or [] if isinstance(r, dict)][:3]
     if tasks:
         out.append(mind.clip("Put aside for later: " + "; ".join(_say(t.get("title"), 60) for t in tasks) + ".", size("tasks")))

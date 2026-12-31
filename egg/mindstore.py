@@ -4,7 +4,9 @@ One SQLite file per world. The engine decides what happened and sends rows here;
 is the state of the world. Every read goes through Mind, which belongs to one resident and can only
 return that resident's own rows and the shared rows they took part in."""
 import json
+import math
 import re
+from contextlib import contextmanager
 import sqlite3
 import threading
 from pathlib import Path
@@ -102,12 +104,13 @@ class Store:
         self.lock = threading.RLock()
         self.off = ""
         self.db = None
+        self.depth = 0
         try:
             self._open()
         except (sqlite3.Error, OSError) as exc:
             self.off = f"Task memory is off ({type(exc).__name__})."
 
-    def _open(self):
+    def _open(self, first=True):
         db = sqlite3.connect(self.path, timeout=2, isolation_level=None, check_same_thread=False)
         db.row_factory = sqlite3.Row
         try:
@@ -115,19 +118,36 @@ class Store:
             db.execute("pragma journal_mode = delete")
             db.execute("pragma synchronous = normal")
             db.execute("pragma foreign_keys = on")
-            if db.execute("pragma quick_check").fetchone()[0] != "ok":
-                raise sqlite3.DatabaseError("damaged")
-            db.executescript(SCHEMA)
+            if first:
+                if db.execute("pragma quick_check").fetchone()[0] != "ok":
+                    raise sqlite3.DatabaseError("damaged")
+                db.executescript(SCHEMA)
         except BaseException:
             db.close()  # A damaged file is left as it is, and unlocked.
             raise
-        self.db = db
+        if first:
+            db.close()
+        return db
+
+    @contextmanager
+    def session(self):
+        """The file is open only while one request runs, so a world folder can be moved or deleted at any other time."""
+        with self.lock:
+            if self.depth == 0:
+                if not self.path.exists():
+                    self._open()  # The folder was emptied meanwhile: start a new file with its tables.
+                self.db = self._open(False)
+            self.depth += 1
+            try:
+                yield self.db
+            finally:
+                self.depth -= 1
+                if self.depth == 0:
+                    self.db.close()
+                    self.db = None
 
     def close(self):
-        with self.lock:
-            if self.db:
-                self.db.close()
-                self.db = None
+        pass  # Nothing stays open between requests.
 
     def mind(self, owner):
         return Mind(self, _owner(owner))
@@ -136,8 +156,8 @@ class Store:
         """The world was loaded at this time. Whatever was written after it did not happen there."""
         if self.off:
             return 0
-        time = _number(time)
-        with self.lock:
+        time = math.ceil(_number(time))  # Rows carry whole seconds, rounded: the second of the save still counts.
+        with self.session():
             self.db.execute("begin")
             count = 0
             for table in ("task_context", "skill_run", "social", "observer_event"):
@@ -162,21 +182,22 @@ class Store:
             raise ValueError("Invalid memory request.")
         if self.off:
             return {"off": self.off}
-        op = data.get("op")
-        if op == "rebase":
-            return {"hidden": self.rebase(data.get("time"))}
-        mind = self.mind(data.get("owner"))
-        if op == "event":
-            rows = data.get("rows")
-            if not isinstance(rows, list) or len(rows) > 64:
-                raise ValueError("Invalid memory request.")
-            return {"stored": mind.write(rows)}
-        if op == "recall":
-            found = mind.recall(_text(data.get("machine"), 24), _text(data.get("words"), 600), _number(data.get("time")))
-            if data.get("task"):
-                found["resume"] = mind.task(_text(data["task"], 40))
-            return found
-        raise ValueError("Invalid memory request.")
+        with self.session():
+            op = data.get("op")
+            if op == "rebase":
+                return {"hidden": self.rebase(data.get("time"))}
+            mind = self.mind(data.get("owner"))
+            if op == "event":
+                rows = data.get("rows")
+                if not isinstance(rows, list) or len(rows) > 64:
+                    raise ValueError("Invalid memory request.")
+                return {"stored": mind.write(rows)}
+            if op == "recall":
+                found = mind.recall(_text(data.get("machine"), 24), _text(data.get("words"), 600), _number(data.get("time")))
+                if data.get("task"):
+                    found["resume"] = mind.task(_text(data["task"], 40))
+                return found
+            raise ValueError("Invalid memory request.")
 
 
 class Mind:
@@ -187,9 +208,8 @@ class Mind:
 
     # ---------- writing ----------
     def write(self, rows):
-        db = self.store.db
         done = 0
-        with self.store.lock:
+        with self.store.session() as db:
             for row in rows:
                 if not isinstance(row, dict):
                     raise ValueError("Invalid memory row.")
@@ -300,8 +320,8 @@ class Mind:
 
     # ---------- reading ----------
     def _rows(self, sql, *values):
-        with self.store.lock:
-            return [dict(row) for row in self.store.db.execute(sql, values)]
+        with self.store.session() as db:
+            return [dict(row) for row in db.execute(sql, values)]
 
     def task(self, task):
         found = self._rows("select * from task_context where owner = ? and task = ? and stale = 0", self.owner, str(task))

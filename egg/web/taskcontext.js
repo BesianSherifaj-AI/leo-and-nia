@@ -61,7 +61,15 @@ export function close(s,n,row,status){
 }
 export function skill(s,n,row){
   const m=s.minds[n],work=workOf(m,row)
-  const steps=work.filter(r=>r.ok).map(stepOf).filter(Boolean)
+  // The time that passed between two confirmed steps belongs to the sequence: a print has to finish first.
+  const steps=[]
+  let before=null
+  for(const r of work.filter(r=>r.ok)){
+    const step=stepOf(r);if(!step)continue
+    const gap=before==null?0:r.at-before
+    if(gap>3)steps.push({do:'wait',seconds:Math.min(60,Math.ceil(gap))})
+    steps.push(step);before=r.at
+  }
   if(!steps.length||!work.at(-1).ok)return null
   const record={type:'skill',machine:steps.at(-1).what,intent:text(row.instruction||row.text,240),steps:steps.slice(-12),result:line(work.at(-1)),at:Math.round(s.time)}
   queueMind(m,record)
