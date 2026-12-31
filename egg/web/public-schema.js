@@ -2,6 +2,7 @@ export default {
   "patterns": {
     "uuid":"[0-9a-fA-F-]{36}", "clip":"[a-fA-F0-9]{8}-[0-9]+", "color":"#[0-9a-fA-F]{6}",
     "timestamp":"[0-9]{1,16}(?:[.][0-9]+)?",
+    "viewerName":"[^\\u0000-\\u001f<>{}|\\[\\]\\\\]{1,26}", "viewerWish":"[^\\u0000-\\u001f<>{}|\\[\\]\\\\]{1,110}",
     "gardenEvent":"(planted a|watered the|harvested a) (carrot|potato|tomato|onion|corn|basil|pumpkin|strawberry|sunflower|tulip|lavender)"
   },
   "A": {
@@ -47,7 +48,10 @@ export default {
     "soccer":{"$":"red blue lost","@":"last goal","teams":{"*":"=red|blue"}},
     "requests":[{"$":"id kind label idea user who"}],"credits":[[true]],"poll":{"$":"id ends done winner","options":[{"$":"kind label votes"}]},
     "show":{"$":"title voice names bodies bubbles captions figures","goal":{"$":"label target mode now"},"production":{"$":"screen theme replay"}},
-    "engine":{"ready":true,"label":"=Scripted demo, no AI|Their minds are asleep|Local|Vast|Manual|Connected"},"stage":{"$":"active backdrop light beat bpm marks camera speed","people":{"*":{"$":"on keep frozen"}}},
+    "engine":{"ready":true,"label":"=Scripted demo, no AI|Their minds are asleep|Local|Vast|Manual|Connected"},"stage":{"$":"active backdrop light beat bpm marks camera speed","people":{"*":{"$":"on keep frozen"}},
+      "chat":{"enabled":"boolean","current":{"who":"=Leo|Nia|both","mode":"=ask|order","user":"viewerName","text":"viewerWish"},
+        "poll":{"left":"voteSeconds","options":[{"who":"=Leo|Nia|both","text":"viewerWish","votes":"voteCount"}]},
+        "thanks":{"user":"viewerName"},"refusal":{"text":"=Please keep stage wishes kind, safe and family-friendly."}}},
     "plot":"geometry","musicKeys":[{"$":"id at midi velocity instrument","source":"timestamp"}],"musicIndex":{"songs":[{"$":"title author version"}],"sounds":["geometry"],"rev":true},
     "instruments":{"*":"geometry"},"musicLevels":{"*":true},"tune":{"$":"id title author key bpm meter length at by over studio device radio","@":"notes bars chords credits players instruments","levels":{"*":"number"}},"world":["geometry"],"gallery":["artwork"],
     "notes2":[{"$":"id at by text x y z"}],"boardTitle":"artTitle","gardenTitle":"artTitle","felled":["geometry"],"makes":[{"$":"id name by at x y z w h d done undone open printed turn plan"}]
@@ -107,7 +111,7 @@ export default {
   "poseAxis":{"x":"poseDirection","y":"poseDirection","z":"poseDirection"},
   "fingerPads":{"thumb":"fingerPad","index":"fingerPad","middle":"fingerPad","ring":"fingerPad","pinky":"fingerPad"},
   "fingerPad":{"x":"poseCoordinate","y":"poseCoordinate","z":"poseCoordinate","weight":"poseUnit","pressWeight":"poseUnit","reachFloor":"poseUnit"},
-  "ranges":{"poseUnit":[0,1],"poseDirection":[-1,1],"poseCoordinate":[-256,256]},
+  "ranges":{"poseUnit":[0,1],"poseDirection":[-1,1],"poseCoordinate":[-256,256],"voteSeconds":[0,120],"voteCount":[0,8192]},
   "geometry":{"@":"x y z w h d r u v a b c i j k n x1 y1 z1 x2 y2 z2 yaw pitch roll id at by kind name title size color colour mat material shape type pos rot scale width height keep depth radius length count total value axis points vertices indices normals positions faces edges parts turn tilt moves spin speed angle phase start end time duration elapsed done undone printed progress open active enabled on off rev state next mode mark marks light camera screenChosen hidden blocked burst rest last target lot cells lines strokes paths path forms list tray legacy queue spools reserve capacity surface item big vehicle rider steer turned does driver passenger wheel wheels walk hunger sleep curiosity trust learned headYaw food goal red blue lost teams pair score shots made run az alt lit waxing level gain volume instrument key note keys octave beat bpm beats over played pitch pan velocity from to front back top bottom left right up down forward side center position direction offset anchor normal support contact slope pivot plant bend nib medium pigment pose stance weight lean relax reach advance stool cycle arm bank elbow nod twist drive close drop fall fallSide fallForward fallRoll shift curl thumb index middle ring pinky effort load busy part reachGap elbowError error clipped gripHeight pressing spread prepare returning follow legEffort legFatigue landing eyes lids brow brows mouth jaw smile cheeks lips look head neck chest torso waist shoulder shoulders hands fingers hips legs knee ankle foot feet body face gaze blink base tip grip rotation quaternion stretch flex lift push pull swing swingLeft swingRight step stride distance fraction t dt opacity alpha sizeX sizeY sizeZ texture rough metal transparent smooth seed layers columns rows row column grid board pieces blocks solids spool nozzle bed head progress fraction data samples rate channels wave loop track tracks events notes bars chords drums cell grown water slot series nx ny nz make role finish line ref helpers layer pressure trace tool fill pattern paper place until both reachGap skin blush pale sweat watery tears flow held ease pulse breath steady feature of who point byEyes headPitch eyeYaw eyePitch vx vy vz bounced age seat sound strength density north south east west f op nodes root params links model bounds lo hi min max center profile path bevel segments faces uv colors kg kW thrust hip paint half ratings grip density friction coat brush bumps floats family process group bar pedal patch studio detune attack release wave cutoff resonance sustain decay glow unit two single cabin palm press cx cy stroke stroke-width clear grain sheen scatter iris heat conductivity conducts slippery burns breaks ior wear"
   }
 }

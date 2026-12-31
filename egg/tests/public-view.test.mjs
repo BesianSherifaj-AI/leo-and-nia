@@ -139,6 +139,21 @@ const heard=(t,change,check)=>realWorker(t,async r=>{
   await check(last('A',p=>p.snap?.minds).snap,last('D',p=>p.privateScene?.minds).privateScene,r)
 })
 
+test('the stage shows viewers their own filtered chat within fixed limits and nothing else',()=>{
+  const send=stage=>publicView('A',{snap:{stage}}).snap.stage
+  const chat={enabled:true,current:{who:'both',mode:'ask',user:'Aria',text:'Dance like robots'},
+    poll:{left:23,options:[{who:'Nia',text:'Spin',votes:34},{who:'Leo',text:'Wave',votes:0}]},
+    thanks:{user:'Sam'},refusal:{text:'Please keep stage wishes kind, safe and family-friendly.'}}
+  assert.deepEqual(send({chat}),{chat})
+  const secret='Orchid778',long='x'.repeat(111)
+  const noisy={enabled:secret,queue:[secret],waiting:secret,notice:secret,
+    current:{...chat.current,id:secret,kind:secret,viewer:secret,mode:secret,who:secret,user:'x'.repeat(27),text:long},
+    poll:{left:1e9,voters:[secret],options:[{id:secret,user:secret,who:'Leo',text:'a <b>',votes:-1}]},
+    thanks:{id:secret,user:'a\nb'},refusal:{id:secret,text:secret}}
+  assert.deepEqual(send({chat:noisy,people:{Leo:{on:true,override:true,mirror:true}}}),
+    {chat:{current:{},poll:{options:[{who:'Leo'}]},thanks:{},refusal:{}},people:{Leo:{on:true}}})
+})
+
 test('viewers read a fixed activity name, never the words of a task or a raw kind',t=>heard(t,({s})=>{
   s.minds.Leo.doing={kind:'task',idea:'Orchid778 under the stairs',at:1}
   s.minds.Nia.doing={kind:'draw',drawPhase:'Waiting for Leo',at:1}

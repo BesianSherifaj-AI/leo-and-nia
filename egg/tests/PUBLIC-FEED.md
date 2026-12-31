@@ -59,6 +59,19 @@ compares both expanded lists and checks mixed packets through the Python relay.
 | Devices | Phone background, fixed utility app names, map positions, silent, buzz and time. PC gesture timing, mouse, rate and count, desk screen, fixed app names, layout, theme, power, slideshow and map points. Screen identity, time, owner and power, monitor size, background, counters, timing and tones. |
 | Music | Timestamped key source, song author and version, tune author, meter, studio, device, radio, players, instruments, credits, levels, bars, pedals and synthesizer patch parameters. |
 
+## Fields admitted for the stream page
+
+Every one is a fixed word, a bounded number, a yes or no, or the filtered words
+of the public chat itself.
+
+| Field | Limit | Why viewers may have it |
+|---|---|---|
+| `stage.chat.enabled` | yes or no | Tells viewers that they may send stage wishes. |
+| `stage.chat.current.{who,mode}` | `Leo Nia both`, `ask order` | Heads the card of a wish that was handed over. |
+| `stage.chat.current.{user,text}`, `poll.options[].text`, `thanks.user` | names 26 and wishes 110 characters, no control characters, brackets, bars or backslashes | A viewer wrote them in the public chat and `stagechat.py` filtered them. Waiting and held wishes never leave the desk. |
+| `stage.chat.poll.left`, `poll.options[].{who,votes}` | 0 to 120, fixed names, 0 to 8192 | The vote that the host opened for the audience. |
+| `stage.chat.refusal.text` | one fixed sentence | Names no viewer and no wish. |
+
 The tests cover emitted packets and representative populated shapes. They do
 not exhaust arbitrary save data or verify drawing in the desktop shell.
 

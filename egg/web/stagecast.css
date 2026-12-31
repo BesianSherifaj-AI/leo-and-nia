@@ -35,12 +35,11 @@
   width:.59em;height:.59em;border-radius:50%;margin:0 .15em;
   background:var(--gold);box-shadow:0 0 0 .13em #19283d,0 0 0 .19em var(--gold)
 }
-.stage-direct,.stage-line time{
+.stage-line time{
   font-variant-numeric:tabular-nums;white-space:nowrap;
   background:#ffffff1c;padding:.23em .54em .3em;border-radius:.5em;
   color:#fff8ea;font-size:.94em
 }
-.stage-direct{color:#ffd1bd;background:#f68b6433}
 .stage-wish p{
   font-size:calc(37*var(--px));line-height:1.13;letter-spacing:-.02em;
   font-weight:720;text-wrap:pretty;unicode-bidi:plaintext;

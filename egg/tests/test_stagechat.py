@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from audience import Audience
 import server
+from public_view import public_view
 from stagechat import CAPACITY, REFUSAL, StageChat
 
 
@@ -35,6 +36,28 @@ class StageTest(unittest.TestCase):
     def add(self, user, text, **kw):
         self.assertEqual(self.audience.handle(user, text, **kw), "Queued for the host.")
         return self.stage.status()["queue"][-1]["id"]
+
+    def test_what_the_desk_makes_public_reaches_viewers_without_ids(self):
+        def seen():
+            fed = self.feed()
+            chat = {k: fed[k] for k in ("enabled", "current", "poll", "thanks", "refusal")}
+            return json.loads(public_view("A", json.dumps({"snap": {"stage": {"chat": chat}}})))["snap"]["stage"]["chat"]
+        for user, text in (("Mia", "!leo wave"), ("Kai", "!both " + "ab" * 55)):
+            self.add(user, text)
+        self.cmd("poll")
+        poll = seen()["poll"]
+        self.assertEqual(poll["options"], [{"who": "Leo", "text": "wave", "votes": 0}, {"who": "both", "text": "ab" * 55, "votes": 0}])
+        self.assertEqual(poll["left"], 30)
+        self.cmd("cancel")
+        row = self.stage.status()["queue"][0]["id"]
+        self.cmd("play", id=row)
+        self.assertIsNone(seen()["current"])
+        self.feed(ack=row)
+        self.assertEqual(seen()["current"], {"who": "Leo", "user": "Mia", "text": "wave", "mode": "ask"})
+        self.cmd("finish")
+        self.assertEqual(seen()["thanks"], {"user": "Mia"})
+        self.assertEqual(self.audience.handle("Eve", "!leo strip"), REFUSAL)
+        self.assertEqual(seen()["refusal"], {"text": REFUSAL})
 
     def test_hold_preserves_stage_wishes_for_manual_choice(self):
         self.cmd("set", auto=True)
