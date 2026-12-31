@@ -198,7 +198,7 @@ function deeds(saw){
 }
 export function judge(s,n,row){
   const said=String(row.instruction||row.text||''),{parts,rest}=orderParts(s,n,said),saw=row.saw||{},did=(saw.did||[]).filter(q=>q.ok)
-  if(!row.goal&&parts.some(q=>q.kind==='sit')&&/\bsit\b[^.!?;]*\b(?:and|but)\s+(?:also\s+)?(?:stay|remain|keep) standing\b/i.test(said))
+  if(!row.goal&&orderConflict(n,said)==='posture')
     return {parts,miss:true,sure:false,why:String(msg('The order asks for both sitting and staying standing.')),fact:''}
   const obstacle=missingOrderThing(s,n,said)
   if(obstacle)return {parts,miss:true,sure:false,why:String(msg('No object named “{name}” exists in the room.',{name:obstacle.name})),fact:obstacle.fact}
@@ -320,12 +320,25 @@ const cutOff='(?=\\s*(?:[,.!;:]|$|\\b(?:and|now|please)\\b))'
 const takesBack=[/^(?:no,? )*no\s*[,.!;:]/,/\binstead\b(?! of\b)|\binstead of (?:that|this|it)\b/,
   new RegExp('(?:^|[,.!;:] *)forget (?:about )?(?:that|this|it|the [a-z ]{1,30}?)'+cutOff),new RegExp('(?:^|[,.!;:] *)not (?:that|this)(?: one)?'+cutOff),
   /(?:^|[,.!;:] *)(?:or |but )?rather\b|\bi(?:'d| would) rather\b(?! not\b)|\brather[.! ]*$/,/^never ?mind\b/,
-  /^(?:stop|halt|ndalo?|ndaluni|mjaft)\s*[,.!;:]|^(?:stop|quit) [a-z]+ing\b/]
+  /^(?:stop|halt|ndalo?|ndaluni|mjaft)\s*[,.!;:]|^(?:stop|quit) [a-z]+ing\b/,
+  /^actually\b/,/^(?:cancel|scratch) (?:that|this|it)\b/,/^(?:i )?changed my mind\b/,/^no more [a-z]+\s*[,.!;:]/]
 export function replacesOrder(s,n,words){
   const names=residents(s).map(k=>escaped(k.toLowerCase())).join('|')
   const text=String(words||'').replace(/[’]/g,"'").replace(/["“][^"”]*["”]/g,' ').toLowerCase().replace(/\s+/g,' ').trim()
     .replace(new RegExp('^(?:(?:hey|hi|hello|ok|okay|oh|please|'+names+')\\b[\\s,:.!]*)+'),'')
   return !goesOn.test(text)&&takesBack.some(q=>q.test(text))
+}
+
+// Two plain orders about where the body ends up cannot both be kept: after “go to the garden”, “come here”
+// is the last word. Without this he came, and then walked off to the garden again. An order that holds
+// more than one place, or any other work, stays open as before.
+// A bare “sit down” names no place: after “come here” it means come and sit, so it closes nothing.
+const ends={come:()=>'place',go:()=>'place',sit:q=>q.on?'place':'seat',stand:()=>'up'}
+export function contradictsOrder(s,n,older,newer){
+  if(goesOn.test(String(newer||'').toLowerCase().replace(/[’]/g,"'")))return false
+  const only=words=>{const {parts,rest}=orderParts(s,n,words);return !rest&&parts.length===1?ends[parts[0].kind]?.(parts[0])||'':''}
+  const before=only(older),now=only(newer)
+  return now==='place'&&!!before||now==='up'&&(before==='seat'||before==='place'&&/\bsit\b|\bseat\b/i.test(String(older)))
 }
 
 // “Do whatever you want” is permission, not an order. Only the release and small talk around it may be in
@@ -383,12 +396,29 @@ export function sleepIntent(n,row){
 // is an order in polite form. Anything else is done when its finished look has succeeded.
 const wantsWords=/[?]|\b(?:tell|say|describe|report|explain|answer|reply|count|read|what|who|whose|which|where|when|why|how|whether|if)\b|(?<!\p{L})(?:trego\p{L}*|thuaj\p{L}*|përshkruaj\p{L}*|përgjigju|numëro|lexo|çfarë|çka|kush|cili|cila|ku|pse|si)(?!\p{L})/iu
 export const asksWords=(n,text)=>wantsWords.test(addressed(n,text).replace(/^(?:can|could|will|would) you (?:please )?((?:look|glance|examine|wait|watch)\b[^?]*)\?+$/,'$1'))
+// An order that one body cannot carry out as it was said. Only two things at the same time count:
+// “sit down, then stand” is a sequence. 'posture' is sitting and standing, 'place' is going without moving.
+const stayUp='(?:stay|staying|remain|remaining|keep|keeping) standing\\b',sitDown='(?:sit|sitting)(?: down)?\\b'
+const postureClash=[new RegExp('\\b'+sitDown+'[^.!?;]*\\b(?:and|but|while)\\s+(?:also\\s+)?'+stayUp),
+  new RegExp('\\b'+stayUp+'[^.!?;]*\\bwhile (?:you(?: are|\'re)? )?'+sitDown)]
+// “Jump without moving” and “run without moving” can be done on the spot, so only a named way somewhere counts.
+const placeClash=/^(?:come|go|(?:walk|run|jump) (?:to|over|into|across|up to)\b)[^.!?;,]*\bwithout moving(?: at all)?$/
+export function orderConflict(n,words){
+  const text=addressed(n,String(words||'').replace(/[’]/g,"'").replace(/["“][^"”]*["”]/g,' '))
+  // A doubt or a “not” up to the clash takes it away; one in a later sentence (“…, do not move”) does not.
+  const doubt=/\b(?:not|don't|never|or|if|when|until|unless|instead)\b/,hit=postureClash.map(q=>q.exec(text)).find(Boolean)
+  if(hit)return doubt.test(text.slice(0,hit.index+hit[0].length))?'':'posture'
+  return !doubt.test(text)&&placeClash.test(text)?'place':''
+}
+const conflictFacts={posture:'One body cannot sit and stay standing at the same time.',place:'A body cannot get to another place without moving.'}
+export const conflictFact=(n,words)=>conflictFacts[orderConflict(n,words)]||''
 // Only a plain question or a clause that itself orders speech makes spoken words part of the work.
 // “until I say so”, “when you are done” and “Can you jump?” ask for deeds.
 const speechClause=/^(?:(?:please|also|now|just|then) )*(?:(?:can|could|will|would) you (?:please )?)?(?:tell|say|describe|report|explain|answer|reply|count|trego\p{L}*|thuaj\p{L}*|përshkruaj\p{L}*|përgjigju|numëro)(?!\p{L}| nothing)/u
 const questionStart=/^(?:(?:what|who|whose|which|why|how)(?!\p{L}| about)|(?:where|when)(?:'s| (?:is|are|was|were|do|does|did|can|could|will|would)\b)|(?:çfarë|çka|kush|cili|cila|ku|pse|si)(?!\p{L}))/u
 const politeOrder=/^(?:(?:can|could|will|would) you (?!see|hear|feel|remember|think|know|understand|like|want\b)|(?:why don't you|why not|how about|let's|shall we)\b)/
 export function orderNeedsWords(s,n,text){
+  if(orderConflict(n,text))return true
   if(!asksWords(n,text))return false
   const said=addressed(n,text).replace(/’/g,"'").replace(/["“][^"”]*["”]/g,' ').replace(/[, ]+(?:ok|okay|alright|right|please)\s*\?+/g,' ')
   if(said.split(/[,;:.!?\n]+|(?<!\p{L})(?:and|then|dhe|pastaj)(?!\p{L})/u).some(q=>speechClause.test(q.trim())))return true
@@ -402,11 +432,16 @@ export function orderNeedsWords(s,n,text){
 // and “give me a hug” name no object, and what the residents have or make under
 // another word is never called missing.
 const otherWords=/^(?:it|this|that|them|some|something|anything|everything|nothing|one|another|ready|up|out|home|here|there|outside|inside|off|in|through|away|dressed|comfortable|care|turns|charge|part|speed|pace|water|food|drink|snack|fruit|juice|meal|breakfast|lunch|dinner|cake|cookies?|pie|pizza|soup|salad|bread|sandwich|tea|coffee|phones?|tablet|marker|pencil|crayon|brush|paintbrush|rubber|can|box|computer|laptop|screen|camera|picture|photo|drawing|painting|sketch|note|letter|paper|story|song|gadget|machine|toy|flowers?|plants?|seeds?|trees?|leaf|leaves|grass|wood|stone|rock|brick|blocks?|thing|things|red|blue|green|yellow|orange|pink|purple|white|black|brown|grey|gray|other|left|right|first|last|big|small)$/
+// A colour or a size before the thing and a plain place after it change nothing about whether it exists:
+// “the red umbrella from the table” is still an umbrella that nobody has.
+const looks='(?:(?:red|blue|green|yellow|orange|pink|purple|white|black|brown|grey|gray|big|large|small|little) )*'
+const fetched=new RegExp('^(?:please )?(?:(?:go (?:and )?)?(?:bring|fetch|pick up|grab)(?: me)?|go (?:and )?get(?: me)?|get me) (?:the |an? )?'+looks+'(\\p{L}[\\p{L}-]*)(?: (?:to|for) me)?$','u')
+const lyingAt=/ (?:from|on|off) (?:the )?(?:table|floor|ground|rug|bench|piano|desk)$/
 export function missingOrderThing(s,n,words){
   const text=addressed(n,words).replace(/\s+/g,' ').replace(/^(?:can|could|will|would) you (?:please )?/,'').replace(/\?+$/,'').replace(tail,'')
   if(/\b(?:not|don't|never|if|when|until|unless|without|or|instead of)\b/.test(text))return ''
   for(const clause of text.split(/\s*(?:[,;.!]|\b(?:and then|and|then)\b)\s*/)){
-    const thing=/^(?:please )?(?:(?:go (?:and )?)?(?:bring|fetch|pick up|grab)(?: me)?|go (?:and )?get(?: me)?|get me) (?:the |an? )?(\p{L}[\p{L}-]*)(?: (?:to|for) me)?$/u.exec(clause.replace(tail,''))?.[1]
+    const thing=fetched.exec(clause.replace(tail,'').replace(lyingAt,''))?.[1]
     if(!thing||otherWords.test(thing))continue
     const forms=[thing,...(thing.endsWith('s')?[thing.slice(0,-1)]:[])]
     const stored=Object.values(s.grid?.stores||{}).flatMap(q=>q?.things||[])

@@ -150,8 +150,10 @@ def steps(c):
     add("greet", who=one(people), how=one(act.GREET))
     if q.get("handFree"):
         add("take", what=one(small))
-    if held:
+    # "Bring me the ball" is take, then give, in one answer. think() wants the take first.
+    if held or q.get("handFree") and small:
         add("give", who=one(people))
+    if held:
         add("drop")
     add("wait", seconds=number(1, 60))
     if not c.get("muted"):
@@ -208,6 +210,10 @@ def think(c, said, decide):
         raise ValueError(UNREADABLE)
     way = raw["way"]
     if way == "do":
+        try:
+            act.check_hand(raw["steps"], bool(_names(c["quick"], "held", 2)))
+        except ValueError:
+            raise ValueError(UNREADABLE) from None  # The page asks again on this text.
         return dict(way=way, kind="order" if c.get("must") else "yes", steps=[_step(row, said) for row in raw["steps"]],
                     **{k: raw[k] for k in ("counts", "waiting") if k in raw},
                     finished=True, reply="", when="after" if raw.get("running", raw.get("waiting")) in ("goes on", "still to do") else "now")

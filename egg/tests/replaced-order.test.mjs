@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,tick} from '../web/engine.js'
 import {createLife} from '../web/life.js'
-import {replacesOrder} from '../web/orderbook.js'
+import {replacesOrder,contradictsOrder} from '../web/orderbook.js'
 
 function runWorld(answer){
   const s=createWorld(),calls=[]
@@ -74,12 +74,38 @@ test('a plain second order leaves the first one open, and each keeps its own res
   assert.match(r.row(/garden/).result,/Arrived at garden/)
 })
 
+test('an interrupted trip does not resume after a newer order for another place',async()=>{
+  const go=c=>order(/table, then/i.test(c.text)?['table','garden'].map(to=>({do:'go',to})):[{do:'go',to:/garden/i.test(c.text)?'garden':/table/i.test(c.text)?'table':'You'}])
+  for(const [newer,gone] of [['Leo, come here.',true],['Leo, go to the table, then to the garden.',false],['Leo, go to the table first.',false]]){
+    const r=runWorld((k,c)=>k==='hear'?go(c):{steps:[],then:'finished'})
+    r.life.hear('Leo','Room','Leo, go to the garden.','Leo')
+    await r.until(()=>r.row(/garden\.$/)?.status==='active');await r.run(1)
+    const old=r.s.minds.Leo.tasks[0]
+    r.life.hear('Leo','Room',newer,'Leo')
+    await r.until(()=>r.s.minds.Leo.tasks.some(q=>q!==old&&q.status==='done'))
+    await r.run(3)
+    assert.equal(old.status==='stopped',gone,newer)
+    if(gone){await r.run(20);assert.ok(!r.s.minds.Leo.practice.some(q=>q.op==='go'&&q.ok&&q.to==='garden'))}
+  }
+})
+
+test('which plain orders contradict each other',()=>{
+  const s=createWorld()
+  for(const [older,newer] of [['Go to the garden.','Come here.'],['Sit on the bench.','Go to the table.'],['Sit down.','Stand up.'],['Sit on the bench.','Stand up.']])
+    assert.equal(contradictsOrder(s,'Leo',older,newer),true,older+' '+newer)
+  for(const [older,newer] of [['Come here.','Leo, sit down.'],['Go to the table.','Sit.'],['Go to the garden.','Jump twice.'],['Go to the garden.','Stand up.'],['Draw a star.','Come here.'],['Go to the garden and jump.','Come here.'],['Go to the garden.','Go to the table first.'],
+    ['Go to the garden.','Come here and then wave.']])
+    assert.equal(contradictsOrder(s,'Leo',older,newer),false,older+' '+newer)
+})
+
 test('which words take the last order back',()=>{
   const s=createWorld()
   for(const text of ['Leo, no, leave the apple. Pick up the ball instead.','No, sit down.','Sit on the bench instead!','Forget that. Come here.','Forget about it and sit down.',
-    'Not that, the red one.','I would rather you sit down.','Rather sit down.','Never mind, come here.','Leo, stop. Come to me.','Stop jumping and sit down.','Mjaft, sit down.'])
+    'Not that, the red one.','I would rather you sit down.','Rather sit down.','Never mind, come here.','Leo, stop. Come to me.','Stop jumping and sit down.','Mjaft, sit down.',
+    'Actually, come here.','Cancel that, sit down.','I changed my mind, sit down.','No more jumps, sit on the bench.'])
     assert.equal(replacesOrder(s,'Leo',text),true,text)
   for(const text of ['Sit down.','Then wave.','No problem, jump.','No, keep going.','Use the pen instead of the spray.','Forget that I like tea.','Don’t forget the apple.',
-    'Draw a rather big house.','Say “no, sit down”.','Stop at the table.','After that sit down instead.','Is there no apple?'])
+    'Draw a rather big house.','Say “no, sit down”.','Stop at the table.','After that sit down instead.','Is there no apple?',
+    'Actually, jump as well.','There are no more jumps, sit down.'])
     assert.equal(replacesOrder(s,'Leo',text),false,text)
 })

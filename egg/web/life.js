@@ -60,7 +60,7 @@ import {B} from './grid.js'
 import {siteKit,prepareTurn,finishTurn} from './blockcommands.js'
 import {blockForms} from './blockcatalog.js'
 import {createPlaces,placesOf} from './turnplaces.js'
-import {retryKind,waitingWords,orderParts,witness,judge,patience,hostStop,sleepIntent,deliveredOrder,asksWords,orderNeedsWords,missingOrderThing,otherOrderWord,remainingTrip,countedOrder,limitLaps,interruptedLaps,handOver,notHanded,replacesOrder,releases} from './orderbook.js'
+import {retryKind,waitingWords,orderParts,witness,judge,patience,hostStop,sleepIntent,deliveredOrder,asksWords,orderNeedsWords,missingOrderThing,conflictFact,otherOrderWord,remainingTrip,countedOrder,limitLaps,interruptedLaps,handOver,notHanded,replacesOrder,contradictsOrder,releases} from './orderbook.js'
 import {msg} from './lang.js'
 
 const pick=(list,r=Math.random)=>list[Math.floor(r()*list.length)]
@@ -1671,11 +1671,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // a plain record, because that is all they can remember of it.
   const sheet=a=>a.board&&a.board!=='wall'?s.boards[a.board].lines:s.lines
   const cut=list=>Array.from({length:Math.ceil(list.length/200)},(_,i)=>({op:'blocks',list:list.slice(i*200,i*200+200),force:true}))
+  const conflictOf=(n,row)=>row?.must&&conflictFact(n,row.check||row.instruction||row.text)||undefined
   const needsWords=(n,row)=>row?.must&&orderNeedsWords(s,n,row.check||row.instruction||row.text)
   const turns={
     act:(n,a)=>[{linuxDone:typedSoFar({did:linuxDone.get(root(a))},true),task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n),stepSucceeded:!a.lastFailed&&!!(a.good||a.recorded||a.timed?.length),
       noWords:!root(a).voiced,onlyLooked:!root(a).acted&&!a.timed?.length,
-      wordsRequired:needsWords(n,s.minds[n].tasks.find(q=>q.id===root(a).row))},r=>{
+      wordsRequired:needsWords(n,s.minds[n].tasks.find(q=>q.id===root(a).row)),orderConflict:conflictOf(n,s.minds[n].tasks.find(q=>q.id===root(a).row))},r=>{
       if(!Array.isArray(r.steps))throw Error('No checked steps')
       if(r.say&&a.row){
         const row=s.minds[n].tasks.find(q=>q.id===a.row)
@@ -2633,6 +2634,17 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!old)return false
     // “No, …” right after a later order ended is about that one. Older work behind it stays open.
     if(m.tasks.some(q=>ownerRow(q)&&q.given>old.given&&q.given<row.given&&s.time-q.ended<15))return false
+    return replaceRow(n,old)
+  }
+  // An interrupted trip or seat that this newer order contradicts does not resume. Orders that were only
+  // lined up and never begun (their body did nothing yet) are a list of errands and are all still done.
+  function replaceContradicted(n,row){
+    const words=q=>q.check||q.instruction||q.wish||q.text,m=s.minds[n]
+    for(const old of m.tasks.filter(q=>q!==row&&ownerRow(q)&&(q.saw?.last||q.saw?.did?.length)&&!q.goal&&!q.sharedOrder&&q.given<row.given&&(ripe(q)||q.status==='active')))
+      if(contradictsOrder(s,n,words(old),words(row)))replaceRow(n,old)
+  }
+  function replaceRow(n,old){
+    const m=s.minds[n]
     let gone=old
     if(m.orders.includes(old)){
       m.pending=m.pending.filter(q=>q.item!==old.id);waiting[n]=(waiting[n]||[]).filter(q=>q.retry?.item!==old.id)
@@ -2652,6 +2664,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!ownerRow(row)&&ownerOutstanding(n)&&(!promoted||when==='after'))return row
     if(ownerRow(row))supersedeBlocked(m)
     if(replaces&&ownerRow(row)&&replaceOlder(n,row)&&!overtaken(n,row))when='now'
+    if(when!=='after'&&ownerRow(row)&&!goal)replaceContradicted(n,row)
     // An older hearing can return after the wake order has already finished.
     if(sleepIntent(n,row)==='sleep'&&m.tasks.some(q=>q.given>given&&
        ['active','done'].includes(q.status)&&sleepIntent(n,q)==='wake')){
@@ -2992,11 +3005,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       row.manual=true;row.result=failed?'No decision: '+(retryKind(why)==='void'?'the model gave no usable answer.':why):noPlan
       if(!failed)row.planRetryAt=why==='Model stop'&&!viewer?s.time+planDelay:null
     }
-    const orderObstacle=must&&owner&&missingOrderThing(s,n,wish||text),wordsRequired=must&&orderNeedsWords(s,n,wish||text)
+    const orderObstacle=must&&owner&&missingOrderThing(s,n,wish||text),wordsRequired=must&&orderNeedsWords(s,n,wish||text),orderConflict=must&&conflictFact(n,wish||text)
     const data={text,to,free:!must,doing:m.doing?doingText(s,n):'',history:history(n,channel),queue:queued(n),wordsOnly:item.wordsOnly,stopped:item.stopped,
-      ...(orderObstacle?{orderObstacle:orderObstacle.fact}:{}),...(wordsRequired?{wordsRequired}:{}),...(woke?{woke:true}:{})}
+      ...(orderObstacle?{orderObstacle:orderObstacle.fact}:{}),...(wordsRequired?{wordsRequired}:{}),...(orderConflict?{orderConflict}:{}),...(woke?{woke:true}:{})}
     // A short spoken sentence is decided from the words and the body alone, without the picture.
-    const short=source==='host'&&!orderObstacle&&!thread.help&&!thread.considered&&quick.fits(n,item)?quick.batch(n,item):null
+    const short=source==='host'&&!orderObstacle&&!orderConflict&&!thread.help&&!thread.considered&&quick.fits(n,item)?quick.batch(n,item):null
     const target=short&&(root(m.doing)||s.people[n].action)
     offer(n,'hear',data,r=>{
       if(short)return quickly(n,short,r,target)
