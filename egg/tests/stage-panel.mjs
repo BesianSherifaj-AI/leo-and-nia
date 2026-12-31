@@ -39,7 +39,8 @@ test('Viewers has a default-off Orders switch and an independent Send to Orders 
   globalThis.document=document
   t.after(()=>{if(before===undefined)delete globalThis.document;else globalThis.document=before})
   const wish={id:'a1',who:'Leo',user:'River',text:'wave',mode:'ask'}
-  let stage={enabled:true,autoOrders:false,queue:[wish]}
+  const kept={...wish,id:'a2',held:true}
+  let stage={enabled:true,autoOrders:false,queue:[wish,kept]}
   const callbacks=[],sent=[],c=controls(callbacks)
   const refresh=()=>callbacks.forEach(fn=>fn())
   const app={status:()=>({stage}),refresh,tone:()=>'',toast:msg=>assert.fail(msg),
@@ -57,7 +58,9 @@ test('Viewers has a default-off Orders switch and an independent Send to Orders 
   await flush()
   assert.deepEqual(sent,[['stage',{op:'set',autoOrders:true}]])
   assert.ok(panel.querySelector('button[aria-label="Play this wish"]'))
-  stage={...stage,poll:{options:[wish]}};refresh()
+  const marks=panel.querySelectorAll('.stage-request').map(row=>!!row.querySelector('[data-held]'))
+  assert.deepEqual(marks,[false,true])
+  stage={...stage,queue:[wish],poll:{options:[wish]}};refresh()
   assert.equal(find('Send to Orders'),null)
   stage={...stage,poll:null,current:{id:'busy'}};refresh()
   assert.equal(find('Send to Orders').disabled,true)

@@ -827,13 +827,19 @@ body.clean #stage #dock{margin-bottom:0}
 @media(max-width:980px){
   :root:not([data-gui="2"]) body.layout-crew-normal:not(.clean):has(#body:not([hidden])) .layout-edge.crew{inset-inline:97px auto}
   :root:not([data-gui="2"]) body.layout-side-normal:not(.clean):has(#body:not([hidden])) .layout-edge.side{inset-inline:auto 2px}
+  /* Directly below the floating panel: its tab rail lies at the same window edge. */
+  :root:not([data-gui="2"]) body.layout-side-normal:not(.clean):has(#body:not([hidden])) .layout-edge.side{
+    transform:none;
+    top:calc(100dvh - min(calc(var(--tray) + var(--ask-space,0px) + var(--step-panel-gap,228px)),calc(100dvh - 112px)) + 4px)
+  }
+  :root:not([data-gui="2"]) body:not(.clean) #stage:has(#body:not([hidden])) #newScreen{inset-inline-end:max(12px,var(--step-grip-end,0px))}
   :root:not([data-gui="2"]) body.layout-side-normal:not(.clean) #stage{--step-grip-end:42px}
   :root:not([data-gui="2"]) body.layout-side-normal:not(.clean):has(#body:not([hidden])) #side{
     bottom:min(calc(var(--tray) + var(--ask-space,0px) + var(--step-panel-gap,228px)),calc(100dvh - 112px));min-height:0;overflow:auto
   }
-  :root:not([data-gui="2"]) body.layout-side-normal:has(#ask-guide:not([hidden])) #side{--ask-space:54px}
+  :root:not([data-gui="2"]) body.layout-side-normal:has(#ask-guide:not([hidden])) :is(.layout-edge.side,#side){--ask-space:54px}
 }
 @media(max-width:620px){
   :root:not([data-gui="2"]) body:not(.clean,.layout-empty):has(#body:not([hidden])) #top{max-height:104px}
-  :root:not([data-gui="2"]) body.layout-side-normal #side{--step-panel-gap:262px}
+  :root:not([data-gui="2"]) body.layout-side-normal .layout-edge.side,:root:not([data-gui="2"]) body.layout-side-normal #side{--step-panel-gap:262px}
 }

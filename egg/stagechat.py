@@ -290,7 +290,7 @@ class StageChat:
             now = self.clock()
             self._advance(now)
             result = {**self.settings, **self._public(now), "modes": self.modes.copy(),
-                      "counts": self.counts.copy(), "queue": [self._row(r) for r in self.queue],
+                      "counts": self.counts.copy(), "queue": [{**self._row(r), **({"held": True} if r["held"] else {})} for r in self.queue],
                       "notice": self.notice, "waiting": self._waiting(now)}
             if self.current:
                 result["current"] = {**self._row(self.current), "pending": self.delivered is None}

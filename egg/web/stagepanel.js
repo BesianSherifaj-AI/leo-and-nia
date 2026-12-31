@@ -311,7 +311,7 @@ function audience(c,app){
       const action=(icon,op,title,off=false)=>{
         const b=small(icon,()=>command(op,op==='play'?{id:q.id,mode:q.mode}:{id:q.id}),title);b.disabled=off;return b
       }
-      return h('li.stage-request',null,h('div',null,q.text,h('small',null,summary(q)),q.mode==='order'&&!read().autoOrders&&
+      return h('li.stage-request',null,h('div',null,q.text,h('small',null,summary(q)),q.held&&h('small',{'data-held':''},msg('Held until you allow it.')),q.mode==='order'&&!read().autoOrders&&
         h('small',null,msg('Order wishes wait for Send to Orders.')),!locked.has(q.id)&&
         button(localeMessage('Send to Orders'),()=>command('order',{id:q.id}),'',{disabled:!enabled()||!!current()})),
         locked.has(q.id)?h('small',null,localeMessage('In vote')):row(
