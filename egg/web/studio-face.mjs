@@ -59,7 +59,12 @@ const normals=`
 `
 const skinNormal=`
   objectNormal=normalize(objectNormal+lnTurn);
-  if(lnRoll!=0.){float c=cos(lnRoll),s=sin(lnRoll);objectNormal.yz=vec2(c*objectNormal.y+s*objectNormal.z,c*objectNormal.z-s*objectNormal.y);}
+  if(lnRoll!=0.){float c=cos(lnRoll),s=sin(lnRoll);objectNormal.yz=vec2(c*objectNormal.y+s*objectNormal.z,c*objectNormal.z-s*objectNormal.y);
+    // The skin that rests folded under the brow looks at the ground. Unrolled over the eyeball it looks outward.
+    vec3 v=position+lnMove-lnBall[lnSide].xyz;v.yz=vec2(c*v.y+s*v.z,c*v.z-s*v.y);
+    float open=smoothstep(0.,.45,lnLidUp[lnSide])*smoothstep(.004,.07,-lnLid.x/8000.);
+    objectNormal=normalize(mix(objectNormal,normalize(v),open));
+  }
 `
 const place=`
   transformed+=lnMove;
@@ -67,7 +72,8 @@ const place=`
     vec4 ball=lnBall[lnSide];vec3 v=transformed-ball.xyz;
     float angle=atan(v.y,v.z)+lnRoll,r=length(v.yz);
     float inner=sqrt(max(ball.w*ball.w-v.x*v.x,.2025*ball.w*ball.w));
-    r=mix(r,inner,smoothstep(0.,.3,lnLidUp[lnSide])*lnLid.z/8000.);
+    // Outer and inner side of the lid keep their order, so they never flicker through each other.
+    r=mix(r,inner+clamp(.25*(r-inner),-.0004,.0006),smoothstep(0.,.3,lnLidUp[lnSide])*lnLid.z/8000.);
     transformed=vec3(v.x,r*sin(angle),r*cos(angle))+ball.xyz;
   }
   vLnMouth=0.;
@@ -76,7 +82,7 @@ const place=`
 const skinPlace=place+`
   vLnMouth=lnLid.w/24000.;
   vLnRest=1000.*position;
-  vLnRest.y=mix(vLnRest.y,1000.*lnBall[lnSide].y-3.,smoothstep(0.,.16,abs(lnRoll)));
+  vLnRest.y=mix(vLnRest.y,1000.*lnBall[lnSide].y-3.,smoothstep(0.,.035,abs(lnRoll)));
 `
 // Features: 1 is an eyeball, 2 a backing sheet behind closed lips that hides while the mouth is open.
 const featurePlace=place+`
