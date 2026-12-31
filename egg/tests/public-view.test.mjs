@@ -10,6 +10,11 @@ import {realWorker} from './screen-rig.mjs'
 import {personSnapshot} from '../web/snapshot.js'
 import {fittedScene} from './fitted-scene.mjs'
 import {muscleNames} from '../web/muscles.js'
+import {Group} from '../web/vendor/three.module.min.js'
+import {createBeaters,createSpoon} from '../web/motion/props.js'
+import {activity} from './lab/movement-live.mjs'
+import {look,looks} from '../web/cast.js'
+import {studioOutfit} from '../web/studio-wear.mjs'
 
 test('Stage receives numeric muscle effort without command text or private fields',()=>{
   const action={op:'muscle',muscle:'biceps',level:.82,side:'both',cmd:'tense',text:'PRIVATE',thought:'PRIVATE'}
@@ -39,6 +44,47 @@ test('fitted contact geometry survives both public projections with bounded numb
     pads:{index:{y:.79,z:1,pressWeight:.9}},hover:{thumb:pad,pinky:{x:-5,z:1,weight:1}}},
     right:motor.right})
   assert.ok(!JSON.stringify(out).includes(secret))
+})
+
+// Every window draws the pose the worker published: the approach of the body, the tool in the hand, the look and the breath.
+test('viewers see the held spoon, sticks and pen grip, the approach, eye contact and breathing',()=>{
+  const point={x:3.5,y:1,z:5},secret='PRIVATE'
+  const p={x:0,y:0,z:0,yaw:0,pitch:0,crouch:0,
+    face:{breathDepth:.8,breathRate:.2,gaze:{x:1,y:1.6,z:2,byEyes:true,peer:'Nia'}},
+    action:{op:'cook',t:1,spoon:{tip:point,grip:point},bowed:.1,came:true,run:true,both:false,standing:true,riseFloor:false},
+    motor:{approach:{x:.1,z:.2,yaw:.3,bend:1,shift:.01,drop:.02,lean:.1,turn:.2,crouch:.3},boarding:.2,boardWork:.9,boardHigh:.4,seatSway:{x:.1,z:.2},
+      left:{stick:{...point,instrument:'drums'}},right:{nib:{tip:point,weight:1,upright:true,pads:{thumb:{...point,weight:1}}}}}}
+  const send=p=>fittedScene({Leo:p}).Leo
+  assert.deepEqual(send(p),p)
+  // The same places never carry words.
+  const bad=structuredClone(p)
+  bad.face.breathDepth=bad.face.breathRate=secret;bad.face.gaze.peer={name:secret}
+  Object.assign(bad.action,{bowed:secret,came:secret,run:secret,both:secret,standing:secret,riseFloor:secret,spoon:{tip:{...point,text:secret},grip:secret,name:secret}})
+  Object.assign(bad.motor,{boarding:secret,boardWork:secret,boardHigh:secret,seatSway:{x:secret,note:secret},approach:{x:secret,text:secret}})
+  bad.motor.left.stick.instrument=bad.motor.left.stick.name=secret
+  Object.assign(bad.motor.right.nib,{upright:secret,pads:{thumb:{x:secret},[secret]:point}})
+  assert.ok(!JSON.stringify(send(bad)).includes(secret))
+})
+
+test('a cook and a drummer keep their spoon and sticks on the way to a window',()=>{
+  const drawn=(job,make)=>{
+    const a=activity(job),body={meshes:[1],root:new Group()}
+    a.step(150)
+    make(body)(fittedScene({[a.n]:a.p})[a.n])
+    return body.root.children.filter(o=>o.visible).length
+  }
+  assert.equal(drawn('cook',createSpoon),1)
+  assert.equal(drawn('drums',createBeaters),2)
+})
+
+test('the stream dresses Leo and Nia in the same clothes, colours and hair as the Studio',()=>{
+  for(const [name,change] of [['Leo',{}],['Nia',{style:'ponytail',hair:'#893c27',roots:'#201b20'}],['Leo',{beard:14,shirt:'#4965a3'}],['Nia',{outfit:'sporty'}],
+    ['Nia',{wear:{ids:['summer-dress','boots'],colours:{'summer-dress':{color:'#4965a3',pattern:'checks'}}}}],
+    ['Leo',{wear:{ids:['hoodie','chinos'],colours:{hoodie:{color:'#112233',sleeve:'short',print:'7',lines:[[0,1,2,3,'#ffeedd',.2]]}}}}]]){
+    const own=look({...looks[name],...change}),seen=publicView('A',{snap:{cast:{[name]:{look:own}}}}).snap.cast[name].look
+    assert.deepEqual(studioOutfit(name.toLowerCase(),seen),studioOutfit(name.toLowerCase(),own))
+    for(const k of ['style','hair','roots','skin','beard','shirt'])assert.equal(seen[k],own[k],name+' '+k)
+  }
 })
 
 const ink=[0,1,2,3,'#ffeedd',.2,'ink',{layer:'main',pressure:[.2,.5],tool:'ink',fill:'blue',pattern:'plain',paper:'wall',place:'easel',trace:[1,2,3,4]}]

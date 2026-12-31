@@ -66,6 +66,10 @@ of the public chat itself.
 
 | Field | Limit | Why viewers may have it |
 |---|---|---|
+| `people.*.motor.{approach,boarding,boardWork,boardHigh,seatSway}` | numbers only | The solved pose of the body. Hips and knees follow it on the last steps to a block, a car or the telescope. |
+| `people.*.motor.{left,right}.stick`, `nib.{pads,upright}`, `action.spoon.{tip,grip}` | points, `drums marimba`, yes or no | Drumsticks, the cooking spoon and the grip of the pen are drawn from them. |
+| `people.*.action.{bowed,came,run,both,standing,riseFloor}` | a number, yes or no | How the body stands and moves in a step that viewers already see. |
+| `people.*.face.{breathDepth,breathRate}`, `face.gaze.peer` | numbers, a name of up to 16 characters | Breathing, and whose eyes are met. The point looked at and all names in the room were public already. |
 | `minds.*.doing.on make` | numbers, sent only for a building in the room or outside | Match `plot.at` and `makes[].id`, which were public already. Residents on one building share a plate. |
 | `minds.*.doing.finished` | yes or no | Lets the stream camera cut to the finished work. Kind and progress were public already. |
 | `cast.*.look.height build` | 0.5 to 3 metres, -1 to 1 | Body shape that everybody sees. `bodies.js` and `human.js` clamp further. |

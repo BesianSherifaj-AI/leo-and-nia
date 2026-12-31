@@ -2,7 +2,7 @@ export default {
   "patterns": {
     "uuid":"[0-9a-fA-F-]{36}", "clip":"[a-fA-F0-9]{8}-[0-9]+", "color":"#[0-9a-fA-F]{6}",
     "timestamp":"[0-9]{1,16}(?:[.][0-9]+)?", "cameraReference":"(?:(person|item|thing):[^\\u0000-\\u001f]{1,96})?",
-    "viewerName":"[^\\u0000-\\u001f<>{}|\\[\\]\\\\]{1,26}", "viewerWish":"[^\\u0000-\\u001f<>{}|\\[\\]\\\\]{1,110}",
+    "personName":"[^\\u0000-\\u001f<>{}|\\[\\]\\\\]{1,16}", "viewerName":"[^\\u0000-\\u001f<>{}|\\[\\]\\\\]{1,26}", "viewerWish":"[^\\u0000-\\u001f<>{}|\\[\\]\\\\]{1,110}",
     "gardenEvent":"(planted a|watered the|harvested a) (carrot|potato|tomato|onion|corn|basil|pumpkin|strawberry|sunflower|tulip|lavender)"
   },
   "A": {
@@ -101,12 +101,15 @@ export default {
     "$":"x y z yaw pitch crouch poseCut walk held heldLeft belt pocket speaking away offer asleep seated sitProgress ground ride air vy deskPC handMode facing blink brace recline pointing flying edgeTilt",
     "joints":{"*":"number"},"@":"knees elbows lean fall teleportEffect lastTransfer posture pedals",
     "goals":{"@":"left right leftElbow rightElbow leftFoot rightFoot leftKnee rightKnee"},
-    "face":{"$":"ease blink breath steady focus laugh pulse blush pale sweat watery tears","@":"gaze head lids skin","v":{"*":"number"},"pulls":{"*":"number"}},
-    "action":{"$":"op at t duration elapsed span start end hand side target id index spoon kind phase progress angle height speed turn begin on arrived nib seconds board amount color width bend joint yaw pitch thrown power arc aim az alt fov","muscleIndex":"number","muscleLevel":"number","from":"geometry","to":"geometry","point":"geometry"},
+    "face":{"$":"ease blink breath steady focus laugh pulse blush pale sweat watery tears","breathDepth":"number","breathRate":"number","@":"head lids skin","gaze":{"+":"geometry","peer":"personName"},"v":{"*":"number"},"pulls":{"*":"number"}},
+    "action":{"$":"op at t duration elapsed span start end hand side target id index kind phase progress angle height speed turn begin on arrived nib seconds board amount color width bend joint yaw pitch thrown power arc aim az alt fov","muscleIndex":"number","muscleLevel":"number","bowed":"number","came":"boolean","run":"boolean","both":"boolean","standing":"boolean","riseFloor":"boolean","spoon":{"tip":"worldPoint","grip":"worldPoint"},"from":"geometry","to":"geometry","point":"geometry"},
     "hand":"geometry","left":"geometry","motor":"motorPose","feet":"geometry","pose":"geometry","lower":"geometry","gaze":"geometry","head":"geometry","seatContact":"geometry","sharedGrip":"geometry","grip":"geometry","expression":"geometry","gesture":"geometry","body":"geometry"
   },
-  "motorPose":{"+":"geometry","left":"armPose","right":"armPose"},
-  "armPose":{"+":"geometry","axis":"poseAxis","keyed":"poseUnit","keyNormal":"poseAxis","gripAxis":"gripAxis","musicAim":"poseAxis","seatedKeys":"boolean","pads":"fingerPads","hover":"fingerPads"},
+  "motorPose":{"+":"geometry","left":"armPose","right":"armPose","approach":"approachPose","boarding":"number","boardWork":"number","boardHigh":"number","seatSway":{"x":"number","z":"number"}},
+  "approachPose":{"x":"number","z":"number","yaw":"number","bend":"number","shift":"number","drop":"number","lean":"number","turn":"number","crouch":"number"},
+  "worldPoint":{"x":"number","y":"number","z":"number"},
+  "armPose":{"+":"geometry","axis":"poseAxis","keyed":"poseUnit","keyNormal":"poseAxis","gripAxis":"gripAxis","musicAim":"poseAxis","seatedKeys":"boolean","pads":"fingerPads","hover":"fingerPads",
+    "nib":{"+":"geometry","pads":"fingerPads","upright":"boolean"},"stick":{"x":"number","y":"number","z":"number","instrument":"=drums|marimba"}},
   "gripAxis":{"x":"poseDirection","y":"poseDirection","z":"poseDirection","weight":"poseUnit"},
   "poseAxis":{"x":"poseDirection","y":"poseDirection","z":"poseDirection"},
   "fingerPads":{"thumb":"fingerPad","index":"fingerPad","middle":"fingerPad","ring":"fingerPad","pinky":"fingerPad"},

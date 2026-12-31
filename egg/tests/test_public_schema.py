@@ -76,6 +76,22 @@ class PublicSchema(unittest.TestCase):
         expected = {'snap': {'people': {'Leo': {'motor': {'left': left, 'right': right}}}}}
         self.assertEqual(json.loads(public_view('A', json.dumps(payload))), expected)
 
+    def test_tool_approach_and_look_survive_without_private_data(self):
+        point = {'x': 1, 'y': 2, 'z': 3}
+        person = {'face': {'breathDepth': .8, 'gaze': {**point, 'peer': 'Nia'}},
+                  'action': {'op': 'cook', 'spoon': {'tip': point, 'grip': point}, 'came': True, 'bowed': .1},
+                  'motor': {'approach': {'x': .1, 'yaw': .2}, 'boardWork': .5,
+                            'left': {'stick': {**point, 'instrument': 'drums'}},
+                            'right': {'nib': {'tip': point, 'upright': True, 'pads': {'thumb': point}}}}}
+        send = lambda p: json.loads(public_view('A', json.dumps({'snap': {'people': {'Leo': p}}})))['snap']['people']['Leo']
+        self.assertEqual(send(person), person)
+        noisy = json.loads(json.dumps(person))
+        noisy['face'].update(breathDepth='SECRET', gaze={'peer': ['SECRET']})
+        noisy['action'].update(came='SECRET', bowed='SECRET', spoon={'tip': 'SECRET', 'text': 'SECRET'})
+        noisy['motor'].update(approach={'x': 'SECRET', 'text': 'SECRET'}, boardWork='SECRET',
+                              left={'stick': {'instrument': 'SECRET', 'text': 'SECRET'}})
+        self.assertNotIn('SECRET', json.dumps(send(noisy)))
+
 
 if __name__ == '__main__':
     unittest.main()
