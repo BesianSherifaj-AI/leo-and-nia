@@ -29,7 +29,7 @@ export function directorPanel(c,app){
     })
     return field(label,n)
   }
-  const toggle=(key,label)=>{
+  const option=(key,label)=>{
     const n=c.toggle(label,()=>config()[key],value=>send(key,value))
     n.querySelector('input').setAttribute('data-director-'+key,'')
     return n
@@ -38,7 +38,7 @@ export function directorPanel(c,app){
     set:value=>send('strength',value),show:v=>msg('{count}%',{count:Math.round(v*100)})})
   const depth=strength.querySelector('input')
   depth.setAttribute('data-director-dof','')
-  const hold=toggle('hold',msg('Hold shot')),rack=toggle('rack',msg('Rack focus to secondary'))
+  const hold=option('hold',msg('Hold shot')),rack=option('rack',msg('Rack focus to secondary'))
   const holdInput=hold.querySelector('input'),rackInput=rack.querySelector('input')
   c.bind(()=>{
     const {mode,primary,secondary}=config()
