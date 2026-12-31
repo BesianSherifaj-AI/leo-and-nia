@@ -27,7 +27,9 @@ export const hairHelp='At the wardrobe mirror choose style ('+hairStyles.join(',
 const castHair=who=>who==='Leo'||who==='Nia'?looks[who]:null
 export function fixedHairLimits(who,look){
   const base=castHair(who),fixed=!!base&&look.body!==(who==='Leo'?'woman':'man')
-  return {cut:fixed&&look.style!=null&&look.style!==base.style,roots:fixed&&!!look.roots}
+  // The own hair of the detailed bodies takes one dye. Another cut brings strands that can carry a root tint.
+  const own=look.style==null||savedHairStyle(look.style)===base?.style||look.style==='bald'
+  return {cut:false,roots:fixed&&own&&!!look.roots}
 }
 
 const clean=v=>v==null?'':typeof v==='string'?v.trim().toLowerCase():null

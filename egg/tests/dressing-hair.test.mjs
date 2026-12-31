@@ -5,7 +5,7 @@ import {dressingRoom} from '../web/wearpanel.js'
 import {looks} from '../web/cast.js'
 import {hairStyles} from '../web/hair-choice.js'
 
-test('Dressing room explains fixed hair next to every unavailable cut and still saves it with dye',async()=>{
+test('Dressing room offers every cut for the detailed bodies and saves it with its dye',async()=>{
   globalThis.document=makeDocument('<head><title>Studio</title></head><body></body>')
   globalThis.IntersectionObserver=class{observe(){} disconnect(){}}
   const sent=[],cast={Leo:{look:{...looks.Leo}},Nia:{look:{...looks.Nia}},Mira:{look:{body:'woman',style:'bob'}}}
@@ -20,7 +20,7 @@ test('Dressing room explains fixed hair next to every unavailable cut and still 
       assert.ok(!hair.textContent.includes(message))
       for(const style of hairStyles){
         cut.value=style;cut.onchange()
-        assert.equal(hair.textContent.includes(message),who!=='Mira'&&style!==looks[who]?.style,`${who} ${style}`)
+        assert.ok(!hair.textContent.includes(message),`${who} ${style}`)
       }
       if(who==='Mira')continue
       cut.value='bald';cut.onchange()
@@ -30,7 +30,7 @@ test('Dressing room explains fixed hair next to every unavailable cut and still 
       await apply.onclick()
       assert.deepEqual(sent.at(-1),['resident','edit',who,{look:{style:'bald',hair:'#287bff'}}])
       panel.refresh()
-      assert.ok(hair.textContent.includes(message),'saved cut keeps the explanation')
+      assert.ok(!hair.textContent.includes(message),'a saved cut is shown')
       cut.value=looks[who].style;cut.onchange()
       assert.ok(!hair.textContent.includes(message),'supported cut clears the explanation')
       cut.value='bald';cut.onchange()

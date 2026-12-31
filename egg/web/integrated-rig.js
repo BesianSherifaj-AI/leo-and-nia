@@ -7,6 +7,8 @@ import {createArms} from './arms.js'
 import {pivot,stance as eyepieceStance} from './eyepiece.js'
 import {resumeTargets} from './motion/targets.js'
 import {hairSwatch} from './scalp-paint.js'
+import {byId as wardrobePieces} from './garmentList.js'
+import {hairStyles,savedHairStyle} from './hair-choice.js'
 import {Object3D,Vector3,Quaternion,DoubleSide,BufferGeometry,BufferAttribute,MathUtils,Matrix4} from './vendor/three.module.min.js'
 
 const sides=names=>['l','r'].flatMap(k=>names.map(([bone,parent])=>[bone+'_'+k,/^(spine_03|pelvis|head)$/.test(parent)?parent:parent+'_'+k]))
@@ -755,8 +757,18 @@ const garments=ids=>ids?.length?['wearing '+ids.join(', ')+'. The approved cloth
   (ids.some(id=>/shirt|tee|top|hoodie|pullover|dress/.test(id))?', there is no layer under the shirt':'')]:[]
 export const statureRange=Object.freeze([1.55,1.95])
 export const statureOf=name=>rigs[name.toLowerCase()].stature
-// Every piece of a requested look that the approved file cannot show. Pure: stores, loads and warns nothing.
+// Every piece of a requested look that neither the detailed Studio body nor its wardrobe can show. Clothes, dyes,
+// hairstyles and beards are fitted to that body in studio-wear.mjs. Pure: stores, loads and warns nothing.
 export function unsupportedLook(look={},base={},stature){
+  const free={...look,outfit:null,shirt:null,pants:null,style:null,beard:null,wear:null}
+  const list=(look.wear?.ids||[]).filter(id=>!wardrobePieces.has(id)).map(id=>'wearing '+id)
+  if(look.style!=null&&!hairStyles.includes(savedHairStyle(look.style)))list.push('style '+look.style)
+  const cut=savedHairStyle(look.style??base.style)
+  if(cut!==base.style&&cut!=='bald')free.roots=null
+  return [...list,...rigLook(free,base,stature)]
+}
+// The same for the plain approved file, which is shown while the detailed body loads and wherever it is not used.
+export function rigLook(look={},base={},stature){
   const list=garments(look.wear?.ids)
   if(look.outfit&&look.outfit!=='casual')list.push('outfit '+look.outfit)
   for(const k of ['shirt','pants','skin','style'])if(look[k]!=null&&look[k]!==base[k])list.push(k+' '+look[k])
@@ -777,7 +789,7 @@ export function unsupportedLook(look={},base={},stature){
 // stays on. Shirt and pants are therefore never taken off, and the underwear below the pants never shows alone.
 export function createRigWear({who,body}){
   const warn=once(who),worn=body.parts.filter(p=>clothing.test(p.o.name)).map(p=>p.o)
-  let ready=Promise.resolve(true),unsupported=[]
+  let ready=Promise.resolve(true),unsupported=[],studio=null,prepare
   const dressed=()=>{for(const o of worn)o.visible=true}
   function refuse(list){
     unsupported=list
@@ -785,8 +797,15 @@ export function createRigWear({who,body}){
     dressed()
     return ready=Promise.resolve(!list.length)
   }
-  return {meshes:[],get unsupported(){return [...unsupported]},get ready(){return ready},
+  return {meshes:[],get unsupported(){return studio?[...unsupported,...studio.unsupported]:[...unsupported]},get ready(){return studio?studio.ready:ready},
+    // The detailed body brings its own wardrobe and takes every later change.
+    join(next){studio=next},get prepare(){return prepare},
     set:(ids=[])=>refuse(garments(ids)),
-    setLook:look=>refuse(unsupportedLook(look,body.defaults,rigs[who].stature)),
-    applyMasks:dressed,setHead:dressed,setDetail(){},update(){},setPreparation(){},dispose(){}}
+    setLook(look){
+      if(!studio)return refuse(rigLook(look,body.defaults,rigs[who].stature))
+      unsupported=unsupportedLook(look,body.defaults,rigs[who].stature)
+      return studio.setLook(look)
+    },
+    applyMasks:dressed,setHead:dressed,setDetail(level){studio?.setDetail(level)},update(dt,p,info){studio?.update(dt,p,info)},
+    setPreparation(fn){prepare=fn},dispose(){}}
 }

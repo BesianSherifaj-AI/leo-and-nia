@@ -3,6 +3,7 @@ import * as T from './vendor/three.module.min.js'
 import {GLTFLoader} from './vendor/GLTFLoader.js'
 import {poseDriver,check} from './__ln_pose.mjs'
 import {loadFace,installFace} from './studio-face.mjs'
+import {createStudioWear} from './studio-wear.mjs'
 const labels=['Studio outfit','Face and hands','Features','Hair']
 const maxBytes=80*1024**2,maxTriangles=2_200_000,maxVertices=1_500_000
 const states=new Map()
@@ -256,16 +257,16 @@ export function studioFlex(outfit,target){
   }
 }
 
-export function guard(scene,meshes,flex){
+export function guard(scene,meshes,flex,dress){
   const skin=meshes[0].skeleton
   const refs=meshes.map(m=>{
     const {geometry:g,material:mat}=m,index=g.index,count=index.count
     const attrs=Object.entries(g.attributes).map(([key,a])=>[key,a,a.version,a.array])
-    const version=index.version,indices=index.array,chain=[]
+    const version=index.version-(dress?.writes(index)??0),indices=index.array,chain=[]
     for(let o=m;o&&o!==scene;o=o.parent)chain.push([o,o.parent])
     check(chain.at(-1)?.[1]===scene,'missing preview parent')
     return ()=>chain.every(([o,p])=>o.visible&&o.parent===p)&&m.material===mat&&opaque(mat)&&
-      m.skeleton===skin&&m.geometry===g&&g.index===index&&index.array===indices&&index.version===version&&index.count===count&&
+      m.skeleton===skin&&m.geometry===g&&g.index===index&&index.array===indices&&index.version===version+(dress?.writes(index)??0)&&index.count===count&&
       g.drawRange.start===0&&g.drawRange.count>=count&&attrs.every(([k,a,v,buffer])=>g.attributes[k]===a&&a.array===buffer&&a.version===v+(flex?.writes(a)??0))
   })
   return ()=>refs.every(test=>test())
@@ -298,9 +299,9 @@ function bodyIndex({geometry:g,skeleton},head){
   return body
 }
 
-function counter(body,state,scene,meshes,driver,flex,hands){
+function counter(body,state,scene,meshes,driver,flex,hands,dress){
   let seen=0,frame=-1,cam,ownEye,masked,count
-  const ready=guard(scene,meshes,flex)
+  const ready=guard(scene,meshes,flex,dress)
   const restore=()=>{if(masked){masked.count=count;masked=null}}
   for(const [i,m] of meshes.entries()){
     let calls
@@ -328,7 +329,7 @@ function counter(body,state,scene,meshes,driver,flex,hands){
       state.draws++
     }
   }
-  return {ready,hideHead:camera=>{restore();ownEye=camera}}
+  return {ready,hideHead:camera=>{restore();ownEye=camera;dress?.hideHead(camera)}}
 }
 
 export async function exportHash(raw,expected){
@@ -344,12 +345,13 @@ export async function attach(body,prepare,spec,signal,headers){
   const record={state,body}
   states.get(id)?.close?.('replaced')
   states.set(id,record)
-  let driver,scene,flex,face
+  let driver,scene,flex,face,dress
   function release(reason){
     record.close=null;record.body=null
     state.status=reason
     if(body.studioFace===face)body.studioFace=null
     face?.dispose()
+    if(dress){body.wear?.join?.(null);dress.dispose()}
     try{flex?.sync(false)}catch{state.status="pose or mesh invalid"}
     if(scene)dispose(scene)
     driver?.dispose()
@@ -388,7 +390,13 @@ export async function attach(body,prepare,spec,signal,headers){
     state.prepared=true
     state.fit={scale:fit.scale,floor:fit.floor,triangles:fit.counts}
     flex=studioFlex(fit.meshes[0],driver.target)
-    const draw=counter(body,state,scene,fit.meshes,driver,flex,hands)
+    if(body.wear?.join)try{
+      // The approved clothes and hair stay when a change of clothes cannot be read.
+      dress=await createStudioWear({who:id,scene,meshes:fit.meshes,target:driver.target,body,prepare:body.wear.prepare})
+      await dress.start(body.look||{})
+    }catch(e){dress?.dispose();dress=null;console.warn('Fixed clothes for '+id+': '+e.message)}
+    check(!signal.aborted&&states.get(id)===record,'cancelled')
+    const draw=counter(body,state,scene,fit.meshes,driver,flex,hands,dress)
     stage='initial pose'
     body.root.updateMatrixWorld(true)
     // First probe must have the same world frame as later parented samples.
@@ -403,6 +411,7 @@ export async function attach(body,prepare,spec,signal,headers){
     },release,draw.hideHead)
     state.status='attached'
     if(face)body.studioFace=face
+    if(dress){body.wear.join(dress);body.wear.setLook(body.look||{})}
   }catch{release(stage);if(!signal.aborted)console.warn('Using the standard rig for '+id+' ('+stage+')')}
 }
 
