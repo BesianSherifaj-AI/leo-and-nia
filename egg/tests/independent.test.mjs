@@ -55,7 +55,8 @@ test('fresh worlds share no mutable state', () => {
 
 test('walking into the closed side of the shell stops at the boundary', () => {
   const s = createWorld(), p = s.people.Leo;
-  Object.assign(p, {x: 5.6, z: 1.2, yaw: Math.PI / 2});
+  // At z 1.2 the fabricator now stops a body before it reaches the wall.
+  Object.assign(p, {x: 5.6, z: 0, yaw: Math.PI / 2});
   move(s, 'Leo', {op: 'walk', amount: 2});
   assert.ok(p.x > 5.6 && Math.hypot(p.x, p.z) <= 6.78);
   assertFinite(s);

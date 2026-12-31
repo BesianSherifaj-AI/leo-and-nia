@@ -222,10 +222,19 @@ test('sit and lie report loose things in the transfer space',()=>{
   assert.ok(!table.p.recline)
 })
 
-test('standing from the bench reports a prop across the foot space',()=>{
+test('standing from the bench steps beside a prop across the foot space',()=>{
   const {s,p}=rig(-3,-.835,Math.PI)
   assert.equal(run(s,{op:'sit',target:'bench'}).ok,true)
-  prop(s,'block',p.seatAnchor.x,.15,p.seatAnchor.z)
+  const b=prop(s,'block',p.seatAnchor.x,.15,p.seatAnchor.z),at={x:b.x,z:b.z}
+  assert.equal(run(s,{op:'stand'}).ok,true)
+  assert.ok(!p.seated&&!p.sitProgress)
+  assert.ok(Math.abs(p.x-at.x)>.3);assert.ok(Math.hypot(b.x-at.x,b.z-at.z)<1e-6)
+})
+
+test('standing from the bench reports a prop across the whole foot space',()=>{
+  const {s,p}=rig(-3,-.835,Math.PI)
+  assert.equal(run(s,{op:'sit',target:'bench'}).ok,true)
+  prop(s,'block',p.seatAnchor.x,.15,p.seatAnchor.z,{half:[1.2,.15,.18]})
   assert.equal(run(s,{op:'stand'}).blocker,'block')
   assert.equal(p.seated,'bench')
 })

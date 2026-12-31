@@ -106,8 +106,8 @@ test('the automatic camera never films the back of the whiteboard',()=>{
     // Everything people do close to the board, besides drawing itself.
     for(const [n,x] of [['Leo',-1.6+i%33/10],['Nia',1.7-i%29/10]]){Object.assign(s.people[n],{x,z:-3.44+i%5*.15,yaw:i%7-3});s.minds[n].doing={kind:['draw','rest','talk','gallery','watch'][(i+(n==='Leo'))%5]}}
     d.next();const view=d.update(s,.05,({pos,target,kind})=>{shots++;if(kind==='Live')assert.ok(!hidden(s,[pos.x,pos.y,pos.z],[target.x,target.y,Math.max(-3.7,target.z)]),JSON.stringify([pos,target]))},V)
-    // With nothing on the board, eyes see one flat colour.
-    assert.ok(view==='Live'||s.minds[view].doing.kind!=='draw')
+    // Without a clear place for a camera the free view is shown, never what a resident sees.
+    assert.ok(['Live','Orbit'].includes(view),view)
   }
   assert.ok(shots>800)
 })
@@ -120,7 +120,7 @@ test('the automatic camera never stands in the wall and always has a picture',as
       assert.ok([pos.x,pos.y,pos.z,target.x,target.y,target.z,shot.fov].every(Number.isFinite))
       const r=Math.hypot(pos.x,pos.z);if(kind==='Live')assert.ok(r<6.3&&pos.y<4||r>7.8,'the camera stands in the wall at '+r)
     },V)
-    assert.ok(['Live','Leo','Nia'].includes(view))
+    assert.ok(['Live','Orbit'].includes(view),view)
   })
   assert.ok(shots>10000)
 })

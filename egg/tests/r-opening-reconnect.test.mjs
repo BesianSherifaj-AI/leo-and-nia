@@ -101,7 +101,7 @@ test('a slate still prepares the covered world and stops drawing once visible',t
   const context={
     document:{hidden:false},requestAnimationFrame(){},fps:60,last:0,room:{view:()=>source},
     buffer:{update(){},active:false},program:{screen:'break'},mutedProgram:true,
-    $:()=>({hidden:true}),arenaCast:{hide(){}},scene,pixelController,viewerBuffer,
+    $:()=>({hidden:true}),arenaCast:{hide(){}},stageCast:{update(){}},scene,pixelController,viewerBuffer,
     tiers:{high:[1.5,2_600_000],medium:[1,2_100_000],low:[1,950_000]},tier:'medium'
   }
   const frame=runInNewContext(live.slice(start,end).trim()+'\nframe',context)

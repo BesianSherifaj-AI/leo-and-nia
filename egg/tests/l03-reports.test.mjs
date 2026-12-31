@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
 import {isDay} from '../web/sky-phase.js'
 import {viewport} from '../web/picture-tasks.js'
+import {viewerBuffer} from '../web/render29/pixel-controller.js'
 const read=name=>readFileSync(new URL('../web/'+name,import.meta.url),'utf8')
 test('clean picture has a full-width stage grid',()=>{
   const css=read('studio.css')
@@ -36,10 +37,11 @@ test('H gives the first Studio draw the new canvas dimensions and aspect before 
   const syncViewport=scene.split('\n').find(line=>line.trimStart().startsWith('function syncViewport('))
   const drawLine=app.split('\n').find(line=>line.trimStart().startsWith('const draw=(!idle||repaint)'))
   const firstDraw=scene.slice(scene.indexOf('function render(state,chosen='),scene.indexOf('    animals?.update'))
-  const setup=new Function('layout','screen','draws',`
+  const setup=new Function('layout','screen','draws','canvas','viewerBuffer',`
     let cleanFrame=false,aspect=1,mode='Orbit',width=0,height=0,serial=0,latest,lastCam,eyeYaw,eyePitch,eyeZoom
     const clock={},decor=true,window={devicePixelRatio:1},options={},sync=()=>{},clearFrame=()=>{}
-    const picture={due:()=>true,changeView(){},resize(w,h){draws.push([w,h])}}
+    const picture={due:()=>true,changeView(){},gl:{domElement:canvas},resize(w,h,ratio){draws.push([w,h]);canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio)}}
+    const viewer={picture,viewportSize:screen.size}
     const view=(s,mode,aspect)=>{draws.push(aspect)}
     let repaint=false
     const invalidate=()=>{repaint=true},toast=()=>{},msg=s=>s
@@ -55,14 +57,15 @@ test('H gives the first Studio draw the new canvas dimensions and aspect before 
     }
     return {clean,render,firstFrame}
   `)
-  const old=globalThis.ResizeObserver
+  const old=globalThis.ResizeObserver,oldWindow=globalThis.window
+  globalThis.window={devicePixelRatio:1}
   let resized
   globalThis.ResizeObserver=class {constructor(run){resized=run}observe(){}disconnect(){}}
   try{
     for(const [normal,full] of [[[720,540],[1300,790]],[[590,350],[590,760]]]){
       const canvas={clientWidth:normal[0],clientHeight:normal[1]},draws=[]
       const screen=viewport(canvas,()=>{}),layout={clean(on){[canvas.clientWidth,canvas.clientHeight]=on?full:normal}}
-      const studio=setup(layout,screen,draws)
+      const studio=setup(layout,screen,draws,canvas,viewerBuffer)
       studio.render({});assert.deepEqual(draws.splice(0),[normal,normal[0]/normal[1]])
       for(const [on,size] of [[true,full],[false,normal]]){
         studio.clean(on)
@@ -72,5 +75,5 @@ test('H gives the first Studio draw the new canvas dimensions and aspect before 
       }
       screen.dispose()
     }
-  }finally{globalThis.ResizeObserver=old}
+  }finally{globalThis.ResizeObserver=old;if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow}
 })

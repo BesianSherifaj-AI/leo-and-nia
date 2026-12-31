@@ -20,6 +20,9 @@ const set=(p,x,z,yaw=0)=>Object.assign(p,{x,z,yaw})
 const mark=(s,id,x,y,z,motion={})=>Object.assign(s.items[id],{x,y,z,vx:0,vy:0,vz:0},motion)
 const spot=id=>({p})=>Object.assign(p,stations[id][0])
 const paired=({p,q})=>{set(p,0,2,0);set(q,0,1.12,PI);q.away=false}
+const facing=({p,q})=>{set(p,0,2,PI);set(q,0,2.67,0);q.away=false}
+// The other resident agrees to contact beforehand.
+const yielding=c=>{facing(c);enqueue(c.s,c.other,[act('contact-stance',{to:c.name,mode:'yield',tension:0})])}
 const propAt=(id,y=.13,z=1.55)=>({s})=>mark(s,id,.03,y,z)
 const boardAt=tool=>({s,p})=>{set(p,0,-3.36);p.held=tool;if(tool==='eraser')s.lines.push(line.slice())}
 const make=(name,kind='box')=>({name,size:'hand',does:[],parts:[{name:'piece',shape:kind,at:[5,5,5],size:[2,2,2]}]})
@@ -88,6 +91,11 @@ export const humanCases={
   perform:one('perform',{notes:[[0,60,.23],[.2,63,.23],[.4,67,.23]],quiet:true},2.6,({s,p})=>Object.assign(p,pianoReady(s))),
   dance:one('dance',{moves:[{move:'step left',tenths:6},{move:'turn right',tenths:8},{move:'clap',tenths:7}]},2.7),
   emote:one('emote',{target:'happy',amount:2},2.5),
+  'contact-stance':scene(1.2,({other})=>[act('contact-stance',{to:other,mode:'yield',tension:0})],facing),
+  'resident-push':scene(2.6,({other})=>[act('resident-push',{to:other,part:'torso',direction:'away',strength:.6})],yielding),
+  'resident-guide':scene(3.9,({other})=>[act('resident-guide',{to:other,part:'head',angle:24,secondary:-8})],yielding),
+  'resident-lift':scene(3.4,({other})=>[act('resident-lift',{to:other})],yielding),
+  'resident-down':scene(7,({other})=>[act('resident-lift',{to:other}),act('resident-down',{to:other})],yielding),
   highfive:scene(2.5,({other})=>[act('highfive',{target:other})],c=>{paired(c);enqueue(c.s,c.other,[act('highfive',{target:c.name})])}),
   plant:one('plant',{amount:1,target:'tomato'},3,spot('garden')),
   water:one('water',{amount:1},3,c=>{spot('garden')(c);c.s.garden[0]={seed:'tomato',grown:.5,water:.1}}),
