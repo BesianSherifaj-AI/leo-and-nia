@@ -177,6 +177,15 @@ test('viewers can tell who works on the same building',t=>heard(t,({s})=>{
   assert.deepEqual(publicView('A',{snap:{minds:{Leo:{doing}}}}).snap.minds.Leo.doing,{kind:'site'})
 }))
 
+test('the director of the stream hears that a drawing is finished',t=>heard(t,({s})=>{
+  s.minds.Leo.doing={kind:'draw',finished:true,at:1}
+  s.minds.Nia.doing={kind:'draw',at:1}
+},a=>{
+  assert.equal(a.minds.Leo.doing.finished,true)
+  assert.equal(a.minds.Nia.doing.finished,false)
+  assert.deepEqual(publicView('A',{snap:{minds:{Leo:{doing:{finished:'Orchid778'}}}}}).snap.minds.Leo.doing,{})
+}))
+
 test('every catalog activity has a public name and the stream page never prints the kind',()=>{
   for(const {label} of Object.values(catalog))assert.equal(publicActivity(label),label)
   assert.equal(publicActivity('Listening to the stream'),'Listening to the stream')

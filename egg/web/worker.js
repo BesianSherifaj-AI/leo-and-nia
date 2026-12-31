@@ -374,7 +374,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       let bottom=a;while(bottom?.under)bottom=bottom.under
       const stream=bottom?.sourceKind==='stream'||m.tasks.some(t=>t.id===bottom?.row&&t.sourceKind==='stream')
       return [n,{residentId:m.residentId,mood:m.mood,feeling:m.feeling||'',feelingHost:!!m.feeling&&m.hostFeeling===m.feeling,...(s.settings.thoughts?{thought:m.thought||''}:{}),label:life.label(n),icon:k?.icon||'·',thinking:life.thinking(n),host:life.listening(n,true)||m.tasks.some(t=>t.must&&t.status==='active'&&t.sourceKind==='owner'),
-        doing:a?{kind:a.kind,title:activityTitle(a),ask:a.ask,by:a.by,thought:a.secret?'':a.see||'',progress:a.progress??null,at:a.at,...(a.kind==='build'?{on:a.on}:a.kind==='site'?{make:a.make}:{}),host:!stream&&!!(a.must||a.host||bottom?.must||bottom?.host)}:null,
+        doing:a?{kind:a.kind,title:activityTitle(a),ask:a.ask,by:a.by,thought:a.secret?'':a.see||'',progress:a.progress??null,at:a.at,finished:!!a.finished,...(a.kind==='build'?{on:a.on}:a.kind==='site'?{make:a.make}:{}),host:!stream&&!!(a.must||a.host||bottom?.must||bottom?.host)}:null,
         recent:m.recent.slice(-6).map(r=>({kind:r.kind,label:catalog[r.kind]?.label||r.kind,title:r.title,ask:r.ask}))}]
     }))
     const {poll}=s,built=s.history.length+s.world.length+s.modelLibrary.length+s.grid.makes.filter(m=>m.done).length
