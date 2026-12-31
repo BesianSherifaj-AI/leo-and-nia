@@ -5,6 +5,48 @@ import {freshGrid,put} from '../web/grid.js'
 
 const state=()=>({grid:freshGrid(),world:[],people:{Pat:{x:0,z:15}}})
 const pose=b=>({p:b.translation(),q:b.rotation(),v:b.linvel(),w:b.angvel()})
+const settle=s=>{for(let i=0;i<120;i++)stepPhysics(s,1/60)}
+const near=(actual,wanted)=>assert.ok(Math.abs(actual-wanted)<.02,`${actual} near ${wanted}`)
+
+test('a slab supports props at half height and changes shape in place',async()=>{
+  const s=state();put(s,0,0,34,['slab']);const ph=await initPhysics(s)
+  try{
+    const drop=height=>{
+      const b=ph.body('ball',{x:.25,y:1.5,z:17.25,shape:'ball',radius:.1,save:false})
+      settle(s);near(b.translation().y,height);ph.remove('ball')
+    }
+    drop(.35)
+    put(s,0,0,34,['stone']);drop(.6)
+    put(s,0,0,34,['slab']);drop(.35)
+  }finally{ph.dispose()}
+})
+
+test('a rotated box supports a prop and follows form revisions',async()=>{
+  const s=state(),f={shape:'box',x:1,y:1,z:18,w:3,h:1,d:.5,turn:90,tilt:0,roll:0}
+  s.forms=[f];s.formRev=1
+  const ph=await initPhysics(s)
+  try{
+    const drop=height=>{
+      const b=ph.body('ball',{x:1,y:4,z:19,shape:'ball',radius:.1,save:false})
+      settle(s);near(b.translation().y,height);ph.remove('ball')
+    }
+    drop(1.6)
+    f.y=2;s.formRev++;drop(2.6)
+    s.forms.pop();s.formRev++;drop(.1)
+  }finally{ph.dispose()}
+})
+
+test('a crouching capsule shrinks around the same foot height and stands again',async()=>{
+  const s=state(),ph=await initPhysics(s)
+  try{
+    const b=ph.get('#person:Pat'),c=b.collider(0)
+    for(const [crouch,height] of [[0,1.7],[.62,1.08],[0,1.7]]){
+      s.people.Pat.crouch=crouch;stepPhysics(s,1/60)
+      const y=c.translation().y,r=c.halfHeight()+c.radius()
+      near(y-r,0);near(y+r,height)
+    }
+  }finally{ph.dispose()}
+})
 
 test('a step does not walk all bodies',async()=>{
   const s=state(),ph=await initPhysics(s),b=ph.world.bodies,c=ph.world.colliders

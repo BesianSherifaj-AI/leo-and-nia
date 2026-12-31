@@ -139,6 +139,7 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
     const o=all.get(name);if(!o)return
     if(o.real)dress(o,o.on,false,approved(name,o.look))
     o.detail?.abort()
+    if(moving.get(name)===o.body)moving.delete(name)
     o.gone=true;o.body?.dispose();all.delete(name)
   }
   // What became of the last request for Leo or Nia. wear() resolves with it and never rejects.
@@ -187,6 +188,7 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
         body.root.traverse(m=>{m.userData.name=name})
         scene.add(body.root)
         Object.assign(o,{body,motion,soft,face})
+        if(moving.get(name)===old)moving.delete(name)
         old?.dispose()
         // The base rig is drawable during loading and remains playable on failure.
         const headers=studioHeaders?.()

@@ -257,6 +257,29 @@ test('Save and close: covered while saving, uncovered only for a failed save, cl
   await page.give({error:secret});assert.equal(page.$('coverText').textContent,'Saving…');assert.ok(!page.$('cover').hidden);assert.ok(!page.visible().includes(secret));assert.ok(page.$('popup').hidden);assert.ok(!localStorage.getItem('egg-kept').includes(secret))
   await page.give({error:failure});assert.ok(page.$('cover').hidden);assert.ok(page.visible().includes('The world is not saved. See Director.'));assert.equal(page.$('popup').textContent,'The world is not saved. See Director.');assert.ok(!page.visible().includes(secret));assert.ok(!page.log.console.join().includes(secret));assert.ok(!JSON.stringify(page.log.channel).includes(secret));assert.ok(!localStorage.getItem('egg-kept').includes(secret))
   page.$('egg').click();page.press('menu','Save and close');await page.give({closed:true});assert.equal(page.$('coverText').textContent,'Everything is saved. You can close this window.');await page.wait(1600);assert.equal(page.log.closed,1);assert.equal(page.log.channel.at(-1).type,'bye')
+  const count=page.log.scene.length
+  page.draw();await page.wait(360);page.fire('pagehide',{})
+  assert.equal(page.log.scene.length,count)
+  assert.equal(page.log.scene.filter(([kind])=>kind==='dispose').length,1)
+  assert.equal(window.egg.scene,null)
+})
+
+test('losing the Stage lease stops drawing and disposes the scene',async t=>{
+  const page=await open(t)
+  page.loseStage();await flush()
+  assert.equal(page.$('cover').hidden,false)
+  const count=page.log.scene.length
+  page.draw();await page.wait(360);page.fire('pagehide',{})
+  assert.equal(page.log.scene.length,count)
+  assert.equal(page.log.scene.filter(([kind])=>kind==='dispose').length,1)
+})
+
+test('a scene that finishes building after the Stage leaves is disposed without drawing',async t=>{
+  let finish
+  const page=await open(t,{building:new Promise(resolve=>{finish=resolve})})
+  assert.equal(page.log.built,1)
+  page.fire('pagehide',{});finish();await flush();page.draw()
+  assert.deepEqual(page.log.scene,[['dispose']])
 })
 
 test('a click that fails says one sentence; a failure of somebody else says nothing',async t=>{

@@ -118,6 +118,20 @@ test('stage lock refuses a second owner and releases once available',async t=>{
   assert.equal(second.held,false);first.release();first.release()
 })
 
+test('a Director denied both regular requests and takeover never reports holding the lock',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','Date']})
+  const requests=[]
+  const locks={async request(name,options){requests.push([name,options]);throw new Error('denied')}}
+  const pending=holdWindow('director',{locks})
+  await flush()
+  for(let i=0;i<30;i++){t.mock.timers.tick(100);await flush()}
+  const lease=await pending
+  assert.equal(lease.held,false)
+  assert.deepEqual(requests[0],['egg-control',{ifAvailable:true}])
+  assert.deepEqual(requests.at(-1),['egg-control',{steal:true}])
+  lease.release()
+})
+
 test('stage retries a reload gap and director sends bye.newer before stealing',async t=>{
   t.mock.timers.enable({apis:['setTimeout','Date']})
   class LockBox {

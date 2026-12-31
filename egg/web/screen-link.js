@@ -146,7 +146,7 @@ export async function holdWindow(side,{link,locks=globalThis.navigator?.locks}={
     const until=Date.now()+3000
     while(!held&&Date.now()<until){await new Promise(resolve=>timer('setTimeout',resolve,100));await attempt(false).gate}
     if(!held)await attempt(true).gate
-    return {held:true,lost,release(){if(done)return;done=true;releaseLock()}}
+    return {held,lost,release(){if(done)return;done=true;releaseLock()}}
   }
   const until=Date.now()+1500
   while(!held&&Date.now()<until){const a=attempt(false);if(await a.gate)break;await new Promise(resolve=>timer('setTimeout',resolve,Math.min(100,Math.max(0,until-Date.now()))))}

@@ -110,13 +110,16 @@ gl_FragColor=vec4(c,1.);
   const cubeGeo=keep(new T.BoxGeometry(1,1,1)),blockMat=std(0xffffff,{roughness:.66}),shineMat=basic(0xffffff,{fog:true})
   let valley=null,valleyShine=null,valleyKey='',signs=[]
   const glowing=c=>c==='#fff1a8'
+  function clearSigns(){
+    for(const g of signs){g.sprite.removeFromParent();g.sprite.material.map.dispose();g.sprite.material.dispose()}
+    signs=[]
+  }
   function buildValley(s){
     const key=s.world.map(w=>w.id+':'+w.lot).join()
     if(key===valleyKey)return
     valleyKey=key
     for(const m of [valley,valleyShine])if(m){m.removeFromParent();m.dispose()}
-    for(const g of signs){g.sprite.removeFromParent();g.sprite.material.map.dispose();g.sprite.material.dispose()}
-    signs=[]
+    clearSigns()
     const solid=[],shine=[]
     for(const w of s.world)for(const c of w.cells)(glowing(c[3])?shine:solid).push([w,c])
     const fill=(list,mat)=>{
@@ -278,6 +281,7 @@ gl_FragColor=vec4(c,1.);
 
   const bits=new T.InstancedMesh(keep(new T.PlaneGeometry(1,1)),basic(0xffffff,{side:T.DoubleSide}),260);bits.frustumCulled=false;bits.count=0;bits.setColorAt(0,col('#fff'));fx.add(bits)
   let confetti=[]
+  const thanksTimers=new Set()
   function burst(p,n=60,spread=1){
     for(let i=0;i<n&&confetti.length<260;i++){const a=Math.random()*TAU,u=(.6+Math.random()*1.7)*spread;confetti.push({x:p.x,y:p.y,z:p.z,vx:u*Math.cos(a),vz:u*Math.sin(a),vy:2+Math.random()*2.6,r:Math.random()*6,w:3+Math.random()*8,t:0,s:.028+Math.random()*.03,c:col(['#f4b73c','#e5604d','#35a99b','#7a6bd8','#f5f0df','#ef8fb0'][i%6])})}
   }
@@ -420,7 +424,10 @@ gl_FragColor=vec4(c,1.);
       if(e.kind==='world')burst({x:plot.x,y:1.3,z:plot.z},110,1.3)
       if(e.kind==='game'&&/won/.test(e.text))burst({x:solids.game.x,y:1.4,z:solids.game.z},70)
       if(e.kind==='gallery'&&p)burst({x:p.x,y:1.9,z:p.z+.3},40)
-      if(e.kind==='thanks')for(const n of Object.keys(s.minds).slice(0,8))for(let i=0;i<4;i++)setTimeout(()=>{const q=s.people[n];if(q)floatUp('heart',{x:q.x+(Math.random()-.5)*.5,y:1.7,z:q.z},'#ff8fa3')},i*260)
+      if(e.kind==='thanks')for(const n of Object.keys(s.minds).slice(0,8))for(let i=0;i<4;i++){
+        const timer=setTimeout(()=>{thanksTimers.delete(timer);const q=s.people[n];if(q)floatUp('heart',{x:q.x+(Math.random()-.5)*.5,y:1.7,z:q.z},'#ff8fa3')},i*260)
+        thanksTimers.add(timer)
+      }
     }
     state.lastEvent=last
     confetti=confetti.filter(c=>{c.t+=dt;c.vy-=4.6*dt;const k=Math.exp(-dt*1.9);c.vx*=k;c.vz*=k;c.vy=Math.max(-1.25,c.vy);c.x+=c.vx*dt;c.y+=c.vy*dt;c.z+=c.vz*dt;return c.y>.01&&c.t<5})
@@ -437,7 +444,11 @@ gl_FragColor=vec4(c,1.);
     pendant.visible=!(kind==='Top');crown.visible=kind!=='Top'
     dome.visible=outside.visible
   }
-  function dispose(){furniture.dispose();updateInstruments.dispose();wild.dispose();grove.dispose();valleyLand.dispose();for(const m of [valley,valleyShine,live,ghost,bits,boards,...marks])m?.dispose()}
+  function dispose(){
+    for(const timer of thanksTimers)clearTimeout(timer)
+    thanksTimers.clear();clearSigns()
+    furniture.dispose();updateInstruments.dispose();wild.dispose();grove.dispose();valleyLand.dispose();for(const m of [valley,valleyShine,live,ghost,bits,boards,...marks])m?.dispose()
+  }
   return {parts,room,outside,fx,wild,furniture,heavens,grove,placeMaps:valleyLand.maps,animate,view,dispose,burst,get busy(){return true},
     built:()=>updateInstruments.ready()&&wild.ready()&&[...wild.models.values()].every(o=>!o.root.visible||typeof o.ready!=='function'||o.ready())}
 }

@@ -83,6 +83,23 @@ test('the hard cap clears a 404 or a late build while hidden',async()=>{
   }finally{Object.assign(globalThis,old)}
 })
 
+test('aborting a covered opening clears its cap without touching a late scene',async t=>{
+  const old=globalThis.document,timers=new Map()
+  let finish,removed=0,covered=0
+  globalThis.document={createElement:()=>({style:{},append(){},setAttribute(){},remove(){removed++}})}
+  t.after(()=>{if(old)globalThis.document=old;else delete globalThis.document})
+  t.mock.method(globalThis,'setTimeout',(fn,ms)=>{timers.set(ms,fn);return ms})
+  t.mock.method(globalThis,'clearTimeout',id=>timers.delete(id))
+  const loading=new AbortController()
+  const waiting=curtain(new Promise(resolve=>{finish=resolve}),()=>undefined,{append(){}},60,loading.signal)
+  assert.equal(timers.size,1)
+  loading.abort();await waiting
+  assert.equal(timers.size,0);assert.equal(removed,1)
+  finish({picture:{cover(){covered++}},ready:Promise.resolve()})
+  await Promise.resolve()
+  assert.equal(covered,0)
+})
+
 test('a prefetch 404 has a rejection handler before the body requests the same portrait',async()=>{
   const source=readFileSync(new URL('../web/head.js',import.meta.url),'utf8')
   const start=source.indexOf('function acquireHead('),end=source.indexOf('export async function createHead(',start)

@@ -115,11 +115,11 @@ export function detailPieces(mesh,nearGeometry){
   }
 }
 
-export function createBlocks(parent,{texture,keep}){
+export function createBlocks(parent,{texture,keep,release=r=>r.dispose()}){
   const buildFX=createBuildFX(parent,keep,blockGeometry),finish=finishes(texture,keep),lit=keep(new T.MeshBasicMaterial({vertexColors:true,toneMapped:false}))
   const shared=new Map()
   // Batches using the same geometry can share the GPU buffers even with different finishes.
-  function architectureList(k,near,mask,open,support){
+  function architectureList(k,near,mask,open,support,own){
     const signature=[k.assets?k.id:k.voxels||k.form,k.family==='floor',k.name==='grass',!!k.version,profile(k),/plank|deck|parquet|floor/.test(k.name),near,mask,open].join('/')
     let pieces=shared.get(signature)
     if(!pieces){
@@ -135,7 +135,7 @@ export function createBlocks(parent,{texture,keep}){
           const art=face?.paths||face?.lines||face?.rows
           const type=face?kinds[face.material]||face:k
           const mat=finish(face?profile(type):m,type,art?face:null)
-          list.push([keep(part),mat,face?(art?white:col(face.color)):null])
+          list.push([own(part),mat,face?(art?white:col(face.color)):null])
         }
       }else if(m==='stile')list.push([g,finish('wood',{...k,form:'door'})])
       else if(m==='lining'&&support){
@@ -149,15 +149,21 @@ export function createBlocks(parent,{texture,keep}){
   const buckets=new Map(),matrix=new T.Matrix4(),white=col('#ffffff')
   function bucket(id){
     let b=buckets.get(id);if(b)return b
-    const [type,name,state,mask,open,lining]=id.split(':'),list=[]
-    if(type==='samples')list.push(sampleParts(keep,name))
-    else if(type==='arch')list.push(...architectureList(kinds[decodeURIComponent(name)],state==='1',Number(mask),open==='1',lining&&kinds[decodeURIComponent(lining)]))
+    const [type,name,state,mask,open,lining]=id.split(':'),list=[],owned=[]
+    const own=r=>{owned.push(keep(r));return r}
+    if(type==='samples')list.push(sampleParts(own,name))
+    else if(type==='arch')list.push(...architectureList(kinds[decodeURIComponent(name)],state==='1',Number(mask),open==='1',lining&&kinds[decodeURIComponent(lining)],own))
     else{
       const [body,glow]=machinePieces(name,state==='1',Number(mask)||0)
-      if(body)list.push([keep(body),finish(['ladder','sign','chest','door'].includes(name)?'wood':['sapling','flower'].includes(name)?'leaf':'trim',{name}),name==='arm'||name==='dot'||name==='rise'?white:null])
-      if(glow)list.push([keep(glow),lit])
+      if(body)list.push([own(body),finish(['ladder','sign','chest','door'].includes(name)?'wood':['sapling','flower'].includes(name)?'leaf':'trim',{name}),name==='arm'||name==='dot'||name==='rise'?white:null])
+      if(glow)list.push([own(glow),lit])
     }
-    b={id,list,keys:[],at:new Map(),room:0,meshes:[],fresh:false};buckets.set(id,b);return b
+    b={id,list,owned,keys:[],at:new Map(),room:0,meshes:[],fresh:false};buckets.set(id,b);return b
+  }
+  function releaseBucket(b){
+    for(const m of b.meshes){m.removeFromParent();releaseSample(m);m.dispose()}
+    for(const r of b.owned)release(r)
+    buckets.delete(b.id)
   }
   function grow(b,n){
     const room=Math.max(32,b.room);let next=room;while(next<n)next*=2
@@ -373,7 +379,10 @@ export function createBlocks(parent,{texture,keep}){
       }
       for(const e of b.meshes)e.setMatrixAt(i,result);b.fresh=true
     }
-    for(const b of buckets.values())if(b.fresh){b.fresh=false;for(const m of b.meshes){m.count=b.keys.length;m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true}}
+    for(const b of buckets.values())if(b.fresh){
+      if(!b.keys.length){releaseBucket(b);continue}
+      b.fresh=false;for(const m of b.meshes){m.count=b.keys.length;m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true}
+    }
   }
   // The first block or the ground on a line of sight, cell by cell.
   function hit(from,dir,far=90){
@@ -385,5 +394,5 @@ export function createBlocks(parent,{texture,keep}){
     }
     return null
   }
-  return {animate,hit,glows,get size(){return worn.size},get waiting(){return incoming.length-cursor+pending.size},dispose(){for(const b of buckets.values())for(const m of b.meshes){releaseSample(m);m.dispose()}}}
+  return {animate,hit,glows,get size(){return worn.size},get waiting(){return incoming.length-cursor+pending.size},dispose(){for(const b of buckets.values())releaseBucket(b)}}
 }

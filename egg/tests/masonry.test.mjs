@@ -49,3 +49,22 @@ test('Updates reveal hidden cells and render a reactive custom cube without a ma
   assert.equal(view.size,27);assert.equal(instances(),27)
   view.dispose()
 })
+
+test('removing the final sampled block releases its instance buffers and allows a rebuild',()=>{
+  const s={grid:freshGrid(),news:{n:1,all:true},blocks:{'0,0,0':['~oak']}},p=new T.Group(),resources=new Set()
+  const keep=r=>{resources.add(r);return r},release=r=>{resources.delete(r);r.dispose()}
+  const view=createBlocks(p,{texture:()=>new T.Texture(),keep,release})
+  view.animate(s,0,0)
+  const batch=p.children.find(m=>m.geometry?.attributes.aMatChart)
+  assert.equal(batch.count,1)
+  let meshes=0,samples=0
+  batch.addEventListener('dispose',()=>meshes++)
+  batch.geometry.addEventListener('dispose',()=>samples++)
+  delete s.blocks['0,0,0'];s.news={n:2,list:['0,0,0']};view.animate(s,0,0)
+  assert.equal(batch.parent,null)
+  assert.equal(meshes,1);assert.equal(samples,1);assert.ok(!resources.has(batch.material))
+  s.blocks['0,0,0']=['~oak'];s.news={n:3,list:['0,0,0']};view.animate(s,0,0)
+  const rebuilt=p.children.find(m=>m.geometry?.attributes.aMatChart)
+  assert.ok(rebuilt!==batch);assert.equal(rebuilt.count,1)
+  view.dispose();assert.equal(rebuilt.parent,null)
+})

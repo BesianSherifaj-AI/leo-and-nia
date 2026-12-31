@@ -26,7 +26,7 @@ test('the open side panel leaves the step-in buttons free',()=>{
   assert.match(css,/body\{--cmd:136px\}/)
 })
 
-function screen(page,stageOpen=true,answers){
+function screen(page,stageOpen=true,answers,held=true){
   return {
     createLink(side,{known,on,peer}){
       assert.equal(side,'director')
@@ -57,7 +57,7 @@ function screen(page,stageOpen=true,answers){
       }
     },
     async holdWindow(){
-      return {held:true,lost:new Promise(noop),release(){page.releases++}}
+      return {held,lost:new Promise(noop),release(){page.releases++}}
     },
     watched(raw,changed){
       let queued=false
@@ -259,7 +259,7 @@ function storage(data,writes){
 }
 const tabs=new WeakMap()
 let counter=0
-async function openDirector({store={},stageOpen=true,minds={Leo:{residentId:"id1"},Nia:{residentId:"id2"}},phone,answers,beforeReady,late=false,capture}={}){
+async function openDirector({store={},stageOpen=true,minds={Leo:{residentId:"id1"},Nia:{residentId:"id2"}},phone,answers,beforeReady,late=false,capture,held=true}={}){
   const sent=[],calls=[],timers=new Map(),opened=[],written=[],session=tabs.get(store)||{},sessionWrites=[]
   tabs.set(store,session)
   const page=globalThis.directorPage={...makeDocument(),sent,calls,store,opened,written,session,sessionWrites,
@@ -295,7 +295,7 @@ async function openDirector({store={},stageOpen=true,minds={Leo:{residentId:"id1
     page.callbacks=callbacks
     return room
   }}
-  page.link=screen(page,stageOpen,answers)
+  page.link=screen(page,stageOpen,answers,held)
   page.microphone={
     bindLiveMic(options){
       page.live=options
@@ -317,9 +317,11 @@ async function openDirector({store={},stageOpen=true,minds={Leo:{residentId:"id1
   const entry=new URL('../web/control-app.js?'+(++counter),import.meta.url)
   const expose=registerHooks({load(url,ctx,next){
     if(url!==entry.href)return next(url,ctx)
-    return {format:'module',shortCircuit:true,source:read(entry)+'\nexport {panels,show,talk}\n'}
+    const source=read(entry).replace('window.egg={room,app}','window.egg={room,app};globalThis.directorPage.entry={panels,show,talk}')
+    return {format:'module',shortCircuit:true,source}
   }})
-  try{page.entry=await import(entry.href)}finally{expose.deregister()}
+  try{await import(entry.href)}finally{expose.deregister()}
+  if(!held)return page
   page.app=window.egg.app
   assert.equal(page.app.room===room,true,'page must use its own room')
   beforeReady?.(page)
@@ -337,6 +339,16 @@ async function openDirector({store={},stageOpen=true,minds={Leo:{residentId:"id1
   await page.tick()
   return page
 }
+
+test('a Director without the lease leaves the handoff for another window',async()=>{
+  const handoff=JSON.stringify({v:1,draft:{text:'handoff'}}),store={'egg-control':handoff}
+  const page=await openDirector({store,held:false})
+  assert.equal(store['egg-control'],handoff)
+  assert.deepEqual(page.written,[])
+  assert.equal(page.callbacks,undefined)
+  assert.equal(page.$('cover').className,'')
+  assert.deepEqual(page.wire.map(({message})=>message.type),['bye'])
+})
 
 const saved=p=>JSON.parse(p.session['egg-control'])
 const button=(root,label)=>{
