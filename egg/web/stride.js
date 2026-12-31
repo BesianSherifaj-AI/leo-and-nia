@@ -817,8 +817,9 @@ export function stepFeet(s,n,dt,correction,before){
       const speed=g.seatTransfer==null?1.85:Math.min(1.85*smooth(g.seatTransfer),Math.sqrt(62*distance))
       const u=Math.min(1,dt*speed/distance)
       for(const key of ['x','y','z','roll'])f[key]=(from[key]||0)+((f[key]||0)-(from[key]||0))*u
-      const turn=dt*6*smooth(g.seatTransfer??1)
-      f.yaw=from.yaw+clamp(wrap(f.yaw-from.yaw),-turn,turn)
+      const twist=wrap(f.yaw-from.yaw)
+      const turn=dt*Math.min(6*smooth(g.seatTransfer??1),Math.sqrt(100*Math.abs(twist)))
+      f.yaw=from.yaw+clamp(twist,-turn,turn)
     }
     g.off=true
   }else if(live){

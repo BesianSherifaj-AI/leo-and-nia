@@ -259,7 +259,12 @@ export function contactChains(body,joints,extension,twistRange){
       if(arm){
         // Reaching for a door is still free motion until the seat takes over.
         const boarding=p.action?.op==='ride'&&!p.ride
-        if(m?.busy&&!boarding||m?.keyed||m?.nib||p.motor?.instrument||p.motor?.close||
+        // A swinging arm needs a few frames to stop when work begins. Its palm
+        // stays where the arm really is, instead of being ahead of it.
+        const working=m?.busy&&!boarding
+        if(!working)chain.swing=4
+        else if(dt&&chain.swing>0)chain.swing--
+        if(working&&!chain.swing||m?.keyed||m?.nib||p.motor?.instrument||p.motor?.close||
           p.goals?.[side]||p.gesture?.[side]?.at||p[side==='left'?'heldLeft':'held'])continue
         if((p.fall||p.motor?.fall)&&!p.motor?.approach){
           if(dt)recover(chain,outsideRibs(chain,target),dt,budget,false,project)

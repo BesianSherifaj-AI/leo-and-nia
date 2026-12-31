@@ -428,8 +428,8 @@ export function solveHands(s,n,dt){
       const target=f.world(add(shoulder,delta,Math.min(1,.556/(length(delta)||1))))
       const from=c.world||p[key]
       const distance=length(sub(target,from))||1
-      const speed=p.pedals&&p.gait?.seatTransfer!=null?
-        Math.min(1.96*smooth(p.gait.seatTransfer),Math.sqrt(56*distance)):1.96
+      // Brake before the handle, so the hand does not stop dead at full speed.
+      const speed=Math.min(1.96*(p.pedals&&p.gait?.seatTransfer!=null?smooth(p.gait.seatTransfer):1),Math.sqrt(56*distance))
       p[key]=blend(from,target,Math.min(1,dt*speed/distance))
     }
     if(p.recline&&!g&&!pole&&!busy){
