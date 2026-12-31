@@ -444,7 +444,7 @@ export function createPanels(app){
       const range=gridRange(all.length,album.scrollTop,album.clientHeight,300,2,2,stickBottom),id=all.length+'/'+all[0]?.id+'/'+all.at(-1)?.id+'/'+[...wall].join()+range.start+range.end
       if(id===albumDrawn)return;albumDrawn=id
       const cards=all.slice(range.start,range.end).map(g=>{const k=h('canvas',{width:340,height:212});paintPiece(k,g.lines);return h('figure',null,k,h('figcaption',null,g.title,h('small',{style:{display:'block'}},'by '+(g.by==='You'?'you':g.by)+(wall.has(g.id)?', on the wall':''))),row(button(msg('Show'),()=>send('board','show',board.id,g.id),'',{title:msg('Put it back on the board above')}),wall.has(g.id)?button(msg('Take off'),()=>send('album','unhang',g.id)):button(msg('Hang up'),()=>send('album','hang',g.id)),button('PNG',()=>save({lines:g.lines},g.title)),button(msg('On stream'),()=>send('board','feature',board.id,g.id)),button(msg('Delete'),()=>send('album','drop',g.id))))})
-      album.replaceChildren(...all.length?[range.before?h('div.virtual-space',{style:{height:range.before+'px','grid-column':'1/-1'}}):null,...cards,range.after?h('div.virtual-space',{style:{height:range.after+'px','grid-column':'1/-1'}}):null]:[h('p.empty',null,msg('Every finished drawing is kept here.'))])
+      album.replaceChildren(...all.length?[range.before?h('div.virtual-space',{style:{height:range.before+'px','grid-column':'1/-1'}}):null,...cards,range.after?h('div.virtual-space',{style:{height:range.after+'px','grid-column':'1/-1'}}):null].filter(Boolean):[h('p.empty',null,msg('Every finished drawing is kept here.'))])
       if(stickBottom)album.scrollTop=Number.MAX_SAFE_INTEGER
     }
     album.onscroll=drawAlbum;c.bind(drawAlbum)
