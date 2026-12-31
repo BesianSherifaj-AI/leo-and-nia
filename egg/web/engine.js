@@ -2,7 +2,7 @@ import {recordHearing} from './mind-details.js'
 import {feelIt,eyePoint} from './senses.js'
 import {resolveArena,siteAt} from './arenaSite.js'
 import {initPhones,retireAddresses} from './messages.js'
-import {recoverSaved} from './recovery.js'
+import {recoverSaved,pruneDrawingOrders} from './recovery.js'
 import {releaseTracking,stanceInConversation} from './motion/conversation.js'
 import {playHands,releaseKeys} from './motion/keys.js'
 import {handshakeAligned,handshakeObstruction} from './motion/partner.js'
@@ -36,7 +36,7 @@ import {markerHeight,markerReach} from './motion/nib.js'
 import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade as upgradeLife,lifeStep,inPlot,beginDrawingInk,clearDrawing,mayWipeDrawing,protectedDrawingReason} from './activities.js'
 import {roomSolids,roomTops,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops,treeHidden,treeAt,arenaSite,nearbyTrees,tarn} from './places.js'
 import {padContact} from './arenaSport.js'
-import {arenaCommand,arenaObstacle,sportPose} from './arena.js'
+import {arenaCommand,arenaObstacle,sportPose,restoreHeldCheers} from './arena.js'
 import {openOps,openStep,open,openTick,indoor,extraItems} from './open.js'
 import {muscleAction,observeMuscles} from './muscles.js'
 import {freshCast} from './cast.js'
@@ -77,6 +77,8 @@ export function upgrade(s){
   s.madeRev??=Object.keys(s.madeAssets).length
   upgradeVoices(s.cast)
   upgradeLife(s)
+  pruneDrawingOrders(s)
+  restoreHeldCheers(s)
   upgradePowers(s)
   s.settings??={}
   s.settings.eyes=['small','normal','large'].includes(s.settings.eyes)?s.settings.eyes:'normal'

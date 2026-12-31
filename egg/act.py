@@ -784,13 +784,22 @@ def request(kind, c):
             fields.update(wish={"type": "integer", "enum": [0] + wishes}, accept={"type": "boolean"})
         return "", text + phone + ability_phone.screen(c), fields, dict(temperature=.95)
     if kind == "asked":
-        answers = ["yes, now", "no"]
-        if not (c.get("greeting") or c.get("offer") or c.get("talk")) and (not c.get("pair") or c.get("orderActive")):
-            answers.insert(1, "yes, after this")
-        # The owner's order comes first: nothing else starts beside it, so "yes, now" is not offered.
-        if c.get("orderActive"):
-            answers.remove("yes, now")
+        shared_drawing = c.get("sharedDrawingConsent")
+        hand_full = c.get("offer") and c.get("handFull")
+        if shared_drawing:
+            answers = ["yes", "no"]
+        else:
+            answers = ["yes, now", "no"]
+            if not (c.get("greeting") or c.get("offer") or c.get("talk")) and (not c.get("pair") or c.get("orderActive")):
+                answers.insert(1, "yes, after this")
+            # The owner's order comes first: nothing else starts beside it.
+            if c.get("orderActive") or hand_full:
+                answers.remove("yes, now")
         text = tidy(c.get("from"), 20) + " offers or asks: " + (_text(c, "greeting", 30) or _text(c, "text", 240))
+        if shared_drawing:
+            text += " Yes starts your part of the owner's shared drawing."
+        if hand_full:
+            text += " Your right hand is full."
         fields = dict(answer=one(answers))
         if c.get("talk") and "yes, now" in answers:
             fields["cutIn"] = {"type": "boolean"}
