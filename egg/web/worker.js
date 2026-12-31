@@ -597,7 +597,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     if(kind==='Everything'||kind==='Creations'){delete s.pc;delete s.modelDrafts;delete s.modelGifts;if(s.desk?.app==='model')delete s.desk}
     if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.musicRecording;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
     s.settings=kept;s.place??=homePlace();s.sky.sync??=true;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
-    if(kind==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
+    if(kind==='Everything'){s.credits={};s.viewers=[];s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
     s.caption=null;s.lines2=[];delete s.voiceCut;delete s.expressions;speech.reset()
     for(const p of Object.values(s.people)){delete p.face;delete p.gesture;delete p.lean;p.speaking=false}
     s.castRev=(s.castRev||0)+1;s.thingRev=(s.thingRev||0)+1;full=true;keys.clear();life.reset()
@@ -721,6 +721,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     request(a){try{life.request(a)}catch{}},
     vote(a){life.vote(String(a.user),a.choice)},
     thanks(a){life.thank(String(a.user).slice(0,40),String(a.what||'').slice(0,60))},
+    overheard(a){life.overhear(a.rows)},
     approve(id){life.approve(id)},drop(id){life.drop(id)},poll(){if(!s.poll)life.openPoll(60)},
     direct(n,kind,idea,extra){
       if(isolated&&!model.ready){post('H',{note:'Activity unavailable while offline. Use a built-in order or Stage.'});return false}

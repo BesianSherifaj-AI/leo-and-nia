@@ -555,6 +555,13 @@ class ResidentTest(unittest.TestCase):
         self.assertTrue(self.turn("choose", dict(say="[not a movement]"))["unknown"])
         self.assertEqual(self.turn("answer", dict(mind="pass", say="How about apples?"))["say"], "How about apples?")
 
+    def test_an_answer_names_what_is_known_about_the_viewer(self):
+        ask = dict(viewer="Ana", question="and now?")
+        self.turn("answer", dict(say="Hello."), **ask)
+        self.assertNotIn("Earlier from this viewer name", str(self.calls[-1][0]))
+        self.turn("answer", dict(say="Hello."), known="1 time before; asked “do you dream?”.", **ask)
+        self.assertIn("Earlier from this viewer name: 1 time before; asked “do you dream?”.", self.calls[-1][0][-1]["content"])
+
     def test_help_is_read_only_and_tracks_available_operations(self):
         for key, detail, extra, checks in (
             ("thing:pen", "pen is in your right hand.", dict(heldNames=["pen"], holding=True, small=[]), ("right hand", "give", "throw", "power=10–100", "examine")),

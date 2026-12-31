@@ -158,7 +158,8 @@ def _request(kind, c):
     if kind == "reply":
         return CONVERSATION, "Host message" + _spoken_note(c) + ": " + tidy(c.get("text"), 900), {}, dict(temperature=.7)
     if kind == "answer":
-        return "", "Viewer " + tidy(c.get("viewer"), 26) + " wrote: " + tidy(c.get("question"), 200), {}, dict(temperature=.8)
+        return "", "Viewer " + tidy(c.get("viewer"), 26) + " wrote: " + tidy(c.get("question"), 200) + (
+            "\nEarlier from this viewer name: " + tidy(c["known"], 420) if c.get("known") else ""), {}, dict(temperature=.8)
     if kind == "move":
         free = [n for n in c.get("free") or [] if type(n) is int and 1 <= n <= 9]
         text = ("Tic-tac-toe against " + tidy(c.get("peer"), 20) + ". You are X. Squares 1–9 from top left. Board: " +
