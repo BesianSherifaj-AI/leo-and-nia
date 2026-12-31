@@ -39,7 +39,7 @@ from guard import Guard
 from runtime import CHROME, Runtime
 from safety import allowed, speech, tidy
 from voice import Voice
-from worlds import check, hold, main_window, remember_world, running
+from worlds import check, hold, main_window, remember_world, running, write_json
 
 HOST = "127.0.0.1"
 WEB = ROOT / "web"
@@ -53,6 +53,20 @@ STATIC.update({"/": WEB / "index.html", "/live": WEB / "live.html"})
 
 class SaveConflict(ValueError):
     pass
+
+
+def keep_backup(save_file, folder, keep=8):
+    """Copy the last save. Only a complete copy gets its name and replaces an older one."""
+    folder.mkdir(exist_ok=True)
+    final = folder / time.strftime("egg-%Y%m%d-%H%M%S.json")
+    part = final.with_suffix(".writing")
+    try:
+        shutil.copy2(save_file, part)
+        os.replace(part, final)
+    finally:
+        part.unlink(missing_ok=True)
+    for old in sorted(folder.glob("egg-*.json"))[:-keep]:
+        old.unlink()
 
 
 class Room(ThreadingHTTPServer):
@@ -86,7 +100,7 @@ class Room(ThreadingHTTPServer):
         self.lock = threading.Lock()
         self.done = threading.Event()
         self.revision = 0
-        self.backup_at = 0
+        self.backup_at = float("-inf")  # The clock may count from the start of the PC, so 0 is no safe "never".
         super().__init__((HOST, port), Handler)
         self.origin = f"http://{HOST}:{self.server_port}"
         inference.remember(self.data)
@@ -113,10 +127,10 @@ class Room(ThreadingHTTPServer):
             key = kept.get("view")
             if isinstance(key, str) and re.fullmatch(r"[\w-]{20,60}", key):
                 if not isinstance(existing, dict) or existing.get("view") != key:
-                    path.write_text(json.dumps({"view": key}), encoding="utf-8")
+                    write_json(path, {"view": key})
                 return key
         key = secrets.token_urlsafe(24)
-        path.write_text(json.dumps({"view": key}), encoding="utf-8")
+        write_json(path, {"view": key})
         return key
 
     def _limits(self):
@@ -156,7 +170,7 @@ class Room(ThreadingHTTPServer):
     def limit(self, vram, ram):
         """The host decides how much memory the show may use."""
         self.guard.vram, self.guard.ram = max(2.0, min(128.0, float(vram))), max(4.0, min(256.0, float(ram)))
-        (self.settings / "limits.json").write_text(json.dumps({"vram": self.guard.vram, "ram": self.guard.ram}), encoding="utf-8")
+        write_json(self.settings / "limits.json", {"vram": self.guard.vram, "ram": self.guard.ram})
         self.guard.sample()
         return self.status()
 
@@ -222,12 +236,29 @@ class Room(ThreadingHTTPServer):
     def load(self):
         with self.lock:
             state = None
-            if self.save_file.exists():
+            if not self.data.is_dir():  # An unplugged disk is not an empty world.
+                raise OSError("The world folder cannot be reached.")
+            for stale in self.data.glob(".egg-*.writing"):  # Left by a power cut in the middle of a save.
                 try:
-                    state = json.loads(self.save_file.read_text(encoding="utf-8"))
+                    stale.unlink()
+                except OSError:
+                    pass
+            if self.save_file.exists():
+                for attempt in range(4):
+                    try:
+                        raw = self.save_file.read_bytes()
+                        break
+                    except OSError:
+                        # A busy disk or a virus scanner says nothing about the save itself. It stays
+                        # in place, and the engine asks again instead of starting an empty world.
+                        if attempt == 3:
+                            raise
+                        time.sleep(.25)
+                try:
+                    state = json.loads(raw.decode("utf-8"))
                     state = self.vault.restore_state(state)
                     check(state)
-                except (ValueError, OSError) as exc:
+                except ValueError as exc:
                     # Never overwrite a save that could not be read.
                     broken = self.save_file.with_name(time.strftime("unreadable-%Y%m%d-%H%M%S.json"))
                     os.replace(self.save_file, broken)
@@ -249,27 +280,45 @@ class Room(ThreadingHTTPServer):
                         and payload["revision"] == self.revision - 1):
                     return {"revision": self.revision, "duplicate": True, "writeId": write_id}
                 raise SaveConflict("A newer snapshot exists.")
-            packed = self.vault.pack_state(state)
+            try:
+                packed = self.vault.pack_state(state)
+            except memory_archive.VaultError as exc:
+                # A full creations archive must not end all saving. A save without references is complete by itself.
+                packed = {key: value for key, value in state.items() if key != "_vault"}
+                if not getattr(self, "_vault_told", False):
+                    self._vault_told = True
+                    print(f"{exc} The world is now saved whole in egg.json.", flush=True)
             content = json.dumps(packed, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-            with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.data, prefix=".egg-", suffix=".writing", delete=False) as f:
-                f.write(content)
-                f.flush()
-                os.fsync(f.fileno())
-            if self.save_file.exists() and time.monotonic() - self.backup_at > 1800:
-                self.backup_at = time.monotonic()
-                folder = self.data / "backups"
-                folder.mkdir(exist_ok=True)
-                shutil.copy2(self.save_file, folder / time.strftime("egg-%Y%m%d-%H%M%S.json"))
-                for old in sorted(folder.glob("egg-*.json"))[:-8]:
-                    old.unlink()
-            for attempt in range(6):
-                try:
-                    os.replace(f.name, self.save_file)
-                    break
-                except PermissionError:  # A virus scanner may hold the file for a moment.
-                    if attempt == 5:
-                        raise
-                    time.sleep(.1)
+            part = None
+            try:
+                with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.data, prefix=".egg-", suffix=".writing", delete=False) as f:
+                    part = Path(f.name)
+                    f.write(content)
+                    f.flush()
+                    os.fsync(f.fileno())
+                if self.save_file.exists() and time.monotonic() - self.backup_at > 1800:
+                    self.backup_at = time.monotonic()
+                    try:
+                        keep_backup(self.save_file, self.data / "backups")
+                    except OSError as exc:
+                        # The save itself matters more than its extra copy. Try the copy again in five minutes.
+                        self.backup_at -= 1500
+                        print(f"The half-hourly backup was not made ({type(exc).__name__}: {str(exc)[:160]}).", flush=True)
+                for attempt in range(6):
+                    try:
+                        os.replace(part, self.save_file)
+                        break
+                    except PermissionError:  # A virus scanner may hold the file for a moment.
+                        if attempt == 5:
+                            raise
+                        time.sleep(.1)
+            finally:
+                # A failed save every 15 s must not fill the disk with its unfinished files.
+                if part:
+                    try:
+                        part.unlink(missing_ok=True)
+                    except OSError:
+                        pass
             self.revision += 1
             self._last_write_id = write_id
             self.remember()
@@ -388,6 +437,8 @@ class Handler(BaseHTTPRequestHandler):
         limit = 400_000 if url.path == "/api/listen-live" else 24_000_000
         if url.path in ("/api/providers", "/api/select"):
             limit = 512
+        elif url.path == "/api/save" and self._key(self.headers.get("X-Room-Key")) == "worker":
+            limit = 256_000_000  # A grown world must stay saveable. Only the engine may send this much.
         if not self._local() or not 0 <= size <= limit:
             self.close_connection = True
             return self.respond({}, 403)
@@ -590,7 +641,7 @@ def read_again(data):
 def write_again(data, on):
     if type(on) is not bool:
         raise ValueError("Choose whether the game takes the link up again.")
-    (Path(data) / "mind-link.json").write_text(json.dumps({"again": on}), encoding="utf-8")
+    write_json(Path(data) / "mind-link.json", {"again": on})
 
 
 def relink(room, data):
