@@ -1068,6 +1068,7 @@
   "Leave arena camera": "अखाड़े का कैमरा छोड़ें",
   "Left hand": "बायाँ हाथ",
   "Linux is not installed. Run the setup command to install both computers.": "Linux इंस्टॉल नहीं है। दोनों कंप्यूटरों पर इसे इंस्टॉल करने के लिए सेटअप कमांड चलाएँ।",
+  "This data folder has no Linux computers of its own, so they are off in this Egg.": "इस डेटा फ़ोल्डर के अपने Linux कंप्यूटर नहीं हैं, इसलिए वे इस Egg में बंद हैं।",
   "Live microphone": "लाइव माइक्रोफ़ोन",
   "Live microphone auto-send": "लाइव माइक्रोफ़ोन से स्वचालित भेजना",
   "Live shell unavailable": "लाइव शेल उपलब्ध नहीं है",

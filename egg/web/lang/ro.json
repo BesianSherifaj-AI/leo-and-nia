@@ -1069,6 +1069,7 @@
   "Leave arena camera": "Ieși din camera arenei",
   "Left hand": "Mâna stângă",
   "Linux is not installed. Run the setup command to install both computers.": "Linux nu este instalat. Rulează comanda de configurare pentru a instala ambele calculatoare.",
+  "This data folder has no Linux computers of its own, so they are off in this Egg.": "Acest dosar de date nu are propriile calculatoare Linux, așa că sunt oprite în acest Egg.",
   "Live microphone": "Microfon live",
   "Live microphone auto-send": "Trimitere automat? de la microfonul live",
   "Live shell unavailable": "Interfața transmisiunii nu este disponibilă",

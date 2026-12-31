@@ -1067,6 +1067,7 @@
   "Leave arena camera": "競技場カメラを終了",
   "Left hand": "左手",
   "Linux is not installed. Run the setup command to install both computers.": "Linuxがインストールされていません。セットアップコマンドを実行して、両方のコンピューターにインストールしてください。",
+  "This data folder has no Linux computers of its own, so they are off in this Egg.": "このデータフォルダーには専用のLinuxコンピューターがないため、このEggではオフになっています。",
   "Live microphone": "ライブマイク",
   "Live microphone auto-send": "ライブマイクの自動送信",
   "Live shell unavailable": "ライブシェルを利用できません",

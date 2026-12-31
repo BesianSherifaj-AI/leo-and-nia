@@ -1067,6 +1067,7 @@
   "Leave arena camera": "Thoát góc máy đấu trường",
   "Left hand": "Tay trái",
   "Linux is not installed. Run the setup command to install both computers.": "Linux chưa được cài đặt. Chạy lệnh thiết lập để cài cho cả hai máy tính.",
+  "This data folder has no Linux computers of its own, so they are off in this Egg.": "Thư mục dữ liệu này không có máy tính Linux riêng, nên chúng bị tắt trong Egg này.",
   "Live microphone": "Micrô trực tiếp",
   "Live microphone auto-send": "Tự động gửi micrô trực tiếp",
   "Live shell unavailable": "Không có shell tương tác",

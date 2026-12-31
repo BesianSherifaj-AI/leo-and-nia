@@ -1,6 +1,7 @@
 """Private, bounded stdio connection to the two Linux desks."""
 import base64
 from concurrent.futures import Future, TimeoutError
+import hashlib
 import json
 import math
 import os
@@ -23,7 +24,16 @@ MAX_PICTURE = 4 * 1024 * 1024
 MAX_PENDING = 16
 MAX_REASON = 1000
 SETUP = 'py -3.11 egg/linux/setup.py'
-COMMAND = ('wsl.exe', '-d', 'LeoNia', '-u', 'root', '--cd', '/', '--exec', '/opt/egg/bridge')
+DISTRIBUTION = 'LeoNia'
+HOME = Path(__file__).resolve().parent / 'data'  # the data folder of this Egg when --data is not given
+NO_DESKS = 'This data folder has no Linux computers of its own, so they are off in this Egg.'
+
+
+def bridge_command(name):
+    return ('wsl.exe', '-d', name, '-u', 'root', '--cd', '/', '--exec', '/opt/egg/bridge')
+
+
+COMMAND = bridge_command(DISTRIBUTION)
 HELLO = 75  # seconds: a cold start of WSL and a busy disk come first
 SHUTDOWN = 20  # allow the bridge to stop the two guests after EOF
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
@@ -113,20 +123,111 @@ def write_frame(stream, packet, raw=b''):
     stream.flush()
 
 
-def installed():
+def installed(name=DISTRIBUTION):
     try:
         probe = subprocess.run(('wsl.exe', '-l', '-q'), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                stdin=subprocess.DEVNULL, timeout=5, creationflags=NO_WINDOW, check=False)
         encoding = 'utf-16-le' if b'\x00' in probe.stdout else 'utf-8-sig'
         names = probe.stdout.decode(encoding, errors='replace').lstrip('\ufeff').splitlines()
-        return probe.returncode == 0 and any(name.strip().casefold() == 'leonia' for name in names)
+        return probe.returncode == 0 and any(row.strip().casefold() == name.casefold() for row in names)
     except (OSError, subprocess.TimeoutExpired):
         return False
 
 
+def _folder(path):
+    """One spelling for a folder, so that two ways of writing it compare as equal."""
+    text = str(path)
+    for prefix in ('\\\\?\\UNC\\', '\\\\?\\', '\\??\\'):
+        if text.startswith(prefix):
+            text = ('\\\\' if 'UNC' in prefix else '') + text[len(prefix):]
+            break
+    try:
+        text = os.path.realpath(text)
+    except (OSError, ValueError):
+        text = os.path.abspath(text)
+    return os.path.normcase(os.path.normpath(text))
+
+
+def same_folder(a, b):
+    return _folder(a) == _folder(b)
+
+
+def owned(data, home=HOME):
+    """This Egg's own data folder, or a world kept inside it: every world of one install shares its two computers."""
+    own, folder = _folder(home), _folder(data)
+    return folder == own or folder.startswith(os.path.join(own, ''))
+
+
+def distribution(data, home=HOME, table=None):
+    """The WSL distribution that belongs to a data folder. `table` is what registered() found."""
+    if owned(data, home):
+        return DISTRIBUTION
+    # Setups before the names followed the folder used "LeoNia" for every --data folder.
+    kept = (table or {}).get(DISTRIBUTION.casefold())
+    if kept is not None and same_folder(kept, Path(data) / 'linux'):
+        return DISTRIBUTION
+    return DISTRIBUTION + '-' + hashlib.sha256(_folder(data).encode('utf-8')).hexdigest()[:10]
+
+
+def registered():
+    """Where Windows keeps each WSL distribution: {name in lower case: folder}. None when that cannot be read."""
+    try:
+        import winreg
+    except ImportError:
+        return None
+    found = {}
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Lxss') as root:
+            for index in range(winreg.QueryInfoKey(root)[0]):
+                try:
+                    with winreg.OpenKey(root, winreg.EnumKey(root, index)) as key:
+                        name, folder = winreg.QueryValueEx(key, 'DistributionName')[0], winreg.QueryValueEx(key, 'BasePath')[0]
+                    if isinstance(name, str) and isinstance(folder, str):
+                        found[name.casefold()] = folder
+                except OSError:
+                    continue
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        return None
+    return found
+
+
+class Desks:
+    """Which Linux system an Egg may use. `command` is None when the desks are off for this data folder."""
+
+    def __init__(self, name, command, probe, why=None):
+        self.name, self.command, self.probe, self.why = name, command, probe, why
+        self.on = command is not None
+
+    def label(self):
+        return f'Linux computers: {self.name}' if self.on else f'Linux computers: off. {self.why}'
+
+
+def desks(data, home=HOME, registry=registered, probe=installed):
+    """The Linux system of one data folder, never the one of another folder.
+
+    The Egg's own data folder, with the worlds inside it, goes by the name "LeoNia" alone. The game may have been
+    moved or updated into another folder since the setup, so where the disk lies says nothing against it. Any other
+    data folder gets a distribution only when Windows keeps its disk in that folder's own `linux` folder.
+    No distribution is ever created here: that is the setup's work, started by a person."""
+    if owned(data, home):
+        return Desks(DISTRIBUTION, COMMAND, lambda: bool(probe(DISTRIBUTION)))
+    try:
+        table = registry()
+    except Exception:
+        table = None
+    name = distribution(data, home, table)
+    kept = (table or {}).get(name.casefold())
+    if kept is not None and same_folder(kept, Path(data) / 'linux'):
+        return Desks(name, bridge_command(name), lambda: bool(probe(name)))
+    return Desks(name, None, lambda: False, NO_DESKS)
+
+
 class Bridge:
-    def __init__(self, command=COMMAND, probe=installed, event=None, lost=None, backoff=1):
+    def __init__(self, command=COMMAND, probe=installed, event=None, lost=None, backoff=1, off=None):
         self.command, self.probe = command, probe
+        self.off = off or (NO_DESKS if command is None else None)
         self.event = event or (lambda _proc, _packet, _raw: None)
         self.lost = lost or (lambda _proc: None)
         self.backoff = backoff
@@ -145,6 +246,9 @@ class Bridge:
         with self.lock:
             if self.closed:
                 raise ComputerError('The Egg is closing the computer connection.')
+            if self.off:
+                self.available = False
+                raise ComputerError(self.off)
             if self.available is None:
                 self.available = bool(self.probe())
             if not self.available:
@@ -487,14 +591,21 @@ def _picture(row, raw):
 
 
 class Computers:
-    def __init__(self, data, command=COMMAND, probe=installed, backoff=1, lease_seconds=4):
+    def __init__(self, data, command=None, probe=None, backoff=1, lease_seconds=4, desks_of=desks):
+        # Without an explicit command the Linux system follows the data folder, see desks().
+        self.desks = desks_of(data) if command is None else Desks(DISTRIBUTION, command, probe or installed)
+        command, probe = self.desks.command, self.desks.probe
+        self.off = None if self.desks.on else self.desks.why or NO_DESKS
+        self.setup = SETUP if self.desks.on else None
         self.path = Path(data) / 'computers.json'
         self.profile = _profile(self.path)
         self.config_lock = threading.Lock()
         self.password_locks = {pc: threading.RLock() for pc in PCS}
         self.lock = threading.RLock()
         self.boot_lock = threading.Lock()
-        self.bridge = Bridge(command, probe, event=self._event, lost=self._lost, backoff=backoff)
+        self.bridge = Bridge(command, probe, event=self._event, lost=self._lost, backoff=backoff, off=self.off)
+        if self.off:
+            self.bridge.available = False
         self.wake = threading.Event()
         self.closed = False
         self.supervisor = self.connection = self.trouble = None
@@ -511,7 +622,7 @@ class Computers:
         self.leases = {pc: {} for pc in PCS}
         self.jobs = {}
         self.job_claims = 0
-        if self.profile.get('startWithEgg'):
+        if self.profile.get('startWithEgg') and not self.off:
             self._wake()
 
     def _save_profile(self, patch, pc=None):
@@ -699,6 +810,8 @@ class Computers:
             status = self.state[pc]['state']
             installed = self.state[pc].get('installed', self.bridge.available)
             hidden = self.hidden[pc]
+        if self.off:
+            return {'n': 0, 'w': 0, 'h': 0, 'epoch': self.epoch[pc], 'state': 'off', 'hidden': hidden, 'installed': False, 'setup': None, 'why': self.off}
         self._wake()
         return {'n': n, 'w': w, 'h': h, 'epoch': self.epoch[pc], 'state': status, 'hidden': hidden,
                 'installed': installed, 'setup': SETUP}
@@ -878,6 +991,8 @@ class Computers:
         try:
             path = drive_path(path, world=True)
             req = request({'op': op, 'pc': pc, 'path': path})
+            if self.off:
+                return failure(self.off), b''
             self._wake()
             result, payload = self._call(self._ready(), req, raw)
             if result['ok'] and len(payload) > MAX_FILE:
@@ -888,6 +1003,8 @@ class Computers:
 
     def handle(self, data, resident=False):
         try:
+            if self.off:
+                return self._handle_off(data, resident)
             guest_action = (resident and isinstance(data, dict) and data.get('guest') is True
                             and data.get('op') not in ('context', 'shot'))
             if not guest_action:
@@ -899,6 +1016,22 @@ class Computers:
             return result
         except ComputerError as exc:
             return failure(str(exc))
+
+    def _handle_off(self, data, resident):
+        """No Linux system belongs to this data folder: answer honestly, start nothing, and reach no other Egg's desks."""
+        if not resident and isinstance(data, dict) and data.get('op') == 'privacy':
+            return self._privacy(option(data.get('pc'), 'Computer', PCS), flag(data.get('hidden'), 'Hidden'))
+        if not resident and isinstance(data, dict) and data.get('op') == 'settings':
+            return failure(self.off)
+        req = request(data, resident)
+        op, pc = req.get('op'), req.get('pc')
+        if op == 'hello':
+            pcs = {name: {**_pc_state(name), 'installed': False, 'hidden': self.hidden[name]} for name in PCS}
+            return {'ok': True, 'version': 1, 'pcs': pcs, 'why': self.off, 'installed': False, 'setup': None,
+                    'startWithEgg': False, 'maxFileBytes': MAX_FILE}
+        if op == 'context':
+            return {'ok': True, 'pc': pc, 'installed': False, **_pc_state(pc), 'hidden': self.hidden[pc], 'why': self.off, 'freeDisk': None}
+        return failure(self.off)
 
     def _handle(self, data, resident):
         if not resident and isinstance(data, dict) and data.get('op') == 'settings' and 'startWithEgg' in data:

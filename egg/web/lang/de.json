@@ -1068,6 +1068,7 @@
   "Leave arena camera": "Arenakamera verlassen",
   "Left hand": "Linke Hand",
   "Linux is not installed. Run the setup command to install both computers.": "Linux ist nicht installiert. Führe den Einrichtungsbefehl aus, um Linux auf beiden Computern zu installieren.",
+  "This data folder has no Linux computers of its own, so they are off in this Egg.": "Dieser Datenordner hat keine eigenen Linux-Computer, deshalb sind sie in diesem Egg aus.",
   "Live microphone": "Live-Mikrofon",
   "Live microphone auto-send": "Live-Mikrofon automatisch senden",
   "Live shell unavailable": "Live-Seite nicht verfügbar",

@@ -1070,6 +1070,7 @@
   "Leave arena camera": "Вийти з камери арени",
   "Left hand": "Ліва рука",
   "Linux is not installed. Run the setup command to install both computers.": "Linux не встановлено. Виконайте команду встановлення для обох комп’ютерів.",
+  "This data folder has no Linux computers of its own, so they are off in this Egg.": "Ця тека даних не має власних комп’ютерів з Linux, тому в цьому Egg вони вимкнені.",
   "Live microphone": "Мікрофон наживо",
   "Live microphone auto-send": "Автовідправлення з мікрофона",
   "Live shell unavailable": "Оболонка недоступна",

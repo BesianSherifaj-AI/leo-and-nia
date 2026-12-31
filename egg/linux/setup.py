@@ -11,7 +11,9 @@ archlinux.org, its checksum is written down below, and packages come from the si
 import argparse, hashlib, os, pathlib, shutil, subprocess, sys, time, urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
-NAME = "LeoNia"
+sys.path.insert(0, str(HERE.parent))
+import computers  # noqa: E402  the same rule as the Egg: one data folder, one Linux system
+NAME = "LeoNia"  # replaced below by the name that belongs to --data
 IMAGE = "archlinux-2026.12.01.184269.wsl"
 SHA256 = "6708abd8ea7ed1af3b9eb7f424d0eb8afe28ae329d7187454c3d9e6bf6b3c698"
 MIRRORS = ("https://geo.mirror.pkgbuild.com/wsl/2026.12.01.184269/", "https://geo.mirror.pkgbuild.com/wsl/latest/")
@@ -169,4 +171,9 @@ if __name__ == "__main__":
     if os.name != "nt":
         stop("This part runs on Windows.")
     sys.stdout.reconfigure(encoding="utf8", errors="replace")
+    table = computers.registered() or {}
+    NAME = computers.distribution(a.data, table=table)
+    kept = table.get(NAME.casefold())
+    if kept is not None and not computers.owned(a.data) and not computers.same_folder(kept, a.data / "linux"):
+        stop(f"The Linux system {NAME} is kept in {kept}, not in {a.data / 'linux'}. This setup leaves it alone.")
     {"build": lambda: build(a.data, False), "update": lambda: build(a.data, True), "status": status, "remove": remove}[a.what]()
