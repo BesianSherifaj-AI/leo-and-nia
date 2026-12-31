@@ -55,9 +55,19 @@ class QuickTurn(unittest.TestCase):
         self.assertLessEqual(len(text), quickturn.LIMIT)
         self.assertIn(words, text)
 
+    def test_bringing_a_thing_is_one_answer_and_give_needs_the_take_first(self):
+        take, give = {"do": "take", "what": "cube"}, {"do": "give", "who": "Host"}
+        steps = ask(context(), {"way": "do", "steps": [take, give]})["result"]["steps"]
+        self.assertEqual([(q["do"], q.get("who")) for q in steps], [("take", None), ("give", "You")])
+        for wrong in ([give], [give, take]):
+            with self.assertRaisesRegex(ValueError, quickturn.UNREADABLE):
+                ask(context(), {"way": "do", "steps": wrong})
+
     def test_only_possible_steps_are_offered(self):
         self.assertTrue({"walk", "take", "sit", "body"} <= offered(context()))
-        self.assertFalse({"stand", "give", "drop"} & offered(context()))
+        self.assertFalse({"stand", "drop"} & offered(context()))
+        self.assertNotIn("give", offered(context(small=[])))
+        self.assertNotIn("give", offered(context(handFree=False)))
         self.assertTrue({"stand", "give", "drop"} <= offered(context(seated=True, held=["cube"])))
         self.assertNotIn("take", offered(context(handFree=False)))
         self.assertNotIn("take", offered(context(small=[])))

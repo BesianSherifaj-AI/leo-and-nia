@@ -395,8 +395,11 @@ def steps_schema(c, *, listed=False):
         labels = names("labels")
         if labels:
             add("set text", what=one(labels), text=words(1500))
+        # Empty hands may plan the whole errand: take, then give or throw. _check_references wants the take first.
+        # Without this the plan "bring me the apple" had no give to choose, and the apple stayed in the hand.
         if c.get("holding"):
             add("drop")
+        if c.get("holding") or small and not c.get("full"):
             add("throw", at=one(anything), power=number(10, 100))
             if people:
                 add("give", who=one(people))
@@ -579,9 +582,21 @@ def _input_named(c, what):
             raise UnresolvedReference(f"{p['thing']}.{p['part']} is a machine input, use does not reach it. The step control moves it: " + _control_form(p) + ".")
 
 
+FILLS_HAND = {"take", "catch", "take from chest", "start", "ask", "material"}  # Steps after which a hand may hold something.
+
+
+def check_hand(steps, holding):
+    """give and throw need something in the hand, now or from an earlier step of the same plan."""
+    for step in steps:
+        holding = holding or step["do"] in FILLS_HAND
+        if step["do"] in ("give", "throw") and not holding:
+            raise ValueError(step["do"] + " needs something in your hand. Put a take step before it.")
+
+
 def _check_references(c, steps):
     rows = {row["properties"]["do"]["enum"][0]: row["properties"]
             for row in steps_schema(c, listed=True)["anyOf"]}
+    check_hand(steps, c.get("holding"))
     food = bool(c.get("food"))
     edible = c.get("foodNames", ["apple", "orange"])
     for step in steps:

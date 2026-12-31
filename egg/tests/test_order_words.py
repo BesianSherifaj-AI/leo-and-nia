@@ -117,6 +117,20 @@ class OrderWords(unittest.TestCase):
         self.assertFalse(act._worded(""))
         self.assertFalse(act._worded(None))
 
+    def test_a_thing_can_be_fetched_and_handed_over_in_one_plan(self):
+        # With empty hands the plan had no give to choose, so the thing was fetched and stayed in the hand.
+        scene = dict(text="Bring me the apple.", people=["You", "Leo"], small=["apple", "ball"], holding=False, heldNames=[])
+        take, give = dict(do="take", what="apple"), dict(do="give", who="You")
+        for steps in ([take, give], [dict(do="take", what="ball"), dict(do="throw", at="Leo", power=30)]):
+            for answer in (dict(steps=steps, finished=True), dict(kind="order", steps=steps, finished=True)):
+                result = self.hear(answer, **scene)
+                self.assertEqual(len(self.calls), 1)
+                self.assertEqual([q["do"] for q in result["steps"]], [q["do"] for q in steps])
+        result = self.hear(dict(kind="order", steps=[give], finished=True), dict(kind="order", steps=[take, give], finished=True), **scene)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("give needs something in your hand", self.text())
+        self.assertEqual([q["do"] for q in result["steps"]], ["take", "give"])
+
     def test_missing_object_rejects_a_substitute_timed_action(self):
         result = self.hear(dict(timed=dict(after=1, words="I found it.")),
                            dict(kind="cannot", reply="There is no dragon here."),
