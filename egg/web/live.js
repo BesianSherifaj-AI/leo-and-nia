@@ -295,7 +295,8 @@ function frame(now){
   if(lens==='Scope')text($('tube').firstChild,s.scope.name||msg('Through the telescope'))
   if(ui!=='none'){
     caption(s);showAlert(now)
-    if(!arenaView&&!stage)placeOverlay(s,now)
+    // The stage has a layout of its own. The arena view needs its captions placed like any other.
+    if(!stage)placeOverlay(s,now)
   }
   // The same governor as the studio owns quality and recovery.
   if(now<measureAfter||document.hidden){since=now;frames=0;return}
