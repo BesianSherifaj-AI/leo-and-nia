@@ -66,8 +66,10 @@ export function tick(...args){window.fixtureEngineTicks++;return real(...args)}`
     }
   }
   const old=new Map()
-  t.after(()=>{
+  t.after(async()=>{
     if(socket){socket.readyState=3;socket.onclose?.()}
+    // A closing recorder still sends its last rows. They go to the stand-in above, never to the real fetch.
+    for(let i=0;i<4;i++)await new Promise(setImmediate)
     hooks.deregister()
     for(const [key,descriptor] of old){
       if(descriptor)Object.defineProperty(globalThis,key,descriptor)

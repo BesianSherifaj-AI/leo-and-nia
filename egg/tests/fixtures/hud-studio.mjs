@@ -5,7 +5,8 @@ import * as T from '../../web/vendor/three.module.min.js'
 // In-memory Studio setup adapted from astra-layout.test.mjs and gui-mind.test.mjs.
 const noop=()=>{}
 const studioHtml=new URL('../../web/index.html',import.meta.url)
-// Baseline from git show 6b07d24:egg/web/<file>. The sandbox denies spawning Git from Node.
+// The Studio of today without its HUD hooks: egg/web/<file> with the HUD merge 9219e32 taken back out.
+// Refresh it when the Studio itself changes: git merge-file -p <file> <9219e32:file> <9219e32^1:file>
 export const original = file => readFileSync(new URL('./hud-original/'+file+'.txt',import.meta.url),'utf8')
 export function sceneInput(source,hit,onPick,options={}) {
   const start=source.indexOf("listen('pointerdown',e=>{"), wheel=source.indexOf("listen('wheel',e=>{",start)

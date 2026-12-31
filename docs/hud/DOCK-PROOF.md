@@ -41,7 +41,7 @@
 | `"settings.powers.thought"` | `true` | `false` | `69` | `false` | `true` | `70` | consequential |
 | `"settings.printer"` | `1` | `0.2` | `71` | `0.2` | `1` | `72` | consequential |
 | `"settings.thoughts"` | `false` | `true` | `73` | `true` | `false` | `74` | consequential |
-| `"settings.title"` | `"Leo & Nia · Live from the Egg"` | `"Dock proof"` | `75` | `"Dock proof"` | `"Leo & Nia · Live from the Egg"` | `76` | consequential |
+| `"settings.title"` | `"AI World · Live with Leo & Nia"` | `"Dock proof"` | `75` | `"Dock proof"` | `"AI World · Live with Leo & Nia"` | `76` | consequential |
 | `"settings.voice"` | `false` | `true` | `77` | `true` | `false` | `78` | consequential |
 | `"sky.hour"` | `4` | `12` | `79` | `12` | `4` | `80` | consequential |
 | `"sky.lights"` | `"day"` | `"cozy"` | `81` | `"cozy"` | `"day"` | `82` | consequential |
