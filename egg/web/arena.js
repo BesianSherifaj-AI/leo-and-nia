@@ -143,6 +143,12 @@ export function crowd(s,user,message){
   }
   return true
 }
+// The parts of a line that crowd() could count. Anything else changes nothing.
+export function crowdLine(s,message){
+  const [cmd,target]=String(message||'').trim().toLowerCase().split(/\s+/)
+  const known=cmd==='!cheer'?Object.keys(s.people).some(n=>n.toLowerCase()===target):cmd==='!game'&&games.includes(target)
+  return known?{cmd,target}:null
+}
 export function arenaObstacle(s,x,z){
   const site=siteOf(s)
   if(!site||Math.abs(x-site.x)>9.6||Math.abs(z-site.z)>9.6)return false

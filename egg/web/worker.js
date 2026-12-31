@@ -406,7 +406,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   }
   function hostView(){
     const recent=times.filter(t=>performance.now()-t[0]<60000)
-    return {session:s.session,stops,settings:s.settings,skills:s.skills,requests:s.requests,model,saved:saveStatus,saveError,inside:!s.people.You.away,hud:hud(),place:s.place,sky:skyText(s),wishes:s.settings.wishes,wildlife:s.wildlife,
+    return {session:s.session,stops,settings:s.settings,skills:s.skills,requests:s.requests.map(({lines,...r})=>r),model,saved:saveStatus,saveError,inside:!s.people.You.away,hud:hud(),place:s.place,sky:skyText(s),wishes:s.settings.wishes,wildlife:s.wildlife,
       worldSpeed:worldSpeed(s),speechSlow:speechActive(s)||!!s.paceClock,seatPose:seatPose(s.people.You)??null,
       load:{open:asked.size,minute:recent.length,wait:recent.length?Math.round(recent.reduce((a,t)=>a+t[1],0)/recent.length)/1000:0},
       count:{blocks:index(s).map.size,things:s.things.length,album:s.album.length},

@@ -29,7 +29,7 @@ import {deskPC,deskScreens,withDesk} from './deskstations.js'
 import {openApp} from './deskapps.js'
 import {deskDecisions} from './deskdecision.js'
 import {member} from './cast.js'
-import {crowd} from './arena.js'
+import {crowd,crowdLine} from './arena.js'
 import {drawings,builds,find,beyond,line,chatter,page,seedsFor} from './library.js'
 import {strokes} from './drawing.js'
 import {expand} from './build.js'
@@ -1284,22 +1284,47 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       const w=weatherFor(r.idea||'')
       s.sky.weather=w;s.sky.until=w==='clear'?0:s.time+240
       record(s,null,'weather',(r.user||'Chat')+' changed the weather: '+w)
-    }else crowd(s,r.user,r.idea)
+    }else if(r.lines)for(const [key,target,count] of r.lines)for(let i=0;i<count;i++)crowd(s,key,r.cmd+' '+target)
+    else crowd(s,r.user,r.idea)
+  }
+  // Held cheers and game votes share one row each. They never take the place of a real request.
+  function holdCrowd(r){
+    const {cmd,target}=crowdLine(s,r.idea)||{},user=String(r.user||'').slice(0,56)
+    if(!cmd||!user)return null
+    let row=s.requests.find(q=>q.lines&&q.cmd===cmd)
+    if(!row)s.requests.push(row={id:++s.serial,kind:'arena',cmd,user:user.slice(0,40),who:null,weight:0,at:s.time,status:'held',lines:[]})
+    else if(row.user!==user.slice(0,40))row.user=null
+    // A cheer counts for its name. A vote counts once for each viewer, the latest one.
+    const key=cmd==='!cheer'?target:user,line=row.lines.find(q=>q[0]===key)
+    if(line){line[1]=target;if(cmd==='!cheer')line[2]++}
+    else if(row.lines.length<256)row.lines.push([key,target,1])
+    const sums=new Map()
+    for(const [,name,count] of row.lines)sums.set(name,(sums.get(name)||0)+count)
+    const list=[...sums].sort((a,b)=>b[1]-a[1])
+    row.idea=(cmd+' '+list.map(([name,count])=>list.length>1||count>1?name+' '+count:name).join(', ')).slice(0,120)
+    changed()
+    return row
   }
   const immediate=r=>r.kind==='weather'||r.kind==='arena'
-  const priority=(a,b)=>b.weight-a.weight||a.at-b.at
+  const ownFirst=(a,b)=>Number(!!b.own)-Number(!!a.own)
+  const priority=(a,b)=>ownFirst(a,b)||b.weight-a.weight||a.at-b.at
   const retained=r=>r.status==='held'&&(r.retained||!s.settings.approve)
   function request(r){
     const held=s.settings.approve&&!r.host
     if(immediate(r)&&!held){audienceEffect(r);changed();return null}
+    if(held&&r.kind==='arena')return holdCrowd(r)
     const kind=r.kind,row={id:++s.serial,kind,idea:String(r.idea||'').slice(0,120),user:String(r.user||'').slice(0,40)||null,
       who:s.minds[r.who]?r.who:null,weight:Math.max(0,Math.min(100,Number(r.weight)||0)),at:s.time,status:held?'held':'waiting'}
     // Marks for work that was promised before: whose it is, how often it failed, and the build it belongs to.
     for(const k of ['own','secret','tries','credited','plot'])if(r.host&&r[k])row[k]=r[k]
     if(kind!=='ask'&&!catalog[kind]&&!immediate(row))throw Error('Unknown request')
     s.requests.push(row)
-    // A rush of new requests must not discard ones already held for the owner.
-    if(s.requests.length>40)s.requests=s.requests.sort((a,b)=>Number(!!retained(b))-Number(!!retained(a))||priority(a,b)).slice(0,40)
+    // A rush of new requests must not discard ones already held for the owner. His own rows and the shared crowd rows are not counted.
+    const counted=q=>!q.own&&!q.lines
+    if(s.requests.filter(counted).length>40){
+      let room=40
+      s.requests=s.requests.sort((a,b)=>ownFirst(a,b)||Number(!!retained(b))-Number(!!retained(a))||priority(a,b)).filter(q=>!counted(q)||room-->0)
+    }
     changed()
     return row
   }

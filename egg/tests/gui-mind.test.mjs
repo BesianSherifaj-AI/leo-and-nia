@@ -1315,3 +1315,19 @@ test('open microphone words of a private route do not go to the Room when the bo
   assert.deepEqual(sent.at(-1).slice(0,4),['chat','Nia','the secret lion','Nia'])
 })
 }
+
+test('held viewer rows say what they are and are marked for the owner',async()=>{
+  const row=(id,kind,idea,status='held',user=null)=>({id,kind,idea,status,user,weight:0,at:id})
+  room.live=true
+  room.h.requests=[row(1,'arena','!cheer leo 40, nia 1'),row(2,'arena','!game basketball','held','twitch:amy'),
+    row(3,'weather','snow','held','bo'),row(4,'ask','why?','waiting','cy')]
+  tab('stream').click();await tick()
+  const rows=()=>$('panel').querySelectorAll('li').filter(n=>n.querySelector('[aria-label="Remove"]'))
+  assert.deepEqual(rows().map(n=>n.querySelector('small').textContent),['Cheer','Game vote for twitch:amy','Weather for bo','Question for cy'])
+  assert.deepEqual(rows().map(n=>!!n.querySelector('[data-held]')),[true,true,true,false])
+  // The shared row keeps its id while it grows, so the list has to notice the new count.
+  room.h.requests=[{...row(1,'arena','!cheer leo 41, nia 1')}]
+  app.refresh();await tick()
+  assert.match(rows()[0].textContent,/leo 41/)
+  delete room.h.requests
+})
