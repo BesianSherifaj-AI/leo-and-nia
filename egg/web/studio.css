@@ -746,6 +746,24 @@ dialog::backdrop{background:#04091399}
 }
 #tabs .nav-group+.nav-group[data-nav-group=settings]{margin-top:auto}
 
+/* The top bar gives up words in this order before it takes a second line (topfit.js): the world speed
+   and the pause word, the door words, the phone word, the Ctrl K hint, the stream words, the model name,
+   the product name, the word Search. Hidden words stay readable for a screen reader. */
+body #top.fit-pace :is(#pace-status,#pace button:first-child span),body #top.fit-door #door span,
+body #top.fit-phone .phone-open span,body #top.fit-stream #output:not([data-linked=true]) span,
+body #top.fit-model #mindText,body #top.fit-search #find span{
+  display:block;position:absolute;clip-path:inset(50%);width:1px;height:1px;min-width:0;overflow:hidden
+}
+body #top.fit-door #door{width:34px}
+body #top.fit-keys #find kbd,body #top.fit-brand #brand{display:none}
+/* A count of connected stream windows stays. */
+body #top.fit-stream #output:not([data-linked=true]){flex-basis:34px;width:34px;min-width:0;justify-content:center}
+body #top.fit-stream #output:not([data-linked=true]) svg{display:block}
+body #top.fit-model #mind{flex-basis:34px;width:34px;min-width:0;justify-content:center}
+body #top.fit-search #find{flex:0 0 auto;min-width:38px}
+/* The test field of the Stream panel keeps room for its two words. A long word on the button moves the button to the next line. */
+#panel form.try>input{min-width:min(100%,13.5em)}
+
 /* Mind · the toolbar shows the confirmed route, separately from the picker. */
 body #top #mindText{min-width:0}
 #top #mind .dot.selected{background:#94ceff;box-shadow:0 0 0 4px #94ceff19}

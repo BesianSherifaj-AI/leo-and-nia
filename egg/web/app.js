@@ -39,6 +39,7 @@ import {graphicsPanel} from './graphicspanel.js'
 import {createLayout,createRefreshGate} from './layout.js'
 import {saveMessage,showSaveWarning,closeFailure} from './save-status.js'
 import {statusLabel,clearMessage,dateMessage,languagePicker,localize,msg,startLanguage} from './lang.js'
+import {watchBar} from './topfit.js'
 import {arrowTarget,fitText,navigationMap,rememberPanel} from './panel-nav.js'
 import {createPixelController,viewerBuffer} from './render29/pixel-controller.js'
 import {stopping,stopTargets} from './spoken.js'
@@ -198,6 +199,7 @@ $('toolbarStop').onclick=()=>$('stopAll').click()
 $('mind').onclick=()=>show('mind')
 const output=button([icon('stream'),h('span',null,msg('Stream'))],()=>show('stream'),'bare',{id:'output',title:msg('Connected stream windows on this PC. Open broadcast controls.')})
 $('brand').after(output)
+const stopBarFit=watchBar($('top'))
 function speaker(on){$('sound').replaceChildren(icon(on?'sound':'mute'));$('sound').setAttribute('aria-pressed',on);localize($('sound'),on?msg('Sound on'):msg('Sound off'),'aria-label')}
 speaker(false);$('sound').style.cssText='background:none;color:inherit';$('sound').onclick=()=>{const on=$('sound').getAttribute('aria-pressed')!=='true';speaker(on);if(on)sound.start();app.volumes()}
 let closing=false
@@ -990,7 +992,7 @@ function suspendHud(e){
   if(e.persisted){window.addEventListener('pageshow',resumeHud,{once:true});return}
   paintEvents.abort();cancelAnimationFrame(animation)
   selection?.abort();selection=null;cancelPoll();clearInterval(repeatKeys);clearInterval(statusTimer);clearTimeout(toastTimer)
-  worldSize.disconnect();railWords.disconnect();railSize.disconnect();clearTimeout(railFit)
+  worldSize.disconnect();railWords.disconnect();railSize.disconnect();clearTimeout(railFit);stopBarFit()
   panels.dispose();refreshGate.dispose();layout.dispose();scene.dispose()
 }
 window.addEventListener('pagehide',suspendHud,{once:true})
