@@ -826,7 +826,7 @@ function renderRefresh(){
   const screens=status?.windows?.stream||0,program=s.show?.production?.screen||'live'
   if(output.dataset.linked!==String(!!screens))output.dataset.linked=String(!!screens)
   const outputState=`${program}/${screens}`
-  if(output.dataset.state!==outputState){output.dataset.state=outputState;text(output.lastChild,screens?msg('{screen} · {count}',{screen:cap(program),count:screens}):msg('Stream preview'))}
+  if(output.dataset.state!==outputState){output.dataset.state=outputState;text(output.lastChild,screens?msg('{screen} · {count}',{screen:msg(cap(program)),count:screens}):msg('Stream preview'))}
   const speed=room.h.settings.speed||1;for(const b of $('pace').querySelectorAll('button'))pressed(b,b.value==='0'?!!s.paused:!s.paused&&Number(b.value)===Math.round(speed*10)/10)
   const slowed=!!room.h.speechSlow&&speed>1.02&&(room.h.worldSpeed??speed)<speed-.03,world=Math.round(speed*10)/10,paceKey=`${world}/${slowed}`
   if(paceStatus.dataset.rate!==paceKey){paceStatus.dataset.rate=paceKey;text(paceStatus,msg(slowed?'World {speed}× · slowed for speech':'World {speed}×',{speed:world}))}
