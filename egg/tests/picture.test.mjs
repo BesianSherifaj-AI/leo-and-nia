@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import * as T from '../web/vendor/three.module.min.js'
-import {direction,daylight,snapShadow,litRender} from '../web/light.js'
+import {direction,daylight,snapShadow,litRender,soft} from '../web/light.js'
 import {governor,tiers} from '../web/picture.js'
 
 test('sky directions use the astronomical compass and continuous free clock',()=>{
@@ -28,6 +28,12 @@ test('the two light shader hooks are scoped even after a failed draw',()=>{
   }),/draw stopped/)
   assert.equal(T.ShaderChunk.shadowmap_pars_fragment,before.shadowmap_pars_fragment)
   assert.equal(T.ShaderChunk.lights_fragment_begin,before.lights_fragment_begin)
+})
+test('the small shadow map gets a blended edge for four reads at whole steps',()=>{
+  const small=soft.slice(soft.indexOf('<=800.'),soft.indexOf('float gap'))
+  assert.equal(small.match(/textureLod\(/g).length,4)
+  assert.match(small,/q=\(floor\(at\)\+\.5\)\*texel/)
+  assert.match(small,/mix\(mix\(lit\.x,lit\.y,f\.x\),mix\(lit\.z,lit\.w,f\.x\),f\.y\)/)
 })
 test('quality has hysteresis and honours the requested ceiling',()=>{
   const g=governor('high')
