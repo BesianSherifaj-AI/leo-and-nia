@@ -347,7 +347,9 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
 }
 
 export function studioPhone(room,key,anchor,{note}={}){
-  const dialog=el('dialog'),root=el('div'),open=button(msg('Phone'),'bare',()=>{dialog.showModal();panel.read()},'chat',msg('Phone'))
+  const dialog=el('dialog'),root=el('div'),open=button(msg('Phone'),'bare phone-open',()=>{dialog.showModal();panel.read()},'chat')
+  // In a span, so that a crowded top bar can keep the picture and drop the word.
+  open.append(localize(el('span'),msg('Phone')))
   dialog.style.cssText='width:min(445px,96vw);height:min(805px,96dvh);border:0;padding:0;border-radius:24px;box-shadow:0 25px 100px #0004'
   root.style.height='100%'
   const close=button(msg('Close phone'),'',()=>dialog.close(),'close')

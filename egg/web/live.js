@@ -22,6 +22,7 @@ import {nowPlaying} from './stagebeat.js'
 import {Vector3} from './vendor/three.module.min.js'
 import {createPixelController,viewerBuffer} from './render29/pixel-controller.js'
 import {clearMessage,isMessage,localize,msg,startLanguage} from './lang.js'
+import {activityText,drawingText} from './activitylabels.js'
 
 void startLanguage()
 
@@ -140,7 +141,7 @@ function slow(s){
     if(p.root.hidden)return
     const shared=crew.length>1
     text(p.name,shared?crew.join(' & '):n)
-    text(p.label,m.thinking&&!d?msg('Thinking'):m.label==='Free'?msg('Free time'):m.label||d?.kind||msg('Free time'))
+    text(p.label,m.thinking&&!d?msg('Thinking'):m.label==='Free'?msg('Free time'):(d?.kind==='draw'?drawingText(m.label):activityText(m.label))||d?.kind||msg('Free time'))
     text(p.title,d?.ask?msg('{activity} for {request}',{activity:building?s.plot.name:d?.title||'',request:d.ask}):(building?s.plot.name:d?.title||'')||'')
     // What they think of their own work, in their own words.
     const speaker=shared?crew.find(n=>n===director.subject)||crew[0]:n,voice=s.minds[speaker]
@@ -150,7 +151,7 @@ function slow(s){
     p.bar.hidden=!Number.isFinite(share);p.fill.style.width=100*Math.min(1,share||0)+'%'
   })
   $('next').hidden=!s.requests.length||!!s.poll
-  if(s.requests.length&&changedList('queue',s.requests))$('nextList').replaceChildren(...s.requests.slice(0,4).map(r=>{const li=el('li');li.append(el('span',r.idea||r.label),el('small',r.label+(r.user?' for '+r.user:'')));return li}))
+  if(s.requests.length&&changedList('queue',s.requests))$('nextList').replaceChildren(...s.requests.slice(0,4).map(r=>{const li=el('li');li.append(el('span',r.idea||activityText(r.label)),el('small',r.user?msg('{activity} for {request}',{activity:activityText(r.label),request:r.user}):activityText(r.label)));return li}))
   $('fans').hidden=!s.credits.length||!!s.poll;text($('fanList'),s.credits.slice(0,6).map(c=>c[0]).join(', '))
   $('poll').hidden=!s.poll
   if(s.poll){
@@ -160,7 +161,7 @@ function slow(s){
       time.dataset.seconds=seconds
       localize(time,s.poll.done?msg('Closed'):msg('{count} s',{count:Number(seconds)}))
     }
-    if(changedList('votes',s.poll))$('pollList').replaceChildren(...s.poll.options.map((o,i)=>{const li=el('li');const u=el('u');u.style.width=100*o.votes/total+'%';li.append(u,el('kbd',String(i+1)),el('span',o.label),el('em',String(o.votes)));if(s.poll.done&&s.poll.winner===o.label)li.className='won';return li}))
+    if(changedList('votes',s.poll))$('pollList').replaceChildren(...s.poll.options.map((o,i)=>{const li=el('li');const u=el('u');u.style.width=100*o.votes/total+'%';li.append(u,el('kbd',String(i+1)),el('span',activityText(o.label)),el('em',String(o.votes)));if(s.poll.done&&s.poll.winner===o.label)li.className='won';return li}))
   }
   const newest=s.events.at(-1)?.id||0
   if(seen!==null)for(const e of s.events)if(e.id>seen){

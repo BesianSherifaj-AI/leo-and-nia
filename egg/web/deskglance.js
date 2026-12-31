@@ -86,45 +86,92 @@ export function refreshPrinterWindows(s){
 
 // Desk replies are also sent to the resident's model. Keep them English there;
 // only the copy already being painted on the host's desk is localized here.
-const hostLabels=[
-  ['Windows:','Windows'],['Open:','Open'],['Files:','Files'],['Machines:','Machines'],['Radio:','Radio'],['Block:','Block'],
-  ['People:','People:'],
-  ['Saved designs:','Saved designs:'],['No design saved yet.','No design saved yet.'],
-  ['Built:','Built:'],['No device or machine exists yet.','No device or machine exists yet.'],
-  ['(unsaved)','(unsaved)'],
-  ['Apps:','Apps:'],['Pinned:','Pinned:'],['Installed:','Installed:'],['Inbox:','Inbox:'],
-  ['Programs:','Programs:'],['Also here:','Also here:'],['Last:','Last:'],
-  ['Reminders:','Reminders:'],['Pictures:','Pictures:'],['On map:','On map:'],
-  ['No calculation yet.','No calculation yet.'],
-  ['No weather reading.','No weather reading.'],['No pending jobs.','No pending jobs.'],
-  ['Saved:','Saved:'],['running','running'],['stopped','stopped'],
-  ['Screen','Screen'],['down','down'],['quiet {state}','quiet {state}'],['{count} strokes.','{count} strokes.'],
-  ['Refused sheet ({count} lines):','Refused sheet ({count} lines):'],['{name} open in Code.','{name} open in Code.'],
-  ['Showing {name}.','Showing {name}.'],['Weather unavailable','Weather unavailable']
+// A reply mixes the desk's own labels with names of files, pictures, programs and
+// people. Only a label in the place where glance() writes it is translated. A name
+// that happens to read “Notes” or “Saved” stays exactly as its owner wrote it.
+const colonLabels=['Windows:','Open:','Files:','Machines:','Radio:','Block:','People:','Saved designs:','Built:','Apps:','Pinned:','Installed:','Inbox:',
+  'Programs:','Also here:','Last:','Reminders:','Pictures:','On map:','Saved:']
+const sentences=['No design saved yet.','No device or machine exists yet.','No calculation yet.','No weather reading.','No pending jobs.']
+const words=['(unsaved)','running','stopped','Screen','Weather unavailable','Forest','Ocean','Dusk','Overview','Notes','Alerts','On','Off']
+const patterns=['quiet {state}','{count} strokes.','Refused sheet ({count} lines):','{name} open in Code.','Showing {name}.']
+export const deskglanceHostKeys=[...colonLabels,...sentences,...words,...patterns]
+const escaped=text=>text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
+// A reply to “open” puts these words before the state. The summary on the desk begins with the state itself.
+const head='(?<=^(?:Opened [a-z]+\\. (?:Not run\\. )?)?)'
+// Inside a reply a label follows the full stop, the dot or the line break that closes the part before it.
+const labelAt=new RegExp('(?<=[.·] |\\n)(?:'+colonLabels.map(escaped).join('|')+')(?= )','g')
+// The very first words are a label only in the apps whose summary glance() begins with one. Everywhere
+// else the summary begins with a name its owner chose: of a document, a board, a game, a folder. A
+// document called “Saved: draft” or “Open: draft” keeps its name.
+const firstLabels={home:['Windows:'],settings:['Windows:'],code:['Open:'],workshop:['Open:','Saved designs:'],calendar:['Reminders:'],
+  camera:['Pictures:'],pictures:['Pictures:'],messages:['People:'],map:['On map:'],blocks:['Block:'],music:['Open:'],model:['Open:'],games:['Saved:']}
+const opened=/^Opened ([a-z]+)\. (?:Not run\. )?/
+// “name · something. Saved: …” and “name open in Code. Saved: …” begin with a name. The summary of Code
+// has the same beginning after its own label, and goes on with what is installed.
+const nameFirst=(text,app)=>/^(?:(?!\. )[^\n])* open in Code\. Saved: /.test(text)||
+  /^[^\n]*? · [^\n]*?\. Saved: /.test(text)&&(app==='games'||!/ Installed: /.test(text))
+function firstLabel(text,app){
+  const label=(app?firstLabels[app]||[]:colonLabels).find(l=>text.startsWith(l+' '))
+  return label&&!((!app||app==='games')&&nameFirst(text,app))?label:''
+}
+// A document app writes: name, “(unsaved)”, what is in it, and last the list of saved files. The name
+// and the contents are their owner's. Anything else in such an app is the document itself.
+function documentLabels(text){
+  const list=text.lastIndexOf('. Saved: '),dot=text.indexOf(' · ')
+  if(list<0||dot<0||dot>list)return text
+  const name=text.slice(0,dot),mark=' (unsaved)'
+  return (name.endsWith(mark)?name.slice(0,-mark.length)+' '+t('(unsaved)'):name)+text.slice(dot,list)+'. '+t('Saved:')+text.slice(list+8)
+}
+const rules=[
+  // home and settings: “… . Forest, Overview, quiet on. Apps: …”
+  [/(?<=\. )(Forest|Ocean|Dusk), (Overview|Notes|Alerts), quiet (on|off)\.(?= (?:Apps|Pinned):)/,(_,theme,side,quiet)=>t(theme)+', '+t(side)+', '+t('quiet {state}',{state:t(quiet==='on'?'On':'Off').toLocaleLowerCase()})+'.'],
+  // games: “Screen · stopped. Saved: …” and “Maze open in Code. Saved: …”
+  [new RegExp(head+'Screen(?= · )'),()=>t('Screen')],
+  [new RegExp(head+'((?:(?! · )[^\\n])*) · (running|stopped)\\.(?= Saved:)'),(_,title,state)=>title+' · '+t(state)+'.'],
+  [new RegExp(head+'((?:(?!\\. )[^\\n])+?) open in Code\\.(?= Saved:)'),(_,name)=>t('{name} open in Code.',{name})],
+  // pictures: “Showing Sunset. Pictures: …”
+  [new RegExp(head+'Showing ((?:(?!\\. Pictures:)[^\\n])+)\\.(?= Pictures:)'),(_,name)=>t('Showing {name}.',{name})],
+  // paint: “wall · 12 strokes. Saved: …”
+  [new RegExp(head+'((?:(?! · )[^\\n])*) · (\\d+) strokes\\.(?= Saved:)'),(_,board,count)=>board+' · '+t('{count} strokes.',{count:Number(count)})],
+  // documents, code and workshop: the title of what is open, then “(unsaved)”
+  [new RegExp(head+'((?:(?!\\. | · )[^\\n])*) \\(unsaved\\)(?= · |\\. )'),(_,title)=>title+' '+t('(unsaved)')],
+  // workshop: “Open: Lamp. Refused sheet (3 lines): …”
+  [new RegExp(head+'(Open: (?:(?!\\. )[^\\n])*\\. )Refused sheet \\((\\d+) lines\\):'),(_,open,count)=>open+t('Refused sheet ({count} lines):',{count:Number(count)})],
+  // workshop: “No design saved yet. No device or machine exists yet.”
+  [/(?<=^|\n|\. )(Saved designs: [^\n]*?\.|No design saved yet\.) No device or machine exists yet\.(?=$| )/,(_,first)=>(first==='No design saved yet.'?t(first):first)+' '+t('No device or machine exists yet.')],
+  [/(?<=^|\n|\. )No design saved yet\.(?= Built:)/,()=>t('No design saved yet.')],
+  // sky: “09:00 · Weather unavailable · 12 °C. …”
+  [/(?<= · )Weather unavailable(?= · -?[\d.]+ °C\. )/,()=>t('Weather unavailable')],
+  [new RegExp(head+'(No calculation yet\\.|No weather reading\\.|No pending jobs\\.)(?=$| )'),(_,line)=>t(line)]
 ]
-export const deskglanceHostKeys=hostLabels.map(([,key])=>key)
 const musicReplies=[msg('Nothing is playing'),msg('No such Music action.'),msg('This is private. Shared publishing is unavailable.'),
   msg('Paused at the start: this player cannot hold its place yet. Play will start from the beginning.'),
   msg('Playback stopped. The recording is still open.'),msg('Left the performance. The other players are still playing.'),
   msg('Music could not read the score. Open or write a part and try again.'),msg('Write or open a part first.')]
-export function localizeDeskglance(value){
-  let text=String(value??'')
-  const stopped=/^Stopped the performance by (.+)\. It cannot be resumed from here\.$/.exec(text)
+// `app` is the app whose summary this is, when the caller knows it. A reply to “open” names it itself.
+export function localizeDeskglance(value,app){
+  const whole=String(value??''),stopped=/^Stopped the performance by (.+)\. It cannot be resumed from here\.$/.exec(whole)
   if(stopped)return String(msg('Stopped the performance by {player}. It cannot be resumed from here.',{player:stopped[1]}))
-  const reply=musicReplies.find(q=>text===q.english||text.startsWith(q.english+' Open:'))
-  if(reply)text=String(reply)+text.slice(reply.english.length)
   const hint=musicHelp()
-  if(text.endsWith(hint.english))text=text.slice(0,-hint.english.length)+hint
-  for(const [needle,key] of hostLabels){
-    if(['Screen','down','running','stopped'].includes(needle))text=text.replace(new RegExp('\\b'+needle+'\\b','g'),t(key))
-    else text=text.replaceAll(needle,t(key))
+  if(whole.endsWith(hint.english))return localizeDeskglance(whole.slice(0,-hint.english.length),app)+hint
+  const reply=musicReplies.find(q=>whole.startsWith(q.english)&&/^(\s*$| Open:)/.test(whole.slice(q.english.length)))
+  if(reply){
+    const state=whole.slice(reply.english.length)
+    return String(reply)+(state.trim()?' '+localizeDeskglance(state.trimStart(),'music'):state)
   }
-  for(const key of ['Forest','Ocean','Dusk','Overview','Notes','Alerts'])text=text.replaceAll(key,t(key))
-  text=text.replace(/Refused sheet \((\d+) lines\):/g,(_,count)=>t('Refused sheet ({count} lines):',{count:Number(count)}))
-  text=text.replace(/quiet (on|off)/g,(_,state)=>t('quiet {state}',{state:t(state==='on'?'On':'Off')}))
-  text=text.replace(/(\d+) strokes\./g,(_,count)=>t('{count} strokes.',{count:Number(count)}))
-  return text
+  const head=opened.exec(whole)?.[0]||''
+  app||=head&&opened.exec(whole)[1]
+  if(writers.includes(app))return head+documentLabels(whole.slice(head.length))
+  const first=firstLabel(whole.slice(head.length),app)
+  let text=whole
+  // The command list after the state is not part of it and may end with anything.
+  for(const [shape,write] of rules)text=text.replace(shape,write)
+  text=text.replace(labelAt,label=>t(label))
+  return first&&text.startsWith(head+first+' ')?head+t(first)+text.slice(head.length+first.length):text
 }
+// The bottom of the small desk screen. An error, a printer's name and what a program printed
+// are shown as they are. Only the desk's own summary carries labels to translate.
+export const deskConsole=(s,m,rest='')=>m?.error||s.printer?.name||(s.desk?.summary?localizeDeskglance(s.desk.summary,s.desk.app):'')||m?.out||rest
 const commands={
   home:'open app · search words · minimize · close · maximize · restore · side Overview/Notes/Alerts · shutdown · power on',
   files:help.files+' · back · delete name · page offset',
