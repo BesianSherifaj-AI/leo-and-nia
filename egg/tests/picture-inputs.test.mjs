@@ -232,7 +232,7 @@ test('the patience for an upload that never comes is counted in render calls whe
 
 test('a body is measured during preparation, in steps, and its draw copies use that measure',async()=>{
   const seen=[]
-  const {gl}=fake(),scene=new T.Scene(),n=60000
+  const {gl}=fake(),scene=new T.Scene(),n=300000
   gl.compile=group=>{for(const o of group.children)seen.push(o.boundingSphere);return new Set()}
   const g=new T.BufferGeometry(),bone=new T.Bone()
   g.setAttribute('position',new T.BufferAttribute(new Float32Array(3*n).map((_,i)=>Math.sin(i*i)),3))
