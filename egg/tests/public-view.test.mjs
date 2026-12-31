@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {publicActivity,publicView} from '../web/public-view.js'
+import {residentLook,residentSize} from '../web/bodies.js'
 import {catalog} from '../web/agenda.js'
 import {readFileSync} from 'node:fs'
 import {connect} from '../web/remote.js'
@@ -185,6 +186,15 @@ test('the director of the stream hears that a drawing is finished',t=>heard(t,({
   assert.equal(a.minds.Nia.doing.finished,false)
   assert.deepEqual(publicView('A',{snap:{minds:{Leo:{doing:{finished:'Orchid778'}}}}}).snap.minds.Leo.doing,{})
 }))
+
+test('the height and build of a resident reach every window as bounded numbers',()=>{
+  const send=look=>publicView('A',{snap:{cast:{Kim:{look}}}}).snap.cast.Kim.look
+  const look={size:1,height:1.9,build:-.4}
+  assert.deepEqual(send(look),look)
+  assert.deepEqual(residentLook('Kim',send(look)).build,-.4)
+  assert.equal(residentSize('nia',send(look)),1.9/1.68)
+  for(const bad of ['Orchid778',{name:'Orchid778'},9,NaN,true])assert.deepEqual(send({height:bad,build:bad}),{})
+})
 
 test('every catalog activity has a public name and the stream page never prints the kind',()=>{
   for(const {label} of Object.values(catalog))assert.equal(publicActivity(label),label)

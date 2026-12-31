@@ -68,6 +68,7 @@ of the public chat itself.
 |---|---|---|
 | `minds.*.doing.on make` | numbers, sent only for a building in the room or outside | Match `plot.at` and `makes[].id`, which were public already. Residents on one building share a plate. |
 | `minds.*.doing.finished` | yes or no | Lets the stream camera cut to the finished work. Kind and progress were public already. |
+| `cast.*.look.height build` | 0.5 to 3 metres, -1 to 1 | Body shape that everybody sees. `bodies.js` and `human.js` clamp further. |
 | `stage.chat.enabled` | yes or no | Tells viewers that they may send stage wishes. |
 | `stage.chat.current.{who,mode}` | `Leo Nia both`, `ask order` | Heads the card of a wish that was handed over. |
 | `stage.chat.current.{user,text}`, `poll.options[].text`, `thanks.user` | names 26 and wishes 110 characters, no control characters, brackets, bars or backslashes | A viewer wrote them in the public chat and `stagechat.py` filtered them. Waiting and held wishes never leave the desk. |
