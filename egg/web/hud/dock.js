@@ -367,7 +367,8 @@ export function createDock(region, {canvas, connection, storage, windowState, st
         rows.style.top = start*resultRowHeight+'px'
         rows.replaceChildren(...view.slice(start, end).map((row, offset) => {
           const position = start+offset
-          return h('div.dock-result', {id: idAt(position), role: 'option',
+          // The list is narrow: a name that is cut off shows in full on hover.
+          return h('div.dock-result', {id: idAt(position), role: 'option', title: row.display,
             'aria-posinset': position+1, 'aria-setsize': view.length, 'aria-selected': String(row.id === selected),
             onclick: owned(() => { list.focus({preventScroll: true}); select(position) })},
           h('b', null, row.display), h('small', null, row.display !== row.label ? row.label : menuPath(row.menu_path)))
