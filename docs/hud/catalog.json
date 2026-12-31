@@ -40207,7 +40207,7 @@
       "scope": "unknown",
       "command_verdicts": {
         "action.block_queue": {
-          "handler": "egg/web/blockcommands.js:blockCommand → egg/web/blockcommands.js:queueText",
+          "handler": "egg/web/blockcommands.js:blockCommand → egg/web/printer.js:printerStatus",
           "permission": "resident",
           "undo": "not undoable",
           "arguments": "none",
