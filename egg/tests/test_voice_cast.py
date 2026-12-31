@@ -50,7 +50,8 @@ class Routing(unittest.TestCase):
         def fake(label):
             return lambda *a, **k: [(b"", {"by": label, "joinOut": False})]
         engine = SimpleNamespace(installed=dict(shqip=True, zonos=True), models=dict(en="kokoro", sq=None), styles={}, packs=None,
-                                 shqip=SimpleNamespace(render=fake("shqip")), zonos=SimpleNamespace(clips=fake("zonos")), stream_voice=True, last_failure="",
+                                 shqip=SimpleNamespace(clips=lambda *a, **k: [(b"", {"by": "shqip"}, False)]),
+                                 zonos=SimpleNamespace(clips=fake("zonos")), stream_voice=True, last_failure="",
                                  legacy=lambda *a, **k: [(b"", {"by": "kokoro"}, False)])
         text = "Hello there! Mirë se vini. Buongiorno, grazie!"
         by = lambda choice: [line["by"] for _, line, _ in routed(engine, "Nia", text, "", 0, 0, None, 30, 1, "", choice)]

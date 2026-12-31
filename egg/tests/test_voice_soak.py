@@ -141,6 +141,25 @@ class VoiceSoak(unittest.TestCase):
         self.assertEqual(len(factory.engines),2)
         self.assertEqual(worker.error,"")
 
+    def test_repeated_request_reuses_pending_and_rendered_audio(self):
+        factory = SyntheticCom()
+        root_patch, modules_patch = self.environment(factory)
+        with root_patch, modules_patch:
+            worker = voice.Voice()
+            self.assertTrue(worker.started.wait(2))
+            with worker.ready:
+                worker.say("key", "Leo", "First")
+                pending = worker.pending["key"]
+                worker.say("key", "Leo", "First")
+                self.assertIs(worker.pending["key"], pending)
+            clip = worker.clip("key", 1)
+            self.assertIsNotNone(clip)
+            worker.say("key", "Leo", "First")
+            self.assertIs(worker.clip("key", 0), clip)
+            worker.say("key", "Nia", "Replacement")
+            self.assertIsNotNone(worker.clip("key", 1))
+            self.assertEqual(factory.engines[0].spoken, 2)
+
 
 if __name__=="__main__":
     unittest.main()

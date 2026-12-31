@@ -11,7 +11,7 @@ MAX_FRAMES = 6
 _HEX = re.compile(r"[0-9a-fA-F]+\Z")
 
 
-def echo_status(audio, header):
+def echo_status(audio, header, tail_samples=FRAME_BINS * BIN_SAMPLES):
     """Return echo, mixed, or unknown. Invalid or weak references leave VAD alone."""
     count = len(audio) // BIN_SAMPLES
     if (not isinstance(header, str) or count < FRAME_BINS * 2 or
@@ -27,7 +27,8 @@ def echo_status(audio, header):
         return "unknown"
     samples = audio[-length*BIN_SAMPLES:].reshape(length, BIN_SAMPLES)
     power = np.einsum("ij,ij->i", samples, samples) / BIN_SAMPLES
-    tail = power[-FRAME_BINS:]
+    tail_bins = tail_samples // BIN_SAMPLES
+    tail = power[-tail_bins:]
     if tail.max() < 1e-8:
         return "unknown"
 
@@ -45,13 +46,13 @@ def echo_status(audio, header):
     known = candidates[best]
     aligned = known > known.max() * .08
     if (np.count_nonzero(aligned) < 6 or
-            candidates[:, -FRAME_BINS:].max() < reference.max() * .04):
+            candidates[:, -tail_bins:].max() < reference.max() * .04):
         return "unknown"
 
     # Fit to the lower part of the power ratios so added host speech doesn't raise
     # the estimated playback amplitude and explain itself away.
     gain = float(np.quantile(power[aligned] / known[aligned], .3))
-    predicted = gain * known[-FRAME_BINS:]
+    predicted = gain * known[-tail_bins:]
     unexplained = np.maximum(0, tail - 1.07 * predicted).sum()
     if (correlation[best] >= .87 and predicted.max() > 1e-8 and
             unexplained <= .09 * tail.sum()):

@@ -177,16 +177,25 @@ class Zonos:
                 self.aligner._load()
             except Exception:
                 pass
-        parts = []
+        tail = wave = np.empty(0, dtype=np.float32)
+        stable = overlap = 0
         while True:
             item = queue.get(timeout=95)
             if isinstance(item,Exception):
                 raise item
             data,more = item
-            parts.append(data)
-            yield resample_poly(np.concatenate(parts),80,147),more
+            raw = np.concatenate((tail,data))
+            wave = np.concatenate((wave[:stable],resample_poly(raw,80,147)[overlap:]))
+            yield wave,more
             if not more:
                 return
+            # A 147-sample input block maps to 80 output samples. Keep a full
+            # block on both sides of the splice for the FIR's past and future.
+            blocks = max(0,len(raw)//147-1)
+            stable += blocks*80-overlap
+            keep = max(0,blocks-1)
+            tail = raw[keep*147:].copy()
+            overlap = (blocks-keep)*80
 
     def clips(self, who, text, lang, act, style, offset, stream=True):
         from .engine import render

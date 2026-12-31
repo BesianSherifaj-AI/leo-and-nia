@@ -149,7 +149,7 @@ def live_activity(raw, timing=False, echo="", tail=LIVE_TAIL_SAMPLES):
     status = "unknown"
     if length and echo:
         from listen_echo import echo_status
-        status = echo_status(audio, echo)
+        status = echo_status(audio, echo, tail_samples=tail)
         if status == "echo":
             length = 0
     return {"speech": bool(length), "speechEndMs": length / 16,

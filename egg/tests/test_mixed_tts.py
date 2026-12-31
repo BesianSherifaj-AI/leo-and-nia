@@ -2,11 +2,18 @@ import unittest
 from pathlib import Path
 import sys
 from threading import Condition
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import numpy as np
+from scipy.signal import resample_poly
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tts.plan import plan
-from tts.routes import detect
+from tts.routes import detect, routed
+from tts.shqip import Shqip
 from tts.text import Lexicon
+from tts.zonos import Zonos
 from voice import Voice
 
 
@@ -47,6 +54,42 @@ class MixedVoiceRoutingTests(unittest.TestCase):
         self.assertEqual(waits, [])
         self.assertEqual(voice._get("second", 5), (b"second", {}))
         self.assertEqual(waits, [5])
+
+    def test_shqip_publishes_first_chunk_before_decoding_the_second(self):
+        shqip = Shqip.__new__(Shqip)
+        shqip.rules = SimpleNamespace(normalize_text=str, phonemes=str)
+        shqip.vocab = {}
+        shqip.decode = Mock(return_value=(np.zeros(2400, np.float32), [], [], []))
+        engine = SimpleNamespace(shqip=shqip, installed={"shqip": True}, models={}, legacy=Mock())
+        parts = [[("a", (0, 1), "a")], [("b", (2, 1), "b")]]
+        with patch("tts.shqip.text_parts", return_value=parts):
+            clips = routed(engine, "Leo", "a b", "", 0, 0, None, 30, 1, "sq")
+            data, line, more = next(clips)
+            self.assertTrue(data.startswith(b"RIFF"))
+            self.assertEqual((line["model"], more), ("shqip", True))
+            self.assertEqual(shqip.decode.call_count, 1)
+            self.assertFalse(next(clips)[2])
+            self.assertEqual(list(clips), [])
+            self.assertEqual(shqip.decode.call_count, 2)
+            engine.legacy.assert_not_called()
+
+    def test_zonos_resamples_only_the_unfinished_tail_on_the_same_clock(self):
+        parts = [np.random.default_rng(length).standard_normal(length).astype(np.float32)
+                 for length in (22, 640, 1703, 1, 510, 19, 444)]
+        zonos = Zonos.__new__(Zonos)
+        zonos.aligner = SimpleNamespace(session=object())
+
+        def read(who, text, settings, stream, emit, english):
+            for i, part in enumerate(parts):
+                emit((part, i+1 < len(parts)))
+
+        zonos._read = read
+        with patch("tts.zonos.resample_poly", wraps=resample_poly) as resample:
+            packets = list(zonos.packets("Leo", "fixture", {}))
+        self.assertEqual([more for _,more in packets], [True]*6+[False])
+        for i, (pcm, _) in enumerate(packets):
+            np.testing.assert_array_equal(pcm, resample_poly(np.concatenate(parts[:i+1]), 80, 147))
+            self.assertLessEqual(len(resample.call_args_list[i].args[0]), len(parts[i])+3*147)
 
 
 if __name__ == "__main__":

@@ -162,6 +162,7 @@ export function createLiveCapture({request,warm,caption,onSpeech,onWords,onQuiet
   const pcm=frames=>new Blob(frames.map(f=>f.pcm),{type:'application/octet-stream'})
 
   function reset(finishUtterance=false,{keep=false}={}){
+    const lost=keep?active:null,fallback=keep&&partialReading?.fallback?partialReading:null
     untilQuiet=finishUtterance&&(active||detecting||untilQuiet)?maxQuietMs:0
     abort.abort()
     abort=new AbortController()
@@ -176,16 +177,21 @@ export function createLiveCapture({request,warm,caption,onSpeech,onWords,onQuiet
     detecting=false
     partialReading=null
     session?.node?.port.postMessage(generation)
+    if(fallback)finish(fallback)
+    if(lost)finish(lost,'')
   }
   function stop(){
     const old=session
     session=null
     const info={removed:old?.removed,voices:old?.echo?.voices?.()||[]}
     for(const segment of [...finals,finalCurrent,active].filter(Boolean))segment.info||=info
+    if(partialReading?.fallback){partialReading.info||=info;finish(partialReading)}
     untilQuiet=0
     partialReading=null
     if(active){
-      if(active.last==null||active.last-active.from<250)active=null
+      // A quarter second of checked quiet is enough, even after a short word.
+      const cut=active.quiet*(active.frames[0]?.ms??frameMs)<250
+      if(active.last==null||cut&&active.last-active.from<250){const lost=active;active=null;finish(lost,'')}
       else{
         if(checkingFrame&&!active.frames.includes(checkingFrame))incoming.unshift(checkingFrame)
         let left=400000-active.frames.reduce((bytes,frame)=>bytes+frame.pcm.byteLength,0)
@@ -194,8 +200,7 @@ export function createLiveCapture({request,warm,caption,onSpeech,onWords,onQuiet
           if(left<0)break
           active.frames.push(frame)
         }
-        // A quarter of a second without his voice: the sentence had ended, only the microphone did not say so yet.
-        active.cut=active.quiet*active.frames[0].ms<250
+        active.cut=cut
         finals.push(active)
         active=null
         refine()
@@ -220,9 +225,9 @@ export function createLiveCapture({request,warm,caption,onSpeech,onWords,onQuiet
     }
     state('off')
   }
-  function error(e){
+  function error(e,message=explain(e)){
     stop()
-    fail(explain(e),e)
+    fail(message,e)
   }
   async function start(){
     if(session)return
@@ -238,8 +243,13 @@ export function createLiveCapture({request,warm,caption,onSpeech,onWords,onQuiet
       const ask=echoCancellation=>navigator.mediaDevices.getUserMedia({audio:{...audio,echoCancellation}})
       // A plain "true" may quietly come back as off while another stream is open. "exact" is the real thing.
       const permission=ask({exact:true}).catch(e=>{if(e.name!=='OverconstrainedError'||session!==next)throw e;return ask(true)}).then(stream=>{
-        if(session===next)next.stream=stream
-        else release(stream)
+        if(session!==next){release(stream);return}
+        next.stream=stream
+        const ended=()=>{if(session===next)error(Object.assign(Error(),{status:503}),msg('The microphone was disconnected.'))}
+        for(const track of stream.getAudioTracks()){
+          track.addEventListener('ended',ended,{once:true,signal:next.events.signal})
+          if(track.readyState==='ended'){ended();return}
+        }
       })
       const prepared=Promise.resolve().then(()=>warm?.(next.events.signal))
       await Promise.all([permission,prepared])
@@ -262,11 +272,10 @@ export function createLiveCapture({request,warm,caption,onSpeech,onWords,onQuiet
         check()
       }
       next.node.onprocessorerror=()=>error(Error('The live microphone audio processor stopped.'))
-      for(const track of stream.getAudioTracks())track.addEventListener('ended',()=>{if(session===next)error(Object.assign(Error('The microphone was disconnected.'),{status:503}))},{once:true,signal:next.events.signal})
       next.source.connect(next.node)
       next.node.connect(ac.destination)
       next.removed=removes(stream)
-      onOpen({removed:next.removed,opened:true})
+      onOpen({removed:next.removed,opened:true,stream})
       const running=()=>{if(session===next&&ac.state==='running')state('on')}
       ac.onstatechange=running
       running()
@@ -432,7 +441,7 @@ export function createLiveCapture({request,warm,caption,onSpeech,onWords,onQuiet
       const ac=session?.context
       if(ac?.state==='suspended')ac.resume().catch(()=>{})
     },
-    // A second stream can switch the echo removal of this one off.
+    // Read the settings again after an output device changes.
     check(){if(session?.node){session.removed=removes(session.stream);onOpen({removed:session.removed})}},
     get checking(){return detecting||incoming.length>0},
     get speaking(){return !!active},
@@ -447,7 +456,7 @@ export function bindLiveMic({key,room,box,button,preview,countdown,form,onDraft,
   let edited=!!box.value?.trim()
   let timer,retry,afterComposition,events,held=false,connected=false,composing=false,waiting=[],lastIssue
   // At once: a sentence goes to them when it ends, and nothing waits in the field.
-  let lastTalk=now(),lastSure=-Infinity,switchedAt=now(),heldAt=null,halts=[],removed=false,listenId=0,lock=null,openTimer,deviceTimer,idleTimer,stood=false,devices=null,lastMs,captureState='off',lastStatus,nameWait=null,captionTimes=[]
+  let lastTalk=now(),lastSure=-Infinity,switchedAt=now(),heldAt=null,halts=[],removed=false,listenId=0,lock=null,deviceTimer,idleTimer,stood=false,devices=null,deviceScan=0,roomStream,lastMs,captureState='off',lastStatus,nameWait=null,captionTimes=[]
   // Director edits a private draft. Only the dedicated spoken field can send automatically.
   const immediate=()=>!onDraft&&prefs.liveMicDelay===0
   const ready=()=>prefs.liveMic&&!document.hidden&&connected&&!held&&!paused()
@@ -483,7 +492,8 @@ export function bindLiveMic({key,room,box,button,preview,countdown,form,onDraft,
         if(localWords?.length)headers['X-Room-Words']=encodeURIComponent(localWords.join(','))
       }
       headers['X-Listen-Id']=String(listenId)
-      return local('listen-live?'+query,headers,body,signal,phase==='activity'?3500:15000)
+      // The first correction can spend up to 60 seconds loading its local model.
+      return local('listen-live?'+query,headers,body,signal,phase==='activity'?3500:phase==='final'?65000:15000)
     },
     onIssue(message){
       const now=performance.now(),id=message.english||message
@@ -515,7 +525,7 @@ export function bindLiveMic({key,room,box,button,preview,countdown,form,onDraft,
     onQuiet(){report();if(draft.pending&&!draft.segments.length)settle()},
     state(value){
       captureState=value
-      if(value==='off'){clearTimeout(openTimer);roomCheck.stop()}
+      if(value==='off'){deviceScan++;devices=null;roomStream=null;roomCheck.stop();roomCheck.reset()}
       button.dataset.state=value
       button.title=value==='opening'?'Preparing local speech recognition and opening the microphone.':
         value==='on'?'Live microphone is listening.':'Transcribe while you speak.'
@@ -525,22 +535,23 @@ export function bindLiveMic({key,room,box,button,preview,countdown,form,onDraft,
       apply('disconnect')
       notify(message)
       if(e instanceof TypeError||e.name==='TimeoutError'||e.status>=500)retry=setTimeout(sync,2000)
-      else set(false)
+      else if(e.name!=='NotFoundError')set(false) // A later devicechange can reopen the default input.
     },
     early:false,
     echoing:()=>!roomCheck.state.clear,
     onOpen(info){
       removed=info.removed
       if(info.opened){
-        // The second, raw stream opens after this one, or it takes the echo removal away.
+        roomStream=info.stream
         roomCheck.start()
-        clearTimeout(openTimer)
-        openTimer=setTimeout(async()=>{capture.check();devices=await deviceList()},1000)
+        const scan=++deviceScan
+        deviceList().then(next=>{if(scan===deviceScan)devices=next})
       }
       report()
     }
   })
-  const roomCheck=makeRoom({sound,change:()=>report()})
+  // Measure the audio that reaches recognition using the same device and settings.
+  const roomCheck=makeRoom({sound,change:()=>report(),media:()=>({getUserMedia:()=>roomStream.clone()})})
   // His sentence, or the game's own voice? Then to them, to the screen with [Send], or nowhere.
   function heard(segment,speech,endedAt,info){
     if(speech&&info.ms!=null)lastMs=info.ms
@@ -691,16 +702,19 @@ export function bindLiveMic({key,room,box,button,preview,countdown,form,onDraft,
   // Every device with its place in the system: another default loudspeaker or microphone shows here.
   async function deviceList(){
     try{
-      const rows=(await navigator.mediaDevices.enumerateDevices()).map(d=>[d.kind,d.deviceId,d.groupId,d.label].join())
+      const rows=(await navigator.mediaDevices.enumerateDevices()).map(d=>[d.kind,d.deviceId,d.groupId,d.label].join()).sort()
       return {all:rows.join('\n'),inputs:rows.filter(row=>row.startsWith('audioinput')).join('\n')}
     }catch{return null}
   }
   async function deviceChanged(){
+    const scan=++deviceScan
     const next=await deviceList(),before=devices
-    if(!prefs.liveMic||next&&before&&next.all===before.all)return
+    if(scan!==deviceScan||!ready())return
+    if(captureState==='off'){sync();return}
+    if(next&&before&&next.all===before.all)return
     devices=next
-    roomCheck.reset()
     if(!next||!before||next.inputs!==before.inputs){capture.stop();sync()}
+    else {roomCheck.reset();capture.check()}
   }
   function report(){
     const state=!prefs.liveMic?'off':paused()?'paused':held?'held':captureState!=='on'?'opening':capture.speaking?'speech':capture.writing||nameWait?'writing':'on'
@@ -808,6 +822,8 @@ export function bindLiveMic({key,room,box,button,preview,countdown,form,onDraft,
     }else if(!on&&events){
       events.abort()
       events=null
+      clearTimeout(deviceTimer)
+      deviceScan++
       composing=false
     }
     apply(on?'enable':'disable')
