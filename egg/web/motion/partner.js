@@ -2,6 +2,7 @@
 // existing reciprocal choice can own a hand. Never move the feet or a peer
 // who withdrew, is carrying something in that hand or lost their balance.
 import {restPalm} from '../hands.js'
+import {shoulderRest} from '../contact.js'
 import {solidAt} from '../grid.js'
 import {land,landmarks,roomSolids} from '../places.js'
 
@@ -11,7 +12,7 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
 const mix=(a,b,u)=>({x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,z:a.z+(b.z-a.z)*u})
 const free=p=>p.motor&&!p.away&&!p.held&&!p.brace&&!p.fall&&!p.air&&!p.ride&&!p.asleep&&!p.seated
 const pad=.016 // palm centre to its contact plane, in metres
-export const hugDuration=3.3,shoulderDuration=1.8
+export const hugDuration=3.3,shoulderDuration=2.5
 export const handshakeRange={min:.645,max:1.02}
 export const handshakeAvailable=(p,q)=>!!q&&free(p)&&free(q)&&Math.abs(p.y-q.y)<=.18
 export function handshakeObstruction(s,p,q){
@@ -156,18 +157,32 @@ function embrace(p,q,d,t,dt,over,under){
     }
   }
 }
-function shoulder(a,b,body,t,dt,x,z){
-  const {small,size}=body,up=smooth((Math.min(t,shoulderDuration-t)-.05)/.64)
-  // Incline toward the receiving shoulder as the arm rises. Move its
-  // contact plane with the same forward displacement of the thorax.
+function shoulder(a,b,who,body,own,t,dt,x,z,side='right'){
+  const {size}=body,up=smooth((Math.min(t,shoulderDuration-t)-.05)/.64),key=side==='right'?'hand':'left'
+  // Incline toward the receiving shoulder as the arm rises.
   a.motor.lean+=.063*up
-  const contact=landmark(b,-size*(small?.13:.17),size*(small?1.38:1.482),size*(.022+.027*up))
-  // Clear the deltoid on the way up and settle palm down over its crown.
-  const goal=mix(a.hand,contact,up)
-  goal.y+=.105*4*up*(1-up)
-  const down={x:0,y:-1,z:0}
-  reach(a,'right',goal,mix(a.motor.right.normal||down,down,smooth(up*1.6)),dt,-z,x,.52,1,.26)
-  a.action.shoulderContact=distance(a.hand,contact)<.008
+  // The right hand goes to the shoulder across from it: the other's left. The surface is the drawn figure's own.
+  const rest=shoulderRest(b,who,size,side==='right'?'left':'right',own.size)
+  if(!rest)return
+  const leaving=t>shoulderDuration*.5,n=rest.normal,h=a.motor[side]
+  // Arriving, the palm clears the deltoid and settles over its crown. Leaving, the whole hand first rises
+  // off the surface the way it lies, and only then lets go of its shape.
+  // Then it comes back towards its owner, so the arm sinks to rest in front of the other and not through the shoulder.
+  const rise=leaving?.055*smooth((1-up)/.45):.1*(1-smooth((t-.8)/.3)),home=leaving?.17*smooth((.8-up)/.8):.24*(1-smooth((t-.5)/.3))
+  const off=q=>({x:q.x+n.x*rise-x*home,y:q.y+n.y*rise,z:q.z+n.z*rise-z*home})
+  // Arriving, the hand rises in front of the other, comes over the shoulder and only then sinks onto it.
+  const goal=leaving?off(rest.palm):mix(a[key],off(rest.palm),smooth((t-.05)/.5))
+  const down={x:-n.x,y:-n.y,z:-n.z}
+  reach(a,side,goal,leaving?down:mix(h.normal||{x:0,y:-1,z:0},down,smooth(up*1.6)),dt,-z,x,side==='right'?.52:-.52,1,.26)
+  // Close to the shoulder the hand lies along it and every finger has its own place on the surface.
+  const lay=leaving?smooth(up/.12):smooth((t-.4)/.3)
+  if(lay>0){
+    h.gripAxis={...rest.axis,weight:lay}
+    h.pads=Object.fromEntries(Object.entries(rest.pads).map(([d,p])=>[d,{...off(p),weight:lay}]))
+  }else{delete h.gripAxis;delete h.pads}
+  a.action.shoulderSide=side
+  a.action.shoulderGap=distance(a[key],rest.surface)
+  a.action.shoulderContact=distance(a[key],rest.palm)<.008
   if(a.action.shoulderContact)a.action.contact=true
 }
 
@@ -176,7 +191,11 @@ export function resolvePartners(s,dt){
   for(const n in s.people){
     const a=s.people[n].action
     if(a?.kind==='hug')a.upperBack=null
-    if(a?.kind==='shoulder touch')a.shoulderContact=false
+    if(a?.kind==='shoulder touch'){
+      a.shoulderContact=false
+      // A finger place on a shoulder that left is no place: the fingers go back to the hand's own shape.
+      for(const side of ['left','right']){const m=s.people[n].motor?.[side];if(m?.pads){delete m.pads;delete m.gripAxis}}
+    }
     if(a?.kind==='handshake')a.gripContact=false
   }
   for(const n in s.people){
@@ -203,8 +222,8 @@ export function resolvePartners(s,dt){
     }
     if(kind==='shoulder touch'){
       if(d>.65)continue
-      shoulder(p,q,build(s,k),t,dt,x,z)
-      shoulder(q,p,build(s,n),t,dt,-x,-z)
+      shoulder(p,q,k.toLowerCase(),build(s,k,true),build(s,n,true),t,dt,x,z,a.hand==='left'?'left':'right')
+      shoulder(q,p,n.toLowerCase(),build(s,n,true),build(s,k,true),t,dt,-x,-z,b.hand==='left'?'left':'right')
       continue
     }
     const high=kind==='high five',shake=kind==='handshake'

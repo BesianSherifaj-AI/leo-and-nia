@@ -139,7 +139,8 @@ for(const [kind,d,sizes=[1,1],height] of [['handshake',.86],['high five',.86],['
         motions[i].update(bodyPose(p,sizes[i]),{dt,alive:false,s,name:names[i]})
         rigs[i].root.updateMatrixWorld(true)
       }
-      if(j===60&&(kind==='hug'||kind==='shoulder touch'))checkSurfaces(rigs,kind,t)
+      // The shoulder touch lays the hand on the figures the game draws; tests/contact-surface.test.mjs measures it there.
+      if(j===60&&kind==='hug')checkSurfaces(rigs,kind,t)
       if(kind==='hug'&&(j===26||j===174)){
         // On entry and withdrawal the palms lead. A raised elbow here
         // used to pass in front of the other person's face.
@@ -212,7 +213,7 @@ test('withdrawing or occupying either hand cancels the shared constraint immedia
   for(const kind of ['hug','shoulder touch','handshake','high five','legacy']){
     const s=pair(kind,.58),{Leo:p,Nia:q}=s.people
     const hold=kind==='hug'||kind==='shoulder touch'
-    for(let i=0;i<(hold?61:22);i++)tick(s,dt)
+    for(let i=0;i<(kind==='shoulder touch'?84:hold?61:22);i++)tick(s,dt)
     if(hold)assert.ok(p.action.contact&&q.action.contact)
     if(kind==='hug')q.heldLeft='pen'
     else q.action=null

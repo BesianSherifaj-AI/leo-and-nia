@@ -338,6 +338,7 @@ function leaveAction(s,n,p,a,ok,stopped=false){
   if(!ok)stoppedAtCurb(s,n,p,a,{rest})
   if(a?.op==='type'||a?.op==='perform')releaseKeys(p)
   if(a?.kind==='handshake'&&p.motor?.right)delete p.motor.right.gripAxis
+  if(a?.kind==='shoulder touch')for(const side of ['left','right'])if(p.motor?.[side]){delete p.motor[side].gripAxis;delete p.motor[side].pads}
   if(a?.contactBend)p.crouch=a.bend
   p.walk=0;relax(s,p,a);p.action=null
   if(stopped){p.offer=null;delete p.lower}
