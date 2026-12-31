@@ -225,7 +225,12 @@ class SafetyTest(unittest.TestCase):
             self.assertFalse(allowed(text), text)
         for text in ("a class of grapes", "Scunthorpe", "a peacock", "an assassin bug", "cocktail umbrella", "Dickens", "2 cats and 1 dog", "Essex", "raccoon"):
             self.assertTrue(allowed(text), text)
-        self.assertEqual(tidy("a\u0301\u0301\u0301b\n\n c\u200b", 20).replace("á", "a"), "ab c")
+        # Marks belong to the writing of many languages and stay, but only four can stand on one letter.
+        self.assertEqual(tidy("a\u0301b\n\n c\u200b", 20), "\u00e1b c")
+        self.assertEqual(tidy("a" + "\u0301" * 30 + "b", 40), "\u00e1" + "\u0301" * 4 + "b")
+        for mark in ("\u0301", "\u0338", "\u0489", "\u0336" * 9):
+            for text in bad + ["visit scam.shop now", "mail me at a@b.com", "+44 7700 900 123 45"]:
+                self.assertFalse(allowed("".join(c + mark for c in text)), text)
         self.assertEqual(speech("**Hi** <b>there</b>"), "Hi bthere/b")
         self.assertEqual(speech(bad[0]), "")
         self.assertEqual(speech("We did it! \U0001f57a\u2728 \u2764\ufe0f"), "We did it!")

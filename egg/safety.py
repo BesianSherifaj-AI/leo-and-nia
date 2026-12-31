@@ -41,9 +41,11 @@ def tidy(text, limit=160):
 
 def allowed(text):
     text = tidy(text, None).lower()
-    if _LINK.search(text) or _PERSONAL.search(text):
+    # tidy keeps the marks other scripts need, so an address or a number behind marks is looked for without them.
+    bare = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.category(c).startswith("M"))
+    if any(rule.search(form) for rule in (_LINK, _PERSONAL) for form in (text, bare)):
         return False
-    plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.category(c).startswith("M")).translate(_LEET)
+    plain = bare.translate(_LEET)
     words = re.findall(r"[a-z]+", plain)
     squeezed = [re.sub(r"(.)\1+", r"\1", w) for w in words]
     for word in (*words, *squeezed):
