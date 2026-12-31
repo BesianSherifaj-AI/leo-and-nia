@@ -195,6 +195,8 @@ Open **Reference and advanced edits** for the current limits. Very thin details 
 2. In OBS add a **Browser** source, paste the link and set 1920 × 1080. Turn on *Control audio via OBS* to get voices and music on their own track.
 3. Type your Twitch channel name and press **Connect**. Reading chat needs no password, key or login, and the Egg never writes in chat.
 
+**TikTok.** Start the game, then double-click `Start TikTok chat.cmd` (the first time: `py -3.11 egg/tiktok_chat.py --user yourtiktokname`). Viewers write `!` and then anything, for example `!leo what do you think of the sea?` or `!nia draw a cat`. The model already loaded in LM Studio reads each comment and decides whether Leo, Nia or both should hear it. Queue rules: one comment per viewer per minute, two waiting per viewer, repeats, links and rude words are dropped. The queue is shown at `http://127.0.0.1:18961`. It only reads the chat (through the unofficial TikTokLive library) and never posts.
+
 The automatic director switches between the people, their work and wider shots. It films a conversation at eye level and keeps the captions below the faces. For a vertical stream, add `&shape=upright` to the copied link and set the OBS browser source to **1080 × 1920**. This uses a 9:16 frame and moves the captions and cast display to fit.
 
 | Viewers type | What happens |
