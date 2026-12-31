@@ -720,6 +720,21 @@ dialog::backdrop{background:#04091399}
   #tabs button{gap:2px;min-height:42px}
   #tabs button svg{width:18px;height:18px}
 }
+/* app.js counts buttons, groups and headings. What is left of the window height below the top bar
+   (56px) and inside the rail (20px) is shared by the buttons, so all of them show without scrolling
+   down to about 930px of window height. Lower than that the rail scrolls with buttons of 42px. */
+#tabs .nav-group{flex:none}
+#tabs .nav-group-label{box-sizing:border-box;height:14px;line-height:14px;padding:0 2px}
+@media(min-width:981px){
+  #tabs{--rail-gap:15px;--rail-fixed:calc(var(--rail-labels,5)*17px + (var(--rail-groups,7) - 1)*var(--rail-gap) + (var(--rail-buttons,16) - var(--rail-groups,7))*3px + 77px)}
+  #tabs button{height:clamp(42px,calc((100dvh - var(--rail-fixed))/var(--rail-buttons,16)),80px);min-height:42px;max-height:none;padding-block:2px;gap:2px}
+  #tabs button:is([value=more],[value=stream],[value=settings]){margin-top:0}
+}
+@media(min-width:981px) and (max-height:1000px){
+  #tabs{--rail-gap:10px}
+  #tabs .nav-group+.nav-group{margin-top:2px;padding-top:4px}
+}
+#tabs .nav-group+.nav-group[data-nav-group=settings]{margin-top:auto}
 
 /* Mind · the toolbar shows the confirmed route, separately from the picker. */
 body #top #mindText{min-width:0}

@@ -39,7 +39,7 @@ import {graphicsPanel} from './graphicspanel.js'
 import {createLayout,createRefreshGate} from './layout.js'
 import {saveMessage,showSaveWarning,closeFailure} from './save-status.js'
 import {statusLabel,clearMessage,dateMessage,languagePicker,localize,msg,startLanguage} from './lang.js'
-import {navigationMap,rememberPanel} from './panel-nav.js'
+import {arrowTarget,navigationMap,rememberPanel} from './panel-nav.js'
 import {createPixelController,viewerBuffer} from './render29/pixel-controller.js'
 import {stopping,stopTargets} from './spoken.js'
 import {createSpokenLine} from './spokenline.js'
@@ -642,8 +642,9 @@ addEventListener('keydown',e=>{
   if(typing(e)||e.target.matches('input,select,textarea,[contenteditable]'))return
   if(e.target.closest('#tabs,#menu')&&['ArrowUp','ArrowDown','Home','End'].includes(e.key)){
     e.preventDefault()
-    const a=[...e.target.parentNode.querySelectorAll('button')],i=a.indexOf(e.target)
-    return a[e.key==='Home'?0:e.key==='End'?a.length-1:(i+(e.key==='ArrowUp'?-1:1)+a.length)%a.length]?.focus()
+    // The rail keeps its buttons in groups. The arrows cross them in the order they are drawn.
+    const a=[...e.target.closest('#tabs,#menu').querySelectorAll('button')]
+    return a[arrowTarget(a.length,a.indexOf(e.target.closest('button')),e.key)]?.focus()
   }
   if(e.altKey&&!e.ctrlKey&&!e.metaKey&&/^Digit[1-9]$/.test(e.code)){
     const shortcut='Alt+'+e.code.slice(-1),target=navigation?.find(item=>item.shortcut===shortcut)
@@ -940,18 +941,24 @@ panels.make.graphics=c=>{
 panels.list.splice(panels.list.findIndex(t=>t[0]==='code'),0,['computers','Computers','screen'])
 panels.list.push(['graphics','Graphics','eye'])
 health=installStudio(app,panels,actions)
-const navGroups=new Map()
 const navigation=navigationMap(panels.list.map(([panel])=>panel),panels.extra.map(([panel])=>panel))
-for(const {id,group,groupLabel,entry,shortcut} of navigation.filter(item=>item.entry==='rail')){
+const rail=navigation.filter(item=>item.entry==='rail'),navGroups=new Map()
+for(const {id,group,groupLabel,shortcut} of rail){
   let section=navGroups.get(group)
   if(!section){
-    section=h('div.nav-group',{'data-nav-group':group,role:'group','aria-label':msg(groupLabel)},h('span.nav-group-label',null,msg(groupLabel)))
+    // A group of one needs no heading: its button already says the same.
+    const alone=rail.filter(item=>item.group===group).length<2
+    section=h('div.nav-group',{'data-nav-group':group,role:'group','aria-label':msg(groupLabel)},alone?null:h('span.nav-group-label',null,msg(groupLabel)))
     navGroups.set(group,section);$('tabs').append(section)
   }
   const item=panels.list.find(([panel])=>panel===id),[,label,pic]=item
   const title=msg('Open {panel}',{panel:msg(label)})+(shortcut?' · '+shortcut:'')
   const b=button('',()=>current===id&&prefs.side?shut(true):show(id),'',{value:id,role:'tab',title,'aria-keyshortcuts':shortcut||undefined});b.append(glyph(pic),localize(document.createTextNode(''),msg(label)));section.append(b)
 }
+// The style sheet shares the window height among the buttons, so the rail fits without scrolling.
+$('tabs').style.setProperty('--rail-buttons',rail.length)
+$('tabs').style.setProperty('--rail-groups',navGroups.size)
+$('tabs').style.setProperty('--rail-labels',$('tabs').querySelectorAll('.nav-group-label').length)
 shown.then(()=>panels.warm(['stream','stage','world','computers',...Object.keys(panels.make)]))
 const initialGraphics=app.quality();if(!initialGraphics.ok)tellDetail(initialGraphics.asked,initialGraphics.drawn);hint();cams()
 
