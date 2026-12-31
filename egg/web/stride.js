@@ -348,6 +348,15 @@ function legGoal(s,p,side,free,dt){
   }
   ;(p.knees??={})[side]=knee
 }
+// A shoe fits below the board tray, the seat of the piano stool and the keys in front of the piano case.
+function underneath(s,id,toe){
+  const top=toe.y+.035
+  if(id==='tray')return top<.63
+  if(id==='piano stool')return top<.36
+  if(id!=='piano'||top>.55)return false
+  const [x,,z,yaw]=placement(s,'piano')
+  return Math.sin(yaw)*(toe.x-x)+Math.cos(yaw)*(toe.z-z)>.155
+}
 function legContact(s,p,side,hip,knee,ankle){
   const bodies=neighbours(s,p,true)
   const body=capsuleHit(ankle,knee,.048,bodies,side)||capsuleHit(knee,hip,.059,bodies,side)
@@ -1059,12 +1068,23 @@ export function stepFeet(s,n,dt,correction,before){
       const pivoting=p.action?.op==='turn'?unit(Math.abs(spin)/1.9):0
       const roll=(task==='blocks'?.4:1)*(sample.roll-.27*pivoting*arc)
       if(task==='ride')a.lastLift=resting(p.feet[side])
-      const toe=point(foot,foot.yaw,0,.075,.12)
-      const hit=a.moving&&fixtureVolumeHit(s,toe.x,toe.y,toe.z,.055,.035,.055)
-      // The board tray overhangs the floor at the artist's stance.
-      const blocked=hit&&!(hit==='tray'&&toe.y+.035<.63)
-      if(blocked){
+      const shoeHit=q=>{
+        const toe=point(q,q.yaw,0,.075,.12),hit=fixtureVolumeHit(s,toe.x,toe.y,toe.z,.055,.035,.055)
+        return hit&&!underneath(s,hit,toe)?hit:''
+      }
+      const hit=a.moving&&shoeHit(foot)
+      let blocked=!!hit
+      if(hit){
+        // Bring the swinging shoe in under the hip, around the corner it would cut through.
+        const home=neutral(side),near=u=>({...foot,x:foot.x+(home.x-foot.x)*u,z:foot.z+(home.z-foot.z)*u})
         ;(m[side]??={}).legBlock=hit
+        if(!shoeHit(near(1))){
+          let lo=0,hi=1
+          for(let i=0;i<6;i++){const u=(lo+hi)/2;if(shoeHit(near(u)))lo=u;else hi=u}
+          Object.assign(foot,near(hi));blocked=false
+        }
+      }
+      if(blocked){
         if(t>=1)p.feet[side]=sole(resting(p.feet[side]))
       }else p.feet[side]=sole(foot,t>=1?1:0,roll,roll<0?.145:-.058)
       const airborne=unit((t-.41)/.59),flight=a.run*smooth(airborne)
