@@ -19,6 +19,8 @@ import {canTryEdge,edgeLoad,tiltedHalf,shareOverlappingTake,takeSharedGrip,poseS
 import {solveHands,restPalm} from './hands.js'
 import {markWorkProgress} from './work-session.js'
 import {balance,resolvePairs,stepTouch,requestRise} from './touch.js'
+import {contactOps,contactAction,walkingContact,advanceContact,advanceCarrier,observeContact,
+  releaseResident,borne,carryMate,carryActive,carryAllows,residentHands} from './resident-contact.js'
 import * as moves from './moves.js'
 import {jumpStart,jumpResult} from './movementReport.js'
 import {minDuration} from './limits.js'
@@ -134,7 +136,7 @@ export function upgrade(s){
   return s
 }
 // Simulation state is plain data. No renderer, language parser or model is needed for physics.
-export const ops=['lie','catch','approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build','move','posture','muscle',...activityOps,...openOps]
+export const ops=['lie','catch','approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build','move','posture','muscle',...contactOps,...activityOps,...openOps]
 const pi=Math.PI, rad=pi/180, clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const pos=(x,y,z)=>({x,y,z}), dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z), gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z,a.y-b.y)
 const pathDistance=(from,path)=>{let d=0,at=from;for(const q of path||[]){d+=dist(at,q);at=q}return d}
@@ -325,6 +327,7 @@ function leaveAction(s,n,p,a,ok,stopped=false){
   const q=!ok&&reciprocal(s,n,a)
   if(a?.op==='type'||a?.op==='perform')releaseKeys(p)
   if(a?.kind==='handshake'&&p.motor?.right)delete p.motor.right.gripAxis
+  if(a?.contactBend)p.crouch=a.bend
   p.walk=0;relax(s,p,a);p.action=null
   if(stopped){p.offer=null;delete p.lower}
   moves.resolveGoals(p);rest(p);attach(s,p)
@@ -332,6 +335,7 @@ function leaveAction(s,n,p,a,ok,stopped=false){
 }
 export function halt(s,name){
   const p=s.people[name];if(!p)return
+  releaseResident(p)
   if(p.sharedGrip)releaseSharedGrip(s,p)
   if(p.action?.op==='move'&&p.action.state)moves.completeMove(s,name,p,p.action,'Interrupted')
   p.queue=[];leaveAction(s,name,p,p.action,false,true)
@@ -466,6 +470,7 @@ export function enqueue(s,name,actions){
   const batch=[]
   for(const a of actions){
     if(!a||!ops.includes(a.op))throw Error('Unknown motor operation')
+    if(contactOps.includes(a.op)){batch.push(contactAction(s,name,a));continue}
     if(a.op==='muscle'){batch.push(muscleAction(a));continue}
     if(moves.isScore(a)){batch.push(moves.moveAction(a));continue}
     if(a.op==='lean'){
@@ -640,9 +645,9 @@ function blocked(s,n,x,z,y,ghost,escaping){
 }
 export {blocked as obstacleAt}
 function residentObstacle(s,n,x,z,y,escaping){
-  const me=s.people[n],from=frame&&me?toWorld(frame,me.x,me.z):me
+  const me=s.people[n],from=frame&&me?toWorld(frame,me.x,me.z):me,mate=carryMate(me)
   for(const [who,q] of Object.entries(s.people)){
-    if(who===n||q.away||q.ride||Math.abs(q.y-(y||0))>=1.6)continue
+    if(who===n||q===mate||q.away||q.ride||Math.abs(q.y-(y||0))>=1.6)continue
     const gap=Math.hypot(q.x-x,q.z-z)
     if(gap>=.58)continue
     if(!escaping||!from||gap<=dist(q,from)+1e-9||(from.x-q.x)*(x-from.x)+(from.z-q.z)*(z-from.z)< -1e-9)return who
@@ -667,21 +672,33 @@ function outdoors(s,n,x,z,y,ghost,escaping){
   if(noRoom(s,x,z,y||0))return 'blocks'
   return ghost?'':residentObstacle(s,n,x,z,y,escaping)
 }
-export function move(s,n,dx,dz){
+export function move(s,n,dx,dz,dt=1/60){
   const p=s.people[n],steps=Math.ceil(Math.hypot(dx,dz)/.08)
+  if(borne(p))return false
   if(p.fall){p.touch='Get up before moving';return false}
   if(p.setDown)return false
   if(p.seated||p.sitProgress){p.touch='Stand before moving';return false}
   if(!Number.isFinite(steps)||steps>300)return false
   const gaitScale=navigationStep(p,dx,dz)
   dx*=gaitScale;dz*=gaitScale
+  const carried=carryActive(p)&&carryMate(p)
   for(let i=1;i<=steps;i++){
     const x=p.x+dx*i/steps,z=p.z+dz*i/steps
     const obstacle=blocked(s,n,x,z,p.y,false,true)||p.brace&&cubeBlock(s,n,carryPoint({...p,x,z}))
-    if(obstacle){p.touch='Blocked by '+obstacle;return false}
+    if(obstacle){
+      const from=frame?toWorld(frame,p.x,p.z):p,into=frame?toWorld(frame,p.x+dx,p.z+dz):null
+      walkingContact(s,n,obstacle,from,into?into.x-from.x:dx,into?into.z-from.z:dz,dt)
+      p.touch='Blocked by '+obstacle;return false
+    }
+    if(carried){
+      const who=n==='Leo'?'Nia':'Leo'
+      const obstruction=blocked(s,who,carried.x+dx*i/steps,carried.z+dz*i/steps,carried.y,false,true)
+      if(obstruction){p.touch='Blocked by '+obstruction;return false}
+    }
   }
   if(p.offer){p.offer=null;p.touch='Offer withdrawn'}
   p.x+=dx;p.z+=dz;p.walk+=Math.hypot(dx,dz)*5.6
+  if(carried){carried.x+=dx;carried.z+=dz}
   if(!frame&&!s.practiceRoom&&!p.air&&!inside(p)){const up=floorAt(s,p.x,p.z,p.y);if(up>p.y)p.y=up}
   rest(p);attach(s,p);return true
 }
@@ -861,7 +878,7 @@ function steer(s,n,p,a,goal,near,dt){
   a.paceNow=Math.min(pace,(a.paceNow||0)+dt*6,Math.sqrt(10*remaining))
   const step=Math.min(dt*a.paceNow,remaining)
   const sx=(turn.x-p.x)*step/d,sz=(turn.z-p.z)*step/d
-  if(move(s,n,sx,sz))return
+  if(move(s,n,sx,sz,dt))return
   // A planned path may graze a corner by a millimetre. Slide past it instead
   // of replanning forever; people are handled by the ordinary pedestrian
   // dodge below.
@@ -1253,13 +1270,14 @@ const libraryAction=a=>a.op==='move'&&['review','keep','teach','learn'].includes
 const whileSeated=new Set(['sit','stand','gaze','wave','salute','raise','pose','hold','rest','tilt','look','type','point','body','fire','face','move','posture','muscle',...seatedOps])
 // Physics runs before the next life step. Consult the current orders before
 // each walking substep, including the first frame after a pause or edit.
-const walkHolds=new WeakMap(),onFoot=new Set(['station','walk','sidestep','go','approach','follow','circle'])
+const walkHolds=new WeakMap(),onFoot=new Set(['station','walk','sidestep','go','approach','follow','circle','resident-push','resident-guide','resident-lift'])
 export function setWalkHold(s,waiting){walkHolds.set(s,waiting)}
 function act(s,n,p,dt){
   const step=p.action||p.queue[0]
   if(step&&s.minds[n]?.orders?.length&&(onFoot.has(step.op)||step.penShortfall&&step.reachAt==null)&&walkHolds.get(s)?.(n)){
     p.walk=0
     if(step.paceNow)step.paceNow=0
+    if(step.pads){delete step.pads;step.inContact=false}
     return
   }
   if(!p.action&&p.queue.length){
@@ -1286,6 +1304,8 @@ function act(s,n,p,dt){
   const end=(ok,why)=>finish(s,n,ok,why), fail=why=>end(false,why)
   if(['draw','erase','wipe','spray','lay','write','cook','type','make'].includes(op))a.realElapsed=(a.realElapsed||0)+dt/Math.max(.05,worldSpeed(s))
   a.t+=dt
+  if(carryActive(p)&&!carryAllows(a)&&a.op!=='resident-lift')return fail(String(msg('Set your passenger down first.')))
+  if(contactOps.includes(op))return advanceContact(s,n,p,a,dt,kit,end)
   if(op==='muscle')return // Complete after measuring this tick's solved pose and loads.
   const f=clamp(a.t/.55,0,1)
   if(a.t>(a.walkAllowance||0)+(a.limit||(op==='wipe'?60:op==='nap'?70:openOps.includes(op)?90:24))){
@@ -1445,7 +1465,7 @@ function act(s,n,p,dt){
     }
     const d=Math.max(0,travel(a,a.t)-(a.travel||0))
     if(left<1e-7)return end(true,'Moved '+round(a.travel||0)+' m')
-    if(!move(s,n,Math.sin(to)*d*Math.sign(amount),-Math.cos(to)*d*Math.sign(amount)))return fail(p.touch+(p.touch==='Blocked by blocks'?'.'+wayIn(s,p):''))
+    if(!move(s,n,Math.sin(to)*d*Math.sign(amount),-Math.cos(to)*d*Math.sign(amount),dt))return fail(p.touch+(p.touch==='Blocked by blocks'?'.'+wayIn(s,p):''))
     a.travel=(a.travel||0)+d;return
   }
   if(op==='turn'||op==='tilt'){
@@ -2459,7 +2479,8 @@ export function tick(s,seconds,stage){
       releaseTracking(p)
       m.landing=0
       const wild=!s.practiceRoom&&(p.z>6.9||p.y>2||!inside(p))
-      if(p.flying){p.vy=0;p.air=true}
+      if(borne(p))p.vy=0
+      else if(p.flying){p.vy=0;p.air=true}
       else if(p.ride)p.air=false
       else if(p.action?.op==='climb'&&onLadder(s,p)){p.vy=0;p.air=false}
       else if(p.y>0||p.vy){
@@ -2506,7 +2527,7 @@ export function tick(s,seconds,stage){
         if(t===1)delete p.lower
       }
       if(p.setDown)stepSetDown(s,p,dt)
-      else if(!p.lower&&p.fall?.phase!=='falling'){
+      else if(!borne(p)&&!p.lower&&p.fall?.phase!=='falling'){
         const bend=p.crouch,hand=p.hand
         act(s,n,p,dt)
         // A completed build can release a deep bend in one tick. Stand
@@ -2516,6 +2537,7 @@ export function tick(s,seconds,stage){
           p.crouch=bend;rest(p)
         }
       }
+      if(carryActive(p))advanceCarrier(s,n,p,dt,kit,(ok,why)=>finish(s,n,ok,why))
       if(p.armsHeld){const changed=stepArms(s,n,p,dt);if(changed.length){arms(p,changed);landArms(p,changed)}}
       if(constrainJoints(p))arms(p)
       moves.resolveGoals(p)
@@ -2524,10 +2546,10 @@ export function tick(s,seconds,stage){
       stepFeet(s,n,dt,balance(s,n,dt))
       if(p.action?.state?.hands)moves.resolveGoals(p)
       if(s.arena?.match?.fighters)sportPose(s,n,p,dt,kit)
-      const pinch=clothGoal(s,n,p)
-      if(pinch){
+      const hands=residentHands(p),pinch=hands?null:clothGoal(s,n,p)
+      if(hands||pinch){
         const goals=p.goals
-        p.goals={...goals,right:pinch}
+        p.goals={...goals,...(hands||{right:pinch})}
         try{solveHands(s,n,dt)}finally{if(goals)p.goals=goals;else delete p.goals}
       }else solveHands(s,n,dt)
       if(p.action?.inkTarget)sampleInk(s,n,p,p.action,dt)
@@ -2555,6 +2577,7 @@ export function tick(s,seconds,stage){
     stepTouch(s,dt,events)
     for(const n in s.people){
       const p=s.people[n]
+      observeContact(s,n,p,dt,finish)
       const effort=!p.away&&observeMuscles(p,dt)
       if(effort)finish(s,n,true,effort)
       if(p.action?.op==='move'&&p.action.state)moves.observeMove(s,n,p,p.action)

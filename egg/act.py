@@ -287,6 +287,9 @@ def scene(c):
             out.append(head + ": " + "; ".join(rows) + ".")
     if feel.get("body"):
         out.append(mind.clip(feel["body"], 220))
+    if c.get("contactFacts"):
+        out.extend(mind.clip(row, 180) for row in c["contactFacts"][:8])
+        out.append(_text(c, "contactHint", 360))
     if c.get("shows"):
         out.append("What others can see on you: " + _text(c, "shows", 240))
     if c.get("faceMemory"):
@@ -325,6 +328,7 @@ def steps_schema(c, *, listed=False):
     """Give help and validation the actual names, but let the decoder ask for a missing one."""
     names = lambda key, extra=(): list(dict.fromkeys([tidy(t, 40) for t in c.get(key) or []] + list(extra)))[:90]
     people, places, small, rides = names("people"), names("places"), names("small"), names("rides")
+    contact_peers = names("contactPeers")
     anything = list(dict.fromkeys(people + small + rides + places + names("heldNames") + (names("animalNames") if listed else [])))
     rows = make.controls(c)
     for row in rows:
@@ -342,6 +346,14 @@ def steps_schema(c, *, listed=False):
     ability_arena.answer(add)
     ability_drive.answer(c, add, one, number, some, rides, [p for p in anything if p not in rides])
     ability_animals.answer(c, add, one, words)
+    if contact_peers and not c.get("riding"):
+        add("contact stance", who=one(contact_peers), mode=one(["neutral", "brace", "yield"]), tension=number(0, 1))
+        add("push resident", who=one(contact_peers), part=one(["torso", "left arm", "right arm", "left shoulder", "right shoulder"]),
+            direction=one(["away", "left", "right"]), strength=number(0, 1))
+        add("guide resident", who=one(contact_peers), part=one(["head", "left arm", "right arm", "left hand", "right hand"]),
+            angle=number(-180, 180), secondary=number(-180, 180))
+        add("lift resident", who=one(contact_peers))
+        add("set down resident", who=one(contact_peers), where=one(list(dict.fromkeys(["here", *places]))))
     if c.get("riding"):
         add("get off")
     else:
@@ -793,7 +805,7 @@ def request(kind, c):
             answers = ["yes", "no"]
         else:
             answers = ["yes, now", "no"]
-            if not (c.get("greeting") or c.get("offer") or c.get("talk")) and (not c.get("pair") or c.get("orderActive")):
+            if not (c.get("greeting") or c.get("offer") or c.get("talk") or c.get("contactAsk")) and (not c.get("pair") or c.get("orderActive")):
                 answers.insert(1, "yes, after this")
             # The owner's order comes first: nothing else starts beside it.
             if c.get("orderActive") or hand_full:

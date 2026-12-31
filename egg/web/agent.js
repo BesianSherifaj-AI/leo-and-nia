@@ -28,6 +28,8 @@ import {scheduleStep,stillScheduled,timedStep} from './together.js'
 import {animalFacts,animalNames,animalsElsewhere,animalsNear,findAnimal} from './animals.js'
 import {armsText} from './heldarms.js'
 import {isFountain,fountainProblem,fountainActions} from './fountain.js'
+import {contactPeers,carryMate,carryActive} from './resident-contact.js'
+import {msg} from './lang.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
@@ -359,7 +361,7 @@ export function scene(s,n,attention,helpId){
     return {...wardrobeView(s,n),controls,attention,arena:arenaInfo(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',
       feeling:m.feeling||'',goal:m.goal||'',thought:attention.focus?'':m.thought||'',book:(m.book||[]).map(r=>r.text),
       heldNames:held.map(id=>label(s,id)),helpName:attention.targets?.find(t=>t.id===helpId)?.label||helpId,
-       people,...(m.vision===false?{}:{others:peopleLines(s,n)}),places:[...places],small:[...small],rides,machines,animals:animals.map(a=>a.name),animalFacts:animalFacts(s,n),animalNames:animalNames(s),animalsElsewhere:animalsElsewhere(s,n),
+       people,contactPeers:contactPeers(s,n),...(m.vision===false?{}:{others:peopleLines(s,n)}),places:[...places],small:[...small],rides,machines,animals:animals.map(a=>a.name),animalFacts:animalFacts(s,n),animalNames:animalNames(s),animalsElsewhere:animalsElsewhere(s,n),
       objects:things.map(t=>({id:t.id,name:t.name,label:thingName(s,t)})),
       labels:parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name),usable:[...modelActions(s,n),...names,...things.flatMap(t=>fountainActions(s,p,t)),...parts.map(o=>o.name)],
       foodNames,food:held.some(id=>edible(s,id)),holding:!!held.length,full:held.length===2,
@@ -367,7 +369,7 @@ export function scene(s,n,attention,helpId){
   }
   const around=surroundings(s,n)
   return {...wardrobeView(s,n),arena:arenaInfo(s,n),controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>edible(s,id)),
-     feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',others:around.others,things:around.things,people:around.people,places:around.places,small:around.small,rides:around.rides,usable:around.usable,animals:around.animals,animalFacts:around.animalFacts,animalNames:around.animalNames,animalsElsewhere:around.animalsElsewhere,
+     feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',others:around.others,things:around.things,people:around.people,contactPeers:contactPeers(s,n),places:around.places,small:around.small,rides:around.rides,usable:around.usable,animals:around.animals,animalFacts:around.animalFacts,animalNames:around.animalNames,animalsElsewhere:around.animalsElsewhere,
     heard:m.hearing===false?[]:m.heard.filter(h=>s.time-h.at<25&&!/^picked up/.test(h.what)).slice(-5).map(h=>h.what),
     holding:!!(p.held||p.heldLeft),full:!!(p.held&&p.heldLeft),atVehicle:!!p.ride||s.things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',
     book:(m.book||[]).map(r=>r.text)}
@@ -451,6 +453,15 @@ export function compile(s,n,step){
       return job('lie down on the floor',p.ground?[{op:'lie'}]:[{op:'sitdown'},{op:'lie'}])
     case 'catch':up();return job('catch '+step.what,[{op:'catch',target:ref(step.what),amount:2}])
     case 'greet':up();return job('offer '+step.who+' a '+step.how,[{op:'greet',to:named(step.who),kind:step.how,seconds:14}])
+    case 'contact stance':return job(String(msg('set contact stance')),[{op:'contact-stance',to:named(step.who),mode:step.mode,tension:step.tension}])
+    case 'push resident':up();return job(String(msg('push {name}',{name:step.who})),[{op:'resident-push',to:named(step.who),part:step.part,direction:step.direction,strength:step.strength}])
+    case 'guide resident':up();return job(String(msg('guide {name}',{name:step.who})),[{op:'resident-guide',to:named(step.who),part:step.part,angle:step.angle,secondary:step.secondary}])
+    case 'lift resident':up();return job(String(msg('lift {name}',{name:step.who})),[{op:'resident-lift',to:named(step.who)}])
+    case 'set down resident':{
+      const to=named(step.who),about=String(msg('set down {name}',{name:to}))
+      if(!carryActive(p)||carryMate(p)!==s.people[to])return {text:about,ops:[],result:String(msg('You are not carrying {name}.',{name:to})),bad:true}
+      return job(about,[...(step.where==='here'?[]:[{op:'go',to:ref(step.where),near:.8}]),{op:'resident-down',to}])
+    }
     case 'body':{
       const valid=p=>[
         Object.hasOwn(arms,p.both_arms),Object.hasOwn(arms,p.right_arm),Object.hasOwn(arms,p.left_arm),
