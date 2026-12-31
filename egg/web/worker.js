@@ -307,6 +307,8 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   s.place??=homePlace();s.pantry??=larder();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false;s.settings.freeEnergy??=false;s.settings.powers??={}
   s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.bodies??='real';s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
   s.settings.goal??={label:'',target:lots.length,mode:'builds',now:0};s.settings.title??='AI World · Live with Leo & Nia'
+  // A stream title nobody changed takes the new name of the game. A title the host wrote stays as it is.
+  if(s.settings.title==='Leo & Nia · Live from the Egg')s.settings.title='AI World · Live with Leo & Nia'
   // No goal is shown until the host names one.
   // The valley has grown since older saves. A goal the host wrote stays as it is.
   if(s.settings.goal.mode==='builds'&&s.settings.goal.label==='Fill the valley together')s.settings.goal.target=lots.length
