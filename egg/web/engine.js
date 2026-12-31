@@ -707,7 +707,8 @@ function outdoors(s,n,x,z,y,ghost,escaping){
 const bodyRadius=.216,contactGap=.001
 // The horizontal body sweep begins above thin items lying flat on the floor.
 const bodyClearance=.055
-const obstacleText=obstacle=>String(msg('Blocked by {obstacle}',{obstacle}))
+// Walking code reads the name back out of this text, so it stays plain English.
+const obstacleText=obstacle=>'Blocked by '+obstacle
 const pushResistance=mass=>mass>0&&mass<=16?1/(1+mass*.6):0
 function pushBlock(s,id,b,x,z){
   const w=itemWidth(id,b)??.12,h=itemHeight(id,b)??.12,d=itemDepth(id,b)??.12,at=pos(x,b.y,z)
@@ -803,6 +804,8 @@ export function move(s,n,dx,dz,dt=1/60){
     const old=changed.get(b)
     if(old){const pushed=p.action.pushed??={};pushed[id]=(pushed[id]||0)+dist(old,b)}
   }
+  // An obstacle already passed must not be named by a later failure.
+  if(p.action?.blocker)delete p.action.blocker
   if(p.offer){p.offer=null;p.touch='Offer withdrawn'}
   p.x+=dx;p.z+=dz;p.walk+=Math.hypot(dx,dz)*5.6
   if(carried){carried.x+=dx;carried.z+=dz}
