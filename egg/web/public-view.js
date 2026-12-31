@@ -74,7 +74,7 @@ export const publicActivity=label=>typeof label==='string'?project(schema.scene.
 export function ownerPhone(packet){
   const out=project(schema.M,packet),phone=out?.ownerPhone?.phone
   if(!out?.ownerPhone||!Object.keys(out.ownerPhone).length)return null
-  if(phone?.messages)phone.messages=phone.messages.filter(m=>m.from==='You'||m.to?.includes('You'))
+  if(phone?.messages)phone.messages=phone.messages.filter(m=>m&&(m.from==='You'||m.to?.includes('You')))
   if(phone?.call?.lines&&!phone.call.live?.includes('You'))phone.call.lines=[]
   return out
 }

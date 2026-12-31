@@ -68,6 +68,7 @@ test('the owner packet is a closed list and never a public view',()=>{
   assert.deepEqual(out.ownerPhone.phone.messages,[{id:1,from:'Leo',to:['You'],text:'hi',read:{Leo:1}}])
   assert.equal(publicView('M',packet),null)
   assert.equal(ownerPhone({ownerPhone:{}}),null)
+  assert.deepEqual(ownerPhone({ownerPhone:{phone:{messages:[null]}}}),{ownerPhone:{phone:{messages:[]}}})
 })
 
 test('a voice note answers the Phone window that asked, and the Director when he asked',async()=>{

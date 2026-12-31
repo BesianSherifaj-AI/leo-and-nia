@@ -83,11 +83,12 @@ class WindowFeeds(unittest.TestCase):
         between = '{"ownerPhone":{"phone":{"messages":[{"id":2,"from":"Leo","to":["Nia"],"text":"theirs","read":{}}],"thought":"x"}}}'
         nobody = '{"ownerPhone":{"phone":{"messages":[]}}}'
         worker.__iter__ = lambda _: iter(["A"+scene, "H"+notice, "S"+controls, "D"+private, "P"+mail,
-                                          "M"+letter, "M"+between, "M"+private, "Mnull", "M["])
+                                          "M"+letter, "M"+between, "M"+private, "Mnull", "M[",
+                                          'M{"ownerPhone":{"phone":{"messages":[null]}}}'])
         relay.engine(worker)
         for conn, expected in [(stage, [scene, notice, controls]),
                                (director, [scene, notice, private]),
-                               (phone, [scene, notice, mail, letter, nobody]), (stream, [scene]), (denied, [])]:
+                               (phone, [scene, notice, mail, letter, nobody, nobody]), (stream, [scene]), (denied, [])]:
             self.assertEqual([call.args[0] for call in conn.put.call_args_list], expected)
 
     def test_settings_replies_are_private_to_the_requesting_window_and_worker(self):

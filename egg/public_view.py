@@ -90,7 +90,7 @@ def owner_phone(body):
             return None
         phone = mail.get("phone") or {}
         if phone.get("messages"):
-            phone["messages"] = [m for m in phone["messages"] if m.get("from") == "You" or "You" in (m.get("to") or [])]
+            phone["messages"] = [m for m in phone["messages"] if m and (m.get("from") == "You" or "You" in (m.get("to") or []))]
         call = phone.get("call") or {}
         if call.get("lines") and "You" not in (call.get("live") or []):
             call["lines"] = []
