@@ -6,6 +6,7 @@ import {createDeepThoughts,sentence as thoughtSentence} from './deepthink.js'
 import {spend,refund,restoreFocus,powerFacts,refusal} from './powers.js'
 import {byHost,dropArms,heldHand,keptOrder} from './heldarms.js'
 import {createQuick} from './quickturn.js'
+import {meetViewer,viewerFacts,viewerBrief,chatNews} from './viewers.js'
 // Free time. Asks each resident what they want to do, and then asks again for every
 // stroke, block, phrase, throw and word. The answers become small steps for the
 // engine. The scripted demo with its built-in library runs only when the host picks
@@ -1464,16 +1465,28 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     }
     if(!row)return
     drop(row.id);hold.ask=s.time+4
+    const known=viewerFacts(s,row.user);meetViewer(s,row.user,'asked',row.idea)
     record(s,n,'ask',row.user+' asks: '+row.idea)
     if(demo())tell(n,canned(n,'unsure',{ask:row.user}),row.user)
-    else offer(n,'answer',{viewer:row.user,question:row.idea},null,{source:'viewer',viewer:row.user})
+    else offer(n,'answer',{viewer:row.user,question:row.idea,...(known?{known}:{})},null,{source:'viewer',viewer:row.user})
   }
   function thank(user,what){
     const n=demo()?pick(crew(),random):null
     s.credits[user]=(s.credits[user]||0)+1
+    meetViewer(s,user,'gave',what)
     record(s,n,'thanks',user+(what?' · '+what:''),{ask:user})
     if(n)express(n,'thanks',{what},user)
     else happen(moments.thanks({ask:user,what}))
+  }
+  // Plain chat is news for whoever is awake. Only the newest page is kept, and nobody has to answer.
+  function overhear(rows){
+    const text=!s.settings.approve&&chatNews(rows)
+    if(!text)return false
+    for(const n of crew()){
+      if(s.people[n]?.asleep||s.people[n]?.away)continue
+      const m=s.minds[n];m.news=[...(m.news||[]).filter(q=>!q.chat),{text,at:s.time,chat:true}].slice(-6)
+    }
+    return true
   }
 
   // Audience votes. One vote per person, and the winner joins the queue.
@@ -1532,7 +1545,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     Object.assign(a,goal.sourceKind?orderSource(goal):goal.host?ownerSource:residentSource(n))
     for(const k of ['host','secret','tries'])if(goal[k])a[k]=goal[k]
     if(goal.ask){
-      if(!goal.credited)s.credits[goal.ask]=(s.credits[goal.ask]||0)+1
+      if(!goal.credited){s.credits[goal.ask]=(s.credits[goal.ask]||0)+1;meetViewer(s,goal.ask,'wished',named[goal.kind]+(goal.idea?', '+goal.idea:''))}
       record(s,n,'request',goal.ask+' asked for '+(goal.idea||catalog[goal.kind].label.toLowerCase()),{ask:goal.ask})
       if(!mine)express(n,'request',{kind:goal.kind,ask:goal.ask==='chat'?'Chat':goal.ask,idea:goal.idea?goal.idea+(goal.kind==='lights'&&!/light/i.test(goal.idea)?' lights':''):catalog[goal.kind].label.toLowerCase()},goal.ask)
     }else if(!mine&&!['build','gallery','talk'].includes(goal.kind)&&random()<(catalog[goal.kind].light?.45:.8)*s.settings.chatty)tell(n,canned(n,goal.kind))
@@ -1603,7 +1616,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       const taken=['music','draw','hoops','computer','cook','stargaze'].filter(k=>!can.includes(k)&&users(n,k).length).map(k=>named[k]+' ('+users(n,k).join(', ')+')')
       data.sharedActivities=can.filter(k=>shared.has(k)).map(k=>named[k])
       list=wishes(n)
-      Object.assign(data,{options,taken:taken.join(', ')+(s.locked?(taken.length?'; ':'')+'the door of the Egg is locked, nobody can go '+(zone(s.people[n])==='in'?'out':'in'):''),wishes:list.map((r,i)=>(i+1)+'. '+(r.user||'A viewer')+' wishes: '+named[r.kind]+(r.idea?', '+r.idea:'')),wishIds:list.map((r,i)=>i+1),wishKinds:list.map(r=>r.kind)})
+      Object.assign(data,{options,taken:taken.join(', ')+(s.locked?(taken.length?'; ':'')+'the door of the Egg is locked, nobody can go '+(zone(s.people[n])==='in'?'out':'in'):''),wishes:list.map((r,i)=>(i+1)+'. '+(r.user||'A viewer')+' wishes: '+named[r.kind]+(r.idea?', '+r.idea:'')+viewerBrief(s,r.user)),wishIds:list.map((r,i)=>i+1),wishKinds:list.map(r=>r.kind)})
     }
     offer(n,'choose',data,r=>{
       const wish=r.wish&&list[r.wish-1]
@@ -3595,7 +3608,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const row=suspend(n)
     if(row)live(s,n,'The world was started again. What you were doing waits: '+row.text+'. You can go on with it or not.')
   })
-  return {step,reset:resetLife,modelLost,pause,hasOrders:()=>!!s.timedOrders?.length||crew().some(n=>s.minds[n].orders.some(q=>q.must)||s.minds[n].pending.some(hostOrder)),clearEyes,request,drop,keepHeld,approve,vote,openPoll,thank,cancel,direct,tell:(n,text,ask,by)=>tell(n,text,ask,{...by,again:true}),facts,
+  return {step,reset:resetLife,modelLost,pause,hasOrders:()=>!!s.timedOrders?.length||crew().some(n=>s.minds[n].orders.some(q=>q.must)||s.minds[n].pending.some(hostOrder)),clearEyes,request,drop,keepHeld,approve,vote,openPoll,thank,overhear,cancel,direct,tell:(n,text,ask,by)=>tell(n,text,ask,{...by,again:true}),facts,
     thinking:n=>thinking[n]&&!thinking[n].queued?thinking[n].key||(s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null):s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null,
     modelState:n=>thinking[n]?.sent||deepThoughts.state(n)==='thinking'?'thinking':thinking[n]||deepThoughts.state(n)==='waiting'?'waiting':'idle',
     nextMindOrder,

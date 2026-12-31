@@ -197,6 +197,10 @@ Open **Reference and advanced edits** for the current limits. Very thin details 
 
 **TikTok.** Start the game, then double-click `Start TikTok chat.cmd` (the first time: `py -3.11 egg/tiktok_chat.py --user yourtiktokname`). Viewers write `!` and then anything, for example `!leo what do you think of the sea?` or `!nia draw a cat`. The model already loaded in LM Studio reads each comment and decides whether Leo, Nia or both should hear it. Queue rules: one comment per viewer per minute, two waiting per viewer, repeats, links and rude words are dropped. The queue is shown at `http://127.0.0.1:18961`. It only reads the chat (through the unofficial TikTokLive library) and never posts.
 
+Also from TikTok: `1`, `2` or `3` counts as a vote while a vote is open. Two tick boxes on the status page are remembered. **Thank viewers for gifts, follows and subscriptions** is on at first and uses the same thank-you as Twitch. **Let Leo and Nia read some plain comments** is off at first. When it is on, up to three comments without `!` reach them every 45 seconds as news. They decide themselves whether to answer. While **Hold requests until I allow them** is on, plain comments are not passed on.
+
+Leo and Nia can remember a viewer. When a name comes back, they are told what that name asked, wished for or gave before, and which pieces in the world were made for it. The world keeps the latest 120 names. Starting over with **Everything** forgets them.
+
 The automatic director switches between the people, their work and wider shots. It films a conversation at eye level and keeps the captions below the faces. For a vertical stream, add `&shape=upright` to the copied link and set the OBS browser source to **1080 × 1920**. This uses a 9:16 frame and moves the captions and cast display to fit.
 
 | Viewers type | What happens |
@@ -218,7 +222,7 @@ Append options to the copied link. Keep the key in that link private.
 * `&ui=minimal` reduces the overlay. `&ui=none` hides it. The stream starts at medium quality and targets 30 frames per second. Try `&quality=high`, `&quality=low` or `&fps=60`. If the frame rate stays low the stream can reduce resolution.
 * `&voice=`, `&piano=`, `&effects=` and `&music=` take levels from 0 to 1. The piano setting covers all instruments. `&sound=0` mutes the stream.
 
-**Other platforms.** A local bridge can post chat to `http://127.0.0.1:18960/push?view=YOUR_STREAM_KEY` as `{"platform":"youtube","messages":[{"user":"Ana","text":"!draw a whale"}]}`. The stream key is the `view` value in the stream link.
+**Other platforms.** A local bridge can post chat to `http://127.0.0.1:18960/push?view=YOUR_STREAM_KEY` as `{"platform":"youtube","messages":[{"user":"Ana","text":"!draw a whale"}]}`. Add `"thanks":[{"user":"Ana","what":"followed"}]` for gifts and follows, or `"overheard":[{"user":"Ana","text":"nice sky"}]` for up to three plain comments. The stream key is the `view` value in the stream link.
 
 **Keep it safe.** Names, requests and everything the model says pass a word, link and personal-data filter before they are shown or spoken. It is a safety net and will miss things, so keep your platform's own moderation on. Turn on **Hold requests until I approve them** for a stricter show.
 
