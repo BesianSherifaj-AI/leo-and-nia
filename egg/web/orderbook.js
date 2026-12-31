@@ -320,12 +320,24 @@ const cutOff='(?=\\s*(?:[,.!;:]|$|\\b(?:and|now|please)\\b))'
 const takesBack=[/^(?:no,? )*no\s*[,.!;:]/,/\binstead\b(?! of\b)|\binstead of (?:that|this|it)\b/,
   new RegExp('(?:^|[,.!;:] *)forget (?:about )?(?:that|this|it|the [a-z ]{1,30}?)'+cutOff),new RegExp('(?:^|[,.!;:] *)not (?:that|this)(?: one)?'+cutOff),
   /(?:^|[,.!;:] *)(?:or |but )?rather\b|\bi(?:'d| would) rather\b(?! not\b)|\brather[.! ]*$/,/^never ?mind\b/,
-  /^(?:stop|halt|ndalo?|ndaluni|mjaft)\s*[,.!;:]|^(?:stop|quit) [a-z]+ing\b/]
+  /^(?:stop|halt|ndalo?|ndaluni|mjaft)\s*[,.!;:]|^(?:stop|quit) [a-z]+ing\b/,
+  /^actually\b/,/^(?:cancel|scratch) (?:that|this|it)\b/,/^(?:i )?changed my mind\b/,/^no more [a-z]+\s*[,.!;:]/]
 export function replacesOrder(s,n,words){
   const names=residents(s).map(k=>escaped(k.toLowerCase())).join('|')
   const text=String(words||'').replace(/[’]/g,"'").replace(/["“][^"”]*["”]/g,' ').toLowerCase().replace(/\s+/g,' ').trim()
     .replace(new RegExp('^(?:(?:hey|hi|hello|ok|okay|oh|please|'+names+')\\b[\\s,:.!]*)+'),'')
   return !goesOn.test(text)&&takesBack.some(q=>q.test(text))
+}
+
+// Two plain orders about where the body ends up cannot both be kept: after “go to the garden”, “come here”
+// is the last word. Without this he came, and then walked off to the garden again. An order that holds
+// more than one place, or any other work, stays open as before.
+const ends={come:'place',go:'place',sit:'place',stand:'up'}
+export function contradictsOrder(s,n,older,newer){
+  if(goesOn.test(String(newer||'').toLowerCase().replace(/[’]/g,"'")))return false
+  const only=words=>{const {parts,rest}=orderParts(s,n,words);return !rest&&parts.length===1?ends[parts[0].kind]:''}
+  const before=only(older),now=only(newer)
+  return now==='place'&&!!before||now==='up'&&/\bsit\b|\bseat\b/i.test(String(older))&&before==='place'
 }
 
 // “Do whatever you want” is permission, not an order. Only the release and small talk around it may be in
