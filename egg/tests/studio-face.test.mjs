@@ -44,6 +44,12 @@ for(const who of ['leo','nia'])test(who+' moves mouth, lids and eyes on the appr
   const most=()=>{let low=0;for(const v of face.data.v1)low=Math.min(low,moved(v)[1]);return low*1000}
   assert.ok(px.every(x=>x===0),'the resting face is the approved one')
   assert.equal(live.sync(),false)
+  // Read as the graphics card reads normalized shorts, in 32-bit floats, every number comes back whole.
+  for(const mesh of scene.children.slice(1))for(const name of ['lnAt0','lnAt1','lnBy0','lnBy1','lnLid']){
+    const a=mesh.geometry.attributes[name],full=a.array instanceof Uint16Array?65535:32767
+    assert.equal(a.normalized,true,name)
+    assert.ok(a.array.BYTES_PER_ELEMENT===2&&a.array.every(x=>x>=-32767&&Math.abs(Math.fround(Math.fround(x/full)*full)-x)<.01),name)
+  }
   for(const name of ['viseme_PP','viseme_aa','viseme_ou','viseme_FF','jawOpen','mouthSmileLeft','browInnerUp','eyeBlinkRight'])assert.ok(live.names.has(name),name)
   live.shape('jawOpen',1);assert.equal(live.sync(),true)
   assert.ok(most()<-5&&most()>-40,'an open jaw moves the lower lip down, '+most()+' mm')
@@ -57,6 +63,18 @@ for(const who of ['leo','nia'])test(who+' moves mouth, lids and eyes on the appr
   assert.ok(Math.abs(u.lnEyeTurn.value[face.left>0?0:1].y-Math.sin(.15))<1e-9)
   assert.equal(live.shape('noSuchShape',1),false)
   assert.ok(face.data.w1.every(w=>Math.abs(w)<=20000))
+})
+test('the vertex shader multiplies the normalized numbers back',()=>{
+  const face=read('leo'),scene=figure(glbPositions('leo'));installFace(scene,face)
+  for(const mesh of scene.children.slice(1)){
+    const {vertexShader,fragmentShader}=T.ShaderLib.standard,shader={vertexShader,fragmentShader,uniforms:{}}
+    mesh.material.onBeforeCompile(shader)
+    const text=shader.vertexShader
+    assert.match(text,/int\(65535\.\*at\+\.5\)/)
+    assert.match(text,/lnBy0\*\(32767\.\/16384\.\),b=lnBy1\*\(32767\.\/16384\.\)/)
+    assert.match(text,/#define lnLidShort \(32767\.\*lnLid\)/)
+    assert.doesNotMatch(text,/lnLid\./,'no use of the raw value')
+  }
 })
 test('a face file of another body is refused before anything changes',()=>{
   const face=read('leo'),scene=figure([1,2,3,4].map(n=>new Float32Array(3*n)))
