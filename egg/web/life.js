@@ -59,7 +59,7 @@ import {B} from './grid.js'
 import {siteKit,prepareTurn,finishTurn} from './blockcommands.js'
 import {blockForms} from './blockcatalog.js'
 import {createPlaces,placesOf} from './turnplaces.js'
-import {retryKind,waitingWords,orderParts,witness,judge,patience,hostStop,sleepIntent,deliveredOrder,asksWords,otherOrderWord,remainingTrip,countedOrder,limitLaps,interruptedLaps} from './orderbook.js'
+import {retryKind,waitingWords,orderParts,witness,judge,patience,hostStop,sleepIntent,deliveredOrder,asksWords,otherOrderWord,remainingTrip,countedOrder,limitLaps,interruptedLaps,handOver,notHanded} from './orderbook.js'
 
 const pick=(list,r=Math.random)=>list[Math.floor(r()*list.length)]
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
@@ -2248,6 +2248,18 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
             hold[n]=s.time+.2;changed();continue
           }
           missed=found.miss?found.why:''
+          // A thing to hand over that is still in the hand keeps the order open. The resident reads the
+          // fact and chooses the step itself. After two reminders the order rests with the true reason.
+          const kept=!missed&&!row.received&&!row.retriedBlock&&ownerRow(row)&&notHanded(s,n,row)
+          if(kept){
+            a.fin=false;a.then=null;a.jobs=[];delete a.told;a.windowStart=a.turn||0
+            ;(a.log??=[]).push('- The host’s order is not done yet. '+kept.fact);a.lines=(a.lines||0)+1
+            if((row.handTold=(row.handTold||0)+1)>2){
+              delete row.handTold;markBlocked(row,kept.why,'give');pauseBlocked(n,row);continue
+            }
+            row.why=kept.why
+            hold[n]=s.time+.2;changed();continue
+          }
           if(found.sure)receipt=found.receipt
           if(!missed&&!found.sure&&!row.received)row.word=true
         }
@@ -2420,7 +2432,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const row=s.minds[n]?.tasks.find(r=>r.id===id)
     if(!row)return null
     if(row.sharedOrder)closeSharedConsent(n,row.sharedOrder)
-    row.status=status;row.result=String(result||'').slice(0,200);row.ended=Math.round(s.time);delete row.state;delete row.plan;delete row.saw;delete row.parts;delete row.why;delete row.planRetryAt;delete row.skippedWord;clearBlock(row)
+    row.status=status;row.result=String(result||'').slice(0,200);row.ended=Math.round(s.time);delete row.state;delete row.plan;delete row.saw;delete row.parts;delete row.why;delete row.planRetryAt;delete row.skippedWord;delete row.hand;delete row.handTold;clearBlock(row)
     if(row.sharedOrder)pruneDrawingOrders(s)
     changed();return row
   }
@@ -2523,8 +2535,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const m=s.minds[n]
     supersedeBlocked(m)
     delete row.planRetryAt
-    if(!row.state){delete row.received;delete row.saw;delete row.again;delete row.word;delete row.why;delete row.result}
-    if(row.must)row.parts=orderParts(s,n,row.check||row.instruction||row.text).parts
+    if(!row.state){delete row.received;delete row.saw;delete row.again;delete row.handTold;delete row.word;delete row.why;delete row.result}
+    if(row.must){
+      const said=row.check||row.instruction||row.text
+      row.parts=orderParts(s,n,said).parts
+      if(ownerRow(row)&&handOver(s,n,said))row.hand=true;else delete row.hand
+    }
     retireSleeps(n,row)
     row.status='active';delete row.soon;delete row.manual;delete row.voluntary
     if(row.state){

@@ -2,6 +2,7 @@
 // happened, to report the truth. It never acts, and it never changes what somebody decides.
 import {whereIs,orbitKey} from './open.js'
 import {countedCircle} from './orders.js'
+import {label} from './agent.js'
 
 // Why a turn brought no decision. 'eye' and 'wait' say nothing about the order: it is asked again.
 const waits=['Not connected','The model took too long','Too many minds','Model request stopped','The model stopped sending','The model program stopped','The model changed','Superseded decision','Autonomous decision paused','The worker cancelled']
@@ -114,7 +115,7 @@ const words=a=>({...Object.fromEntries(['op','target','to','place','board'].map(
 // Called every step while the order is worked on. Small, and saved with the row.
 export function witness(s,n,row){
   const m=s.minds[n],p=s.people[n],host=s.people.You
-  if(!m||!p||!row.parts?.length)return
+  if(!m||!p||!row.parts?.length&&!row.hand)return
   const count=m.results||0,saw=row.saw??={seen:count,did:[],sat:[],places:{}}
   const least=(box,key,d)=>{if(!known(box[key])||d<box[key])box[key]=Math.round(d*100)/100}
   if(host&&!host.away)least(saw,'near',flat(p,host))
@@ -133,8 +134,8 @@ export function witness(s,n,row){
   if(count<saw.seen)saw.seen=count
   if(count>saw.seen){
     for(const q of (m.practice||[]).slice(-(count-saw.seen))){
-      const goal=row.parts[0]
-      if(q.op==='circle'&&q.ok&&goal.kind==='circle'&&q.orbit===goal.orbit&&!!q.run===goal.run&&Number.isSafeInteger(q.laps)&&q.laps>0){
+      const goal=row.parts?.[0]
+      if(q.op==='circle'&&q.ok&&goal?.kind==='circle'&&q.orbit===goal.orbit&&!!q.run===goal.run&&Number.isSafeInteger(q.laps)&&q.laps>0){
         if(saw.orbit!==q.orbit){saw.orbit=q.orbit;saw.laps=0}
         saw.laps+=q.laps
       }
@@ -145,6 +146,38 @@ export function witness(s,n,row){
     saw.did=saw.did.slice(-24);saw.seen=count
   }
   if(p.action)saw.last=words(p.action)
+}
+// “Bring me the apple.” Who is to get which thing, or null. Only a plain clause that begins with
+// one of these verbs and names the receiver counts. A thing that is never taken is not judged here.
+const handVerb='(?:bring|fetch|hand|give|pass)(?: over| back)?'
+export function handOver(s,n,words){
+  const raw=String(words||'').replace(/[’]/g,"'").replace(/["“][^"”]*["”]/g,' ').toLowerCase()
+  if(/\b(?:not|don't|never|if|when|until|unless|without|instead of)\b/.test(raw))return null
+  const others=residents(s).filter(k=>k!==n),names=residents(s).map(k=>escaped(k.toLowerCase())).join('|')
+  const who='(me|your host'+others.map(k=>'|'+escaped(k.toLowerCase())).join('')+')'
+  const lead=new RegExp("^(?:(?:hey|hi|hello|ok|okay|please|now|just|go|can you|could you|will you|would you|you must|you have to|you should|i want you to|i need you to|i'd like you to|i would like you to|"+names+')\\b[\\s,:]*)+')
+  const first=new RegExp('^'+handVerb+' '+who+' (?:back |over )?(.+)$'),last=new RegExp('^'+handVerb+' (.+?)(?: over| back)? to '+who+'$')
+  for(const piece of raw.split(/[;,.!?\n]+|\b(?:then|and)\b/)){
+    const q=piece.trim().replace(/\s+/g,' ').replace(lead,'').replace(tail,'').trim()
+    let m=first.exec(q),to=m?.[1],thing=m?.[2]
+    if(!m&&(m=last.exec(q)))[,thing,to]=m
+    if(!m)continue
+    return {who:others.find(k=>k.toLowerCase()===to)||'You',thing:plain(thing.replace(/ (?:from|on|in|at|off|under|near|next to|that|which)\b.*$/,'')),said:raw}
+  }
+  return null
+}
+// The thing of such an order that is still in a hand although no give to that person was measured.
+export function notHanded(s,n,row){
+  const hand=handOver(s,n,row.check||row.instruction||row.text),p=s.people[n]
+  if(!hand||row.saw?.did?.some(q=>q.ok&&q.op==='give'&&same(q.target,hand.who)))return null
+  const pronoun=/^(?:it|this|that|them)$/.test(hand.thing)
+  for(const id of [p.held,p.heldLeft].filter(Boolean)){
+    const words=[...new Set([label(s,id),String(id).replace(/\d+$/,'')])].map(t=>escaped(t.toLowerCase())).join('|')
+    if(new RegExp('\\b(?:'+words+')s?'+(pronoun?'\\b':'$')).test(pronoun?hand.said:hand.thing))
+      return {fact:'You still hold the '+label(s,id)+'; it was not given to '+hand.who+'.',
+        why:n+' still holds the '+label(s,id)+'. It was not given to '+(hand.who==='You'?'the host':hand.who)+'.'}
+  }
+  return null
 }
 const same=(a,b)=>String(a||'').toLowerCase()===String(b||'').toLowerCase()
 const seatWords=k=>k==='ground'?'on the ground':k==='computer'?'at the desk':'on the '+k
