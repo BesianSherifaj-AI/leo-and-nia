@@ -277,7 +277,7 @@ class Room(ThreadingHTTPServer):
                 try:
                     state = json.loads(raw.decode("utf-8"))
                     state = self.vault.restore_state(state)
-                    check(state)
+                    check(state, opening=True)
                 except ValueError as exc:
                     # Never overwrite a save that could not be read.
                     broken = self.save_file.with_name(time.strftime("unreadable-%Y%m%d-%H%M%S.json"))
@@ -769,7 +769,7 @@ def main():
         saved = data / "egg.json"
         if saved.exists():
             try:
-                check(json.loads(saved.read_text(encoding="utf-8")))
+                check(json.loads(saved.read_text(encoding="utf-8")), opening=True)
             except (OSError, ValueError, RecursionError):
                 print("The save could not be read. It was left in place. Open a safe copy.", flush=True)
                 return 1

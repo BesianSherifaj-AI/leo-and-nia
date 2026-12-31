@@ -482,8 +482,20 @@ class Vault:
             self.forget_words.setdefault(owner, []).append((offset, terms))
         return {"forgotten": "word"}
 
+    @staticmethod
+    def _inside(state, kind):
+        """The rows of a list that a save holds itself, in the form pack_state gives them."""
+        part, key = {"gridMakes": ("grid", "makes"), "workShelf": ("work", "shelf")}.get(kind, (None, kind))
+        box = state.get(part) if part else state
+        held = box.get(key) if isinstance(box, dict) else None
+        if key in ("files", "shelf"):
+            return [{"id": name, "value": value} for name, value in held.items()] if isinstance(held, dict) else []
+        return held if isinstance(held, list) else []
+
     def restore_state(self, state):
-        """Rehydrate a save using its exact row hashes, so newer orphan records cannot leak in."""
+        """Rehydrate a save from its exact row places, so newer orphan records cannot leak in.
+        A check sum that does not fit never locks a world out: the content opens as it is stored, one line
+        says so, and the next save writes right sums. Only content that cannot be read at all is refused."""
         if not isinstance(state, dict) or "_vault" not in state:
             return state
         vault = state.get("_vault")
@@ -491,19 +503,20 @@ class Vault:
             raise VaultError("Saved creation references are invalid.")
         with self.lock:
             rows, sums = vault["rows"], vault.get("sums")
-            if sums is not None and not isinstance(sums, dict):
-                raise VaultError("Saved creation references are invalid.")
-            restored, kept = state.copy(), []
+            checked = sums is not None  # Older saves carry no sums, which is no fault.
+            sums = sums if isinstance(sums, dict) else {}
+            restored, kept, odd = state.copy(), [], []
             for kind in self.KINDS:
-                if kind not in rows and sums is None and kind in ("paint", "files", "workShelf"):
+                values, markers, claims, changed = [], [], [], 0
+                if kind in rows:
+                    refs = rows[kind]
+                    if not isinstance(refs, list):
+                        raise VaultError("Saved creation references are invalid.")
+                else:
+                    refs, values = [], self._inside(state, kind)
                     # The first vault format kept these three inside the save itself.
-                    if kind != "workShelf":
-                        restored.setdefault(kind, [] if kind == "paint" else {})
-                    continue
-                refs = rows.get(kind)
-                if not isinstance(refs, list):
-                    raise VaultError("Saved creation references are invalid.")
-                values, markers = [], []
+                    if checked or kind not in ("paint", "files", "workShelf"):
+                        odd.append(f"{kind} (no list, {len(values)} found in the save)")
                 if refs:
                     try:
                         with self.path.open("rb") as file:
@@ -513,15 +526,25 @@ class Vault:
                                     raise VaultError("Saved creation references are invalid.")
                                 file.seek(ref)
                                 record = json.loads(file.readline())
-                                marker = self._marker(record)
-                                if not marker or marker[0] != kind:
+                                if (not isinstance(record, dict) or record.get("op") != "row" or record.get("kind") != kind
+                                        or not isinstance(record.get("row"), dict)):
                                     raise ValueError("record changed")
-                                markers.append(marker)
                                 values.append(record["row"])
+                                claims.append(self._marker(record, check=False))
+                                try:
+                                    marker = self._marker(record)
+                                except (ValueError, RecursionError):
+                                    marker = None
+                                if marker:
+                                    markers.append(marker)
+                                else:
+                                    changed += 1
                     except (OSError, ValueError, TypeError, RecursionError) as exc:
                         raise VaultError("A saved creation could not be read from its local file archive.") from exc
-                if sums is not None and sums.get(kind) != self._sum(markers):
-                    raise VaultError("A saved creation is not the one the save refers to.")
+                if changed:
+                    odd.append(f"{kind} ({changed} of {len(refs)} changed)")
+                elif checked and kind in rows and sums.get(kind) != self._sum(claims):
+                    odd.append(f"{kind} (list of {len(refs)} has another check sum)")
                 kept += markers
                 if kind == "gridMakes":
                     if not isinstance(restored.get("grid"), dict):
@@ -540,4 +563,10 @@ class Vault:
             self.kept = kept
             if self.index is not None:
                 self._show(kept)
+            if odd:
+                try:
+                    print("Warning: saved creations do not fit their check sums and were opened as stored: "
+                          + ", ".join(odd) + ". The next save writes new sums.", flush=True)
+                except (OSError, ValueError):
+                    pass  # A closed console must not keep a world shut either.
             return restored

@@ -93,8 +93,12 @@ def main_window(settings, world, wait=20):
         time.sleep(.25)
 
 
-def check(state):
-    if not isinstance(state, dict) or state.get("version") != 1 or any(
+def check(state, opening=False):
+    """Refuse a broken snapshot. Opening asks only for the parts, as every version did, so no old world is
+    locked out. A new save must also have parts of the right kind before it may replace a good one."""
+    if not isinstance(state, dict) or state.get("version") != 1 or any(k not in state for k in ("people", "items", "minds", "session", "chat")):
+        raise ValueError("Invalid snapshot")
+    if not opening and any(
             not isinstance(state.get(k), kind) for k, kind in (("people", dict), ("items", dict), ("minds", dict), ("session", (str, int, float)), ("chat", list))):
         raise ValueError("Invalid snapshot")
 
@@ -212,7 +216,7 @@ def verify(folder, earlier=None, hashed=()):
             raise WorldError("A saved creation is missing.")
         state = json.loads(raw)
         archive.Vault(folder / "vault").restore_state(state)
-        check(state)
+        check(state, opening=True)
         made = folder / "made"
         for digest in used_hashes(state):
             asset = made / digest

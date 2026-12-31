@@ -42,44 +42,85 @@ class Folder(unittest.TestCase):
         return [json.loads(line) for line in self.vault.path.read_text(encoding="utf-8").splitlines()]
 
     def write(self, records):
-        self.vault.path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8", newline="\n")
+        self.vault.path.write_text("".join(Vault._data(r) + "\n" for r in records), encoding="utf-8", newline="\n")
 
 
 class VaultChecks(Folder):
-    def test_changed_content_is_refused_and_written_again(self):
-        packed = self.vault.pack_state(world("Bridge"))
+    def restore(self, vault, packed):
+        """The restored state and the warning lines it printed."""
+        with patch("builtins.print") as said:
+            state = vault.restore_state(packed)
+        return state, [call.args[0] for call in said.call_args_list]
+
+    def test_changed_content_opens_as_stored_and_the_next_save_repairs_it(self):
+        packed = self.vault.pack_state(world("Bridge", "Tower"))
         rows = self.records()
         rows[0]["row"]["name"] = "Fridge"
         self.write(rows)
-        with self.assertRaises(VaultError):
-            Vault(self.data / "vault").restore_state(packed)
         again = Vault(self.data / "vault")
-        self.assertEqual(again.search("fridge"), [])
-        self.assertEqual(again.restore_state(again.pack_state(world("Bridge")))["world"][0]["name"], "Bridge")
+        state, said = self.restore(again, packed)
+        self.assertEqual([r["name"] for r in state["world"]], ["Fridge", "Tower"])
+        self.assertEqual(len(said), 1)
+        self.assertIn("world (1 of 2 changed)", said[0])
+        packed = again.pack_state(state)
+        self.assertEqual(len(self.records()), 3)  # Only the changed row is written again.
+        state, said = self.restore(Vault(self.data / "vault"), packed)
+        self.assertEqual(([r["name"] for r in state["world"]], said), (["Fridge", "Tower"], []))
+        self.assertEqual(len(again.search("fridge")), 1)
 
-    def test_a_reference_to_another_creation_is_refused(self):
+    def test_a_record_without_a_usable_name_or_digest_still_opens(self):
+        packed = self.vault.pack_state(world("Bridge"))
+        good = self.records()[0]
+        for wrong in ({"hash": None}, {"hash": "0" * 32}, {"id": 5}, {"id": None}):
+            self.write([{**good, **wrong}])
+            vault = Vault(self.data / "vault")
+            with self.subTest(wrong):
+                state, said = self.restore(vault, packed)
+                self.assertEqual((state["world"], len(said)), ([good["row"]], 1))
+                self.assertEqual(self.restore(vault, vault.pack_state(state)), (state | {"_vault": vault.pack_state(state)["_vault"]}, []))
+
+    def test_wrong_or_missing_list_sums_open_with_one_warning(self):
         packed = self.vault.pack_state(world("Bridge", "Tower"))
-        refs = packed["_vault"]["rows"]
-        refs["world"] = refs["world"][::-1]
-        with self.assertRaises(VaultError):
-            self.vault.restore_state(packed)
+        vault = packed["_vault"]
+        turned = {**vault, "rows": {**vault["rows"], "world": vault["rows"]["world"][::-1]}}
+        partial = {**vault, "sums": {k: v for k, v in vault["sums"].items() if k != "world"}}
+        for broken, names in ((turned, ["Tower", "Bridge"]), (partial, ["Bridge", "Tower"]), ({**vault, "sums": []}, ["Bridge", "Tower"])):
+            with self.subTest(broken):
+                state, said = self.restore(self.vault, {**packed, "_vault": broken})
+                self.assertEqual([r["name"] for r in state["world"]], names)
+                self.assertEqual(len(said), 1)
+                self.assertIn("world (list of 2 has another check sum)", said[0])
+                self.assertEqual(self.restore(self.vault, self.vault.pack_state(state))[1], [])
 
-    def test_a_missing_group_is_refused_but_both_older_formats_load(self):
+    def test_a_closed_console_does_not_keep_a_world_shut(self):
+        packed = self.vault.pack_state(world("Bridge"))
+        packed["_vault"]["sums"] = {}
+        with patch("builtins.print", side_effect=OSError("closed")):
+            self.assertEqual(self.vault.restore_state(packed)["world"][0]["name"], "Bridge")
+
+    def test_a_missing_group_opens_and_both_older_formats_load_quietly(self):
         state = world("Bridge", paint=[{"id": "p", "ink": 1}], files={"a": {"text": "x"}}, work={"shelf": {"g": {"id": "g"}}})
         packed = self.vault.pack_state(state)
-        old = {**packed, "_vault": {"version": 1, "rows": dict(packed["_vault"]["rows"])}}
-        self.assertEqual(self.vault.restore_state(old)["files"], state["files"])
+        old = {**packed, "_vault": {"version": 1, "rows": packed["_vault"]["rows"]}}
+        loaded, said = self.restore(self.vault, old)
+        self.assertEqual((loaded["files"], said), (state["files"], []))
         for kind in Vault.KINDS:
             rows = {k: v for k, v in packed["_vault"]["rows"].items() if k != kind}
-            with self.subTest(kind), self.assertRaises(VaultError):
-                self.vault.restore_state({**packed, "_vault": {**packed["_vault"], "rows": rows}})
+            with self.subTest(kind):
+                loaded, said = self.restore(self.vault, {**packed, "_vault": {**packed["_vault"], "rows": rows}})
+                self.assertEqual(len(said), 1)
+                self.assertIn(kind + " (no list, 0 found", said[0])
+                self.assertEqual(loaded["world"], [] if kind == "world" else state["world"])
+                with self.assertRaises(VaultError):  # Never accepted by any version.
+                    self.vault.restore_state({**packed, "_vault": {**packed["_vault"], "rows": {**rows, kind: None}}})
         first = {k: v for k, v in packed["_vault"]["rows"].items() if k not in ("paint", "files", "workShelf")}
-        loaded = self.vault.restore_state({**packed, **{k: state[k] for k in ("paint", "files", "work")}, "_vault": {"version": 1, "rows": first}})
+        loaded, said = self.restore(self.vault, {**packed, **{k: state[k] for k in ("paint", "files", "work")}, "_vault": {"version": 1, "rows": first}})
+        self.assertEqual(said, [])
         for kind in ("world", "paint", "files", "work"):
             self.assertEqual(loaded[kind], state[kind])
         del first["world"]
-        with self.assertRaises(VaultError):
-            self.vault.restore_state({**packed, "_vault": {"version": 1, "rows": first}})
+        loaded, said = self.restore(self.vault, {**packed, "world": state["world"], "_vault": {"version": 1, "rows": first}})
+        self.assertEqual((loaded["world"], len(said)), (state["world"], 1))
 
     def test_malformed_records_and_huge_numbers_become_plain_errors(self):
         packed = self.vault.pack_state(world("Bridge"))
@@ -87,6 +128,12 @@ class VaultChecks(Folder):
             broken = {**packed, "_vault": {"version": 1, "rows": {**packed["_vault"]["rows"], "world": [ref]}}}
             with self.subTest(ref), self.assertRaises(VaultError):
                 self.vault.restore_state(broken)
+        for line in (b"null", b"[1]", b"{", b'{"op":"row","kind":"album","id":"w0","hash":"b","row":{}}', b'{"op":"row","kind":"world","row":null}'):
+            other = Vault(self.data / "other")
+            other.folder.mkdir(exist_ok=True)
+            other.path.write_bytes(line + b"\n")
+            with self.subTest(line), self.assertRaises(VaultError):
+                other.restore_state({**packed, "_vault": {"version": 1, "rows": {**packed["_vault"]["rows"], "world": [0]}}})
         with self.vault.path.open("ab") as file:
             file.write(b'null\n[1]\n{"op":"row","kind":[],"id":"a","hash":"b","row":{}}\n')
         self.assertEqual(len(Vault(self.data / "vault").search("bridge")), 1)
@@ -174,9 +221,27 @@ class Room(Folder):
                     self.save({**world("Bridge"), part: wrong})
         self.assertEqual(self.room.save_file.read_bytes(), before)
         worlds.verify(self.data)
-        self.room.save_file.write_text(json.dumps({**BASE, "minds": None}), encoding="utf-8")
+        # A world that is already on the disk opens as before; only a missing part is refused.
+        self.room.save_file.write_text(json.dumps({**BASE, "session": None}), encoding="utf-8")
+        worlds.verify(self.data)
+        self.assertIsNone(self.open().load()["state"]["session"])
+        self.room.save_file.write_text(json.dumps({k: v for k, v in BASE.items() if k != "minds"}), encoding="utf-8")
         with self.assertRaises(worlds.WorldError):
             worlds.verify(self.data)
+
+    def test_a_world_with_changed_creations_passes_the_door_and_saves_again(self):
+        self.save(world("Bridge"))
+        rows = self.records()
+        rows[0]["row"]["name"] = "Fridge"
+        self.write(rows)
+        worlds.verify(self.data)
+        self.room = self.open()
+        state = self.room.load()["state"]
+        self.assertEqual(state["world"][0]["name"], "Fridge")
+        self.save(state)
+        with patch("builtins.print") as said:
+            self.assertEqual(self.open().load()["state"]["world"][0]["name"], "Fridge")
+        said.assert_not_called()
 
     def forget(self, word):
         return server.archive_request(self.room, {"op": "forget", "owner": "Leo", "word": word})
