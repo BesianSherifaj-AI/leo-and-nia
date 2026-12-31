@@ -157,7 +157,8 @@ function lineOnly(shape){
 }
 export const inkOpacity=value=>Number.isFinite(value)?Math.max(0,Math.min(1,value)):1
 export const visibleInk=line=>inkOpacity(line?.[7]?.opacity)>0
-export const ownerInk=line=>!line?.[7]?.by||line[7].by==='You'
+// The host signs as You. An older unsigned mark counts as the host's, a mark nobody can see never does.
+export const ownerInk=line=>(!line?.[7]?.by||line[7].by==='You')&&visibleInk(line)
 export function medium(t){
   const tool=one(t.tool||'ink',tools),layer=one(t.guide?'guide':t.layer||'main',layers)
   const width=num(t.width??1,.05,20),opacity=num(t.opacity??1,0,1)

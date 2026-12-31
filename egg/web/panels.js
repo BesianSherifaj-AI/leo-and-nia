@@ -25,7 +25,7 @@ import {foods} from './senses.js'
 import {animalPanel} from './animalpanel.js'
 import {paintBoard,paintPiece,savePNG} from './ink.js'
 import {boardSegment,boardView} from './board.js'
-import {layers} from './strokes.js'
+import {layers,visibleInk} from './strokes.js'
 import {recorderPanel} from './recorderpanel.js'
 import {panelPages} from './panel-pages.js'
 
@@ -396,14 +396,16 @@ export function createPanels(app){
     const surfaceText={board:()=>board.id==='garden'?msg('Garden board'):msg('Big board'),easel:()=>msg('Easel'),table:()=>msg('Table'),floor:()=>msg('Floor'),tablet:()=>msg('Pen tablet')}
     const layerText={background:msg('Background'),main:msg('Main'),details:msg('Details'),guide:msg('Guide')}
     const empty=[]
-    let seen=null,drawing=null,mine=[],lastSend=0,cached,selected
+    let seen=null,drawing=null,mine=[],sent=[],lastSend=0,cached,selected,offered,arrived={}
     function view(){
       const rows=lines(),last=rows.at(-1)
       if(cached?.id===board.id&&cached.rows===rows&&cached.length===rows.length&&cached.last===last&&cached.selected===selected)return cached.view
       const previous=cached?.id===board.id&&cached.rows===rows&&cached.length===rows.length&&cached.last===last?cached.view:undefined
       const view=boardView(rows,board.id,selected,previous)
       if(!previous){
-        picker.replaceChildren(...(view.groups.size>1?[...new Set(['board',...view.groups.keys()])]:[...view.groups.keys()]).map(k=>h('option',{value:k},surfaceText[k]())))
+        // An open list stays open while somebody draws: its options change only with the surfaces.
+        const keys=view.groups.size>1?[...new Set(['board',...view.groups.keys()])]:[...view.groups.keys()],offer=board.id+' '+keys.slice().sort()
+        if(offer!==offered){offered=offer;picker.replaceChildren(...keys.map(k=>h('option',{value:k},surfaceText[k]())))}
         chooser.hidden=view.groups.size<2
       }
       picker.value=view.place
@@ -412,21 +414,29 @@ export function createPanels(app){
     picker.onchange=()=>{selected=picker.value;draw();app.refresh()}
     const size=()=>{const w=Math.max(300,paper.clientWidth*2),tall=Math.round(w/2);if(paper.width!==w||paper.height!==tall){paper.width=w;paper.height=tall;seen=''}}
     const lines=()=>s().sheets?.[board.id]||empty
-    const draw=()=>{size();const v=view(),all=v.groups.size>1?v.rows:lines(),preview=drawing?.brush.id===board.id?mine:[];if(seen?.view===v&&seen.tail===preview.at(-1))return;seen={view:v,tail:preview.at(-1)};paintBoard(paper,[...all,...preview])}
+    // A sent piece stays in the preview until the board holds as many new marks of the host.
+    const arrive=()=>{
+      if(performance.now()-lastSend>5000)sent=[]  // It was refused or got lost.
+      const rows=lines(),old=arrived;if(old.id===board.id&&old.rows===rows&&old.length===rows.length)return
+      arrived={id:board.id,rows,length:rows.length}
+      if(old.id!==board.id||rows.length<old.length)sent=[]
+      else sent=sent.slice(rows.slice(old.length).filter(l=>!l[7]?.by||l[7].by==='You').length)
+    }
+    const draw=()=>{size();arrive();const v=view(),all=v.groups.size>1?v.rows:lines(),preview=v.place!=='board'&&v.groups.size>1?[]:[...sent,...drawing?.brush.id===board.id?mine:[]];if(seen?.view===v&&seen.tail===preview.at(-1)&&seen.count===preview.length)return;seen={view:v,tail:preview.at(-1),count:preview.length};paintBoard(paper,[...all,...preview])}
     c.bind(()=>{
       draw()
       const rows=lines(),t=board.id==='garden'?s().gardenTitle:s().boardTitle
-      const {labels,place}=view(),slide=board.id==='wall'&&(s().desk?.ui?.slide||s().pcs?.nia?.desk?.ui?.slide)
-      text(who,(t?.title?'“'+t.title+'” by '+(t.by||'somebody'):rows.length?'A drawing in progress.':'This board is empty.')+
-        (labels.length?' '+msg('On the {surfaces}.',{surfaces:labels.join(' and the ')}):'')+(labels.length>1?' '+msg('Look at it goes to the {surface}.',{surface:String(surfaceText[place]())}):'')+
-        (slide&&place==='board'?' The Big board is showing slides.':'')+(s().artShow?' The stream is showing an album piece.':''))
+      const {groups,place}=view(),labels=[...groups.keys()].map(k=>String(surfaceText[k]())),slide=board.id==='wall'&&(s().desk?.ui?.slide||s().pcs?.nia?.desk?.ui?.slide)
+      text(who,(t?.title?'“'+t.title+'” by '+(t.by||'somebody'):rows.some(visibleInk)?'A drawing in progress.':'This board is empty.')+
+        (labels.length?' '+msg('On the {surfaces}.',{surfaces:labels.reduce((first,second)=>String(msg('{first} and {second}',{first,second})),labels.shift())}):'')+(groups.size>1?' '+msg('Look at it goes to the {surface}.',{surface:String(surfaceText[place]())}):'')+
+        (slide&&place==='board'?' '+msg('The Big board is showing slides.'):'')+(s().artShow?' '+msg('The stream is showing an album piece.'):''))
     })
     const at=e=>{const b=paper.getBoundingClientRect();return [Math.round(Math.max(0,Math.min(1,(e.clientX-b.left)/b.width))*1000)/1000,Math.round(Math.max(0,Math.min(1,(e.clientY-b.top)/b.height))*1000)/1000]}
-    const flush=()=>{const p=drawing?.points;if(!p||p.length<2)return;drawing.points=[p.at(-1)];drawing.sent=true;mine=[];lastSend=performance.now();send('board','ink',drawing.brush.id,p,drawing.brush)}
+    const flush=()=>{const p=drawing?.points;if(!p||p.length<2)return;drawing.points=[p.at(-1)];drawing.sent=true;arrive();sent=[...sent,...mine];mine=[];lastSend=performance.now();send('board','ink',drawing.brush.id,p,drawing.brush)}
     paper.onpointerdown=e=>{if(drawing)return;if(view().groups.size>1){selected='board';draw()}paper.setPointerCapture(e.pointerId);drawing={id:e.pointerId,brush:{...board},points:[at(e)]};lastSend=performance.now()}
     paper.onpointermove=e=>{if(drawing?.id!==e.pointerId||drawing.brush.id!==board.id)return;for(const q of e.getCoalescedEvents?.().length?e.getCoalescedEvents():[e]){const p=at(q),l=drawing.points.at(-1);if(Math.hypot(p[0]-l[0],p[1]-l[1])<.003)continue;mine.push(boardSegment(l,p,drawing.brush));drawing.points.push(p);if(drawing.points.length>40)flush()}draw();if(performance.now()-lastSend>140)flush()}
-    paper.onpointerup=paper.onpointercancel=e=>{if(drawing?.id!==e.pointerId)return;if(!drawing.sent&&drawing.points.length===1&&e.type!=='pointercancel'){const [[x,y]]=drawing.points;drawing.points.push([x===1?.999:x+.001,y])}flush();drawing=null}
-    c.onClose(()=>{flush();drawing=null;mine=[]})
+    paper.onpointerup=paper.onpointercancel=e=>{if(drawing?.id!==e.pointerId)return;if(!drawing.sent&&drawing.points.length===1&&e.type!=='pointercancel'){const [[x,y]]=drawing.points;const end=[x===1?.999:x+.001,y];mine.push(boardSegment([x,y],end,drawing.brush));drawing.points.push(end)}flush();drawing=null}
+    c.onClose(()=>{flush();drawing=null;mine=[];sent=[]})
     const save=(rows,name)=>{if(!rows.wide)return savePNG(rows.lines,name);const k=h('canvas',{width:4096,height:2048});if(rows.wide){const q=k.getContext('2d');q.fillStyle='#fff';q.fillRect(0,0,k.width,k.height);paintBoard(k,rows.lines)}else paintPiece(k,rows.lines);const a=h('a',{href:k.toDataURL('image/png'),download:name.replace(/[^\p{L}\p{N} -]/gu,'')+'.png'});a.click()}
     const album=h('div.album');album.style.maxHeight='68vh';album.style.overflow='auto';let albumDrawn=''
     const drawAlbum=()=>{
@@ -440,7 +450,7 @@ export function createPanels(app){
     album.onscroll=drawAlbum;c.bind(drawAlbum)
     const colors=['#2b2f36','#c8402f','#e8862e','#f0c02e','#4c9a4f','#1f8a86','#2f74c9','#7e58b5','#e58fb0','#7c5335']
     const inks=h('div.chips',null,colors.map(k=>{const b=button('',()=>{board.color=k;app.refresh()},'',{title:k,style:{background:k,width:'24px',height:'24px',padding:'0'}});c.bind(()=>{b.style.outline=board.color===k?'2px solid var(--ink)':'';if(b.style.outlineOffset!=='2px')b.style.outlineOffset='2px'});return b}),c.color(msg('Own'),()=>board.color,v=>{board.color=v;app.refresh()}))
-    const opacity=h('input',{type:'range',min:0,max:100,step:1,value:Math.round(board.opacity*100)}),percent=h('b',null,opacity.value+'%')
+    const opacity=h('input',{type:'range',min:5,max:100,step:1,value:Math.round(board.opacity*100)}),percent=h('b',null,opacity.value+'%')
     opacity.oninput=()=>{board.opacity=Number(opacity.value)/100;text(percent,opacity.value+'%')}
     return [h('h2',null,msg('Boards')),c.segments([['wall',msg('Big board')],['garden',msg('Garden board')]],()=>board.id,v=>{flush();drawing=null;selected=undefined;board.id=v;app.refresh()},msg('Board')),
       group(null,paper,who,chooser,inks,c.segments([['marker',msg('Marker')],['chalk',msg('Chalk')],['spray',msg('Spray')],['neon',msg('Neon')],['eraser',msg('Eraser')]],()=>board.style,v=>{board.style=v},msg('Brush')),

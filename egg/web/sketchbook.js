@@ -1,6 +1,6 @@
 // Private notes and measured evidence. No prompt or motor chooses a subject.
 import {box,brushStroke,middle,transform,checkBounds,compile,medium,pathsFor,saveBrush,ownerInk,visibleInk} from './strokes.js'
-import {record,frameFor,drawingPlace,freeDrawingRoom,fitDrawingOps,resumedDrawing,coversOwnerInk} from './board.js'
+import {record,frameFor,drawingPlace,freeDrawingRoom,fitDrawingOps,resumedDrawing,drawingBase,freshSheet,coversOwnerInk} from './board.js'
 import {mayWipeDrawing,protectedDrawingReason} from './activities.js'
 import {inked} from './checkMarks.js'
 import {bases,drySeconds} from './media.js'
@@ -98,15 +98,14 @@ export function edit(lines,by,cmd,protectedMarks=lines.filter(ownerInk)){
   })
 }
 const sheet=(s,a)=>a.board&&a.board!=='wall'?s.boards[a.board]:s
-const referenceLines=(page,a)=>page.sheetRun===a.sheetRun&&a.sheetRun?page.lines.slice(0,page.sheetBase||0):page.lines
-const startsNew=(page,a)=>!!a.sheetRun&&!a.keepSheet&&page.sheetRun!==a.sheetRun
+const startsNew=(page,a)=>!!a.sheetRun&&(!a.keepSheet||a.separate)&&page.sheetRun!==a.sheetRun
 export function seeDrawing(s,n,a,picture,eyes){
   const page=sheet(s,a),mind=s.minds[n],book=mind.sketchbook,side=a.shared?'':a.side||''
   const lines=resumedDrawing(s,a,page)?.lines||page.lines
   const view=mind.vision!==false&&!!(a.turn||a.mate||lines.length)
   const study=a.studyPage&&book?.pages.findLast(p=>p.title===a.studyPage)
   return {studio:[a.place||'board',a.paper||lines.find(l=>l[7]?.paper)?.[7].paper||'whiteboard',a.scrap?'on scrap':book?.underScrap?'Previous sheet stored under scrap at '+book.underScrap.board:'',a.series||'',
-    facts(lines,s.time,side),a.keepSheet?'The existing marks stay. Submit the new drawing in normal sheet coordinates, and it fits into the free area.': '',
+    facts(lines,s.time,side),a.keepSheet?(a.separate?'The marks of your host stay.':'The existing marks stay.')+' Submit the new drawing in normal sheet coordinates, and it fits into the free area.': '',
     book?.notes?.slice(-3).join(' '),book?.pages?.length?'Sketchbook: '+book.pages.map(p=>p.title).slice(-5).join(', '):''].join(' '),
     image:view?picture?.(lines,side,a.look):undefined,studyPage:study?.title,mate:a.mate,side,brushes:book?.brushes,
     ...(view&&study?{reference:picture?.(study.lines,'')}:view&&a.observe?{referenceAt:Date.now(),reference:eyes?.(n,undefined,undefined,true)}:{})}
@@ -131,9 +130,9 @@ export function drawTurn(s,n,a,r,boardFor){
     if(board!==(a.board||'wall')&&(a.mate||a.scrap||sheet(s,a).lines.length||page.lines.length||boardFor?.(s,n,{wish:board})!==board))
       quit('The outdoor wall needs a free garden board, a clear route and a new sheet.')
     const protectedMarks=mayWipeDrawing(s,n)?[]:page.lines.filter(ownerInk)
-    if(protectedMarks.length)a.keepSheet=true
+    if(protectedMarks.length&&!a.keepSheet)a.keepSheet=a.separate=true
     const pic=protectedMarks.length?null:resumedDrawing(s,a,page),pending=!!pic||startsNew(page,a)
-    const base=a.keepSheet?(pic?pic.lines.slice(0,a.keptBase||0):referenceLines(page,a)):[]
+    const base=a.keepSheet?drawingBase(s,pic?a:{...a,kept:0},page):[]
     let lines=pic?.lines||(pending?[]:page.lines),scrap=a.scrap,studyPage
     const owned=lines.slice(base.length).find(l=>l[7]?.side===side)?.[7]
     let place=askedPlace||owned?.place||a.place||'board'
@@ -191,7 +190,11 @@ export function drawTurn(s,n,a,r,boardFor){
         room=freeDrawingRoom(refs,shapePlace,candidate,a.direction||a.below)
         if(room){side=candidate;break}
       }
-      if(!room)quit(protectedDrawingReason)
+      if(!room){
+        // Only the residents' own earlier picture is in the way: it goes to the album, and a fresh sheet starts.
+        if(!protectedMarks.length&&!fellowMarks.length&&freshSheet(s,a,page))return drawTurn(s,n,a,r,boardFor)
+        quit(protectedDrawingReason)
+      }
     }
     let fresh=compile(marks,{by:n,side,paper,place,board})
     if(room)fresh=fitDrawingOps(fresh,room,side)

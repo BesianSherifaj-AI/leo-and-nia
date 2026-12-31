@@ -11,7 +11,7 @@ import {createQuick} from './quickturn.js'
 // it or when there is no model on this PC, and it is labelled.
 import {enqueue,halt,setWalkHold,say as post} from './engine.js'
 import {catalog,boardFor,possible,begin,finishDoing,next,pauseProgress,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar,noteSteps,drawSurfaceText,sleeping,drawingIntent,drawingStatus} from './agenda.js'
-import {freeDrawingRoom,fitDrawingOps,resumedDrawing} from './board.js'
+import {freeDrawingRoom,fitDrawingOps,drawingBase,freshSheet} from './board.js'
 import {advanceWorkSession,sessionLimit,renewWorkSession} from './work-session.js'
 import {settle as settleJob,compile,scene,surroundings,doingText,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,whereText,label as itemName,candidates} from './agent.js'
 import {attention,applyAttention,interrupts} from './attention.js'
@@ -1666,10 +1666,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         r.then='keep going';a.log.push('Use named drawing paths to add marks on the '+a.place+'.');return
       }
       const page=a.board==='garden'?s.boards.garden:s
-      const pic=a.keepSheet&&resumedDrawing(s,a,page)
-      const base=pic?pic.lines.slice(0,a.keptBase||0):page.sheetRun===a.sheetRun?page.lines.slice(0,page.sheetBase):page.lines
-      const room=a.keepSheet?freeDrawingRoom(base,'board',a.side,a.direction||a.below):null
-      if(a.keepSheet&&!room){r.then='keep going';a.log.push('There is no free drawing room '+(a.below?'below':'beside')+' the existing marks.');return}
+      const room=a.keepSheet?freeDrawingRoom(drawingBase(s,a,page),'board',a.side,a.direction||a.below):null
+      if(a.keepSheet&&!room&&!freshSheet(s,a,page)){r.then='keep going';a.log.push('There is no free drawing room '+(a.below?'below':'beside')+' the existing marks.');return}
       const fresh=[]
       for(const t of r.strokes){const text=strokeText(t);if(!a.log.includes(text)){a.log.push(text);fresh.push(...strokeOps(t,a.side).map(o=>({...o,board:a.board||'wall'})))}}
       a.ops=[...(a.ops||[]),...(room?fitDrawingOps(fresh,room,a.side):fresh)].slice(0,160);if(r.title)a.name=r.title
@@ -1860,8 +1858,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function remembered(n,a,ok){
     if(['rest','talk'].includes(a.kind))return
     const what=(named[a.kind]||catalog[a.kind].label)+(a.title||a.idea?' “'+String(a.title||a.idea).slice(0,120)+'”':'')
-    const hung=a.kind==='draw'&&s.gallery?.slice().reverse().find(g=>g.title===(a.title||a.idea)&&g.by?.includes(n))
-    const drawFeedback=hung?'The picture is now in the gallery. The board was cleared on purpose when it was hung. To keep a picture on the board, leave the drawing unfinished instead of hanging it.':''
+    const mine=g=>g.title===(a.title||a.idea)&&g.by?.includes(n),hung=a.kind==='draw'&&s.gallery?.some(mine)
+    const drawFeedback=hung||a.kind==='draw'&&s.album?.some(mine)?'The finished picture is in the album'+(hung?' and the gallery':'')+'. It stays on the board until a new separate picture starts there.':''
     const how=a.kind==='draw'?[a.told,drawFeedback,!a.told&&a.ops?.length?drawnParts(a.ops):''].filter(Boolean).join(' '):a.told||(['task','site','computer','stargaze'].includes(a.kind)?(a.log||[]).slice(-4).map(l=>l.replace(/^- /,'').split('\n')[0]).join('; '):'')
     if(a.secret)return live(s,n,ok?'You closed private task '+what+'.'+(how?' '+how:''):'Private task '+what+' did not finish.'+(a.why?' '+a.why:''),420,true)
     live(s,n,ok?(['task','computer'].includes(a.kind)?'You closed: ':'You finished: ')+what+'.'+(how?' '+how:''):'It did not work: '+what+'. '+(a.why||''),520)
@@ -1926,8 +1924,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       events.reset();previous.clear()
     }
     world();pollStep();answer();utter()
-    for(const n of residents)if(!s.people[n].away)advanceWorkSession(s.minds[n].doing,workSeconds??realSeconds)
     if(!demo()&&!ready()){for(const n of residents)pauseSession(n);return}
+    // Only time in which the minds could work counts as work.
+    for(const n of residents)if(!s.people[n].away)advanceWorkSession(s.minds[n].doing,workSeconds??realSeconds)
     for(const n of crew()){
       quick.watch(n)
       const m=s.minds[n],p=s.people[n]
@@ -2510,7 +2509,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       m.doing.sharedOrder=row.sharedOrder
       if(!group.consent[n]){
         group.consent[n]='asking'
-        m.asks.push({from:peer,at:s.time,text:'Work on one shared drawing for your host: '+(row.instruction||row.text),sharedOrder:row.sharedOrder})
+        m.asks.push({from:'You',at:s.time,text:'Your host asked you and '+group.members.filter(k=>k!==n).join(' and ')+' for one shared picture. Will you take part? The order: “'+(row.instruction||row.text)+'”',sharedOrder:row.sharedOrder})
       }
     }else if(data.with&&shared.has(kind))invite(n,data.with,kind,idea)
   }
@@ -2942,7 +2941,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!q||p.asleep||thinking[n]&&thinking[n].key!=='choose')return
     const valid=()=>{
       const giver=s.people[q.from],sender=s.minds[q.from]
-      if(!sender||!giver||q.pair&&sender.pair?.id!==q.pair)return false
+      if(!sender&&!q.sharedOrder||!giver||q.pair&&sender.pair?.id!==q.pair)return false
       if(q.trayWait&&!waitingAtTray(q))return false
       if(q.sharedOrder&&s.drawingOrders?.[q.sharedOrder]?.consent[n]!=='asking')return false
       if(q.talk){
@@ -2960,13 +2959,13 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(q.goal&&a?.mate===n){a.mate=null;if(!a.turn)a.side=null}
       if(why==='words'){
         if(q.goal||q.pair)root(a)?.log?.push('- '+n+' spoke about it, but has not joined.')
-        live(s,n,'The invitation from '+q.from+' closed without an answer. You spoke about it and did not join.')
+        live(s,n,'The invitation from '+(q.sharedOrder?'your host':q.from)+' closed without an answer. You spoke about it and did not join.')
       }
       if(q.sharedOrder&&s.drawingOrders?.[q.sharedOrder]?.consent[n]==='asking')s.drawingOrders[q.sharedOrder].consent[n]='declined'
       if(q.pair&&other?.pair?.id===q.pair)leavePair(q.from,why==='decline'?n+' declined the invitation.':'No agreement to start together.')
     }
     if(thinking[n])preempt(n)
-    const data={from:q.from,greeting:q.kind,offer:!!q.offer,pair:!!q.pair,talk:!!q.talk,text:q.offer?'Here, take the '+itemName(s,q.offer)+'.':q.text,doing:m.doing?doingText(s,n):'',orderActive:!!ownerOutstanding(n),said:q.said}
+    const data={from:q.sharedOrder?'Your host':q.from,greeting:q.kind,offer:!!q.offer,pair:!!q.pair,talk:!!q.talk,text:q.offer?'Here, take the '+itemName(s,q.offer)+'.':q.text,doing:m.doing?doingText(s,n):'',orderActive:!!ownerOutstanding(n),said:q.said}
     offer(n,'asked',data,r=>{
       const now=r.answer==='yes, now'||r.answer==='yes',yes=now||r.answer==='yes, after this',busy=ownerOutstanding(n)
       if(q.sharedOrder){s.drawingOrders[q.sharedOrder].consent[n]=yes?'accepted':'declined';changed()}
@@ -2986,9 +2985,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         const row=addRow(n,{text:q.text,from:q.from,...residentSource(q.from),goal:q.goal,trayWait:q.trayWait,trayFrom:q.from})
         if(now&&!busy){suspend(n);perform(n,row)}
       }
-      const a=root(s.minds[q.from].doing)
+      const a=!q.sharedOrder&&root(s.minds[q.from].doing)
       if(q.text&&a?.log&&r.answer)a.log.push('- '+n+' answered: '+r.answer+(r.say?' “'+r.say+'”':''))
-    },{source:'peer',thread,original:q,valid,end})
+    },{source:q.sharedOrder?'host':'peer',thread,original:q,valid,end})
   }
   function interject(n,ops){
     const p=s.people[n],m=s.minds[n]
