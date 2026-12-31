@@ -229,8 +229,8 @@ def _activities(c, options=START, field="together"):
             if names := names_(c, key):
                 lines.append(label + ": " + ", ".join(names[:24]))
         lines += ability_animals.facts(c, small=compact(c))
-        if c.get("holding") and _partners(c):
-            lines.append("give with who brings what you hold to that person directly.")
+        if _partners(c):
+            lines.append("give with who hands what you hold to that person. Bringing a thing ends with give.")
         if "snack" in options:
             lines.append("Take then eat needs two steps. Start snack with a listed target fetches and eats that fruit.")
         if not c.get("riding"):
