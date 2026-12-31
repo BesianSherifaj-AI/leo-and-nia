@@ -59,7 +59,7 @@ import {B} from './grid.js'
 import {siteKit,prepareTurn,finishTurn} from './blockcommands.js'
 import {blockForms} from './blockcatalog.js'
 import {createPlaces,placesOf} from './turnplaces.js'
-import {retryKind,waitingWords,orderParts,witness,judge,patience,hostStop,sleepIntent,deliveredOrder,asksWords,otherOrderWord,remainingTrip,countedOrder,limitLaps,interruptedLaps,handOver,notHanded,replacesOrder} from './orderbook.js'
+import {retryKind,waitingWords,orderParts,witness,judge,patience,hostStop,sleepIntent,deliveredOrder,asksWords,otherOrderWord,remainingTrip,countedOrder,limitLaps,interruptedLaps,handOver,notHanded,replacesOrder,releases} from './orderbook.js'
 
 const pick=(list,r=Math.random)=>list[Math.floor(r()*list.length)]
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
@@ -2903,12 +2903,15 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function hear(n,channel,text,to,thread,stage,voice=s.settings.manner){
     const manner=typeof voice==='object'&&voice?voice.manner??s.settings.manner:voice
     if(!s.minds[n]||channel!=='Room'&&channel!==n)return
-    const secret=channel!=='Room',must=thread?thread.item?.must??thread.must:stage?stage.mode==='order':manner!=='ask',m=s.minds[n]
+    // Permission is heard like a question: they may answer, and nothing has to follow from it.
+    const freed=!thread&&!stage&&releases(s,n,text)
+    const secret=channel!=='Room',must=thread?thread.item?.must??thread.must:stage?stage.mode==='order':manner!=='ask'&&!freed,m=s.minds[n]
     if(!thread){
       const viewer=stage?(stage.user||'Viewer'):undefined,provenance=stage?streamSource(viewer):ownerSource
       if(!viewer){supersedeBlocked(m);events.noteHost(n)}
       if(must&&!viewer&&hostStop(n,text))return stop(n)
       if(!viewer)live(s,n,'Your host '+(secret?'told only you, private':'said to '+(to||'you'))+': “'+text+'”',420,secret)
+      if(freed){releaseOrders(n);live(s,n,'Your host released you: you are free.',420,secret)}
       // A newer question takes the place of an older one in the same channel. An order never does.
       if(!must)m.orders=m.orders.filter(q=>q.must||q.channel!==channel||q.viewer!==viewer)
       entry(n,{text,to,channel,must,wish:stage?.text,viewer,...provenance,...(voice?.spoken?{spoken:true}:{}),sharedOrder:voice?.sharedOrder})
@@ -3261,6 +3264,26 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     s.minds[n].orders=[]
     pruneDrawingOrders(s)
     changed()
+  }
+  // The host lets go of everything he ordered. Work of their own goes on, and a sleeper sleeps on.
+  function releaseOrders(n){
+    const m=s.minds[n],why='Released by your host'
+    const mine=row=>ownerRow(row)&&(row.status==='active'||ripe(row))
+    for(const item of m.orders.filter(ownerRow)){
+      const row=addRow(n,{text:item.wish||item.text,...hearingFrom(item),must:true,secret:item.secret,given:item.given})
+      settle(n,item);closeRow(n,row.id,'stopped',why)
+    }
+    m.pending=m.pending.filter(q=>!hostOrder(q))
+    const open=m.tasks.filter(mine).map(row=>row.id),top=root(m.doing)
+    if(top&&(open.includes(top.row)||top.host)||ownerPair(m)||behindMovement(n,-Infinity)){
+      if(sleeping(s.people[n])){preempt(n);m.doing=null}
+      else cancel(n,true)
+    }else if(thinking[n]?.key==='hear'&&!thinking[n].viewer)preempt(n)
+    together.reset(n)
+    for(const id of open)closeRow(n,id,'stopped',why)
+    delete m.blockedOrder;delete m.movementGiven
+    if(!m.doing)rest[n]=0
+    pruneDrawingOrders(s);changed()
   }
   function direct(n,goal){
     if(!demo())return void order(n,{text:catalog[goal.kind].label+(goal.idea?': '+goal.idea:''),goal,secret:goal.secret})

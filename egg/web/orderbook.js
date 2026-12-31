@@ -3,6 +3,7 @@
 import {whereIs,orbitKey} from './open.js'
 import {countedCircle} from './orders.js'
 import {label} from './agent.js'
+import {worldSpeed} from './pace.js'
 
 // Why a turn brought no decision. 'eye' and 'wait' say nothing about the order: it is asked again.
 const waits=['Not connected','The model took too long','Too many minds','Model request stopped','The model stopped sending','The model program stopped','The model changed','Superseded decision','Autonomous decision paused','The worker cancelled']
@@ -310,6 +311,48 @@ export function replacesOrder(s,n,words){
   const text=String(words||'').replace(/[’]/g,"'").replace(/["“][^"”]*["”]/g,' ').toLowerCase().replace(/\s+/g,' ').trim()
     .replace(new RegExp('^(?:(?:hey|hi|hello|ok|okay|oh|please|'+names+')\\b[\\s,:.!]*)+'),'')
   return !goesOn.test(text)&&takesBack.some(q=>q.test(text))
+}
+
+// “Do whatever you want” is permission, not an order. Only the release and small talk around it may be in
+// the sentence: one word of a real task (“draw whatever you want”) and it stays the order it was.
+const wants='(?:want|like|wish|please|prefer|love|feel like|choose)(?: to| to do| doing)?'
+const freeWords=[
+  `(?:(?:(?:both|all|two) of )?you (?:all |both |two )?(?:can|may|could|should) )?(?:now |just |simply )?do (?:(?:just |exactly )?(?:whatever|what ?ever|what|anything|everything|as))(?: that)? (?:you|u|ya)(?: guys| both| all| two)? (?:ever )?${wants}`,
+  `(?:whatever|as) (?:you|u) ${wants}`,
+  `(?:(?:both|all|two) of )?(?:you are|you're|youre|your) (?:both |all |now |completely |totally )*free(?: now| to go)?(?: to(?= #))?`,
+  `(?:it is |it's |its |that is |that's |thats |all |totally |completely )*up to (?:you|u)(?: both| all| two| guys)?`,
+  `(?:you|u)(?: both| all| two| guys)? (?:can |may |should )?(?:choose|decide)(?: for (?:yourself|yourselves)| (?:yourself|yourselves)| what (?:to do|you do|you want to do))?`,
+  `(?:it is |it's |its |that is |that's )?your (?:own )?(?:choice|decision)`,
+  // Albanian, without its accents.
+  `(?:tani )?(?:bej|bej|beni|bo|bani) (?:cfare|cka|qka|si|qfare) (?:te |t')?(?:duash|dush|doni|deshironi|deshirosh)`,
+  `si te (?:duash|doni|deshironi)`,`(?:ti )?je (?:i|e) lire`,`(?:ju )?jeni te lire`,`(?:ti )?(?:vendos|zgjidh)(?: ti| vete)?|(?:ju )?(?:vendosni|zgjidhni)(?: ju| vete)?`]
+const smallTalk=[
+  `until (?:i|we)(?:'m| am| are|'re)? (?:come |get )?back`,
+  `(?:i|we)(?:'m| am|'ll| will| have to| must| need to|'ve got to|'re| are)?(?: now)? (?:go|going|leave|leaving|off|head out|heading out)(?: (?:now|out|away|home|to (?:work|bed|sleep)))*`,
+  `(?:i|we)(?:'ll| will| am|'m| are|'re)? (?:be |come )?(?:back|away|busy)(?: (?:soon|later|now|tomorrow|tonight))*`,
+  `see (?:you|u|ya)(?: (?:soon|later|tomorrow|tonight|then))*`,
+  `have (?:fun|a (?:good|nice) (?:day|time|night|evening))|enjoy(?: (?:yourself|yourselves|it))?`,
+  `good (?:job|work|night|morning|evening)|well done|thank you|thanks|bye(?: bye)?|goodbye`,
+  `(?:stop|forget|leave) (?:it|that|this|everything|all)|never ?mind|no more orders`,
+  `for (?:now|today|a while)|from now on|right now|the rest of the day`,
+  `(?:both|all|two) of you|you (?:two|both|all|guys)|everyone|everybody|guys`,
+  `mirupafshim|faleminderit|tani|une po shkoj|po shkoj|shkoj`,
+  `hey|hi|hello|ok|okay|oh|yes|no|now|then|so|and|but|just|please|again|today|dear|all right|alright|well`]
+// Short answers to a question of theirs decide that question. They end no order.
+const shortAnswer=new RegExp('^(?:'+freeWords.slice(3,6).concat(freeWords[1],freeWords.slice(7,8),freeWords.at(-1)).join('|')+')$')
+export function releases(s,n,words){
+  let text=String(words||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[’‘`]/g,"'").toLowerCase().replace(/\s+/g,' ').trim()
+  if(!text||/[?"“”]/.test(text))return false
+  for(const k of residents(s))text=text.replace(new RegExp('(?<![\\p{L}\\p{N}])'+escaped(k.toLowerCase())+'(?![\\p{L}\\p{N}])','gu'),' ')
+  text=text.replace(/[^\p{L}\p{N}' ]+/gu,' , ').replace(/\s+/g,' ')
+  const cut=list=>{for(const q of list)text=text.replace(new RegExp('(?<![\\p{L}\\p{N}\'])(?:'+q+')(?![\\p{L}\\p{N}\'])','gu'),' # ').replace(/\s+/g,' ')}
+  const bare=text.replace(/(?<![\p{L}'])(?:ok|okay|yes|please|and|well|so|oh)(?![\p{L}'])|,/gu,' ').replace(/\s+/g,' ').trim()
+  const last=s.minds[n]?.lastWords
+  if(shortAnswer.test(bare)&&/\?\s*$/.test(last?.text||'')&&last.at<=s.time&&s.time-last.at<60*Math.max(1,worldSpeed(s)))return false
+  cut(freeWords)
+  if(!text.includes('#'))return false
+  cut(smallTalk)
+  return !/[\p{L}\p{N}]/u.test(text)
 }
 
 // Only a single, unqualified host command can supersede an earlier nap.
