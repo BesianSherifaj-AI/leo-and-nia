@@ -71,6 +71,8 @@ assert.ok(button(1080)>=50)
 {
   const body=element('body',{parent:element('html')}),tabs=element('div',{id:'tabs',parent:body})
   const group=element('div',{classes:'nav-group',parent:tabs})
+  const heading=element('span',{classes:'nav-group-label',parent:group}),wide=cascade('index.html',{width:1920,height:1080})
+  assert.equal(wide(heading,'text-transform'),'none');assert.equal(wide(heading,'letter-spacing'),'0')
   for(const height of [1080,940]){
     const value=cascade('index.html',{width:1920,height})
     assert.equal(value(tabs,'padding'),'10px 4px')

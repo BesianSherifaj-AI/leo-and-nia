@@ -724,7 +724,8 @@ dialog::backdrop{background:#04091399}
    (56px) and inside the rail (20px) is shared by the buttons, so all of them show without scrolling
    down to about 930px of window height. Lower than that the rail scrolls with buttons of 42px. */
 #tabs .nav-group{flex:none}
-#tabs .nav-group-label{box-sizing:border-box;height:14px;line-height:14px;padding:0 2px}
+/* Plain letters instead of spaced capitals: a heading shows its whole word on the narrow rail. */
+#tabs .nav-group-label{box-sizing:border-box;height:14px;line-height:14px;padding:0 2px;font-size:11px;font-weight:650;letter-spacing:0;text-transform:none}
 @media(min-width:981px){
   #tabs{--rail-gap:15px;--rail-fixed:calc(var(--rail-labels,5)*17px + (var(--rail-groups,7) - 1)*var(--rail-gap) + (var(--rail-buttons,16) - var(--rail-groups,7))*3px + 77px)}
   #tabs button{height:clamp(42px,calc((100dvh - var(--rail-fixed))/var(--rail-buttons,16)),80px);min-height:42px;max-height:none;padding-block:2px;gap:2px}
