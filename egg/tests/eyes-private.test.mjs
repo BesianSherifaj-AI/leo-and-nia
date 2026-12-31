@@ -28,8 +28,8 @@ for(const [label,props] of [['still',{}],['walking',{walk:1}],['speaking',{speak
     for(const n of names){
       const own=calls.filter(row=>row[1]===n)
       const {image}=await mem.recent(n)
-      assert.ok(image.length>=3&&image.length<=4)
-      assert.deepEqual(image,own.filter(([ms])=>3990-ms<1500).slice(-4).map(([ms])=>jpeg(n+ms)))
+      assert.equal(image.length,4)
+      assert.deepEqual(image,own.slice(-4).map(([ms])=>jpeg(n+ms)))
     }
     assert.ok(calls.some(([ms,n])=>n==='Leo'&&ms===0))
     assert.ok(calls.some(([ms,n])=>n==='Nia'&&ms>0&&ms<300))

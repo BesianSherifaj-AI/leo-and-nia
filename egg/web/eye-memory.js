@@ -428,10 +428,10 @@ export function createPrivateEyeMemory(s,eyes,{now=()=>performance.now(),stitch=
       await ready
       if(current(n)!==r||!r.rows.length)return {}
     }
-    const seen=new Set(),rows=[],ms=now()
+    const seen=new Set(),rows=[]
     for(let i=r.rows.length-1;i>=0;i--){
       const f=r.rows[i]
-      if(f.at<since||ms-f.ms>=1500||seen.has(f.image))continue
+      if(f.at<since||seen.has(f.image))continue
       rows.unshift(f);seen.add(f.image)
     }
     if(!rows.length)return {}

@@ -25,7 +25,8 @@ test('an eye read restores the target and cleans up on a failed fence or a later
   assert.equal(current,before)
   assert.deepEqual(Array.from(bytes),[1,0,0,255])
   assert.deepEqual(stats,{path:'gpu-fence',nonBlack:1})
-  assert.deepEqual(calls,[buffer,null,['sync',sync],buffer,null,['buffer',buffer]])
+  // Something was drawn behind the first fence, so a second one is awaited before the fetch.
+  assert.deepEqual(calls,[buffer,null,['sync',sync],['sync',sync],buffer,null,['buffer',buffer]])
 })
 
 function card({width=96,height=64,limit=Infinity,side=4096}={}){
