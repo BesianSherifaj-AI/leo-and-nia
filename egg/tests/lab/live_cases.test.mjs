@@ -91,10 +91,12 @@ await test('gallery-solo',(k,ctx)=>k==='hear'?order(task('gallery',ctx.targetsBy
 await test('garden-solo',(k,ctx)=>k==='hear'?order(task('garden'))():k==='step'?{next:ctx.options[0],then:'finished'}:{mode:'pass'},verify(true))
 await test('rest-solo',k=>k==='hear'?order({do:'wait',seconds:60})():{steps:[],then:'finished'},(r,s,log)=>{
   verify(true)(r)
-  const follow=log.calls.filter(q=>q.kind==='act')
-  assert.equal(follow.length,1)
+  // A finished wait closes its order without a second question, and not before the wait is over.
+  assert.equal(log.calls.filter(q=>q.kind==='act').length,0)
+  const row=s.minds.Nia.tasks[0]
+  assert.equal(row.status,'done');assert.equal(row.result,'waited 60 seconds')
   assert.ok(Object.values(r.evidence.seconds).every(seconds=>seconds>=59.9&&seconds<=61))
-  assert.ok(follow[0].at-log.calls[0].at>=60)
+  assert.ok(row.ended-log.calls[0].at>=60)
 },65)
 await test('rest-solo',order(task('rest')),(r,s)=>{
   verify(null)(r)
