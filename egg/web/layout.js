@@ -45,7 +45,7 @@ export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActiv
   const root=document.documentElement,body=document.body
   const value=initialLayout(prefs),defaults={crew:216,side:370}
   value.crewWidth=clamp(value.crewWidth,190,Math.max(190,innerWidth-360));value.sideWidth=clamp(value.sideWidth,300,Math.max(300,innerWidth-360))
-  const handles=new Map(),settings=new WeakMap()
+  const handles=new Map(),grips=new Map(),settings=new WeakMap()
   let hidden=false,sleeping=false,awakeTimer=0,searchTimer=0,drag=null,sideVisible
   const visible=which=>!hidden&&value[which]!=='closed'&&!(value[which]==='normal'&&value[which==='crew'?'side':'crew']==='full')
   const store=()=>{
@@ -69,6 +69,12 @@ export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActiv
     const left=document.getElementById('crew'),right=document.getElementById('side')
     if(left&&left.hidden!==(value.crew==='closed'||value.side==='full'))left.hidden=value.crew==='closed'||value.side==='full'
     if(right&&right.hidden!==(value.side==='closed'||value.crew==='full'))right.hidden=value.side==='closed'||value.crew==='full'
+    for(const [key,grip] of grips){
+      const now=String(Math.round(key==='crew'?track.left:track.right))
+      if(grip.getAttribute('aria-valuenow')!==now)grip.setAttribute('aria-valuenow',now)
+      const most=String(Math.max(300,innerWidth-360))
+      if(grip.getAttribute('aria-valuemax')!==most)grip.setAttribute('aria-valuemax',most)
+    }
     for(const [key,box] of handles){
       const state=value[key],toggle=box.querySelector('[data-layout-toggle]'),full=box.querySelector('[data-layout-full]')
       const toggleTitle=key==='crew'?(state==='closed'?msg('Open residents ['):msg('Close residents [')):
@@ -126,23 +132,35 @@ export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActiv
     if(value[which]==='closed'){value[which]='normal';apply(false)}
     drag={which};event.currentTarget.setPointerCapture?.(event.pointerId);event.preventDefault()
   }
+  const widen=(which,x,rtl)=>{
+    const other=which==='crew'?'side':'crew',otherWidth=value[other]==='normal'?value[other+'Width']:0
+    value[which+'Width']=draggedWidth(which,x,innerWidth,rtl,otherWidth)
+  }
+  const isRtl=()=>getComputedStyle(root).direction==='rtl'
   const move=event=>{
     if(!drag)return
-    const {which}=drag,other=which==='crew'?'side':'crew'
-    const rtl=getComputedStyle(root).direction==='rtl'
-    const otherWidth=value[other]==='normal'?value[other+'Width']:0
-    value[which+'Width']=draggedWidth(which,event.clientX,innerWidth,rtl,otherWidth)
+    widen(drag.which,event.clientX,isRtl())
     apply(false)
+  }
+  // The same edge with the keyboard: Left and Right move it 24 pixels.
+  const nudge=(which,event)=>{
+    const step=event.key==='ArrowLeft'?-24:event.key==='ArrowRight'?24:0
+    if(!step||event.ctrlKey||event.altKey||event.metaKey||value[which]!=='normal')return
+    event.preventDefault()
+    const rtl=isRtl(),width=layoutTracks(innerWidth,value)[which==='crew'?'left':'right']
+    widen(which,((which==='crew')!==rtl?width:innerWidth-width)+step,rtl)
+    apply(true)
   }
   const end=()=>{if(!drag)return;drag=null;store()}
   const makeHandle=which=>{
     const box=h('div.layout-edge.'+which,{role:'group','aria-label':which==='crew'?msg('Residents panel'):msg('Settings panel')})
     const toggle=button(icon('down'),()=>set(which,value[which]==='closed'?'normal':'closed'),'edge-action',{ 'data-layout-toggle':'',title:msg('Toggle panel')})
     const full=button(icon('up'),()=>set(which,value[which]==='full'?'normal':'full'),'edge-action',{'data-layout-full':'',title:msg('Use full window')})
-    const grip=h('button.resize-grip',{type:'button',title:msg('Drag to resize'), 'aria-label':'Resize '+(which==='crew'?'residents':'settings')+' panel',role:'separator','aria-orientation':'vertical'})
+    const grip=h('button.resize-grip',{type:'button',title:msg('Drag to resize'), 'aria-label':which==='crew'?msg('Resize residents panel'):msg('Resize settings panel'),role:'separator','aria-orientation':'vertical','aria-valuemin':0})
     grip.onpointerdown=e=>resize(which,e)
+    grip.onkeydown=e=>nudge(which,e)
     grip.ondblclick=e=>{e.preventDefault();value[which+'Width']=defaults[which];apply(true)}
-    box.append(toggle,full,grip);document.body.append(box);handles.set(which,box)
+    box.append(toggle,full,grip);document.body.append(box);handles.set(which,box);grips.set(which,grip)
   }
   const set=(which,state)=>{
     if(!['crew','side'].includes(which)||!states.has(state))return
