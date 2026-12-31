@@ -120,6 +120,7 @@
  "egg/tests/hands.test.mjs": {"tests":24},
  "egg/tests/head.test.mjs": {"tests":14},
  "egg/tests/held-mic.test.mjs": {"tests":5},
+ "egg/tests/host-named.test.mjs": {"tests":3},
  "egg/tests/hour.test.mjs": {"tests":1},
  "egg/tests/hub-drive.test.mjs": {"tests":6},
  "egg/tests/icons.test.mjs": {"tests":1},

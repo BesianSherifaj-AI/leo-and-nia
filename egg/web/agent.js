@@ -259,6 +259,28 @@ function helpState(s,n,id,around){
   const site=s.grid.makes.find(m=>m.by===n&&('thing:site:'+m.id===name||m.name?.toLowerCase()===name))
   return site?powerText(s,site):''
 }
+// What the host calls by its name can be named in the answer, also out of view. Only the name is
+// given, no place and no state. A thing that does not exist adds nothing.
+export function hostNamed(s,n,words){
+  const said=String(words||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim(),out={small:[],places:[],rides:[],foodNames:[],objects:[]}
+  const names=(...list)=>list.some(v=>{const key=String(v||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();return key&&(' '+said+' ').includes(' '+key+' ')})
+  if(!said)return out
+  for(const [id,b] of Object.entries(s.items)){
+    if(b.hidden||carrier(s,id))continue
+    const t=kindOf(id)==='thing'&&byId(s,id),name=t?thingName(s,t):label(s,id)
+    if(t?.big||!names(name,...(t?[t.name,t.id]:[kindOf(id)])))continue
+    out.small.push(name)
+    if(edible(s,id))out.foodNames.push(name)
+    if(t)out.objects.push({id:t.id,name:t.name,label:name})
+  }
+  for(const t of storeAt(s,'egg').things)if(names(t.name))out.small.push(t.name)
+  for(const t of s.things)if(t.big&&names(t.name,t.id)){
+    out[t.does?.some(d=>d==='drive'||d==='fly')?'rides':'places'].push(thingName(s,t))
+    out.objects.push({id:t.id,name:t.name,label:thingName(s,t)})
+  }
+  for(const q of [...s.grid.makes,...s.world])if(q.name&&names(q.name))out.places.push(q.name)
+  return out
+}
 export function scene(s,n,attention,helpId){
   const p=s.people[n],m=s.minds[n]
   if(attention){

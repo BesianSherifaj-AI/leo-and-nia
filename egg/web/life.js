@@ -13,7 +13,7 @@ import {enqueue,halt,setWalkHold,say as post} from './engine.js'
 import {catalog,boardFor,possible,begin,finishDoing,next,pauseProgress,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar,noteSteps,drawSurfaceText,sleeping,drawingIntent,drawingStatus} from './agenda.js'
 import {freeDrawingRoom,fitDrawingOps,drawingBase,freshSheet} from './board.js'
 import {advanceWorkSession,sessionLimit,renewWorkSession} from './work-session.js'
-import {settle as settleJob,compile,scene,surroundings,doingText,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,whereText,label as itemName,candidates} from './agent.js'
+import {settle as settleJob,compile,scene,hostNamed,surroundings,doingText,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,whereText,label as itemName,candidates} from './agent.js'
 import {attention,applyAttention,interrupts} from './attention.js'
 import {createEvents} from './thoughtEvents.js'
 import {roomFor,joinTalk,passFloor,receive,address,talkContext,reminders,present,heardName} from './conversation.js'
@@ -836,6 +836,15 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       c={...facts(n,kind),...(wide.has(kind)||help?scene(s,n,att,help):{}),...data,...bench,
         agency:2,attention:att,source,channel,private:channel!=='Room',must:!!t.must,
         help,plan:thread?.plan||work?.plan||'',feedback:thread?.feedback||work?.log?.at(-1)||m.error||m.notice||''}
+      if(kind==='hear'||kind==='act'){
+        const row=work&&m.tasks.find(q=>q.id===root(work).row)
+        const words=kind==='hear'?source==='host'&&data.text:row?.from==='You'&&(row.instruction||row.text)
+        if(words)for(const [key,more] of Object.entries(hostNamed(s,n,words))){
+          const id=q=>q.id||q,has=new Set((c[key]||[]).map(id))
+          const fresh=more.filter(q=>!has.has(id(q))&&has.add(id(q)))
+          if(fresh.length)c[key]=[...(c[key]||[]),...fresh]
+        }
+      }
       const privateOwner=c.private&&source==='host'
       if(privateOwner){
         if(Array.isArray(c.queue))c.queue=queued(n,true)
