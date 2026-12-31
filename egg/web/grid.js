@@ -164,9 +164,16 @@ function pieceAt(s,x,y,z){
 }
 function blockAt(s,x,y,z){
   const i=Math.floor(x/B),j=Math.floor(y/B),k=Math.floor(z/B),c=s.grid?cell(s,i,j,k):s.blocks?.[key(i,j,k)]
-  return isSolid(c)&&!!section(kinds[c[0]],c[1],x/B-i,z/B-k,y/B-j)||!!pieceAt(s,x,y,z)
+  if(isSolid(c)&&section(kinds[c[0]],c[1],x/B-i,z/B-k,y/B-j))return c[0]
+  return pieceAt(s,x,y,z)?'blocks':''
 }
-export const solidAt=(s,x,y,z)=>y<0||blockAt(s,x,y,z)||!!formAt(s,x,y,z)
+export const solidAt=(s,x,y,z)=>y<0||!!blockAt(s,x,y,z)||!!formAt(s,x,y,z)
+const obstacleName=hit=>['door','gate','trapdoor'].includes(kinds[hit]?.form)||hit==='door'?kinds[hit].name||hit:'blocks'
+export function solidObstacle(s,x,y,z){
+  if(y<0)return 'floor'
+  const hit=blockAt(s,x,y,z)
+  return hit?obstacleName(hit):formAt(s,x,y,z)?'blocks':''
+}
 export function surfaceBelow(s,x,y,z){
   if(y<=0)return null
   const c=cell(s,Math.floor(x/B),Math.floor((y-.001)/B),Math.floor(z/B))
@@ -192,13 +199,18 @@ export function floorAt(s,x,z,y,thin){
   return best
 }
 // True when a standing body does not fit here, after stepping up onto the floor it would get.
-export function noRoom(s,x,z,y){
+export const noRoom=(s,x,z,y)=>!!roomBlocker(s,x,z,y)
+export function roomBlocker(s,x,z,y){
   const shapes=!!formsNear(s,x,z).length
-  if(!index(s).map.size&&!s.world.length&&!shapes)return false
+  if(!index(s).map.size&&!s.world.length&&!shapes)return ''
   const base=Math.max(y,floorAt(s,x,z,y))
-  if(shapes&&[.34,.8,1.2,1.52].some(up=>formAt(s,x,base+up,z,.19)))return true
-  for(const [dx,dz] of ring)for(const up of [.1,.55,1.05,1.55])if(base+up<0||blockAt(s,x+dx,base+up,z+dz))return true
-  return false
+  if(shapes&&[.34,.8,1.2,1.52].some(up=>formAt(s,x,base+up,z,.19)))return 'blocks'
+  for(const [dx,dz] of ring)for(const up of [.1,.55,1.05,1.55]){
+    if(base+up<0)return 'floor'
+    const hit=blockAt(s,x+dx,base+up,z+dz)
+    if(hit)return obstacleName(hit)
+  }
+  return ''
 }
 export const onLadder=(s,p)=>{const [x,y,z]=cellOf(p);return !!(kinds[cell(s,x,y,z)?.[0]]?.climb||kinds[cell(s,x,y+1,z)?.[0]]?.climb)}
 

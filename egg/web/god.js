@@ -415,10 +415,11 @@ export function god(s,life){
     else if(what==='move'){
       const p=spotIn(at),machine=isMachine(t)
       const why=denied(s,'You',bounds({},{...t,...p}));if(why)throw Error(why)
-      releaseItem(a)
       const support=at?.support&&!t.big&&!machine&&furnitureHit(s,p,{y:1})
-      Object.assign(t,{x:p.x,z:p.z,y:support?support.y:floorAt(s,p.x,p.z,p.y||0),...(machine?{v:2,speedMps:0}:{v:0})})
-      if(s.items[a])handPlacement(s,a,s.items[a],{...p,y:t.y},!!support,.25)
+      const y=support?support.y:floorAt(s,p.x,p.z,p.y||0)
+      if(s.items[a])handPlacement(s,a,s.items[a],{...p,y},!!support,.25,()=>releaseItem(a))
+      else releaseItem(a)
+      Object.assign(t,{x:p.x,z:p.z,y,...(machine?{v:2,speedMps:0}:{v:0})})
       resetPose(a)
       s.thingRev=(s.thingRev||0)+1
     }
@@ -433,8 +434,7 @@ export function god(s,life){
     const b=s.items[id];if(!b)throw Error('There is no such thing.')
     const home=at==='home'
     if(home){const h=homes[id];if(!h)return;at={x:h[0],y:h[1],z:h[2]}}
-    releaseItem(id)
-    handPlacement(s,id,b,spotIn(at),at?.support,home?0:.3)
+    handPlacement(s,id,b,spotIn(at),at?.support,home?0:.3,()=>releaseItem(id))
     if(home)delete b.handPlaced
     resetPose(id)
   }

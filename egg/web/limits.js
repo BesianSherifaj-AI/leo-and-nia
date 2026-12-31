@@ -1,5 +1,5 @@
-import {roomSolids,roomTops,surfaces} from './places.js'
-import {B,cell,index,isSolid} from './grid.js'
+import {doorPosts,doorSolid,furnitureSolids,shellContact,stoolSolid} from './world-contact.js'
+import {B,cell,index,isSolid,kinds} from './grid.js'
 import {itemWidth,itemDepth,itemHeight} from './item-spec.js'
 import jointChannels from './joint-channels.js'
 
@@ -139,18 +139,23 @@ export function neighbours(s,p,legs=false){
   return out
 }
 
-const rooms=new WeakMap(),board=['board',{x:0,z:-4.435,rx:2.16,rz:.185,top:2.82}]
-function furniture(s){
-  const solids=roomSolids(s)
-  if(!rooms.has(solids))rooms.set(solids,[...Object.entries(surfaces),...Object.entries(solids),...Object.entries(roomTops(s)),board])
-  return rooms.get(solids)
-}
 const radius=.042,xyz=['x','y','z']
 export function obstacles(s,p){
   const boxes=[]
-  if(!s.practiceRoom)for(const [id,b] of furniture(s)){
-    if(Math.abs(b.x-p.x)>b.rx+1||Math.abs(b.z-p.z)>b.rz+1||b.top<p.y)continue
-    boxes.push([id,b.x-b.rx,b.x+b.rx,0,b.top,b.z-b.rz,b.z+b.rz])
+  const add=(id,b,bottom=0)=>{
+    if(Math.abs(b.x-p.x)>b.rx+1||Math.abs(b.z-p.z)>b.rz+1||b.top<p.y)return
+    boxes.push([id,b.x-b.rx,b.x+b.rx,bottom,b.top,b.z-b.rz,b.z+b.rz])
+  }
+  if(!s.practiceRoom){
+    for(const [id,b] of furnitureSolids(s)){
+      // The bench's open space below the seat is used by the seated legs.
+      add(id,b,id==='bench'?.39:0)
+    }
+    if(Math.abs(p.x+4.76)<2&&Math.abs(p.z-.9)<2)add('piano stool',stoolSolid(s),.36)
+    if(s.locked)add('the locked door',doorSolid)
+    if(Math.abs(p.z-doorSolid.z)<1.5){
+      for(const post of doorPosts)add('door frame',post)
+    }
   }
   for(const id in s.items){
     const b=s.items[id]
@@ -164,8 +169,12 @@ export function obstacles(s,p){
   if(s.grid&&index(s).map.size){
     for(let x=Math.floor((p.x-1)/B);x<=(p.x+1)/B;x++)
       for(let z=Math.floor((p.z-1)/B);z<=(p.z+1)/B;z++)
-        for(let y=Math.floor(p.y/B);y<=(p.y+2.1)/B;y++)if(isSolid(cell(s,x,y,z)))
-          boxes.push(['block',x*B,(x+1)*B,y*B,(y+1)*B,z*B,(z+1)*B])
+        for(let y=Math.floor(p.y/B);y<=(p.y+2.1)/B;y++){
+          const c=cell(s,x,y,z)
+          if(!isSolid(c))continue
+          const kind=kinds[c[0]],name=c[0]==='door'||['gate','trapdoor'].includes(kind?.form)?kind.name||c[0]:'block'
+          boxes.push([name,x*B,(x+1)*B,y*B,(y+1)*B,z*B,(z+1)*B])
+        }
   }
   for(const k in s.people){
     const q=s.people[k]
@@ -190,11 +199,11 @@ export function intersects(a,b,box,r=radius){
 // pelvis and yaw remain fixed, leaving the arms free to slide along a face.
 export function guardTrunk(s,p,boxes){
   const m=p.motor,j=p.joints,tilt=(j?.torsoPitch||0)*Math.PI/180
+  if(m.trunkBlock)delete m.trunkBlock
   const wanted=(m.lean||0)-tilt
   if(Math.abs(wanted)<.11||p.fall||p.ride||p.ground||p.seated||p.sitProgress||p.action?.op==='greet')return boxes
   boxes??=obstacles(s,p)
   const others=boxes.near?(boxes.bodies??=neighbours(s,p)).filter(c=>!c.self):[]
-  if(!boxes.length&&!others.length)return boxes
   const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw)
   const back=.194*unit(p.crouch/.64)-(m.advance||0)
   const x=p.x+cs*(m.shift||0)-sn*back,z=p.z+sn*(m.shift||0)+cs*back
@@ -210,7 +219,7 @@ export function guardTrunk(s,p,boxes){
       if(id===p.held||id===p.heldLeft||box[4]<=p.y+.004)continue
       if(intersects(c,d,box,.112)||intersects(a,b,box,.131))return id
     }
-    return capsuleHit(a,b,.131,others)||capsuleHit(c,d,.112,others)
+    return shellContact(s,a,b,.131)||shellContact(s,c,d,.112)||capsuleHit(a,b,.131,others)||capsuleHit(c,d,.112,others)
   }
   const hit=contact(wanted)
   if(hit&&!contact(0)){
@@ -221,6 +230,7 @@ export function guardTrunk(s,p,boxes){
       else lo=mid
     }
     m.lean=lo*wanted+tilt
+    m.trunkBlock=hit
     m.limit='I cannot lean any farther toward '+hit+'.'
   }
   return boxes

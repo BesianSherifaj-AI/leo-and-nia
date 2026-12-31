@@ -9,6 +9,7 @@ import {startApproach} from './motion/approach.js'
 import {carryLimitKg} from './weight.js'
 import {adultJoints,hipFlexion,linkDistance} from './joints.js'
 import {pianoReady,pianoStool,placement,worldPoint} from './fingering.js'
+import {fixtureVolumeHit,shellContact} from './world-contact.js'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),unit=x=>clamp(x,0,1)
 const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x)),smooth=t=>t*t*(3-2*t)
@@ -351,6 +352,8 @@ function legContact(s,p,side,hip,knee,ankle){
   const bodies=neighbours(s,p,true)
   const body=capsuleHit(ankle,knee,.048,bodies,side)||capsuleHit(knee,hip,.059,bodies,side)
   if(body)return body
+  const wall=shellContact(s,ankle,knee,.048)||shellContact(s,knee,hip,.059)
+  if(wall)return wall
   for(const box of obstacles(s,p)){
     if(box[4]<=p.y+.003)continue
     if(intersects(ankle,knee,box,.048)||intersects(knee,hip,box,.059))return box[0]
@@ -1055,7 +1058,14 @@ export function stepFeet(s,n,dt,correction,before){
       const pivoting=p.action?.op==='turn'?unit(Math.abs(spin)/1.9):0
       const roll=(task==='blocks'?.4:1)*(sample.roll-.27*pivoting*arc)
       if(task==='ride')a.lastLift=resting(p.feet[side])
-      p.feet[side]=sole(foot,t>=1?1:0,roll,roll<0?.145:-.058)
+      const toe=point(foot,foot.yaw,0,.075,.12)
+      const hit=a.moving&&fixtureVolumeHit(s,toe.x,toe.y,toe.z,.055,.035,.055)
+      // The board tray overhangs the floor at the artist's stance.
+      const blocked=hit&&!(hit==='tray'&&toe.y+.035<.63)
+      if(blocked){
+        ;(m[side]??={}).legBlock=hit
+        if(t>=1)p.feet[side]=sole(resting(p.feet[side]))
+      }else p.feet[side]=sole(foot,t>=1?1:0,roll,roll<0?.145:-.058)
       const airborne=unit((t-.41)/.59),flight=a.run*smooth(airborne)
       const tilt=(task==='blocks'?.4:1)*(sample.tilt-.46*flight-.175*pivoting*arc)
       // On a pivot the rear toe unloads as the new heel touches. Holding

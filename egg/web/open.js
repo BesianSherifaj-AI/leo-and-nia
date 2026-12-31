@@ -222,26 +222,38 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   if(a.op!=='go')a.walkAllowance??=Math.max(0,1.3*tripDistance(p,goal)/speed-8)
   if(a.goal&&dist(a.goal,goal)>.7||!a.legs){a.goal={x:goal.x,z:goal.z};a.legs=legs(p,goal);a.way=null;a.bypass=null}
   else if(a.legs.length)a.legs[a.legs.length-1]=goal
-  if(s.locked&&a.legs.length>1&&(zone(p)==='in')!==(zone(goal)==='in')){p.touch='The door of the Egg is locked, the host has closed it';return failWalk(p.touch)}
+  if(s.locked&&a.legs.length>1&&(zone(p)==='in')!==(zone(goal)==='in')){
+    a.blocker='the locked door';p.touch=String(msg('The door of the Egg is locked, the host has closed it'));return failWalk(p.touch)
+  }
   while(a.legs.length>1&&dist(p,a.legs[0])<=(a.legs[0].pass||.3)){a.legs.shift();a.way=null;a.bypass=null}
   const leg=a.legs[0],last=a.legs.length===1,close=last?near:leg.pass*.6
-  if(last&&dist(p,goal)<=near+.01){p.walk=0;return true}
+  if(last&&dist(p,goal)<=near+.01){
+    const hit=(k.standingObstacle||k.blocked)(s,n,p.x,p.z,p.y,true)
+    if(hit){a.blocker=hit;return failWalk(String(msg('Blocked by {obstacle}',{obstacle:hit})))}
+    p.walk=0;return true
+  }
   const free=(x,z,y)=>!k.blocked(s,n,x,z,y,true)
   if(!a.way){
-    if(straight(s,n,p,leg,(x,z,y)=>Math.hypot(x-leg.x,z-leg.z)<close||free(x,z,y),p.y)){
-      a.way=[leg]
+    const d=dist(p,leg),step=Math.max(0,d-close)/Math.max(d,1e-7)
+    const stop={x:p.x+(leg.x-p.x)*step,z:p.z+(leg.z-p.z)*step}
+    if(straight(s,n,p,stop,free,p.y)){
+      a.way=[leg];a.direct=true
       budgetFor(routeLength(p,a.way,a.legs.slice(1)))
     }
     else{
+      a.direct=false
       if((a.tries=(a.tries||0)+1)>7)return failWalk(p.touch||'No clear route on foot')
       // After a scrape at a corner the next path keeps a hand's width away from everything, where there is room for it.
       const clear=(x,z,y)=>free(x,z,y)&&free(x+.12,z,y)&&free(x-.12,z,y)&&free(x,z+.12,y)&&free(x,z-.12,y)
       let r=a.tries>1?plan(s,n,p,leg,close,clear,2600,free):{}
       if(!r.path)r=plan(s,n,p,leg,close,free)
       if(!r.path){
-        const door=closedDoor(s,p.x,p.y,p.z),obstacle=k.blocked(s,n,leg.x,leg.z,p.y)
-        p.touch='No way on foot to there'+(door?'. A closed '+door.name+' is '+door.d.toFixed(1)+' m from you, use '+door.name+' opens it':'')
-          +(obstacle?'. Blocked by '+obstacle:'')
+        let obstacle=k.blocked(s,n,leg.x,leg.z,p.y)
+        if(!obstacle)straight(s,n,p,stop,(x,z,y)=>!(obstacle=k.blocked(s,n,x,z,y,true)),p.y)
+        if(obstacle)a.blocker=obstacle
+        const door=closedDoor(s,p.x,p.y,p.z)
+        p.touch=String(msg('No way on foot to there'))+(door?'. '+String(msg('A closed {obstacle} is {distance} m from you, use {obstacle} opens it',{obstacle:door.name,distance:door.d.toFixed(1)})):'')
+          +(obstacle?'. '+String(msg('Blocked by {obstacle}',{obstacle})):'')
         return failWalk(p.touch)
       }
       a.way=r.path.length?r.path:[leg]
@@ -253,18 +265,20 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   // with the other person's centre sends the last step back into the table.
   const meeting=goal.who&&!a.way[0].who&&dist(a.way[0],goal)<=near
   if(a.bypass?.length&&dist(p,a.bypass[0])<.035)a.bypass.shift()
-  const next=a.bypass?.[0]||(a.way.length===1&&last&&!meeting?goal:a.way[0]),d=dist(p,next),dy=wrap(angle(p,next)-p.yaw)
+  const direct=!a.bypass?.length&&last&&a.way.length===1&&a.direct&&!meeting
+  const next=a.bypass?.[0]||(direct?leg:a.way[0]),d=dist(p,next),dy=wrap(angle(p,next)-p.yaw)
   // Leave time for a loaded foot to turn before bending for the next block.
   const turn=dt*(a.op==='blocks'?4:6)
   p.yaw=wrap(p.yaw+clamp(dy,-turn,turn));p.pitch+=clamp(-.12-p.pitch,-dt*2,dt*2);k.rest(p)
   if(Math.abs(dy)>1.1)return
-  if(speed>=3)speed=runPace(a,speed,d-(!a.bypass?.length&&last&&a.way.length===1&&!meeting?near:0),dt)
-  const step=Math.min(dt*speed*(Math.abs(dy)>.4?.55:1),d)
+  const remaining=Math.max(0,d-(direct?near:0))
+  if(speed>=3)speed=runPace(a,speed,remaining,dt)
+  const step=Math.min(dt*speed*(Math.abs(dy)>.4?.55:1),remaining)
   if(d<1e-4){a.way.shift();if(!a.way.length)a.way=null;return}
   const sx=(next.x-p.x)/d*step,sz=(next.z-p.z)/d*step
   if(k.move(s,n,sx,sz)){a.stuck=Math.max(0,(a.stuck||0)-dt*2);return}
   if(taken){a.walkBeside=null;return}
-  const who=String(p.touch||'').replace('Blocked by ','')
+  const who=a.blocker||String(p.touch||'').replace('Blocked by ','')
   a.stuck=(a.stuck||0)+dt
   if(s.people[who]){
     const clear=(x,z,y)=>!k.blocked(s,n,x,z,y)
@@ -476,7 +490,7 @@ export function open(s,n,p,a,dt,end,k){
       if(a.edge&&(t.kind==='item'||a.edgeItem)){
         const old=a.edgeItem
         if(!old||t.kind!=='item'||old.id!==t.id||dist(old,t)>.035||Math.abs(old.y-t.y)>.035){
-          delete a.edge;delete a.edgeItem;delete a.free
+          delete a.edge;delete a.edgeItem;delete a.free;delete a.rejectedEdges
           a.legs=null;a.way=null;a.tries=0;a.stuck=0
         }
       }
@@ -489,7 +503,7 @@ export function open(s,n,p,a,dt,end,k){
       }
       // Something on a table is reached from the edge, on whichever side nobody stands.
       if(t.kind==='item'&&liesOn(s.items[t.id],s)&&(!a.edge||a.free&&dist(p,a.edge)>.2&&k.blocked(s,n,a.edge.x,a.edge.z,p.y))){
-        const q=reachFrom(s.items[t.id],s).filter(q=>!k.blocked(s,n,q.x,q.z,p.y)).sort((x,y)=>dist(p,x)-dist(p,y))[0]
+        const q=reachFrom(s.items[t.id],s).filter(q=>!a.rejectedEdges?.some(old=>dist(q,old)<.01)&&!k.blocked(s,n,q.x,q.z,p.y)).sort((x,y)=>dist(p,x)-dist(p,y))[0]
         if(q&&(!a.edge||dist(q,a.edge)>.05)){a.edge=q;a.free=true;a.legs=null}
       }
       if(t.kind==='item'&&a.edge)a.edgeItem??={id:t.id,x:t.x,y:t.y,z:t.z}
@@ -502,7 +516,17 @@ export function open(s,n,p,a,dt,end,k){
       const goal=a.edge||t,near=a.edge?a.free?.06:.1:a.near||t.near
       a.lasts??=tripDistance(p,goal)/run*2.2+25;a.limit=a.lasts+2
       const there=walk(s,n,p,a,goal,near,dt,k,run)
-      if(there===false)return fail('Could not get to '+t.name+'. '+(a.walkFailure||p.touch))
+      if(there===false){
+        if(a.free&&a.edge&&t.kind==='item'){
+          const rejected=a.rejectedEdges??=[]
+          rejected.push(a.edge)
+          if(reachFrom(s.items[t.id],s).some(q=>!rejected.some(old=>dist(q,old)<.01)&&!k.blocked(s,n,q.x,q.z,p.y))){
+            delete a.edge;delete a.legs;delete a.way;delete a.tries;delete a.stuck
+            return
+          }
+        }
+        return fail(String(msg('Could not get to {name}. {reason}',{name:t.name,reason:a.walkFailure||p.touch})))
+      }
       if(!there)return
       if(!a.gate)lookAt(p,t,dt)
       if(Number.isFinite(goal.yaw)){const d=wrap(goal.yaw-p.yaw);p.yaw=wrap(p.yaw+clamp(d,-dt*5,dt*5));k.rest(p);if(Math.abs(d)>.05)return}
