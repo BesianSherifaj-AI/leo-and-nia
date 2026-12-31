@@ -88,7 +88,7 @@ test('resident preparation encloses the actual sight tiles even while the player
         return {}
       }
       if(view==='moment')compare(original,0)
-      else eyeSheet(original,{...tags,zoom:1},compare)
+      else eyeSheet(original,tags,compare)
     }
   }finally{
     display.dispose()

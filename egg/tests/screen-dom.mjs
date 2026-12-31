@@ -82,7 +82,7 @@ export async function openPage(t,{state,host={},stored={},session={},hash='#KEY1
   class Line{constructor(){lines.add(this)}postMessage(m){m=structuredClone(m);log.channel.push(m);for(const l of lines)if(l!==this)queueMicrotask(()=>l.onmessage?.({data:structuredClone(m)}))}close(){lines.delete(this)}}
   const locks={query:async()=>({held:[...taken].map(name=>({name}))}),request(name,options,run){if(taken.has(name))return Promise.resolve(run(null));taken.add(name);return Promise.resolve(run({name})).finally(()=>taken.delete(name))}}
   const later=every=>(f,ms=0)=>{timers.set(++ids,{f,at:clock+ms,every:every?Math.max(1,ms):0});return ids}
-  const scene={focus:{x:1,y:0,z:2},far:9,heading:0,following:null,picture:{loading:false,gl:{domElement:{clientWidth:1200,clientHeight:800,width:1200,height:800}},resize(){}},ready:Promise.resolve()}
+  const scene={focus:{x:1,y:0,z:2},far:9,heading:0,following:null,viewportSize:{width:1200,height:800},picture:{loading:false,gl:{domElement:{clientWidth:1200,clientHeight:800,width:1200,height:800}},resize(){}},ready:Promise.resolve()}
   for(const name of ['setQuality','hear','select','resetCamera','lookAt','adjustCamera','glide','setShot','sketch','mark','dispose'])scene[name]=(...a)=>{log.scene.push([name,...a])}
   scene.stepCamera=on=>{scene.stepRequested=on;log.scene.push(['stepCamera',on])}
   scene.render=(...a)=>{scene.stepThirdPerson=!!(a[1]==='Walk'&&a[3]&&scene.stepRequested&&!scene.stepBlocked);log.scene.push(['render',...a])}

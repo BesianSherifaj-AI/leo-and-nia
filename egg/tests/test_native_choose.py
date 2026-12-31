@@ -49,6 +49,13 @@ class Native(unittest.TestCase):
         p.Turn().run(self.router.think, sink, json.dumps(packet), life.think)
         return json.loads(sink.send.call_args.args[0])[2:]
 
+    def hint(self, body):
+        # The hints of one turn stand after the question, so the start stays the same for the prompt cache.
+        content = body["messages"][-1]["content"]
+        text = content if isinstance(content, str) else content[-1]["text"]
+        self.assertNotIn("192 tokens", body["messages"][0]["content"])
+        return text
+
     def test_asked_wire_and_autonomy(self):
         peer = {"from":"Nia", "text":"Join me?", "talk":True}
         for answer in ("yes, now", "no"):
@@ -57,7 +64,7 @@ class Native(unittest.TestCase):
             self.assertEqual(result["answer"], answer)
         body = self.posts[-1]
         self.assertEqual(body["max_tokens"], 192)
-        guide = body["messages"][0]["content"]
+        guide = self.hint(body)
         self.assertIn('["yes, now", "no"]', guide)
         self.assertIn("192 tokens", guide)
         wire = body["response_format"]["json_schema"]["schema"]
@@ -68,7 +75,7 @@ class Native(unittest.TestCase):
         self.assertEqual(self.turn({"answer":"yes"}, kind="asked", **peer),
                          [None, "Invalid model decision."])
         self.assertEqual(self.turn({"answer":"no"}, kind="asked", orderActive=True, **peer)[0]["answer"], "no")
-        self.assertIn('["no"]', self.posts[-1]["messages"][0]["content"])
+        self.assertIn('["no"]', self.hint(self.posts[-1]))
         self.finish = "length"
         self.assertEqual(self.turn({"answer":"no"}, kind="asked", **peer),
                          [None, "Incomplete model decision."])
@@ -93,7 +100,7 @@ class Native(unittest.TestCase):
                 self.assertEqual(result["reply"], "Blue.")
                 body = self.posts[-1]
                 self.assertEqual(body["max_tokens"], 192)
-                guide = body["messages"][0]["content"]
+                guide = self.hint(body)
                 self.assertIn("192 tokens", guide)
                 self.assertIn("brief words in answer", guide)
                 self.assertIn(f"kind {work} with steps and finished", guide)
@@ -105,7 +112,7 @@ class Native(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(result["then"], "stop")
         self.assertEqual(self.posts[0]["max_tokens"], 192)
-        guide = self.posts[0]["messages"][0]["content"]
+        guide = self.hint(self.posts[0])
         self.assertIn("192 tokens", guide)
         self.assertIn("steps and then", guide)
         self.assertIn("one concrete next step", guide)
@@ -135,8 +142,7 @@ class Native(unittest.TestCase):
             self.assertEqual(row["reasoning_effort"], "none")
             guide = row["messages"][0]["content"]
             self.assertIn("supervised language model", guide)
-            self.assertNotIn('wait "help expression"', guide)
-            self.assertIn("192 tokens", guide)
+            self.assertIn("192 tokens", self.hint(row))
             images = [v["image_url"]["url"] for v in row["messages"][-1]["content"] if "image_url" in v]
             self.assertEqual(images, [context(name)["image"]])
             self.assertNotIn("_eyeCapturedAt", str(row))

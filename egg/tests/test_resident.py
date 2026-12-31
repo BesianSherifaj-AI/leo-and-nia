@@ -378,9 +378,12 @@ class ResidentTest(unittest.TestCase):
         self.assertNotIn("goal", r)
         self.assertNotIn("do", r)
 
+    def test_a_note_of_two_lines_is_kept_as_one(self):
+        self.assertEqual(self.turn("choose", dict(mind="remember 1 hi\nthere"))["edits"], [dict(slot=0, text="hi there")])
+
     def test_invalid_fields_and_bounds(self):
         for raw in (dict(focus="unknown"), dict(focus=None), dict(mind="remember 5 hi"), dict(mind="remember 0"),
-                    dict(mind="remember 1 hi\nthere"), dict(mind="later 1801"),
+                    dict(mind="later 1801"),
                     dict(mind="later -1"), dict(mind="help"), dict(mind="pass", do="draw"),
                     dict(edits=[]), dict(expo="bogus"), dict(do="draw", target="bench"),
                     dict(do="draw", posture="lie"), dict(minutes=True), {"with": "You"}, dict(must=True)):
