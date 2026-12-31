@@ -263,6 +263,8 @@ def _evidence(c, kind, labels):
         lines.append("Your host has heard no words from you in this task.")
     if kind == "hear" and c.get("orderObstacle"):
         lines.append(act.excerpt(c["orderObstacle"], 180) + " Use kind cannot with a spoken reply.")
+    if kind in ("hear", "act") and c.get("must") and c.get("orderConflict"):
+        lines.append(act.excerpt(c["orderConflict"], 180) + " Tell your host, or ask which part is meant.")
     if kind == "act" and c.get("linuxDone"):
         lines.append("Already done at your Linux computer for this task, latest last:\n" + act._rows(c, "linuxDone", 3 if small else 6, 250))
     if kind == "code" and c.get("typed"):

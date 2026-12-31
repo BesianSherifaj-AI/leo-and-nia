@@ -6,7 +6,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,tick} from '../web/engine.js'
 import {createLife} from '../web/life.js'
-import {missingOrderThing,orderNeedsWords} from '../web/orderbook.js'
+import {missingOrderThing,orderNeedsWords,orderConflict} from '../web/orderbook.js'
 
 const cue={at:'start',after:0,seconds:1,moves:[{part:'nod',amount:.5}],look:[],right:[],left:[]}
 function fresh(){
@@ -55,6 +55,9 @@ test('a contradictory posture order stays open for the resident’s own explanat
   assert.equal(closed(s),undefined)
   assert.match(r.acts()[0].done.join('\n'),/sit/)
   assert.doesNotMatch(JSON.stringify(r.calls),/asks for both sitting and staying standing/)
+  // The resident hears the fact, still owes the host words, and chooses alone what to do about it.
+  assert.equal(r.calls[0][1].orderConflict,'One body cannot sit and stay standing at the same time.')
+  assert.equal(r.acts()[0].orderConflict,r.calls[0][1].orderConflict);assert.equal(r.acts()[0].wordsRequired,true)
   assert.ok(s.chat.some(q=>q.from==='Leo'&&q.channel==='Room'&&q.text===words))
   const immediate=fresh(),q=runWorld(immediate,()=>({kind:'cannot',reply:words}))
   q.life.hear('Leo','Leo','Sit down on the bench and stay standing.','Leo')
@@ -80,6 +83,24 @@ test('an absent requested object permits only a spoken cannot in the original ch
     assert.equal(s.chat.some(q=>q.text==='I found it.'),false)
     assert.equal(s.chat.find(q=>q.from==='Leo'&&q.text===words)?.channel,channel)
   }
+})
+
+test('a colour, a size or a plain place does not hide that a thing is absent',()=>{
+  const s=fresh()
+  for(const text of ['Bring me the red umbrella from the table.','Leo, pick up the big umbrella on the floor.','Fetch the little black umbrella.'])
+    assert.equal(missingOrderThing(s,'Leo',text).name,'umbrella',text)
+  for(const text of ['Bring me the red apple from the table.','Pick up the big one.','Bring me the red.','Pick up the small ball on the floor.','Bring me a spoon from the kitchen.'])
+    assert.equal(missingOrderThing(s,'Leo',text),'',text)
+  s.things.push({id:'t9',name:'Red umbrella',parts:[],x:0,y:0,z:0})
+  assert.equal(missingOrderThing(s,'Leo','Bring me the red umbrella.'),'')
+})
+
+test('only two things at the same time are a contradiction',()=>{
+  for(const text of ['Leo, sit down on the bench and stay standing the whole time.','Stay standing while you sit on the bench.','Go to the garden without moving.'])
+    assert.ok(orderConflict('Leo',text),text)
+  for(const text of ['Sit down, then stand up.','Sit on the bench and then stay standing.','Do not sit down and stay standing.','Sit down or stay standing.','Sit down and do not move.',
+    'Pick up the ball and do nothing else.','Turn around without moving.','Stay standing.','Go to the garden.'])
+    assert.equal(orderConflict('Leo',text),'',text)
 })
 
 test('idioms and alternatives do not trigger an absent-object refusal',()=>{

@@ -117,6 +117,17 @@ class OrderWords(unittest.TestCase):
         self.assertFalse(act._worded(""))
         self.assertFalse(act._worded(None))
 
+    def test_a_contradiction_is_named_and_the_choice_stays_open(self):
+        fact = "One body cannot sit and stay standing at the same time."
+        scene = dict(text="Sit down and stay standing.", orderConflict=fact, wordsRequired=True)
+        for answer in (dict(kind="cannot", reply="I can do one of them. Which?"),
+                       dict(kind="order", reply="Not both, so I sit.", steps=[dict(do="look", at="piano")], finished=True)):
+            self.assertEqual(self.hear(answer, **scene)["kind"], answer["kind"])
+            self.assertEqual(len(self.calls), 1)
+            self.assertIn(fact + " Tell your host", self.text())
+        self.act(dict(steps=[dict(do="say", text="Not both.")], then="finished"), orderConflict=fact, wordsRequired=True)
+        self.assertIn(fact + " Tell your host", self.text())
+
     def test_a_thing_can_be_fetched_and_handed_over_in_one_plan(self):
         # With empty hands the plan had no give to choose, so the thing was fetched and stayed in the hand.
         scene = dict(text="Bring me the apple.", people=["You", "Leo"], small=["apple", "ball"], holding=False, heldNames=[])
