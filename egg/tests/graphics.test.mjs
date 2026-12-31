@@ -375,3 +375,22 @@ test('Settings keeps the legacy picture quality list and opens Graphics',()=>{
     assert.ok(all.some(n=>n.tagName==='SELECT'&&n.children.map(o=>o.value).join(',')==='low,mid,high'))
   }finally{if(prior===undefined)delete globalThis.document;else globalThis.document=prior}
 })
+
+test('only the pass that draws the canvas breaks up brightness bands, never eyes, thumbnails or the larger picture',()=>{
+  const seen=[]
+  let target=null
+  const gl={extensions:{has:()=>true},capabilities:{maxSamples:0},setRenderTarget(value){target=value},render(mesh){
+    const {uniforms,fragmentShader}=mesh.material
+    if(fragmentShader.includes('ditherStep'))seen.push({canvas:!target,on:uniforms.dither?.value??true})
+  }}
+  const camera={near:.1,far:100,isOrthographicCamera:false,projectionMatrix:{elements:[1,0,0,0,0,1]}}
+  const q={samples:0,slices:0,probe:false},run=(_,fn)=>fn()
+  const post=createPost(gl),thumbnail=createPost(gl,true)
+  const eye={width:64,height:48}
+  post.finish(post.frame(64,48,q,false),camera,q,1,null,run)
+  post.finish(post.frame(64,48,q,true),camera,q,1,eye,run)
+  post.finish(post.frame(128,96,q,false),camera,q,1,null,run,0,{w:64,h:48})
+  thumbnail.finish(thumbnail.frame(64,48,q,false),camera,q,1,null,run)
+  assert.deepEqual(seen,[{canvas:true,on:true},{canvas:false,on:false},{canvas:false,on:false},{canvas:true,on:true},{canvas:true,on:false}])
+  post.dispose();thumbnail.dispose()
+})
