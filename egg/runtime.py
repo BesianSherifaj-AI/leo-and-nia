@@ -337,6 +337,7 @@ class Runtime:
         me = Window(conn, host, feed, attach)
         with self.lock:
             if self.closed.is_set() or len(self.windows) > 12:
+                me.box.put(None)  # Ends the outbox thread of the refused window.
                 return
             self.windows.add(me)
             worker = self.worker
@@ -435,8 +436,10 @@ class Runtime:
             folder = self.room.data
         for profile in (folder / "engine", ""):
             try:
+                # Ctrl+C reaches Playwright's own process too. Without handle_sigint=False it closes
+                # this browser at once, while the server is still asking the world to save.
                 return pw.chromium.launch_persistent_context(
-                    str(profile), executable_path=str(CHROME), headless=True, service_workers="block",
+                    str(profile), executable_path=str(CHROME), headless=True, service_workers="block", handle_sigint=False,
                     viewport={"width": 512, "height": 360}, args=flags)
             except Exception as exc:
                 if not profile:

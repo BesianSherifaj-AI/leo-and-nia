@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import signal
 import socket
 from socketserver import TCPServer
 import subprocess
@@ -183,15 +184,14 @@ class Room(ThreadingHTTPServer):
         return f"{self.origin}/live?view={self.stream_key}"
 
     def close_all(self):
-        if self.providers:
-            self.providers.close()
-        self.computers.close()
-        listen.close()
-        self.guard.close()
-        self.audience.disconnect()
-        self.runtime.close()
-        inference.stop()
-        self.server_close()
+        # One part that fails to close must not leave the engine browser or the port behind.
+        for close in (self.providers and self.providers.close, self.computers.close, listen.close, self.guard.close,
+                      self.audience.disconnect, self.runtime.close, inference.stop, self.server_close):
+            try:
+                if close:
+                    close()
+            except Exception as exc:
+                print(f"One part did not close cleanly ({type(exc).__name__}: {str(exc)[:160]}).", flush=True)
 
     def notify_model(self):
         self.runtime.push("model", self.mind())
@@ -743,7 +743,10 @@ def _serve(args, data, settings, session, reopen):
     try:
         routed = not args.legacy_mind and args.model != "none"
         room = Room(args.port, data, args.vram, args.ram, routed=routed, settings=settings)
-    except OSError:
+    except OSError as exc:
+        if exc.filename is not None:  # A file or folder is the trouble, not the port.
+            print("The world could not be opened. " + str(exc), flush=True)
+            return 1
         # Already running: show the existing studio instead of starting a second world.
         if running(data) == args.port:
             try:
@@ -779,21 +782,35 @@ def _serve(args, data, settings, session, reopen):
     print(f"  {room.computers.desks.label()}", flush=True)
     print("Leo & Nia are awake.\n\n  Studio (for you)      opens in its own window\n  Stream view (for OBS) " + room.live_url +
           f"\n\n  Budget: {args.vram:g} GB total GPU memory, {args.ram:g} GB app memory. Everything stays on this PC.\n  You can close the studio while the show runs. Start again to reopen it.\n  Press Ctrl+C here to save and stop.\n", flush=True)
+    # Ctrl+C only leaves a note. It can never break off a save or the closing below, however often it is pressed.
+    presses = []
+    try:
+        before = signal.signal(signal.SIGINT, lambda *_: presses.append(True))
+    except ValueError:  # Not the main thread: Ctrl+C never arrives here.
+        before = None
     window = None if args.no_window else open_window(room.studio_url, windows)
 
+    saved = True
     try:
-        waiting = False
+        waiting = asked = False
         while True:
             try:
+                if presses:
+                    presses.clear()
+                    raise KeyboardInterrupt
                 if room.done.wait(12 if waiting else .5):
                     break
                 if waiting:
                     print("Save not confirmed. The room is still open. Check the studio or press Ctrl+C to retry.", flush=True)
                     waiting = False
             except KeyboardInterrupt:
+                if asked and room.runtime.worker is None:
+                    # No engine runs, so nothing newer than the last save exists and no answer can come.
+                    saved = False
+                    break
                 print("\nSaving…", flush=True)
                 room.runtime.push("quit")
-                waiting = True
+                waiting = asked = True
     finally:
         room.shutdown()
         room.close_all()
@@ -803,7 +820,9 @@ def _serve(args, data, settings, session, reopen):
             except subprocess.TimeoutExpired:
                 window.terminate()
         session.unlink(missing_ok=True)
-    print("Saved. Goodnight.")
+        if before is not None:
+            signal.signal(signal.SIGINT, before)
+    print("Saved. Goodnight." if saved else "Stopped. The engine was not running, so the world is as it was last saved.")
     return 0
 
 

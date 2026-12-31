@@ -433,6 +433,7 @@
  "egg/tests/test_quickturn.py": {"tests":12},
  "egg/tests/test_repair.py": {"tests":8},
  "egg/tests/test_resident.py": {"tests":36},
+ "egg/tests/test_safe_stop.py": {"tests":18},
  "egg/tests/test_server.py": {"tests":19},
  "egg/tests/test_shqip.py": {"tests":6,"skips":{"GraphTests.test_empty_is_silent_without_onnx":"Kokoro Shqip graphs absent in work/models","GraphTests.test_model_speed_pitch_and_gain":"Kokoro Shqip graphs absent in work/models","GraphTests.test_real_audio_clock_and_number_spans":"Kokoro Shqip graphs absent in work/models"}},
  "egg/tests/test_sleep_tablet.py": {"tests":5},
