@@ -39,6 +39,17 @@ function curb(t,side){
   }
   return relative(t,side*(m.width/2+.67),seatZ(m)+.17)
 }
+function stepOut(t,n,p,k){
+  t.boarding=null
+  t[t.rider===n?'rider':'passenger']=null;p.ride=null;delete p.pedals;p.crouch=0;p.y=0;k.rest(p)
+}
+// Stop after the feet reached the ground ends the ride. Otherwise the next tick seats them again.
+export function stoppedAtCurb(s,n,p,a,k){
+  const t=a?.op==='off'&&a.atCurb&&s.things.find(t=>t.id===p.ride)
+  if(!t||t.boarding!==n)return
+  if(t.doors)t.doors[t.rider===n?-1:1]=0
+  stepOut(t,n,p,k)
+}
 export function board(s,n,p,a,t,dt,end,k,walk){
   const exit=a.op==='off',m=spec(t),slot=exit?(t.rider===n?'rider':'passenger'):a.passenger?'passenger':'rider'
   const side=slot==='rider'?-1:1,fail=why=>end(false,why)
@@ -72,6 +83,7 @@ export function board(s,n,p,a,t,dt,end,k,walk){
   Object.assign(p,{x:a.from.x+(seat.x-a.from.x)*b,z:a.from.z+(seat.z-a.from.z)*b,
     y:(m.hip-.46)*b,crouch:b*.45+.12*Math.sin(b*Math.PI),yaw:t.yaw-side*(1-b)*1.37,walk:0,vy:0})
   if(b>.02){p.ride=t.id;t[slot]=n}
+  if(exit)a.atCurb=b===0
   k.rest(p)
   const hand=side<0?'hand':'left'
   if(!exit)a.handReady=!m.cabin||elapsed>.24
@@ -96,7 +108,7 @@ export function board(s,n,p,a,t,dt,end,k,walk){
   }
   if(elapsed<duration)return
   t.boarding=null
-  if(exit){t[slot]=null;p.ride=null;delete p.pedals;p.crouch=0;p.y=0;k.rest(p)}
+  if(exit)stepOut(t,n,p,k)
   return end(true,exit?'Stepped out of '+t.name:'In the '+slot+' seat of '+t.name+(t.belts[side]?', belt fastened.':'.'))
 }
 export function controls(s,t,c){

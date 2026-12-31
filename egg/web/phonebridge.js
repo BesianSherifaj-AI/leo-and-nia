@@ -38,7 +38,7 @@ export function hostInput(s,speak){
     if(action==='play'){
       const m=mailbox(s,host).find(m=>m.id===id&&m.voice)
       if(!m)return fail('No voice note.')
-      speak(m,host);return ok('')
+      speak(m,host,r.reply);return ok('')
     }
     if(action==='talk'){
       const c=callOf(s,host)
@@ -52,15 +52,18 @@ export function hostInput(s,speak){
 }
 export function phoneBridge(s,{eyes,drawing,api,post}){
   initPhones(s)
-  const speak=async(m,listener)=>{
+  const speak=async(m,listener,reply)=>{
+    // A separate Phone window names itself and gets its own answer. The Director keeps his.
+    const window=listener===host&&/^[0-9a-f-]{36}$/i.test(reply||'')
     const id='note-'+crypto.randomUUID()
     try{
       let r=await api('speak',voiceRequest(s.cast?.[m.from],{id,who:m.from,text:m.text}))
       if(r.pending)r=await api('speak',{continuation:r.retry||id})
       if(!r.ok)throw Error('Voice unavailable.')
-      if(listener===host)post('D',{host:{phoneClip:id}})
+      if(window)post('M',{ownerPhone:{clip:id,reply}})
+      else if(listener===host)post('D',{host:{phoneClip:id}})
       else {s.phoneClip={id,at:s.time,who:listener};changed(s)}
-    }catch{post('H',{note:'Voice note audio unavailable. The text is saved.'})}
+    }catch{if(window)post('M',{ownerPhone:{failed:true,reply}});else post('H',{note:'Voice note audio unavailable. The text is saved.'})}
   }
   connectPhone(s,{camera:(n,kind,arg)=>kind==='drawing'?drawing(arg):eyes(n,{phone:kind}),speak})
   // These providers are installed by their owners at integration.

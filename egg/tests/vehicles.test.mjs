@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {createWorld,upgrade,enqueue,tick} from '../web/engine.js'
+import {createWorld,upgrade,enqueue,tick,halt} from '../web/engine.js'
 import {initPhysics} from '../web/physics.js'
 import {startRoads,vehicleTool,driveStep,vehicleTick,chassis,models} from '../web/vehicle.js'
 import {roadTool,onRoad} from '../web/roads.js'
@@ -43,6 +43,27 @@ assert.ok(!t.passenger&&t.rider==='Leo')
 enqueue(s,'Leo',[{op:'drive',command:'honk'},{op:'off'}]);run(185)
 assert.ok(!p.ride&&!t.rider&&t.horn>0,p.touch)
 console.log('Boarded with passenger, stopped at',t.z.toFixed(3),'for 43 m target, honked and both exited')
+// Stop once the feet are at the curb: the rider stays outside, for the driver and for a kart alike.
+for(const kind of ['electric','kart']){
+  const w=createWorld();w.open=true
+  assert.ok(vehicleTool(w,'You',{kind,x:0,z:34,yaw:Math.PI}).ok)
+  const v=w.things.at(-1),q=w.people.Leo
+  Object.assign(q,{x:-2,z:34})
+  const until=done=>{for(let i=0;i<900&&!done();i++)tick(w,1/60)}
+  enqueue(w,'Leo',[{op:'ride',id:v.id}]);until(()=>v.rider==='Leo'&&!q.action)
+  assert.equal(v.rider,'Leo',kind+' '+q.touch)
+  // Stopped half way out, the rider is still in the seat.
+  enqueue(w,'Leo',[{op:'off'}]);until(()=>q.action?.begin!=null)
+  tick(w,1/60);halt(w,'Leo');tick(w,1/60)
+  assert.equal(v.rider,'Leo')
+  enqueue(w,'Leo',[{op:'off'}]);until(()=>q.action?.atCurb)
+  assert.equal(q.action?.op,'off')
+  const at={x:q.x,z:q.z}
+  halt(w,'Leo')
+  for(let i=0;i<30;i++)tick(w,1/60)
+  assert.ok(!q.ride&&!v.rider&&!v.boarding,kind)
+  assert.ok(Math.hypot(q.x-at.x,q.z-at.z)<.05,kind+' snapped back')
+}
 ph.dispose()
 const blank=()=>({time:0,things:[],people:{},animals:{},sky:{}})
 function car(s,x=0,z=30){

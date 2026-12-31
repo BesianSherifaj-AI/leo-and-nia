@@ -1,4 +1,4 @@
-import {publicView} from './public-view.js'
+import {ownerPhone,publicView} from './public-view.js'
 import {createSettingsClient} from './settings-client.js'
 // A window onto the Egg. It sends input, receives snapshots and draws between them,
 // so motion stays smooth at any frame rate. It never runs the simulation.
@@ -127,7 +127,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
   feed??=studio&&['/','/index.html'].includes(globalThis.location?.pathname)?'D':'S'
   const c={s:{},h:{},connection:0,live:false,role:'',send,dispose}
   let playbackSession=0
-  let socket,engineId,seen=false,stop=false,shown=false,frames=[],lastView=null,wait=700,until=0,retryTimer,lastPicture=0,hinted=false,lastWatch=performance.now()
+  let socket,engineId,mailed=false,seen=false,stop=false,shown=false,frames=[],lastView=null,wait=700,until=0,retryTimer,lastPicture=0,hinted=false,lastWatch=performance.now()
   const opening=new AbortController()
   const clock=createPresentationClock()
   studio?.then(()=>{shown=true;if(c.live)send('studio',true)})
@@ -207,6 +207,12 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
       }
       return
     }
+    if(Object.hasOwn(packet,'ownerPhone')){
+      const mail=c.role==='host'&&feed==='P'&&ownerPhone(packet)?.ownerPhone
+      if(mail?.phone){mailed=true;c.h.phone=mail.phone;if(seen)change?.('host',{phone:mail.phone})}
+      if(mail?.reply)change?.('phoneNote',mail)
+      return
+    }
     if(!director()){
       const kind=packet.snap||packet.closed?'A':packet.host?(c.role==='host'?feed:''):'H'
       packet=publicView(kind,packet)
@@ -227,6 +233,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
       if(feed==='D'&&c.s.phoneDisplays)Object.assign(c.s.phoneDisplays,packet.conversations)
       return
     }
+    if(mailed&&packet.host)delete packet.host.phone // The full mail has already come.
     if(packet.host){Object.assign(c.h,packet.host);if(seen)change?.('host',packet.host);return}
     const {snap}=packet
     if(!snap||!c.live&&!packet.full)return
@@ -236,7 +243,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
     if(replaced||('paused' in snap&&!!snap.paused!==!!c.s.paused)){
       frames=[];lastView=null;clock.reset()
     }
-    if(replaced){failPending();c.h={}}
+    if(replaced){failPending();c.h={};mailed=false}
     if(packet.full){
       // Keep repeated frames in the same audio session. A replacement engine or a reset can reuse caption ids.
       if(!seen||replaced||snap.time<c.s.time)playbackSession++
@@ -283,7 +290,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
       if(stop)return
       if(c.role!==role){
         failPending()
-        c.h={};c.s={};frames=[];lastView=null;engineId=null;clock.reset()
+        c.h={};mailed=false;c.s={};frames=[];lastView=null;engineId=null;clock.reset()
       }
       c.role=role
       // The line is fine, but the world itself is starting again. The host may know why.

@@ -28,6 +28,19 @@ test('the stream draws 30 pictures a second unless the address names another rat
   assert.equal(rate('fps=500'),120)
 })
 
+test('an inherited word is no quality, and a muted stream never asks who speaks',()=>{
+  const tiers=live.match(/const tiers=.*/)[0],tier=line('let tier=')
+  const pick=query=>new Function('q',tiers+'\n'+tier+'\nreturn tier')(new URLSearchParams(query))
+  for(const bad of ['constructor','__proto__','toString','wrong',''])assert.equal(pick('quality='+bad),'medium')
+  for(const good of ['high','medium','low'])assert.equal(pick('quality='+good),good)
+  const floors=query=>{let n=0
+    new Function('q','createSound','createFloor','amount','viewer',line('const muted=')+'\n'+line('const sound='))(new URLSearchParams(query),()=>({}),()=>{n++;return {}},()=>1,'')
+    return n}
+  assert.equal(floors('sound=0'),0)
+  assert.equal(floors('sound=1'),0)
+  assert.equal(floors(''),1)
+})
+
 test('a hidden stream page draws nothing and goes on cleanly when it is seen again',()=>{
   const start=live.indexOf('let lastCast,last='),end=live.indexOf('\nwindow.egg=',start)
   assert.ok(start>=0&&end>start)

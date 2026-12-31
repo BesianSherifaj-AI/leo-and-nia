@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import life
-from public_view import public_view
+from public_view import owner_phone, public_view
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 
@@ -315,6 +315,13 @@ class Runtime:
                             target.chat_history = None
                     if target:
                         target.put(json.dumps({"chatHistory": reply}))
+                    continue
+                if audience == "M":  # The owner's own mail. Authenticated Phone windows only.
+                    with self.lock:
+                        targets = [w for w in self.windows if w.host and w.feed == "P"]
+                    body = owner_phone(body) if targets else None
+                    for window in targets if body else ():
+                        window.put(body)
                     continue
                 # H carries shared host notices. Each host gets only its own snapshot:
                 # S Stage (default), D private Director or legacy studio, P phone.

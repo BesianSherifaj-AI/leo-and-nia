@@ -1578,6 +1578,34 @@ for(const mode of ['plain','hidden','failed','call'])test('phone protects '+mode
   if(mode==='failed'||mode==='plain')assert.equal(box.value,'for Leo')
   if(mode==='failed')assert.ok(root.shadowRoot.querySelector('.status').textContent)
 })
+test('a refused voice note plays with the next click, once',async()=>{
+  const p=await openDirector(),root=document.createElement('div'),tried=[]
+  document.body.append(root)
+  const {mountPhone}=await import('../web/phonepanel.js?refused-note')
+  const old=globalThis.Audio;let allowed=false
+  globalThis.Audio=class{constructor(url){this.url=url}pause(){}async play(){tried.push(this.url);if(!allowed)throw Error('NotAllowedError')}}
+  try{
+    const phone=mountPhone(root,{send:noop,visible:()=>false})
+    const settle=async()=>{for(let i=0;i<20;i++)await Promise.resolve()}
+    const status=()=>root.shadowRoot.querySelector('.status').textContent
+    const click=async()=>{dispatch(document.body,'click');await settle()}
+    phone.update({phoneClip:'note-1'});await settle()
+    assert.equal(tried.length,1);assert.ok(status())
+    phone.update({phoneClip:'note-1'});await settle()
+    assert.equal(tried.length,1)
+    allowed=true
+    await click()
+    assert.equal(tried.length,2);assert.equal(tried[1],tried[0]);assert.equal(status(),'')
+    await click()
+    assert.equal(tried.length,2)
+    allowed=false
+    phone.update({phoneClip:'note-2'});await settle()
+    assert.equal(tried.length,3)
+    phone.stop();allowed=true
+    await click()
+    assert.equal(tried.length,3)
+  }finally{globalThis.Audio=old}
+})
 test('worker rejection keeps public and private words for review',async()=>{
   for(const secret of [true,false]){
     const p=await openDirector()

@@ -10,6 +10,7 @@ import {pianoStool,placement as instrumentPlacement} from './fingering.js'
 import {pushItem} from './motion/push.js'
 import {travel,ease5} from './gait.js'
 import {blocksWalker} from './vehicle.js'
+import {stoppedAtCurb} from './vehicleactions.js'
 import {propFloor} from './physics.js'
 import {blockVolumeHit,boardSolid,doorPosts,doorSolid,fixtureVolumeHit,furnitureSolids,itemOverlap,stoolSolid} from './world-contact.js'
 import {recordSeatPose} from './snapshot.js'
@@ -334,6 +335,7 @@ function reciprocal(s,n,a){
 }
 function leaveAction(s,n,p,a,ok,stopped=false){
   const q=!ok&&reciprocal(s,n,a)
+  if(!ok)stoppedAtCurb(s,n,p,a,{rest})
   if(a?.op==='type'||a?.op==='perform')releaseKeys(p)
   if(a?.kind==='handshake'&&p.motor?.right)delete p.motor.right.gripAxis
   if(a?.contactBend)p.crouch=a.bend

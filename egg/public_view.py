@@ -81,6 +81,24 @@ def _project(rule, value):
     return result
 
 
+def owner_phone(body):
+    """The owner's own mail and call, for authenticated Phone windows only (audience M)."""
+    try:
+        out = _project(_SCHEMA["M"], json.loads(body))
+        mail = out.get("ownerPhone") if isinstance(out, dict) else None
+        if not mail:
+            return None
+        phone = mail.get("phone") or {}
+        if phone.get("messages"):
+            phone["messages"] = [m for m in phone["messages"] if m.get("from") == "You" or "You" in (m.get("to") or [])]
+        call = phone.get("call") or {}
+        if call.get("lines") and "You" not in (call.get("live") or []):
+            call["lines"] = []
+        return json.dumps(out, separators=(",", ":"), allow_nan=False)
+    except (ValueError, RecursionError):
+        return None
+
+
 def public_view(kind, body):
     if kind not in ("A", "S", "P", "H"):
         return None

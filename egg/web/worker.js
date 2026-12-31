@@ -1,7 +1,7 @@
 import {mindDetails} from './mind-details.js'
 import {createDirectorFacts,publicRequests} from './director-facts.js'
 import {cameraReference,directorSettings} from './director-settings.js'
-import {publicActivity,publicView} from './public-view.js'
+import {ownerPhone,publicActivity,publicView} from './public-view.js'
 import {flightRows,refreshPrinterWindows} from './deskglance.js'
 import {phoneBridge} from './phonebridge.js'
 import {production,receiveParts,savedProduction} from './studiowire.js'
@@ -117,7 +117,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   function post(audience,data){
     if(!watch||socket.readyState!==1)return
     // Free-form notices and program output belong only to the owner.
-    const packet=audience==='D'||audience==='R'?data:publicView(audience,data)
+    const packet=audience==='D'||audience==='R'?data:audience==='M'?ownerPhone(data):publicView(audience,data)
     if(audience==='H'&&!data.receipt&&!packet?.note)post('D',data)
     if(!packet)return
     const text=serializeSnapshot(packet)
@@ -603,6 +603,8 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
         hud:hud&&{n:hud.n,clock:hud.clock,near:hud.near,smell:hud.smell,touch:hud.touch}}
       if(mail){
         stageView.phoneWaiting=!!mail.call?.ringing?.includes('You')||mail.messages.some(m=>m.from!=='You'&&!Object.hasOwn(m.read,'You'))
+        // The full mail goes first, so a Phone window never shows the empty public shape.
+        post('M',{ownerPhone:{phone:mail}})
         post('P',{host:{phone:mail,saved}})
       }
       post('S',{host:stageView})
