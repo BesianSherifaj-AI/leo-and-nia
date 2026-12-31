@@ -95,7 +95,7 @@ def main_window(settings, world, wait=20):
 
 def check(state):
     if not isinstance(state, dict) or state.get("version") != 1 or any(
-            not isinstance(state.get(k), kind) for k, kind in (("people", dict), ("items", dict), ("minds", dict), ("session", (str, int)), ("chat", list))):
+            not isinstance(state.get(k), kind) for k, kind in (("people", dict), ("items", dict), ("minds", dict), ("session", (str, int, float)), ("chat", list))):
         raise ValueError("Invalid snapshot")
 
 

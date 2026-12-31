@@ -311,7 +311,7 @@ class Room(ThreadingHTTPServer):
             content = json.dumps(packed, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
             part = None
             try:
-                with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.data, prefix=".egg-", suffix=".writing", delete=False) as f:
+                with NamedTemporaryFile(mode="w", encoding="utf-8", errors="replace", dir=self.data, prefix=".egg-", suffix=".writing", delete=False) as f:
                     part = Path(f.name)
                     f.write(content)
                     f.flush()

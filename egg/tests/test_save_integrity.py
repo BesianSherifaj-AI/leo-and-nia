@@ -139,6 +139,18 @@ class Room(Folder):
     def names(self):
         return [r["text"] for r in self.room.vault.search("bridge")]
 
+    def test_half_an_emoji_does_not_stop_saving(self):
+        half = json.loads('"cut \\ud83d"')  # What a text cut in the middle of an emoji looks like.
+        state = world("Bridge " + half, chat=[{"text": half}], files={"a.txt": half})
+        self.save(state)
+        self.room.archive.append("Leo", [{"text": "saw " + half, "at": 1}])
+        again = self.open().load()["state"]
+        self.assertEqual(again["world"][0]["name"], "Bridge cut ?")
+        self.assertEqual(again["chat"][0]["text"], "cut ?")
+        self.assertEqual(self.save(state)["revision"], 2)
+        self.assertEqual(len(self.records()), 2)  # The same creation is not written twice.
+        worlds.check({**BASE, "session": 12.5})
+
     def test_search_shows_only_what_the_save_on_the_disk_holds(self):
         old, new = "Saved world: Old bridge", "Saved world: New bridge"
         self.save(world("Old bridge"))

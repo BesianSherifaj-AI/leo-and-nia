@@ -108,11 +108,11 @@ class Archive:
                 continue
             at = _time(row.get("at"))
             private = row.get("private") is True or bool(re.match(r"^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):", text))
-            key = hashlib.sha256((owner + "\0" + str(private) + "\0" + str(at) + "\0" + text).encode("utf-8")).hexdigest()[:24]
+            key = hashlib.sha256((owner + "\0" + str(private) + "\0" + str(at) + "\0" + text).encode("utf-8", "replace")).hexdigest()[:24]
             packed.append({"id": key, "owner": owner, "at": at, "text": text, "private": private})
         if not packed:
             return {"stored": 0, "bytes": self.path.stat().st_size if self.path.exists() else 0}
-        raw = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8") for row in packed)
+        raw = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8", "replace") for row in packed)
         with self.lock:
             if self.seen is None:
                 self.seen = {row.get("id") for row in self._rows() if row.get("op") != "forget" and row.get("id")}
@@ -122,7 +122,7 @@ class Archive:
                 if row["id"] not in self.seen and row["id"] not in new_ids:
                     additions.append(row)
                     new_ids.add(row["id"])
-            raw = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8") for row in additions)
+            raw = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8", "replace") for row in additions)
             size, _, raw = _prepare_append(self.path, raw)
             if size + len(raw) > self.LIMIT:
                 raise ValueError("The 200 MB memory archive is full; these rows remain in the save.")
@@ -195,7 +195,7 @@ class Archive:
             if not self._terms(word):
                 return {"forgotten": 0}  # Too short to match any row, so no mark is written.
             with self.lock:
-                raw = (json.dumps({"op": "forget", "owner": owner, "word": word}, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+                raw = (json.dumps({"op": "forget", "owner": owner, "word": word}, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8", "replace")
                 size, _, raw = _prepare_append(self.path, raw)
                 if size + len(raw) > self.LIMIT:
                     raise ValueError("The 200 MB memory archive is full; nothing was forgotten.")
@@ -279,7 +279,7 @@ class Vault:
         return json.dumps(row, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":"))
 
     def _key(self, row):
-        digest = hashlib.sha256(self._data(row).encode("utf-8")).hexdigest()[:32]
+        digest = hashlib.sha256(self._data(row).encode("utf-8", "replace")).hexdigest()[:32]
         ident = row.get("id")
         return str(ident)[:120] if ident is not None else digest, digest
 
@@ -372,7 +372,7 @@ class Vault:
                     if marker not in self.index and marker not in new:
                         new.add(marker)
                         record = {"op": "row", "kind": kind, "id": key, "hash": digest, "row": row}
-                        additions.append((marker, (self._data(record) + "\n").encode("utf-8")))
+                        additions.append((marker, (self._data(record) + "\n").encode("utf-8", "replace")))
             raw = b"".join(line for _, line in additions)
             size, offset, raw = _prepare_append(self.path, raw)
             if size + len(raw) > self.LIMIT:
@@ -459,7 +459,7 @@ class Vault:
             return {"forgotten": 0}
         with self.lock:
             self._load_index()
-            raw = (json.dumps({"op": "forget", "owner": owner, "word": word}, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+            raw = (json.dumps({"op": "forget", "owner": owner, "word": word}, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8", "replace")
             size, offset, raw = _prepare_append(self.path, raw)
             if size + len(raw) > self.LIMIT:
                 raise VaultError("The 200 MB creations archive is full; nothing was forgotten.")
