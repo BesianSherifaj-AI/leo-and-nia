@@ -69,11 +69,15 @@ iterations) are listed with "cannot be read here": the game has no safe way to r
 
 ## Evidence
 
-- **Tests** (run by the lead outside any sandbox): see the section "Test results" at the end.
-- **Repairs**: two independent checks and the lead's look at pictures raised 67 points: 53 repaired, 2 were
+- **Tests**: see "Test results" at the end.
+- **Repairs**: two independent checks and the lead's first look at pictures raised 67 points: 53 repaired, 2 were
   already right, 12 low ones stay open. `docs/hud/REPAIR-1.md` and `docs/hud/REPAIR-2.md` list each with its outcome.
-- **Pictures**: `D:\LeoNia-scratch\day0\viz\hud2` (17 pictures at 1440 x 900, 820 x 650 and 390 x 844) and
-  `D:\LeoNia-scratch\day0\viz\hud3` (a speed change through the dock). Drawn on the processor, not on a graphics card.
+  The lead's later pictures led to four more repairs: the open dock was too small to work in (twice: with the side
+  panel closed and in the default layout), 39 catalogue texts had lost a sign (a multiplication sign shown as "?"),
+  and long option names in the dock list now show in full on hover.
+- **Pictures**: `D:\LeoNia-scratch\day0\viz\hud2` (17 pictures at 1440 x 900, 820 x 650 and 390 x 844),
+  `viz\hud3` (a speed change through the dock) and `viz\hud4` (the dock in three layouts, 8 pictures).
+  All drawn on the processor, not on a graphics card.
 - **Benchmark**: `docs/hud/BENCHMARK.md`. See "Benchmark" below.
 
 ## Benchmark
@@ -119,6 +123,7 @@ the desktop list in `docs/hud/bench/shots/desktop.json`) needs a start that may 
   game's own name-tag switch, the cost of the cover test for labels on each picture, start-up cost of the HUD
   code while it is off, no long-run test for kept listeners, and parts of the benchmark kit's own tests.
 - 200 % zoom was checked as window geometry only.
+- The dock's result list is narrow (140 px): long option names are cut off there and show in full on hover.
 - With `--model none` a handshake or a real conversation cannot be shown.
 
 ## Going back
@@ -137,4 +142,20 @@ the desktop list in `docs/hud/bench/shots/desktop.json`) needs a start that may 
 
 ## Test results
 
-TESTS_SECTION
+Run by the lead on 2026-12-31 on the final HUD copy, outside any sandbox, one file at a time
+(`node egg/tests/<name>.test.mjs`, Python sets as scripts). Log: `D:\LeoNia-scratch\day0\hudfinal2-tests.log`.
+
+- **56 test files and 11 Python sets: all pass, 1,259 tests, none failing.**
+- The HUD's own files (passed / failed): hud-bench-kit 8/0, hud-bench-s2 1/0, hud-bench-s3 4/0, hud-bench-s4 4/0,
+  hud-dock 9/0, hud-dock-adapters 3/0, hud-dock-mutations 10/0 (ten planted faults, each caught),
+  hud-dock-transaction 11/0, hud-inspector 7/0, hud-look 17/0, hud-repair 23/0, hud-repair-cost 2/0, hud-shell 23/0,
+  hud-signals 4/0, settings-transaction 31/0, hud-catalog (a script: 727 label places in 21 languages, passes).
+- Privacy and agency of the game with the HUD code present: agency-audit, resident-privacy 15/0, screen-privacy 22/0,
+  public-view, test_public_schema, test_public_relay, test_stage_safety: all pass.
+- The bug-fix candidate underneath passed the whole suite on its own (numbers in
+  `D:\LeoNia-scratch\day0\STATE.md`). The whole suite was not run again on the HUD copy.
+
+Looked at by the lead in pictures (`D:\LeoNia-scratch\day0\viz\hud2`, `hud3`, `hud4`): HUD off by default; roster,
+inspector, layers, legend and diagnostics; the dock in the default layout (364 x 542 px), with the side panel closed
+(364 x 596 px) and in a narrow window (420 x 188 px band); a speed change through the dock confirmed by the world.
+
