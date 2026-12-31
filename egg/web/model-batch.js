@@ -59,6 +59,21 @@ export function finishesFor(keep){
   }
 }
 
+// One glowing lens per colour, shared by every gadget. A copy per gadget stayed on
+// the graphics card after the gadget was rebuilt or taken away.
+export function lensesFor(finishes,keep){
+  const table=new Map()
+  return color=>{
+    let m=table.get(color)
+    if(!m){
+      m=keep(finishes('plastic').clone())
+      m.emissive.set(color);m.emissiveIntensity=.9
+      table.set(color,m)
+    }
+    return m
+  }
+}
+
 // Coordinates stay in the builder's local frame. Merge only pieces with the same finish.
 export function modelBatch(){
   const groups=new Map(),up=v3(0,1,0)
