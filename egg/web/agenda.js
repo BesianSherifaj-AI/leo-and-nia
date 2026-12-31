@@ -14,7 +14,7 @@ import {workApply} from './workbench.js'
 import {makerInput,controlReading} from './makerInput.js'
 import {editRefused,sheetRequest} from './workshop.js'
 import {isSheet} from './sheet.js'
-import {winner,inPlot,near,record,isNight,archiveDrawing,mayWipeDrawing,protectedDrawingReason} from './activities.js'
+import {winner,inPlot,edges,near,record,isNight,archiveDrawing,mayWipeDrawing,protectedDrawingReason} from './activities.js'
 import {ownerInk,visibleInk} from './strokes.js'
 import {drawingPlace,freeDrawingRoom,fitDrawingOps,resumedDrawing,drawingBase,freshSheet} from './board.js'
 import {limits} from './own.js'
@@ -479,7 +479,15 @@ const policies={
     // Both builders can approach while the first prepares the plan.
     if(!a.cells){
       if(dist(p,plot)>2.6)return act([{op:'approach',target:'rug'}])
-      if(planner(s,n,a))return wait(.8)
+      if(planner(s,n,a)){
+        // The other one lays the plan down only on a free rug. Two waiting builders would stand there for good.
+        if(inPlot(p,.25)&&(a.cleared||0)<4){
+          const free=edges(p).filter(q=>others(s,n).every(k=>dist(s.people[k],q)>.6)),spot=free[a.cleared||0]
+          a.cleared=(a.cleared||0)+1
+          if(spot)return act([{op:'go',to:spot,near:.06}])
+        }
+        return wait(.8)
+      }
       return {need:'blueprint'}
     }
     for(const [who,b] of Object.entries(s.people))if(who!==n&&!b.away&&inPlot(b,.25))return wait(1.2)

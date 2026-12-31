@@ -246,7 +246,7 @@ export const near=(p,id,r=id==='piano'?.05:.42,s)=>
   (id==='piano'?[pianoReady(s)]:stations[id]).some(t=>Math.hypot(p.x-t.x,p.z-t.z)<r)
 
 // Where to stand for the next cells: the closest open edge of the rug.
-function edges(point){
+export function edges(point){
   const m=plot.half+.36,c=(v,o)=>clamp(v,o-plot.half,o+plot.half)
   return [
     {x:plot.x+m,z:c(point.z,plot.z)},{x:c(point.x,plot.x),z:plot.z-m},

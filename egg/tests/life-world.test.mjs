@@ -124,3 +124,12 @@ test('the automatic camera never stands in the wall and always has a picture',as
   })
   assert.ok(shots>10000)
 })
+test('two builders on the rug make room, so the plan can be laid down',async()=>{
+  const {s,run}=rig({seed:3}),at=s.time
+  Object.assign(s.people.Leo,{x:-1.89,z:1.91});Object.assign(s.people.Nia,{x:-2.37,z:1.59})
+  s.minds.Leo.doing={kind:'build',at:at-1,fails:0,step:0,by:'demo'}
+  s.minds.Nia.doing={kind:'build',at:at-2,fails:0,step:0,by:'demo',title:'Low wall',cells:[[2,0,4,'#a3a8a6'],[3,0,4,'#a3a8a6']]}
+  let began=0
+  await run(40,()=>{if(s.plot)began||=s.time})
+  assert.ok(began,'the plan never reached the rug')
+})
