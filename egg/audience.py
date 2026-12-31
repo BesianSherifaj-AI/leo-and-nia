@@ -123,7 +123,8 @@ class Audience:
         user, what = tidy(user, 26), tidy(what, 60)
         if not user:
             return None
-        self.deliver("thanks", {"user": user if allowed(user) else "a viewer", "what": what if allowed(what) else ""})
+        # The detail is shown on the stream, so it passes the stricter filter too.
+        self.deliver("thanks", {"user": user if allowed(user) else "a viewer", "what": what if allowed(what) and safe_wish(what) else ""})
         return "thanks"
 
     def overhear(self, rows, platform="other"):
