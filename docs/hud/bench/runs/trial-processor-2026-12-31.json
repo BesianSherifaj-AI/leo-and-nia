@@ -1,0 +1,282 @@
+[
+ {
+  "scenario": "S1",
+  "variant": "A",
+  "run": 1,
+  "pair": 1,
+  "condition": "desktop",
+  "phase": "timing",
+  "duration": 30000,
+  "warmup": 10000,
+  "build": "8d467d0",
+  "page": {
+   "width": 1440,
+   "height": 900,
+   "dpr": 1,
+   "agentCount": 2,
+   "residents": [
+    "Leo",
+    "Nia"
+   ],
+   "quality": "high",
+   "frameCap": {
+    "fps": 60,
+    "maxInputSkips": 2
+   },
+   "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+   "runtime": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+   "dataset": "demo world, model none, fresh data folder",
+   "stateStart": {
+    "hour": 2.5786,
+    "weather": "clear",
+    "lights": "day",
+    "speed": 1,
+    "paused": false,
+    "residents": [
+     {
+      "name": "Leo",
+      "x": -5.1099,
+      "y": 0,
+      "z": 2.607
+     },
+     {
+      "name": "Nia",
+      "x": -4.6422,
+      "y": 0,
+      "z": 2.9694
+     }
+    ]
+   },
+   "camera": {
+    "midpoint": {
+     "x": -4.876049999999999,
+     "z": 2.7882,
+     "yaw": 52.22948223394416
+    },
+    "startHeading": 2.6929016371148693,
+    "zoom": "8 m to 0.85 m",
+    "eye": "Leo"
+   },
+   "machine": null,
+   "driver": null,
+   "os": "Windows",
+   "initialSurfaces": [],
+   "stateMeasuredStart": {
+    "hour": 2.5822,
+    "weather": "clear",
+    "lights": "day",
+    "speed": 1,
+    "paused": false,
+    "residents": [
+     {
+      "name": "Leo",
+      "x": -2.26,
+      "y": 0,
+      "z": 1.54
+     },
+     {
+      "name": "Nia",
+      "x": -1.6856,
+      "y": 0,
+      "z": 3.6404
+     }
+    ]
+   },
+   "stateEnd": {
+    "hour": 2.5833,
+    "weather": "clear",
+    "lights": "day",
+    "speed": 1,
+    "paused": false,
+    "residents": [
+     {
+      "name": "Leo",
+      "x": -1.6202,
+      "y": 0,
+      "z": 3.7161
+     },
+     {
+      "name": "Nia",
+      "x": -3.0346,
+      "y": 0,
+      "z": 4.5897
+     }
+    ]
+   }
+  },
+  "started": "2026-12-31T01:34:46.924Z",
+  "ended": "2026-12-31T01:35:22.042Z",
+  "metrics": {
+   "drawsPerSecond": null,
+   "frameP50Ms": null,
+   "frameP95Ms": null,
+   "longestMs": null,
+   "droppedFrames": null,
+   "drawCount": 1,
+   "hiddenSegments": 0
+  },
+  "samples": {
+   "draws": [
+    [
+     29640,
+     0
+    ]
+   ],
+   "raf": [],
+   "hiddenSegments": 0,
+   "heapStart": 385598625,
+   "labelWork": {
+    "placements": 0,
+    "raycasts": 0
+   },
+   "heapEnd": 399899258,
+   "intervals": []
+  },
+  "notes": [
+   "Page machine unavailable from Studio.",
+   "Page driver unavailable from Studio.",
+   "Timing run records successful draw timestamps and visibility segments only.",
+   "Orbit camera standardized for the probe and restored afterward. The eye phase uses the scene’s full picture and sends no peek packet.",
+   "Draw rates and interval statistics need two draws with positive span in a visible segment."
+  ]
+ },
+ {
+  "scenario": "S1",
+  "variant": "B",
+  "run": 2,
+  "pair": 1,
+  "condition": "desktop",
+  "phase": "timing",
+  "duration": 30000,
+  "warmup": 10000,
+  "build": "8d467d0",
+  "page": {
+   "width": 1440,
+   "height": 900,
+   "dpr": 1,
+   "agentCount": 2,
+   "residents": [
+    "Leo",
+    "Nia"
+   ],
+   "quality": "high",
+   "frameCap": {
+    "fps": 60,
+    "maxInputSkips": 2
+   },
+   "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+   "runtime": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+   "dataset": "demo world, model none, fresh data folder",
+   "stateStart": {
+    "hour": 2.6339,
+    "weather": "clear",
+    "lights": "day",
+    "speed": 1,
+    "paused": false,
+    "residents": [
+     {
+      "name": "Leo",
+      "x": 4.4652,
+      "y": 0,
+      "z": 2.6167
+     },
+     {
+      "name": "Nia",
+      "x": 2.225,
+      "y": 0,
+      "z": 0.84
+     }
+    ]
+   },
+   "camera": {
+    "midpoint": {
+     "x": 3.3451000000000004,
+     "z": 1.7283499999999998,
+     "yaw": -128.41789292631972
+    },
+    "startHeading": 2.6929016371148693,
+    "zoom": "8 m to 0.85 m",
+    "eye": "Leo"
+   },
+   "machine": null,
+   "driver": null,
+   "os": "Windows",
+   "initialSurfaces": [
+    "labels"
+   ],
+   "stateMeasuredStart": {
+    "hour": 2.6367,
+    "weather": "clear",
+    "lights": "day",
+    "speed": 1,
+    "paused": false,
+    "residents": [
+     {
+      "name": "Leo",
+      "x": 3.2726,
+      "y": 0,
+      "z": -0.954
+     },
+     {
+      "name": "Nia",
+      "x": -1.6782,
+      "y": 0,
+      "z": 3.7261
+     }
+    ]
+   },
+   "stateEnd": {
+    "hour": 2.6394,
+    "weather": "clear",
+    "lights": "day",
+    "speed": 1,
+    "paused": false,
+    "residents": [
+     {
+      "name": "Leo",
+      "x": 3.1141,
+      "y": 0,
+      "z": -3.132
+     },
+     {
+      "name": "Nia",
+      "x": -4.5088,
+      "y": 0,
+      "z": 3.8652
+     }
+    ]
+   }
+  },
+  "started": "2026-12-31T01:38:03.012Z",
+  "ended": "2026-12-31T01:38:23.766Z",
+  "metrics": {
+   "drawsPerSecond": null,
+   "frameP50Ms": null,
+   "frameP95Ms": null,
+   "longestMs": null,
+   "droppedFrames": null,
+   "drawCount": 0,
+   "hiddenSegments": 0
+  },
+  "samples": {
+   "draws": [],
+   "raf": [],
+   "hiddenSegments": 0,
+   "heapStart": 346268990,
+   "labelWork": {
+    "placements": 0,
+    "raycasts": 0
+   },
+   "heapEnd": 342129085,
+   "intervals": []
+  },
+  "notes": [
+   "Page machine unavailable from Studio.",
+   "Page driver unavailable from Studio.",
+   "Timing run records successful draw timestamps and visibility segments only.",
+   "Orbit camera standardized for the probe and restored afterward. The eye phase uses the scene’s full picture and sends no peek packet.",
+   "Label workload unavailable: no viewer pictures placed labels.",
+   "Draw rates and interval statistics need two draws with positive span in a visible segment."
+  ]
+ }
+]

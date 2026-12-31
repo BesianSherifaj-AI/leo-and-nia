@@ -111,8 +111,15 @@ def _row(source):
             row["characters"] = int(value)
     elif kind == "host":
         row.update(operation=_text(source.get("operation"), 24))
-        if source.get("field"):
-            row["field"] = _text(source.get("field"), 24)
+        field = source.get("field")
+        if row["operation"] == "settings.apply" and isinstance(field, dict):
+            scope, keys, tick = field.get("scope"), field.get("keys"), field.get("tick")
+            if (scope in ("world.sim", "world.sky", "world.settings") and isinstance(keys, list)
+                    and type(tick) is int and 0 <= tick <= 2**53 - 1):
+                row["field"] = {"scope": scope, "tick": tick,
+                                "keys": [safe for key in keys[:32] if isinstance(key, str) and (safe := _text(key))]}
+        elif field:
+            row["field"] = _text(field, 24)
     return row
 
 

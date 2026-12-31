@@ -33,14 +33,13 @@ globalThis.WebSocket=class{
   send(message){if(message[0]==='A')frames++}
 }
 await import('../web/worker.js')
-const {housing,snapPose,enqueue}=await import('../web/engine.js')
-const {addResident}=await import('../web/cast.js')
+const {snapPose,enqueue}=await import('../web/engine.js')
 const {roomStations}=await import('../web/places.js')
 const gesture=load==='active'?(await import('../web/deskgesture.js')).gesture:null
 for(const count of [2,6,12]){
   await window.boot('fixture','mock')
   const {s}=window.egg
-  for(let i=2;i<count;i++)addResident(s,'Runner'+i,{},housing(s))
+  for(let i=2;i<count;i++)await socket.onmessage({data:JSON.stringify(['resident','add',{name:'Runner'+i}])})
   assert.equal(Object.keys(s.minds).length,count)
   await socket.onmessage({data:'["attach"]'})
   if(load)for(const [name,target] of [['Leo','computer'],['Nia','nia computer']]){

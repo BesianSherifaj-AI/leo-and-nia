@@ -1,0 +1,175 @@
+{"family":"config","ordinal":85,"at":"web/life.js:1259","token":"push","kind":"plain","name":null,"reason":"Samples three activities for a temporary viewer poll."}
+{"family":"config","ordinal":86,"at":"web/life.js:1275","token":"map","kind":"plain","name":null,"reason":"Finds the highest vote tally once the poll closes."}
+{"family":"config","ordinal":87,"at":"web/life.js:1275","token":"filter","kind":"plain","name":null,"reason":"Filters tied poll leaders before randomly selecting the winner."}
+{"family":"config","ordinal":88,"at":"web/life.js:1379","token":"includes","kind":"plain","name":null,"reason":"Checks whether the resident chose to join the current building site."}
+{"family":"config","ordinal":89,"at":"web/life.js:1582","token":"map","kind":"plain","name":null,"reason":"Collects the labels of the resident\u0027s currently available next steps."}
+{"family":"config","ordinal":90,"at":"web/life.js:1583","token":"find","kind":"plain","name":null,"reason":"Matches the resident\u0027s reply to a currently available next step."}
+{"family":"binding","ordinal":111,"at":"web/life.js:571","token":"togetherReply","kind":"plain","name":null,"reason":"Uses a specific error message when a joint invitation answer fails."}
+{"family":"dynamic","ordinal":98,"at":"web/linuxdesktop.js:113","token":"send(","kind":"plain","name":null,"reason":"Polls the computer for the status of an already running job."}
+{"family":"dynamic","ordinal":99,"at":"web/linuxdesktop.js:156","token":"send(","kind":"plain","name":null,"reason":"Fetches computer state and availability for the resident\u0027s context."}
+{"family":"dynamic","ordinal":100,"at":"web/linuxdesktop.js:169","token":"send(","kind":"plain","name":null,"reason":"Fetches a screen image automatically when the resident can see the computer."}
+{"family":"dynamic","ordinal":101,"at":"web/linuxdesktop.js:241","token":"send(","kind":"command","name":"Use resident computer","reason":"Dispatches the computer operation selected by the resident."}
+{"family":"config","ordinal":91,"at":"web/live.js:152","token":"reduce","kind":"plain","name":null,"reason":"Adds up votes to normalize the live poll bars."}
+{"family":"config","ordinal":92,"at":"web/live.js:158","token":"map","kind":"plain","name":null,"reason":"Renders the live poll choices, vote counts, and winning row."}
+{"family":"setting","ordinal":52,"at":"web/material-data.js:254","token":"rust","kind":"constant","name":null,"reason":"Fixes the metallic response of the rust material."}
+{"family":"setting","ordinal":53,"at":"web/material-data.js:255","token":"castiron","kind":"constant","name":null,"reason":"Makes cast iron breakable and gives it a clang sound."}
+{"family":"setting","ordinal":54,"at":"web/material-data.js:257","token":"magnesium","kind":"constant","name":null,"reason":"Marks magnesium as combustible."}
+{"family":"setting","ordinal":55,"at":"web/material-data.js:259","token":"brushedsteel","kind":"constant","name":null,"reason":"Fixes the brush strength of brushed steel."}
+{"family":"setting","ordinal":56,"at":"web/material-data.js:260","token":"hammeredbronze","kind":"constant","name":null,"reason":"Fixes the bump strength of hammered bronze."}
+{"family":"setting","ordinal":57,"at":"web/material-data.js:261","token":"diamond","kind":"constant","name":null,"reason":"Sets diamond\u0027s fixed refractive index."}
+{"family":"setting","ordinal":58,"at":"web/material-data.js:263","token":"crystal","kind":"constant","name":null,"reason":"Fixes the refractive index and clarity of crystal."}
+{"family":"setting","ordinal":59,"at":"web/material-data.js:266","token":"frosted","kind":"constant","name":null,"reason":"Fixes the clarity, roughness, color, and bump strength of frosted glass."}
+{"family":"setting","ordinal":60,"at":"web/material-data.js:267","token":"bottleglass","kind":"constant","name":null,"reason":"Fixes the clarity, bump strength, and refractive index of bottle glass."}
+{"family":"setting","ordinal":61,"at":"web/material-data.js:268","token":"smoked","kind":"constant","name":null,"reason":"Fixes the clarity, color, and roughness of smoked glass."}
+{"family":"setting","ordinal":63,"at":"web/material-data.js:270","token":"ice","kind":"constant","name":null,"reason":"Fixes the clarity, refraction, slipperiness, and friction of ice."}
+{"family":"setting","ordinal":64,"at":"web/material-data.js:274","token":"jade","kind":"constant","name":null,"reason":"Fixes jade\u0027s texture scale, roughness, color, scattering, and bump strength."}
+{"family":"setting","ordinal":65,"at":"web/material-data.js:275","token":"oak","kind":"constant","name":null,"reason":"Fixes the texture scale and color of oak."}
+{"family":"setting","ordinal":66,"at":"web/material-data.js:276","token":"velvet","kind":"constant","name":null,"reason":"Fixes the texture scale, bump strength, and sheen of velvet."}
+{"family":"setting","ordinal":67,"at":"web/material-data.js:277","token":"leather","kind":"constant","name":null,"reason":"Fixes leather\u0027s texture scale, bump strength, roughness, coat, and wear."}
+{"family":"setting","ordinal":68,"at":"web/material-data.js:278","token":"marble","kind":"constant","name":null,"reason":"Fixes marble\u0027s texture scale, roughness, bump strength, and coat."}
+{"family":"setting","ordinal":69,"at":"web/material-data.js:280","token":"porcelain","kind":"constant","name":null,"reason":"Fixes porcelain\u0027s texture scale and bump strength."}
+{"family":"setting","ordinal":75,"at":"web/material-data.js:287","token":"gold","kind":"constant","name":null,"reason":"Fixes gold\u0027s color, roughness, metallic response, bump strength, and wear."}
+{"family":"setting","ordinal":76,"at":"web/material-data.js:288","token":"chrome","kind":"constant","name":null,"reason":"Fixes chrome\u0027s color, roughness, metallic response, bump strength, and wear."}
+{"family":"setting","ordinal":77,"at":"web/material-data.js:289","token":"castiron","kind":"constant","name":null,"reason":"Fixes the surface appearance of cast iron."}
+{"family":"setting","ordinal":79,"at":"web/material-data.js:293","token":"granite","kind":"constant","name":null,"reason":"Fixes granite\u0027s color, roughness, and coat."}
+{"family":"setting","ordinal":80,"at":"web/material-data.js:294","token":"carbonfibre","kind":"constant","name":null,"reason":"Fixes the texture scale of carbon fiber."}
+{"family":"setting","ordinal":81,"at":"web/material-data.js:297","token":"signal","kind":"constant","name":null,"reason":"Fixes the glow of the signal material."}
+{"family":"setting","ordinal":82,"at":"web/material-data.js:299","token":"phosphor","kind":"constant","name":null,"reason":"Fixes the glow of the phosphor material."}
+{"family":"dynamic","ordinal":104,"at":"web/messages.js:84","token":"send(","kind":"command","name":"Send phone message","reason":"Implements sending a phone message with optional picture or voice content."}
+{"family":"config","ordinal":93,"at":"web/mic-pcm.js:5","token":"processorOptions","kind":"constant","name":null,"reason":"Chooses buffer capacity from the worklet\u0027s fixed frame-size configuration."}
+{"family":"setting","ordinal":84,"at":"web/mic.js:470","token":"timing","kind":"plain","name":null,"reason":"Sets the timing request flag automatically for activity detection."}
+{"family":"setting","ordinal":85,"at":"web/mic.js:471","token":"hint","kind":"plain","name":null,"reason":"Adds the current transcription hint to the request when available."}
+{"family":"setting","ordinal":86,"at":"web/mic.js:472","token":"hop","kind":"plain","name":null,"reason":"Adds the current detector hop length to the request when available."}
+{"family":"config","ordinal":94,"at":"web/mind-picker.js:217","token":"label","kind":"plain","name":null,"reason":"Displays the chosen candidate model\u0027s label in the selection summary."}
+{"family":"config","ordinal":95,"at":"web/mind-picker.js:222","token":"label","kind":"plain","name":null,"reason":"Compares the candidate label against the active provider\u0027s reported identity."}
+{"family":"config","ordinal":96,"at":"web/mind-picker.js:223","token":"label","kind":"plain","name":null,"reason":"Checks for duplicate labels before treating the candidate as already active."}
+{"family":"menu","ordinal":88,"at":"web/mind-picker.js:90","token":"Model selection","kind":"option","name":"Active resident model","reason":"Mounts the provider and loaded-model picker for both residents."}
+{"family":"menu","ordinal":89,"at":"web/mind-picker.js:95","token":"Quick orders","kind":"command","name":"Focus order input","reason":"Provides quick-order guidance and a button that focuses the message field."}
+{"family":"config","ordinal":97,"at":"web/notes.js:297","token":"hand","kind":"option","name":"Score voice hand","reason":"Carries a score author\u0027s optional left or right hand assignment into each note."}
+{"family":"config","ordinal":98,"at":"web/notes.js:298","token":"word","kind":"plain","name":null,"reason":"Copies the first associated lyric word into the note\u0027s metadata."}
+{"family":"dynamic","ordinal":105,"at":"web/painting.js:18","token":"send(","kind":"plain","name":null,"reason":"Computes which drawing strokes to send to the rendering worker."}
+{"family":"dynamic","ordinal":106,"at":"web/painting.js:30","token":"send(","kind":"plain","name":null,"reason":"Queues a fresh worker render when a newer drawing arrived during rendering."}
+{"family":"dynamic","ordinal":107,"at":"web/painting.js:45","token":"send(","kind":"plain","name":null,"reason":"Starts sending a pending drawing update when the worker is idle."}
+{"family":"menu","ordinal":92,"at":"web/panels.js:113","token":"Quick orders","kind":"command","name":"Quick orders","reason":"Mounts buttons that issue preset orders to the selected recipients."}
+{"family":"menu","ordinal":101,"at":"web/panels.js:167","token":"Orders and plans","kind":"command","name":"Manage resident orders","reason":"Shows the task queue with actions for adding, reprioritizing, starting, or removing orders."}
+{"family":"menu","ordinal":103,"at":"web/panels.js:169","token":"Own moves","kind":"command","name":"Perform a saved move","reason":"Shows learned movements and lets the host ask or order a resident to perform one."}
+{"family":"menu","ordinal":108,"at":"web/panels.js:177","token":"Look","kind":"option","name":"Resident appearance","reason":"Mounts controls for resident colors, hair, outfit, body, and size."}
+{"family":"menu","ordinal":109,"at":"web/panels.js:180","token":"Voice","kind":"option","name":"Resident voice","reason":"Mounts resident voice controls together with speech and preview actions."}
+{"family":"menu","ordinal":120,"at":"web/panels.js:208","token":"Flying printer","kind":"option","name":"Flying printer settings","reason":"Starts the printer section with status and controls for speed and material gathering."}
+{"family":"menu","ordinal":122,"at":"web/panels.js:222","token":"Ready machines","kind":"command","name":"Place a ready machine","reason":"Shows machine templates that arm a placement action."}
+{"family":"menu","ordinal":127,"at":"web/panels.js:240","token":"Drop a gadget into the world","kind":"command","name":"Place a gadget","reason":"Displays gadget cards that arm spawning at the next world click."}
+{"family":"menu","ordinal":128,"at":"web/panels.js:240","token":"Gadgets in the world","kind":"plain","name":null,"reason":"Mounts the existing gadget list with a mixture of item actions and controls."}
+{"family":"menu","ordinal":129,"at":"web/panels.js:240","token":"Loose things","kind":"plain","name":null,"reason":"Mounts the current loose-item list with per-item actions."}
+{"family":"menu","ordinal":130,"at":"web/panels.js:240","token":"Chests","kind":"plain","name":null,"reason":"Displays the contents of world chests."}
+{"family":"menu","ordinal":140,"at":"web/panels.js:260","token":"Go to","kind":"command","name":"Go to a landmark","reason":"Mounts shortcuts that move the camera to predefined world locations."}
+{"family":"menu","ordinal":148,"at":"web/panels.js:263","token":"The valley","kind":"plain","name":null,"reason":"Mounts the list of finished valley models with per-model camera shortcuts."}
+{"family":"config","ordinal":105,"at":"web/panels.js:328","token":"find","kind":"plain","name":null,"reason":"Finds the first usable hardware recommendation for the model suggestion action."}
+{"family":"menu","ordinal":167,"at":"web/panels.js:366","token":"Memory limits","kind":"option","name":"Model memory limits","reason":"Mounts controls for the graphics memory and application RAM ceilings."}
+{"family":"menu","ordinal":171,"at":"web/panels.js:384","token":"Put it in OBS","kind":"command","name":"Copy OBS viewer link","reason":"Shows the viewer link, its copy button, and the stream connection count."}
+{"family":"menu","ordinal":177,"at":"web/panels.js:399","token":"Graphics","kind":"command","name":"Open graphics settings","reason":"Provides the button that opens the graphics settings interface."}
+{"family":"menu","ordinal":179,"at":"web/panels.js:400","token":"Language","kind":"option","name":"Interface language","reason":"Mounts the language picker that saves the chosen interface language."}
+{"family":"menu","ordinal":183,"at":"web/panels.js:405","token":"Sound in this window","kind":"option","name":"Window sound settings","reason":"Mounts saved volume sliders for master, voices, piano, effects, and background music."}
+{"family":"menu","ordinal":185,"at":"web/panels.js:410","token":"Keys","kind":"plain","name":null,"reason":"Lists the existing keyboard shortcuts as help text."}
+{"family":"menu","ordinal":188,"at":"web/panels.js:412","token":"Start over","kind":"command","name":"Reset world sections","reason":"Offers confirmed reset actions for selected portions of the saved world."}
+{"family":"binding","ordinal":124,"at":"web/panels.js:421","token":"Tab","kind":"command","name":"Indent program text","reason":"Intercepts Tab to insert four spaces at the program editor selection."}
+{"family":"menu","ordinal":194,"at":"web/panels.js:429","token":"On the screen","kind":"command","name":"Open current screen program","reason":"Loads the program displayed on the Egg computer into the editor."}
+{"family":"menu","ordinal":196,"at":"web/panels.js:429","token":"Files","kind":"plain","name":null,"reason":"Mounts the existing computer file list."}
+{"family":"menu","ordinal":197,"at":"web/panels.js:429","token":"Chips in the world","kind":"plain","name":null,"reason":"Mounts the list of running world chips and their per-chip actions."}
+{"family":"menu","ordinal":198,"at":"web/panels.js:429","token":"Commands","kind":"plain","name":null,"reason":"Displays help text for the programming commands."}
+{"family":"dynamic","ordinal":108,"at":"web/panels.js:53","token":"send(","kind":"plain","name":null,"reason":"Forwards panel messages through the common room transport."}
+{"family":"dynamic","ordinal":109,"at":"web/panels.js:57","token":"send(","kind":"command","name":"Submit order","reason":"Sends the submitted order and waits for delivery when supported."}
+{"family":"menu","ordinal":91,"at":"web/panels.js:64","token":"Motion memory","kind":"option","name":"Motion memory settings","reason":"Mounts controls for motion history mode, sheet size, sampling, and movement marks."}
+{"family":"dynamic","ordinal":110,"at":"web/phone.js:181","token":"send(","kind":"command","name":"Send resident phone message","reason":"Dispatches the resident\u0027s requested text, photo, or voice note."}
+{"family":"dynamic","ordinal":111,"at":"web/phonebridge.js:34","token":"send(","kind":"command","name":"Send host phone message","reason":"Sends the host\u0027s composed phone message after attachment validation."}
+{"family":"dynamic","ordinal":120,"at":"web/picture-encoder.js:12","token":"send(","kind":"plain","name":null,"reason":"Dispatches a bitmap encoding job to the worker."}
+{"family":"dynamic","ordinal":121,"at":"web/picture-encoder.js:32","token":"send(","kind":"plain","name":null,"reason":"Copies the canvas into a bitmap before handing it to the encoder."}
+{"family":"config","ordinal":115,"at":"web/picture-idle.js:5","token":"now","kind":"plain","name":null,"reason":"Accepts an injected clock for idle rendering work."}
+{"family":"config","ordinal":116,"at":"web/picture-idle.js:5","token":"schedule","kind":"plain","name":null,"reason":"Accepts an injected scheduler for idle rendering work."}
+{"family":"config","ordinal":117,"at":"web/picture.js:153","token":"auto","kind":"option","name":"Automatic graphics lowering","reason":"Uses the saved automatic graphics choice to decide whether GPU timing drives adaptation."}
+{"family":"config","ordinal":119,"at":"web/picture.js:282","token":"auto","kind":"option","name":"Automatic graphics lowering","reason":"Uses the saved automatic graphics choice to gate frame pacing feedback."}
+{"family":"binding","ordinal":128,"at":"web/powers.js:33","token":"string","kind":"plain","name":null,"reason":"Validates and retains active food buffs with string identifiers."}
+{"family":"config","ordinal":120,"at":"web/powers.js:42","token":"picture","kind":"plain","name":null,"reason":"Checks if the current thought includes a picture when calculating its cost."}
+{"family":"config","ordinal":121,"at":"web/powers.js:42","token":"picture","kind":"plain","name":null,"reason":"Checks the no-picture sentinel before charging the extra thought cost."}
+{"family":"config","ordinal":122,"at":"web/powers.js:43","token":"distance","kind":"plain","name":null,"reason":"Uses the requested teleport distance to calculate the action cost."}
+{"family":"binding","ordinal":129,"at":"web/public-view.js:45","token":"__proto__","kind":"plain","name":null,"reason":"Skips reserved keys while filtering values for public snapshots."}
+{"family":"dynamic","ordinal":122,"at":"web/recorder.js:125","token":"send(","kind":"dev","name":null,"reason":"Batches viewer frame-rate, memory, and error diagnostics for the black box."}
+{"family":"dynamic","ordinal":123,"at":"web/recorder.js:135","token":"send(","kind":"dev","name":null,"reason":"Flushes remaining viewer error diagnostics before stopping the recorder."}
+{"family":"binding","ordinal":130,"at":"web/recovery.js:112","token":"gallery","kind":"plain","name":null,"reason":"Rejects invalid gallery slots during save recovery."}
+{"family":"dynamic","ordinal":124,"at":"web/remote.js:142","token":"send(","kind":"plain","name":null,"reason":"Writes a serialized outgoing room message to the connected host socket."}
+{"family":"dynamic","ordinal":125,"at":"web/remote.js:163","token":"send(","kind":"plain","name":null,"reason":"Routes outgoing room messages and adds an identifier to save requests."}
+{"family":"dynamic","ordinal":126,"at":"web/remote.js:259","token":"send(","kind":"plain","name":null,"reason":"Sends the connection greeting and initializes reconnect tracking."}
+{"family":"binding","ordinal":131,"at":"web/remote.js:6","token":"yaw","kind":"plain","name":null,"reason":"Interpolates yaw as an angle so rotation wraps correctly."}
+{"family":"menu","ordinal":227,"at":"web/residentpanel.js:124","token":"Housemates","kind":"plain","name":null,"reason":"Displays recent public conversations in the housemate section."}
+{"family":"menu","ordinal":223,"at":"web/residentpanel.js:88","token":"Looking at","kind":"command","name":"Inspect resident view","reason":"Shows resident focus with shortcuts for detailed inspection or live following."}
+{"family":"binding","ordinal":133,"at":"web/return.js:202","token":"chronicle","kind":"plain","name":null,"reason":"Reads the unseen entry count when the chronicle tab opens."}
+{"family":"binding","ordinal":134,"at":"web/return.js:214","token":"following","kind":"plain","name":null,"reason":"Selects the follow-update count for the Following tab badge."}
+{"family":"binding","ordinal":135,"at":"web/return.js:214","token":"chronicle","kind":"plain","name":null,"reason":"Selects the unseen-entry count for the Chronicle tab badge."}
+{"family":"config","ordinal":133,"at":"web/scene.js:100","token":"eyes","kind":"plain","name":null,"reason":"Passes the internal resident-eye rendering flag to the stage view."}
+{"family":"config","ordinal":149,"at":"web/scene.js:1006","token":"exactCrowd","kind":"plain","name":null,"reason":"Constructs the crowd counter with the internal exact-count flag."}
+{"family":"config","ordinal":150,"at":"web/scene.js:1092","token":"tags","kind":"option","name":"Stream name tags","reason":"Uses the saved names switch and viewer display configuration to gate name tags."}
+{"family":"config","ordinal":151,"at":"web/scene.js:1111","token":"redraw","kind":"plain","name":null,"reason":"Invokes the supplied redraw callback when the scene is invalidated."}
+{"family":"config","ordinal":152,"at":"web/scene.js:1167","token":"redraw","kind":"plain","name":null,"reason":"Installs the supplied redraw handler or a fallback renderer on the viewport."}
+{"family":"config","ordinal":153,"at":"web/scene.js:1183","token":"ratio","kind":"plain","name":null,"reason":"Uses the preset\u0027s pixel ratio cap when resizing the renderer."}
+{"family":"config","ordinal":154,"at":"web/scene.js:1183","token":"pixels","kind":"plain","name":null,"reason":"Uses the preset\u0027s pixel budget to cap render resolution."}
+{"family":"config","ordinal":155,"at":"web/scene.js:1192","token":"bubbles","kind":"option","name":"Stream speech bubbles","reason":"Passes the stream\u0027s configurable speech-bubble visibility into the draw decision."}
+{"family":"config","ordinal":156,"at":"web/scene.js:1192","token":"bubbles","kind":"option","name":"Stream speech bubbles","reason":"Evaluates the stream visibility callback, which reads the saved bubble setting."}
+{"family":"config","ordinal":157,"at":"web/scene.js:1424","token":"hover","kind":"plain","name":null,"reason":"Calls the hover handler when no pointer drag owns the event."}
+{"family":"config","ordinal":158,"at":"web/scene.js:1476","token":"ratio","kind":"plain","name":null,"reason":"Copies the selected quality preset\u0027s numeric ratio into renderer state."}
+{"family":"config","ordinal":159,"at":"web/scene.js:1476","token":"pixels","kind":"plain","name":null,"reason":"Copies the selected quality preset\u0027s numeric pixel budget into renderer state."}
+{"family":"config","ordinal":134,"at":"web/scene.js:185","token":"eyes","kind":"plain","name":null,"reason":"Reduces oversized square canvases for resident-eye rendering."}
+{"family":"config","ordinal":135,"at":"web/scene.js:277","token":"eyes","kind":"plain","name":null,"reason":"Uses low-detail decor automatically in the resident-eye renderer."}
+{"family":"config","ordinal":137,"at":"web/scene.js:277","token":"assetHeaders","kind":"plain","name":null,"reason":"Forwards asset request headers to the decor loader."}
+{"family":"config","ordinal":138,"at":"web/scene.js:310","token":"eyes","kind":"plain","name":null,"reason":"Passes the resident-eye rendering flag into cabinet construction."}
+{"family":"config","ordinal":139,"at":"web/scene.js:684","token":"eyes","kind":"plain","name":null,"reason":"Chooses immediate outfit loading for eye renders or already prepared bodies."}
+{"family":"config","ordinal":140,"at":"web/scene.js:702","token":"people","kind":"plain","name":null,"reason":"Uses the injected body factory when available."}
+{"family":"config","ordinal":141,"at":"web/scene.js:702","token":"studioBodies","kind":"plain","name":null,"reason":"Gates studio body assets on the scene\u0027s internal constructor flag and quality."}
+{"family":"config","ordinal":143,"at":"web/scene.js:702","token":"assetHeaders","kind":"plain","name":null,"reason":"Supplies asset request headers to the eligible body factory."}
+{"family":"config","ordinal":144,"at":"web/scene.js:702","token":"eyes","kind":"plain","name":null,"reason":"Forces the fallback body renderer to use low detail for resident eyes."}
+{"family":"config","ordinal":146,"at":"web/scene.js:703","token":"people","kind":"plain","name":null,"reason":"Tracks whether bodies are arriving through the supplied factory."}
+{"family":"config","ordinal":147,"at":"web/scene.js:705","token":"mouth","kind":"plain","name":null,"reason":"Stores the injected mouth-animation callback."}
+{"family":"config","ordinal":148,"at":"web/scene.js:721","token":"people","kind":"plain","name":null,"reason":"Applies the outfit immediately when a supplied body renderer handles realistic bodies."}
+{"family":"config","ordinal":124,"at":"web/scene.js:88","token":"eyes","kind":"plain","name":null,"reason":"Passes the internal resident-eye mode into picture construction."}
+{"family":"config","ordinal":125,"at":"web/scene.js:88","token":"autoQuality","kind":"plain","name":null,"reason":"Forwards the constructor-level adaptation flag to the picture renderer."}
+{"family":"config","ordinal":126,"at":"web/scene.js:88","token":"preserve","kind":"plain","name":null,"reason":"Forwards an internal drawing-buffer preservation flag to the renderer."}
+{"family":"config","ordinal":127,"at":"web/scene.js:88","token":"fps","kind":"option","name":"Stream frame rate","reason":"Passes the viewer URL\u0027s requested frame rate to the picture renderer."}
+{"family":"config","ordinal":128,"at":"web/scene.js:90","token":"eyes","kind":"plain","name":null,"reason":"Uses low-detail materials automatically in resident-eye scenes."}
+{"family":"config","ordinal":130,"at":"web/scene.js:92","token":"people","kind":"plain","name":null,"reason":"Starts material loading when the injected body renderer is present."}
+{"family":"config","ordinal":131,"at":"web/scene.js:92","token":"eyes","kind":"plain","name":null,"reason":"Starts material loading for resident-eye scenes."}
+{"family":"config","ordinal":132,"at":"web/scene.js:93","token":"curve","kind":"plain","name":null,"reason":"Passes an internal tone-curve argument to post-processing."}
+{"family":"menu","ordinal":234,"at":"web/screen-app.js:281","token":"Open in Director","kind":"command","name":"Open boards in Director","reason":"Closes the stage card and opens the Director boards section."}
+{"family":"binding","ordinal":140,"at":"web/screen-app.js:510","token":"ArrowUp","kind":"plain","name":null,"reason":"Moves keyboard focus backward through the open menu for Arrow Up."}
+{"family":"binding","ordinal":141,"at":"web/screen-app.js:513","token":"KeyG","kind":"plain","name":null,"reason":"Ignores the G shortcut on this screen."}
+{"family":"dynamic","ordinal":131,"at":"web/screen-gate.js:146","token":"send(","kind":"plain","name":null,"reason":"Validates outgoing Stage messages against the permitted operations and arguments."}
+{"family":"dynamic","ordinal":132,"at":"web/screen-gate.js:151","token":"send(","kind":"plain","name":null,"reason":"Forwards a validated Stage message to the room."}
+{"family":"binding","ordinal":149,"at":"web/screen-link.js:67","token":"quality","kind":"option","name":"Stage picture quality","reason":"Validates Director requests to change the Stage window\u0027s saved picture quality."}
+{"family":"config","ordinal":175,"at":"web/spokenline.js:74","token":"fade","kind":"plain","name":null,"reason":"Checks whether a spoken draft row should expire automatically."}
+{"family":"config","ordinal":176,"at":"web/spokenline.js:75","token":"like","kind":"plain","name":null,"reason":"Determines which transient draft category this row belongs to."}
+{"family":"config","ordinal":177,"at":"web/spokenline.js:75","token":"fade","kind":"plain","name":null,"reason":"Includes only expiring rows when enforcing that category\u0027s row limit."}
+{"family":"config","ordinal":178,"at":"web/spokenline.js:75","token":"like","kind":"plain","name":null,"reason":"Keeps separate transient row limits for matching draft categories."}
+{"family":"config","ordinal":179,"at":"web/spokenline.js:77","token":"fade","kind":"plain","name":null,"reason":"Schedules removal of the draft row after its assigned lifetime."}
+{"family":"dynamic","ordinal":133,"at":"web/spokensend.js:19","token":"send(","kind":"command","name":"Send spoken message","reason":"Routes a spoken message for delivery or review based on recipient and send conditions."}
+{"family":"binding","ordinal":156,"at":"web/sports-hem.js:161","token":"position","kind":"plain","name":null,"reason":"Skips positions handled separately during geometry attribute copying."}
+{"family":"binding","ordinal":157,"at":"web/sports-hem.js:161","token":"normal","kind":"plain","name":null,"reason":"Skips normals handled separately during geometry attribute copying."}
+{"family":"config","ordinal":186,"at":"web/stagecast.js:158","token":"length","kind":"plain","name":null,"reason":"Hides the Stage poll display when no choices are available."}
+{"family":"config","ordinal":187,"at":"web/stagecast.js:161","token":"reduce","kind":"plain","name":null,"reason":"Totals the votes for scaling the Stage poll display."}
+{"family":"config","ordinal":188,"at":"web/stagepanel.js:300","token":"map","kind":"plain","name":null,"reason":"Builds the Stage panel\u0027s current poll choice rows."}
+{"family":"config","ordinal":189,"at":"web/stagepanel.js:303","token":"map","kind":"plain","name":null,"reason":"Collects identifiers of requests already locked into the active poll."}
+{"family":"config","ordinal":190,"at":"web/stagepanel.js:317","token":"map","kind":"plain","name":null,"reason":"Includes active poll identifiers in the queue\u0027s refresh signature."}
+{"family":"dynamic","ordinal":134,"at":"web/ui.js:61","token":"send(","kind":"plain","name":null,"reason":"Debounces a generic slider\u0027s numeric change callback."}
+{"family":"config","ordinal":191,"at":"web/ui.js:70","token":"map","kind":"plain","name":null,"reason":"Builds a generic dropdown from caller-provided values and labels."}
+{"family":"dynamic","ordinal":135,"at":"web/ui.js:78","token":"send(","kind":"plain","name":null,"reason":"Debounces a generic color picker\u0027s change callback."}
+{"family":"config","ordinal":192,"at":"web/ui.js:80","token":"map","kind":"plain","name":null,"reason":"Builds generic segmented buttons and updates which one is pressed."}
+{"family":"config","ordinal":193,"at":"web/ui.js:83","token":"map","kind":"plain","name":null,"reason":"Builds generic choice chips and reflects the caller\u0027s current value."}
+{"family":"binding","ordinal":165,"at":"web/vehicleactions.js:85","token":"hand","kind":"plain","name":null,"reason":"Selects the mirrored hand offset for the vehicle boarding animation."}
+{"family":"config","ordinal":195,"at":"web/wearpanel.js:16","token":"map","kind":"plain","name":null,"reason":"Creates a wardrobe dropdown from the supplied value and label pairs."}
+{"family":"config","ordinal":194,"at":"web/wearpanel.js:8","token":"js","kind":"plain","name":null,"reason":"Imports the wardrobe\u0027s hair styles and colors."}
+{"family":"dynamic","ordinal":139,"at":"web/worker.js:113","token":"send(","kind":"plain","name":null,"reason":"Sends a serialized game snapshot to the connected audience."}
+{"family":"dynamic","ordinal":138,"at":"web/worker.js:62","token":"send(","kind":"command","name":"Send computer message","reason":"Connects the computer messenger\u0027s send action to the resident phone mail system."}
+{"family":"dynamic","ordinal":140,"at":"web/worker.js:817","token":"send(","kind":"plain","name":null,"reason":"Sends the worker connection greeting when its socket opens."}
+{"family":"dynamic","ordinal":141,"at":"web/workshop.js:263","token":"send(","kind":"command","name":"Send chip output","reason":"Documents the programmable chip action that sends a value to its output."}
+{"family":"binding","ordinal":169,"at":"web/workshop.js:551","token":"spare","kind":"plain","name":null,"reason":"Sorts unused workshop connections after blocking faults."}
+{"family":"binding","ordinal":170,"at":"web/workshop.js:554","token":"spare","kind":"plain","name":null,"reason":"Collects optional unused connections for a rejected build\u0027s feedback."}
+{"family":"binding","ordinal":171,"at":"web/workshop.js:607","token":"size","kind":"plain","name":null,"reason":"Finds the maker\u0027s operation that caused a workshop size error."}
+{"family":"binding","ordinal":172,"at":"web/workshop.js:610","token":"size","kind":"plain","name":null,"reason":"Adds available assembly-size guidance to a relevant validation error."}
+{"family":"menu","ordinal":254,"at":"web/workshop.js:758","token":"Shared library","kind":"plain","name":null,"reason":"Creates the shared library section and its containers for entries and controls."}
+{"family":"dynamic","ordinal":142,"at":"web/workshop.js:759","token":"send(","kind":"plain","name":null,"reason":"Wraps room transport for shared-library and workshop control messages."}

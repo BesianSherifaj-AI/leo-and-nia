@@ -29,7 +29,20 @@ export function computerPanel(c,room,editor,open,pc='leo'){
   }
   const desktop=createDesktop(canvas),send=deskSender(room,pc)
   const note=h('p.note',{role:'status'}),source=()=>read().screen?.program||''
-  const release=()=>send('program','input',{type:'release'})
+  const keys=new Set()
+  let pointerHeld=false
+  const input=(kind,op,event,...rest)=>{
+    const sent=send(kind,op,event,...rest)
+    if(sent!==false&&kind==='program'&&op==='input'){
+      if(event.type==='key'){if(event.down)keys.add(event.key);else keys.delete(event.key)}
+      if(event.type==='pointer')pointerHeld=event.down
+    }
+    return sent
+  }
+  const release=()=>{
+    keys.clear();pointerHeld=false
+    return send('program','input',{type:'release'})
+  }
   let moving=0,pressed=false
   function event(e){
     if(e.type==='pointermove'&&(performance.now()<moving||!pressed&&document.activeElement!==canvas))return
@@ -40,13 +53,15 @@ export function computerPanel(c,room,editor,open,pc='leo'){
     const x=(e.clientX-r.left-r.width/2)/k+960,y=(e.clientY-r.top-r.height/2)/k+540
     if(e.type==='pointerup'&&pressed){pressed=false;if(y>=1008||y<0)release()}
     if(e.type==='wheel')e.preventDefault()
-    desktop.input({x,y,type:e.type,buttons:e.buttons,down:!!e.buttons,deltaY:e.deltaY},send)
+    desktop.input({x,y,type:e.type,buttons:e.buttons,down:!!e.buttons,deltaY:e.deltaY},input)
     if(e.type!=='pointermove')desktop.update(snapshot())
   }
   for(const type of ['pointerdown','pointermove','pointerup','pointercancel','wheel'])canvas.addEventListener(type,event,{passive:false})
-  canvas.onblur=release
+  canvas.onblur=e=>{
+    if((keys.size||pointerHeld)||!e?.relatedTarget?.closest('#observer,.observer-master'))release()
+  }
   canvas.onkeydown=canvas.onkeyup=e=>{
-    if(desktop.app==='model'&&(e.key==='Escape'||e.ctrlKey&&e.key==='z')){e.preventDefault();desktop.input({key:e.key,type:e.type,ctrlKey:e.ctrlKey},send);return}
+    if(desktop.app==='model'&&(e.key==='Escape'||e.ctrlKey&&e.key==='z')){e.preventDefault();desktop.input({key:e.key,type:e.type,ctrlKey:e.ctrlKey},input);return}
     if(e.key==='Escape'&&!desktop.menu){canvas.blur();return}
     if(e.altKey||e.key==='Tab')return
     if(e.ctrlKey||e.metaKey){
@@ -60,7 +75,7 @@ export function computerPanel(c,room,editor,open,pc='leo'){
     if(!desktop.menu&&desktop.app!=='games'&&e.type==='keydown'&&e.key.length===1){
       body.focus();body.value+=e.key;return
     }
-    if(!e.repeat||desktop.menu)desktop.input({key:e.key,type:e.type},send)
+    if(!e.repeat||desktop.menu)desktop.input({key:e.key,type:e.type},input)
     desktop.update(snapshot())
   }
   const pick=h('select',{'aria-label':msg('Application')},...apps().map(a=>h('option',{value:a.id},msg(a.title))))

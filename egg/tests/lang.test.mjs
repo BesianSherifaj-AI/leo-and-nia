@@ -24,16 +24,16 @@ const invariant={
 // Read by hand: the same word is used in that language.
 const sameWords={
   de:"Position (m)|Normal|Engine|Bob|Layout|Studio|Position|Radius|Gujarati|Hindi|Internet|Kannada|Malayalam|Marathi|Odia|Tagalog|Tamil|Telugu|Urdu|Journal|Neon|Countdown|Details|Live",
-  es:"Internet|Local (m)|ERROR|Panel|Normal",
+  es:"Reversible|Inspector|Internet|Local (m)|ERROR|Panel|Normal",
   fr:"Local (m)|Position (m)|CONSOLE|Direct|Normal|2 minutes|24 minutes|48 minutes|8 minutes|96 minutes|10 minutes|20 minutes|30 minutes|5 minutes|Long|Gadget|Machine|Studio|Dimensions|Position|Rotation|code|imports|table|Internet|Match|Angle|Journal|Neon|Table|Question",
   id:"Internet|Edit {name}|Folder|Normal|PRINTER|Bob|Neon|Panel|Studio|Radius|Transfer|orbit|Bengali|Hindi|Kannada|Malayalam|Marathi|Odia|Punjabi|Tagalog|Tamil|Telugu|Thai|Urdu",
-  it:"Internet|CONSOLE|Studio|Neon|Spray",
-  nl:"CONSOLE|Later|PRINTER|Man|Close-up|Neon|Machine|Studio|west|code|hand|Gujarati|Hindi|Internet|Kannada|Malayalam|Marathi|Odia|Punjabi|Tagalog|Tamil|Telugu|Urdu|Details",
+  it:"cinema|Internet|CONSOLE|Studio|Neon|Spray",
+  nl:"Filters|Effect: {effect}|Labels|CONSOLE|Later|PRINTER|Man|Close-up|Neon|Machine|Studio|west|code|hand|Gujarati|Hindi|Internet|Kannada|Malayalam|Marathi|Odia|Punjabi|Tagalog|Tamil|Telugu|Urdu|Details",
   pl:"Bob|Marker|Neon|Spray|Panel|Studio|Internet|Folder",
-  tr:"Normal|Neon|Panel|Kannada|Malayalam|Odia|Telugu",
+  tr:"Risk|Normal|Neon|Panel|Kannada|Malayalam|Odia|Telugu",
   vi:"Internet|Neon|Studio",
-  pt:"Internet|Local (m)|CONSOLE|Normal",
-  ro:"Internet|Local (m)|Normal|Bob|Marker|Neon|Studio",
+  pt:"cinema|Internet|Local (m)|CONSOLE|Normal",
+  ro:"cinema|Inspector|Internet|Local (m)|Normal|Bob|Marker|Neon|Studio",
   sq:"Hindi|Internet|Kannada|Odia|Urdu|Neon|Panel|Studio",
   "zh-Hans":"Arch"
 }
@@ -43,7 +43,7 @@ const width=value=>[...value].reduce((sum,char)=>sum+glyphWidth(char),0)
 // The formatting patterns keep units, model names and technical notation as entered.
 // The desk labels with a colon are the same loanwords as the plain ones above.
 for(const [code,same] of Object.entries({de:'Radio:|Block:',es:'Radio:',id:'Radio:',it:'Radio:',nl:'Machines:|Radio:',pl:'Radio:',ro:'Radio:'}))invariant[code]+='|'+same
-const technicalKeys=new Set(['#{id} · {person} · {count} × {name} · {seconds} s','{axes}  ·  {distance} m','Arch Linux','LM Studio','Voxel {number}','{count} s','{length} m','Linux','Hindi','gpu-fence','three-async','sync'])
+const technicalKeys=new Set(['#{id} · {person} · {count} × {name} · {seconds} s','{axes}  ·  {distance} m','Arch Linux','LM Studio','Voxel {number}','{count} s','{length} m','Linux','Hindi','HUD','D','I','X {x} · Y {y} · Z {z} m','gpu-fence','three-async','sync'])
 const technical=key=>technicalKeys.has(key)||!/[\p{L}]/u.test(key.replace(/\{\w+\}/g,''))
 
 test('all catalogs have matching safe messages and fit the transfer and panel budgets',async()=>{
@@ -56,8 +56,9 @@ test('all catalogs have matching safe messages and fit the transfer and panel bu
     assert.equal(missing.length+extra.length,0,`${code}: ${missing.length} missing keys, ${extra.length} extra keys`)
     assert.equal([...raw.matchAll(/^  "(?:[^"\\]|\\.)+":/gm)].length,keys.length,`${code} duplicate keys`)
     // One catalog is loaded, for the chosen language only. The budget went from 48 to 56 KiB
-    // with the Day 0 repairs, which added about 130 texts (Greek reached 48.5 KiB).
-    assert.ok(gzipSync(raw).length<56*1024,`${code} gzip budget`)
+    // with the Day 0 repairs, which added about 130 texts (Greek reached 48.5 KiB), and to 68 KiB
+    // with the spatial HUD, which added 248 (Greek reached 59.9 KiB).
+    assert.ok(gzipSync(raw).length<68*1024,`${code} gzip budget`)
     const terms=new Set(((invariant[code]||'')+'|'+(sameWords[code]||'')).split('|'))
     for(const key of keys){
       const forms=data[key],plural=typeof english[key]!=='string'
@@ -290,8 +291,10 @@ test('button and heading lookups use identifiers that survive a language switch'
 test('fixed message calls, localized markup and voice UI entries exist in the catalog',async()=>{
   assert.deepEqual(messageKeys("import {t as tr} from './lang.js'; msg('Missing'); tr({one:'One',other:'Many'}, {count:2})").map(([value])=>value),['Missing','Many'])
   const findings=[]
-  const check=(key,at)=>{if(key&&!Object.hasOwn(english,key))findings.push(`${at}: ${key}`)}
-  for(const file of await readdir(web))if(/\.(?:js|html)$/.test(file)){
+  // The HUD joins readings with patterns such as '{kind} · {age}'. They hold no word, so they are the same everywhere.
+  const check=(key,at)=>{if(key&&!Object.hasOwn(english,key)&&!(at.startsWith('hud/')&&technical(key)))findings.push(`${at}: ${key}`)}
+  const pages=[...await readdir(web),...(await readdir(new URL('hud/',web))).map(name=>'hud/'+name)]
+  for(const file of pages)if(/\.(?:js|html)$/.test(file)){
     const source=await read(new URL(file,web))
     if(file!=='lang.js')for(const [key,index] of messageKeys(source))check(key,`${file}:${source.slice(0,index).split('\n').length}`)
     for(const match of source.matchAll(/<([a-z][\w-]*)\b([^<>]*?\bdata-i18n=(['"])([^'"]+)\3[^<>]*?)>([^<>]*)/gi)){

@@ -120,7 +120,7 @@ export function voicePanel(c,app){
     const [rate,pitch]=Array.from(settings[3].children,el=>Number(el.querySelector('input').value))
     const voice={...resident.voice,engine,language,rate,pitch,name:engine==='old'?preset:resident.voice?.name}
     return playPart(job,id,voiceRequest({...resident,voice},{id,who:chosen,text:voiceSample(language)}),new Set())
-  },'main')
+  },'main',{'data-dock-control':'voice-preview'}) // dock
   player.onerror=()=>{if(player.hasAttribute('src'))text(message,msg('The voice sample could not be played.'))}
   who.onchange=()=>{
     chosen=who.value
