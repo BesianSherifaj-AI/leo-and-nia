@@ -3,6 +3,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {bodyPlan} from '../web/scene.js'
+import {isMessage,msg} from '../web/lang.js'
 
 const live=readFileSync(new URL('../web/live.js',import.meta.url),'utf8')
 const line=start=>live.split('\n').find(l=>l.startsWith(start))
@@ -59,4 +60,11 @@ test('a hidden stream page draws nothing and goes on cleanly when it is seen aga
   run(1000)
   assert.ok(seen.length>=28&&seen.length<=31,'about 30 pictures: '+seen.length)
   assert.ok(seen.every(ms=>ms<60),'the hidden minute is not a slow frame')
+})
+
+test('the start, break and end screens are texts of the chosen language',()=>{
+  const start=live.indexOf('const messages={'),end=live.indexOf('\n}',start)+2
+  const cards=new Function('msg',live.slice(start,end)+'\nreturn messages')(msg)
+  assert.deepEqual(Object.keys(cards),['start','break','end'])
+  for(const card of Object.values(cards))assert.ok(card.length===2&&card.every(isMessage))
 })

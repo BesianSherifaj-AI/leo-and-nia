@@ -2251,5 +2251,16 @@
   "Could not get to {name}. {reason}": "Kon {name} niet bereiken. {reason}",
   "The order asks for both sitting and staying standing.": "De opdracht vraagt tegelijk om te gaan zitten en te blijven staan.",
   "No object named “{name}” exists in the room.": "Er is geen voorwerp met de naam “{name}” in de kamer.",
-  "Pushed {item} {cm} cm.": "{item} {cm} cm geduwd."
+  "Pushed {item} {cm} cm.": "{item} {cm} cm geduwd.",
+  "Starting soon": "We beginnen zo",
+  "The doors will open in a moment.": "De deuren gaan zo open.",
+  "On a break": "Even pauze",
+  "We’ll be right back.": "We zijn zo terug.",
+  "Thanks for watching": "Bedankt voor het kijken",
+  "See you next time.": "Tot de volgende keer.",
+  "Order for {name}": "Opdracht voor {name}",
+  "Wish for {name}": "Wens voor {name}",
+  "The Egg · On stage": "The Egg · Op het podium",
+  "The terrace": "Het terras",
+  "Please keep stage wishes kind, safe and family-friendly.": "Houd podiumwensen vriendelijk, veilig en geschikt voor het hele gezin."
 }

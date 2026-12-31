@@ -2254,5 +2254,16 @@
   "Could not get to {name}. {reason}": "Impossible d’atteindre {name}. {reason}",
   "The order asks for both sitting and staying standing.": "L’ordre demande à la fois de s’asseoir et de rester debout.",
   "No object named “{name}” exists in the room.": "Aucun objet nommé « {name} » n’existe dans la pièce.",
-  "Pushed {item} {cm} cm.": "{item} poussé de {cm} cm."
+  "Pushed {item} {cm} cm.": "{item} poussé de {cm} cm.",
+  "Starting soon": "Ça commence bientôt",
+  "The doors will open in a moment.": "Les portes ouvrent dans un instant.",
+  "On a break": "En pause",
+  "We’ll be right back.": "Nous revenons tout de suite.",
+  "Thanks for watching": "Merci de nous avoir suivis",
+  "See you next time.": "À la prochaine.",
+  "Order for {name}": "Ordre pour {name}",
+  "Wish for {name}": "Souhait pour {name}",
+  "The Egg · On stage": "The Egg · Sur scène",
+  "The terrace": "La terrasse",
+  "Please keep stage wishes kind, safe and family-friendly.": "Merci de garder des souhaits de scène gentils, sûrs et adaptés à toute la famille."
 }

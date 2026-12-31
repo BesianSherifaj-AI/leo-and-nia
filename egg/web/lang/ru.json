@@ -2257,5 +2257,16 @@
   "Could not get to {name}. {reason}": "Не удалось добраться: {name}. {reason}",
   "The order asks for both sitting and staying standing.": "Приказ требует одновременно сесть и остаться стоять.",
   "No object named “{name}” exists in the room.": "В комнате нет предмета с названием «{name}».",
-  "Pushed {item} {cm} cm.": "Предмет {item} сдвинут толчком на {cm} cm."
+  "Pushed {item} {cm} cm.": "Предмет {item} сдвинут толчком на {cm} cm.",
+  "Starting soon": "Скоро начнём",
+  "The doors will open in a moment.": "Двери вот-вот откроются.",
+  "On a break": "Перерыв",
+  "We’ll be right back.": "Мы скоро вернёмся.",
+  "Thanks for watching": "Спасибо за просмотр",
+  "See you next time.": "До следующего раза.",
+  "Order for {name}": "Приказ для: {name}",
+  "Wish for {name}": "Пожелание для: {name}",
+  "The Egg · On stage": "The Egg · На сцене",
+  "The terrace": "Терраса",
+  "Please keep stage wishes kind, safe and family-friendly.": "Пожелания для сцены должны быть добрыми, безопасными и подходящими для всей семьи."
 }

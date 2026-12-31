@@ -2263,5 +2263,16 @@
   "Could not get to {name}. {reason}": "تعذّر الوصول إلى {name}. {reason}",
   "The order asks for both sitting and staying standing.": "يطلب الأمر الجلوس والبقاء واقفًا في آن واحد.",
   "No object named “{name}” exists in the room.": "لا يوجد في الغرفة شيء باسم “{name}”.",
-  "Pushed {item} {cm} cm.": "دُفع {item} مسافة {cm} cm."
+  "Pushed {item} {cm} cm.": "دُفع {item} مسافة {cm} cm.",
+  "Starting soon": "نبدأ قريبًا",
+  "The doors will open in a moment.": "ستُفتح الأبواب بعد لحظات.",
+  "On a break": "في استراحة",
+  "We’ll be right back.": "سنعود حالًا.",
+  "Thanks for watching": "شكرًا على المشاهدة",
+  "See you next time.": "إلى اللقاء في المرة القادمة.",
+  "Order for {name}": "أمر إلى {name}",
+  "Wish for {name}": "أمنية إلى {name}",
+  "The Egg · On stage": "The Egg · على المسرح",
+  "The terrace": "الشرفة",
+  "Please keep stage wishes kind, safe and family-friendly.": "يرجى أن تكون أمنيات المسرح لطيفة وآمنة ومناسبة للعائلة."
 }

@@ -2248,5 +2248,16 @@
   "Could not get to {name}. {reason}": "无法到达{name}。{reason}",
   "The order asks for both sitting and staying standing.": "这条命令要求既坐下又保持站立。",
   "No object named “{name}” exists in the room.": "房间里没有名为“{name}”的物品。",
-  "Pushed {item} {cm} cm.": "已将{item}推动 {cm} cm。"
+  "Pushed {item} {cm} cm.": "已将{item}推动 {cm} cm。",
+  "Starting soon": "即将开始",
+  "The doors will open in a moment.": "大门马上打开。",
+  "On a break": "休息中",
+  "We’ll be right back.": "我们马上回来。",
+  "Thanks for watching": "感谢观看",
+  "See you next time.": "下次再见。",
+  "Order for {name}": "给{name}的命令",
+  "Wish for {name}": "给{name}的愿望",
+  "The Egg · On stage": "The Egg · 舞台上",
+  "The terrace": "露台",
+  "Please keep stage wishes kind, safe and family-friendly.": "舞台愿望请保持友善、安全、适合全家观看。"
 }

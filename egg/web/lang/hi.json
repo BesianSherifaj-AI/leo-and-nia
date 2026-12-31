@@ -2251,5 +2251,16 @@
   "Could not get to {name}. {reason}": "{name} तक नहीं पहुँच सके. {reason}",
   "The order asks for both sitting and staying standing.": "आदेश एक साथ बैठने और खड़े रहने को कहता है.",
   "No object named “{name}” exists in the room.": "कमरे में “{name}” नाम की कोई चीज़ नहीं है.",
-  "Pushed {item} {cm} cm.": "{item} को {cm} cm धकेला."
+  "Pushed {item} {cm} cm.": "{item} को {cm} cm धकेला.",
+  "Starting soon": "जल्द शुरू होगा",
+  "The doors will open in a moment.": "दरवाज़े कुछ ही पल में खुलेंगे।",
+  "On a break": "विराम पर",
+  "We’ll be right back.": "हम अभी लौटते हैं।",
+  "Thanks for watching": "देखने के लिए धन्यवाद",
+  "See you next time.": "अगली बार मिलते हैं।",
+  "Order for {name}": "{name} के लिए आदेश",
+  "Wish for {name}": "{name} के लिए इच्छा",
+  "The Egg · On stage": "The Egg · मंच पर",
+  "The terrace": "छत",
+  "Please keep stage wishes kind, safe and family-friendly.": "कृपया मंच की इच्छाएँ विनम्र, सुरक्षित और परिवार के योग्य रखें।"
 }

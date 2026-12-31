@@ -210,9 +210,9 @@ text($('hint').firstElementChild,hints[0][0]);text($('hint').lastElementChild,hi
 
 const buffer=replayBuffer()
 const messages={
-  start:['Starting soon','The doors will open in a moment.'],
-  break:['On a break','We’ll be right back.'],
-  end:['Thanks for watching','See you next time.']
+  start:[msg('Starting soon'),msg('The doors will open in a moment.')],
+  break:[msg('On a break'),msg('We’ll be right back.')],
+  end:[msg('Thanks for watching'),msg('See you next time.')]
 }
 let program=production(),mutedProgram=false
 function direct(s){

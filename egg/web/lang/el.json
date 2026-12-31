@@ -2251,5 +2251,16 @@
   "Could not get to {name}. {reason}": "Δεν ήταν δυνατή η πρόσβαση: {name}. {reason}",
   "The order asks for both sitting and staying standing.": "Η εντολή ζητά ταυτόχρονα κάθισμα και ορθοστασία.",
   "No object named “{name}” exists in the room.": "Δεν υπάρχει αντικείμενο με όνομα «{name}» στο δωμάτιο.",
-  "Pushed {item} {cm} cm.": "Σπρώξιμο {item} κατά {cm} cm."
+  "Pushed {item} {cm} cm.": "Σπρώξιμο {item} κατά {cm} cm.",
+  "Starting soon": "Ξεκινάμε σύντομα",
+  "The doors will open in a moment.": "Οι πόρτες ανοίγουν σε λίγο.",
+  "On a break": "Διάλειμμα",
+  "We’ll be right back.": "Επιστρέφουμε αμέσως.",
+  "Thanks for watching": "Ευχαριστούμε που μας είδατε",
+  "See you next time.": "Τα λέμε την επόμενη φορά.",
+  "Order for {name}": "Εντολή για: {name}",
+  "Wish for {name}": "Ευχή για: {name}",
+  "The Egg · On stage": "The Egg · Στη σκηνή",
+  "The terrace": "Η βεράντα",
+  "Please keep stage wishes kind, safe and family-friendly.": "Οι ευχές για τη σκηνή να είναι ευγενικές, ασφαλείς και κατάλληλες για όλη την οικογένεια."
 }

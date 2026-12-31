@@ -2251,5 +2251,16 @@
   "Could not get to {name}. {reason}": "{name} hedefine ulaşılamadı. {reason}",
   "The order asks for both sitting and staying standing.": "Emir hem oturmayı hem de ayakta kalmayı istiyor.",
   "No object named “{name}” exists in the room.": "Odada “{name}” adlı bir nesne yok.",
-  "Pushed {item} {cm} cm.": "{item} {cm} cm itildi."
+  "Pushed {item} {cm} cm.": "{item} {cm} cm itildi.",
+  "Starting soon": "Birazdan başlıyoruz",
+  "The doors will open in a moment.": "Kapılar birazdan açılacak.",
+  "On a break": "Mola",
+  "We’ll be right back.": "Hemen döneceğiz.",
+  "Thanks for watching": "İzlediğiniz için teşekkürler",
+  "See you next time.": "Bir dahaki sefere görüşürüz.",
+  "Order for {name}": "Emir: {name}",
+  "Wish for {name}": "Dilek: {name}",
+  "The Egg · On stage": "The Egg · Sahnede",
+  "The terrace": "Teras",
+  "Please keep stage wishes kind, safe and family-friendly.": "Lütfen sahne dilekleri nazik, güvenli ve aileye uygun olsun."
 }

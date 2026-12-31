@@ -2251,5 +2251,16 @@
   "Could not get to {name}. {reason}": "Nuk u arrit te {name}. {reason}",
   "The order asks for both sitting and staying standing.": "Urdhri kërkon njëkohësisht të uleni dhe të qëndroni në këmbë.",
   "No object named “{name}” exists in the room.": "Në dhomë nuk ka asnjë objekt me emrin “{name}”.",
-  "Pushed {item} {cm} cm.": "Shtyu {item} {cm} cm."
+  "Pushed {item} {cm} cm.": "Shtyu {item} {cm} cm.",
+  "Starting soon": "Fillon së shpejti",
+  "The doors will open in a moment.": "Dyert hapen pas pak.",
+  "On a break": "Në pushim",
+  "We’ll be right back.": "Kthehemi menjëherë.",
+  "Thanks for watching": "Faleminderit që na ndoqët",
+  "See you next time.": "Shihemi herën tjetër.",
+  "Order for {name}": "Urdhër për {name}",
+  "Wish for {name}": "Dëshirë për {name}",
+  "The Egg · On stage": "The Egg · Në skenë",
+  "The terrace": "Tarraca",
+  "Please keep stage wishes kind, safe and family-friendly.": "Ju lutemi, dëshirat për skenën të jenë të sjellshme, të sigurta dhe për të gjitha moshat."
 }
