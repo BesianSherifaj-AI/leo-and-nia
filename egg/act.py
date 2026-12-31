@@ -735,7 +735,7 @@ def request(kind, c):
                  "For this viewer’s wish from the stream, the owner’s setting requires the act. kind order acts. kind cannot explains a real obstacle. " if stream else
                  "This is an Ask. kind yes acts with steps if you choose, no refuses. ") +
                 "kind talk is conversation. Optional reply precedes steps. A say step speaks later. "
-                "task names the work. Starts immediately unless outer when is after. Omit timing for immediate steps. "
+                "task names the work. Starts immediately unless outer when is after. Add timing only if the order names a time or signal. "
                 "finished true only if successful steps complete everything, "
                 "false to continue from results. remember writes a notebook line and searches your archive. forget removes matching memory from your prompt.\n" +
                 _activities(c))
