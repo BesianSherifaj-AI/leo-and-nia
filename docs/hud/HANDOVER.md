@@ -21,7 +21,17 @@ Set-Location D:\LeoNia-scratch\day0\wt\HUDX; py -3.11 -X utf8 egg\server.py --po
 
 The Studio window opens. The HUD is off. The button **HUD** in the top bar switches it on.
 With `--model none` the two residents follow a demo script: they obey no chat orders.
-Closing the window ends it. Nothing connects to LM Studio, to the real game on port 18960 or to any outside service.
+Closing the window ends it.
+
+Know before you start it:
+
+- Started like this it is a second game on your PC. Its hidden engine page draws on your graphics card, as the
+  real game does. Start it while the real game is closed, or accept the extra load.
+- It does not connect to the real game (port 18960) or to LM Studio (port 1234): in the lead's four picture runs
+  the copy made no request to any foreign address, and a guard that forbids both ports never had to act.
+- Like the game, it lists the WSL systems once at start (`wsl.exe -l -q`). The lead's picture tool refused that call.
+- The lead's own runs never used your card: they drew on the processor (`D:\LeoNia-scratch\day0\tools\viz.py`),
+  which is far too slow to use by hand (about one picture in 30 seconds).
 
 ## What it does
 
@@ -97,9 +107,8 @@ there; an empty or "unavailable" cell means not measured.
 
 **Not measured:** every timing reading of S1 and S5 (frame interval p50 and p95, draws per second, HUD processor
 share, label placement cost), label anchor error in pixels, and the browser evidence runs of S1, S4, S5 and S6.
-They need a graphics card: about 30 minutes for the desktop list with
-`py -3.11 -X utf8 D:\LeoNia-scratch\day0\tools\viz.py --tree . --name bench --shots docs\hud\bench\shots\desktop.json`
-changed to draw on the card. That run is the owner's decision.
+They need a graphics card. The lead's picture tool refuses the card by design, so that run (about 30 minutes for
+the desktop list in `docs/hud/bench/shots/desktop.json`) needs a start that may use the card, and the owner's yes.
 
 ## Limits
 
