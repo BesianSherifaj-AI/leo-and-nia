@@ -39,7 +39,7 @@ import {graphicsPanel} from './graphicspanel.js'
 import {createLayout,createRefreshGate} from './layout.js'
 import {saveMessage,showSaveWarning,closeFailure} from './save-status.js'
 import {statusLabel,clearMessage,dateMessage,languagePicker,localize,msg,startLanguage} from './lang.js'
-import {arrowTarget,navigationMap,rememberPanel} from './panel-nav.js'
+import {arrowTarget,fitText,navigationMap,rememberPanel} from './panel-nav.js'
 import {createPixelController,viewerBuffer} from './render29/pixel-controller.js'
 import {stopping,stopTargets} from './spoken.js'
 import {createSpokenLine} from './spokenline.js'
@@ -959,6 +959,19 @@ for(const {id,group,groupLabel,shortcut} of rail){
 $('tabs').style.setProperty('--rail-buttons',rail.length)
 $('tabs').style.setProperty('--rail-groups',navGroups.size)
 $('tabs').style.setProperty('--rail-labels',$('tabs').querySelectorAll('.nav-group-label').length)
+// Words differ in length from language to language. Each heading and button shows all of its text.
+// A timer and not an animation frame: the labels are also fitted while the window is hidden.
+let railFit=0
+const fitRail=()=>{
+  clearTimeout(railFit)
+  railFit=setTimeout(()=>{
+    for(const label of $('tabs').querySelectorAll('.nav-group-label'))fitText(label)
+    for(const b of $('tabs').querySelectorAll('button'))fitText(b,{tall:true})
+  },0)
+}
+const railWords=new MutationObserver(fitRail),railSize=new ResizeObserver(fitRail)
+railWords.observe($('tabs'),{subtree:true,characterData:true,childList:true});railSize.observe($('tabs'))
+fitRail()
 shown.then(()=>panels.warm(['stream','stage','world','computers',...Object.keys(panels.make)]))
 const initialGraphics=app.quality();if(!initialGraphics.ok)tellDetail(initialGraphics.asked,initialGraphics.drawn);hint();cams()
 
@@ -977,7 +990,7 @@ function suspendHud(e){
   if(e.persisted){window.addEventListener('pageshow',resumeHud,{once:true});return}
   paintEvents.abort();cancelAnimationFrame(animation)
   selection?.abort();selection=null;cancelPoll();clearInterval(repeatKeys);clearInterval(statusTimer);clearTimeout(toastTimer)
-  worldSize.disconnect()
+  worldSize.disconnect();railWords.disconnect();railSize.disconnect();clearTimeout(railFit)
   panels.dispose();refreshGate.dispose();layout.dispose();scene.dispose()
 }
 window.addEventListener('pagehide',suspendHud,{once:true})

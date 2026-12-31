@@ -32,6 +32,17 @@ export function navigationMap(railIds,catalogIds=[]){
   return map
 }
 
+// A word that is longer than the rail is wide gets smaller letters until all of it shows, in any
+// language. With tall, text that needs more lines than its box holds is made smaller the same way.
+export function fitText(node,{min=8.5,step=.5,tall=false}={}){
+  node.style.fontSize=''
+  if(!node.clientWidth)return 0  // Not on the screen now.
+  let size=parseFloat(getComputedStyle(node).fontSize)||11
+  const over=()=>node.scrollWidth>node.clientWidth||tall&&node.scrollHeight>node.clientHeight
+  while(over()&&size-step>=min){size-=step;node.style.fontSize=size+'px'}
+  return size
+}
+
 // Up, Down, Home and End move through one flat list of buttons and wrap at the ends.
 export function arrowTarget(count,index,key){
   if(!count)return -1

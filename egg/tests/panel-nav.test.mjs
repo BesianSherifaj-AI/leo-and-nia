@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
+import {readFileSync,readdirSync} from 'node:fs'
 import {cascade,element} from './layout-cascade.mjs'
-import {arrowTarget,commandTarget,filterCommands,navigationGroups,navigationMap,rememberPanel} from '../web/panel-nav.js'
+import {arrowTarget,commandTarget,filterCommands,fitText,navigationGroups,navigationMap,rememberPanel} from '../web/panel-nav.js'
 
 const commands=[
   {id:'settings',name:'Settings',kind:'Panel',index:'settings panel preferences'},
@@ -86,4 +86,41 @@ assert.ok(fixed(768)+rail.length*button(768)>768,'a low window still scrolls')
 // The last spacing rules for the groups: 4 + 7 px, tighter on a low window, and Settings at the bottom.
 const spacing=[...css.matchAll(/#tabs \.nav-group\+\.nav-group(?:\[[^\]]*\])?\{([^}]*)\}/g)].map(([,rule])=>rule)
 assert.deepEqual(spacing.slice(-4),['margin-top:4px;padding-top:7px;border-color:#c6ddff1c','margin-top:2px;padding-top:4px','margin-top:2px;padding-top:4px','margin-top:auto'])
+
+// A label that is wider than the rail gets smaller letters until all of it shows.
+// The stand-in is as wide as its text at the current letter size, like a word that cannot wrap.
+{
+  const label=(letters,room,css=11)=>{
+    const node={style:{fontSize:''},clientWidth:room,clientHeight:40,lines:1}
+    Object.defineProperty(node,'size',{get:()=>parseFloat(node.style.fontSize)||css})
+    Object.defineProperty(node,'scrollWidth',{configurable:true,get:()=>Math.round(letters*node.size*.56)})
+    Object.defineProperty(node,'scrollHeight',{get:()=>Math.round(node.lines*node.size*1.12)})
+    return node
+  }
+  globalThis.getComputedStyle=node=>({fontSize:node.size+'px'})
+  const short=label(8,63);assert.equal(fitText(short),11);assert.equal(short.style.fontSize,'','a label that fits keeps the size of the style sheet')
+  const long=label(12,63),size=fitText(long)
+  assert.ok(size<11&&size>=8.5);assert.ok(long.scrollWidth<=long.clientWidth,'the whole word shows');assert.equal(long.style.fontSize,size+'px')
+  // A second run starts from the style sheet again, so a shorter word in another language grows back.
+  Object.defineProperty(long,'scrollWidth',{get:()=>40});assert.equal(fitText(long),11);assert.equal(long.style.fontSize,'')
+  assert.equal(fitText(label(40,63)),8.5,'letters never get smaller than can be read')
+  const closed=label(40,0);fitText(closed);assert.equal(closed.style.fontSize,'','a rail that is not shown is left alone')
+  const high=label(5,63);high.lines=4;assert.equal(fitText(high),11);assert.ok(fitText(high,{tall:true})<11);assert.ok(high.scrollHeight<=high.clientHeight)
+  delete globalThis.getComputedStyle
+}
+assert.match(app,/querySelectorAll\('\.nav-group-label'\)\)fitText\(label\)/)
+assert.match(app,/querySelectorAll\('button'\)\)fitText\(b,\{tall:true\}\)/)
+// Counted roughly at the smallest letters, no single word of any rail label is wider than the rail (68px).
+{
+  const words=['Residents','World','Studio','Computers','Stream','All tools','Settings','Chat','Resident','Stage','Animals','Recorder','Blocks','Things','Boards','Egg tools','Mind','Graphics']
+  const glyph=char=>/\p{Mark}/u.test(char)?0:/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(char)?8.5:/[ilIjtfr.,'’İı-]/u.test(char)?3:/[mwMWшщжюфмШЩЖЮФМ]/u.test(char)?7.4:/\p{Lu}/u.test(char)?5.8:4.9
+  for(const file of readdirSync(new URL('../web/lang/',import.meta.url))){
+    const data=JSON.parse(source('lang/'+file))
+    for(const key of words)for(const word of data[key].split(/\s|(?<=-)/)){
+      // Chinese and Japanese may break after any sign.
+      const size=/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word)?8.5:[...word].reduce((sum,char)=>sum+glyph(char),0)
+      assert.ok(size<=68,`${file}: “${word}” needs about ${Math.round(size)} px`)
+    }
+  }
+}
 console.log('Panel command filtering, target lookup and complete navigation map passed')
