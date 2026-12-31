@@ -19,6 +19,15 @@ def operate(**fields):
     return dict(do="operate", what="printer", **fields)
 
 
+HANDY = dict(holding="apple", food=True, phone=True, labels=["sign 1"], usable=["lever 1", "drink from fountain t1", "water bed 1 from fountain t1"])
+DESK = {"run", "build it", "save it", "open app", "put it on the chip", "open a file", "edit lines", "replace", "test", "undo", "key", "mouse", "display", "leave"}
+
+
+def form(step):
+    """Which answer form this row of the catalogue belongs to."""
+    return "cook" if "put" in step else "step" if "next" in step else "code" if step.get("do") in DESK else "act"
+
+
 class Knowledge(unittest.TestCase):
     def test_the_database_is_sound_and_read_only(self):
         self.assertEqual(knowledge.rows("pragma foreign_key_check"), [])
@@ -106,11 +115,11 @@ class Knowledge(unittest.TestCase):
                          ["new", "add", "test", "save", "build", "set"])
         self.assertEqual(knowledge.prerequisites("workshop")[0].keys(), {"needs", "get"})
         self.assertEqual((knowledge.prerequisites("oven"), knowledge.procedure("oven")), ([], []))
-        c = {**NEAR, "holding": "apple"}
+        c = {**NEAR, **HANDY}
         said = [r["get"] for s in ("printer", "workshop") for r in knowledge.prerequisites(s)]
         said += [r["step"] for r in knowledge.dump()["procedure"]] + [r["example"] for r in knowledge.dump()["topic"]]
         for step in map(json.loads, said):
-            if "sheet" not in step:
+            if "sheet" not in step and form(step) == "act":
                 self.assertTrue(resident._fits(step, act.steps_schema(c)), step)
                 act._check_references(c, [step])
 
@@ -158,6 +167,62 @@ class Knowledge(unittest.TestCase):
             for row in knowledge.procedure("workshop"):
                 self.assertIn(row["step"], text)
 
+
+# ---------- OPUS rows ----------
+class Opus(unittest.TestCase):
+    def test_every_row_can_be_said_in_the_form_of_its_turn(self):
+        """Examples, steps and the JSON inside a remedy, against the grammar the model answers in."""
+        import json
+        import re
+        data = knowledge.dump()
+        texts = [(r["id"], r["example"]) for r in data["topic"]] + [(r["subject"], r["step"]) for r in data["procedure"]]
+        texts += [(r["subject"], r["get"]) for r in data["prerequisite"]]
+        texts += [(r["machine"], m) for r in data["fault"] for m in re.findall(r'\{"[^}]*\}', r["remedy"])]
+        c = {**NEAR, **HANDY, "small": ["apple", "phone1"], "places": ["fabricator", "computer", "table"], "cast": ["Nia"]}
+        turns = {"act": c, "code": dict(name="Leo", program="print(1)", files=["sum"], chips=["chip 1"], computer={}),
+                 "cook": dict(pantry=["potato", "carrot", "water", "salt"]),
+                 "step": dict(options=[json.loads(t)["next"] for _, t in texts if '"next"' in t])}
+        seen = set()
+        for subject, text in texts:
+            step = json.loads(text)
+            kind = form(step)
+            if "sheet" in step or subject not in OPUS:
+                continue
+            seen.add(kind)
+            fields = resident._request(kind, turns[kind])[2] if kind != "act" else None
+            rule = act.steps_schema(c) if kind == "act" else {"type": "object", "properties": fields}
+            self.assertTrue(resident._fits(step, rule), (subject, text))
+        self.assertLessEqual({"act", "code"}, seen)
+
+    def test_each_topic_is_short_called_by_name_and_stays_out_of_other_orders(self):
+        for id in OPUS:
+            for small, most in ((False, 850), (True, 520)):
+                text = knowledge.guide({"text": f"Leo, please use the {id} now."}, small)
+                self.assertIn(f"About the {id}: ", text)
+                self.assertLessEqual(len(text), 1400)
+                self.assertTrue(all(len(block) <= most for block in ("\n" + text).split("\nAbout the ")), id)
+            self.assertEqual(knowledge.lookup(id)[0]["id"], id)
+        for text in ("Write a program that counts to ten", "Call me when the letter is on the table", "Close the door", "Give me your message"):
+            self.assertEqual(knowledge.guide({"text": text}), "", text)
+        self.assertEqual(knowledge.guide({"text": "Use the computer", "available": ["draw"]}), "", "no desk free")
+
+    def test_the_limits_of_the_answer_form_are_the_ones_told(self):
+        c = {**NEAR, **HANDY}
+        for id, most, step in (("phone", 560, lambda t: {"do": "phone", "command": t}), ("notebook", 220, lambda t: {"do": "write", "text": t})):
+            self.assertIn(f"{most} characters", knowledge.manual(id))
+            for count in (most, most + 1):
+                self.assertEqual(resident._fits(step("x" * count), act.steps_schema(c)), count == most, (id, count))
+
+    def test_a_refusal_brings_the_way_out_of_its_own_topic(self):
+        for row in knowledge.dump()["fault"]:
+            if row["machine"] in OPUS:
+                told = knowledge.guide({"done": ["- phone: did not work. " + row["says"] + ". Check the current targets"]})
+                self.assertEqual(told, "After that refusal: " + row["remedy"], row["says"])
+                self.assertLessEqual(len(told), 240)
+
+
+OPUS = ("egg computer", "egg python", "desk files", "spreadsheet", "calculator", "calendar", "phone", "phone call", "phone world",
+        "notebook", "signs", "gadgets")
 
 if __name__ == "__main__":
     unittest.main()

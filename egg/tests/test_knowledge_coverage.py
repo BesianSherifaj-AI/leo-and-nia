@@ -13,8 +13,8 @@ import act
 import knowledge
 
 STEPS = set("""animal|arena|ask|body|catch|circle|clap|contact stance|control|drive|drop|eat|examine|express|follow|garage|get off|give|go|greet
-guide resident|hold hand at exact height|jump|kick|lie down|lift resident|look|material|passenger|phone|point|push resident|ride|road|say
-set down resident|set text|sit|sit on the ground|stand|throw|turn|use|walk|wardrobe|wear|write""".replace("\n", "|").split("|"))
+guide resident|hold hand at exact height|jump|kick|lie down|lift resident|look|material|passenger|point|push resident|ride|road|say
+set down resident|sit|sit on the ground|stand|throw|turn|walk|wardrobe|wear""".replace("\n", "|").split("|"))
 ACTIVITIES = set("""draw|build|outside build|invent|football|music|dance|hoops|tic-tac-toe|garden|cook|telescope|talk|sleep|snack
 gallery|lights|walk|rest awake|watch""".replace("\n", "|").split("|"))
 STATIONS = set()

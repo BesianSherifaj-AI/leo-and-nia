@@ -205,3 +205,296 @@ test('the hand rules and refusals are the engine\'s',()=>{
   for(const {says} of all("select says from fault where machine='hands' union all select says from procedure where subject='hands' and says is not null"))
     assert.ok(told.some(t=>t.includes(says)),says+' in '+told)
 })
+
+// ---------- OPUS rows ----------
+// Each topic: its procedure is done in the real engine, then every refusal is provoked and its way out is taken.
+import {enqueue} from '../web/engine.js'
+import {deskSpot} from '../web/deskstations.js'
+import {profile} from '../web/deskstate.js'
+import {connectPhone} from '../web/phoneworld.js'
+import {call,initPhones} from '../web/messages.js'
+import {place as placeBlock} from '../web/grid.js'
+import * as places from '../web/place.js'
+import * as plans from '../web/plans.js'
+
+// A resident who answers every turn with the next row: steps on foot, commands at the desk, the pot, a choice in the garden.
+async function perform(rows,prepare,during){
+  const s=world(),log=[],left=rows.map(r=>({...r}))
+  prepare?.(s)
+  const add=line=>{if(line&&!log.includes(line))log.push(line)}
+  const foot=()=>{const out=[];while(left.length){out.push(left.shift());if(out.at(-1).do==='start')break}return out}
+  const life=createLife(s,{brain:async(kind,c)=>{
+    c.done?.forEach(add)
+    if(kind==='hear')return {kind:'order',steps:foot(),finished:false}
+    if(kind==='act'){const list=foot();return {steps:list,then:list.length?'keep going':'finished'}}
+    if(kind==='code')return {program:'',name:'',say:'',think:'',...(left.shift()||{do:'leave'})}
+    if(kind==='cook')return left.shift()||{mode:'pass'}
+    if(kind==='step')return left.shift()||{next:'finished here'}
+    return {mode:'pass'}
+  },ready:()=>true,model:()=>({room:48000,slots:4,ready:true,sees:false}),demo:()=>false,engaged:()=>false,
+    changed(){},eyes:()=>null,picture:()=>null,speak(){}})
+  life.hear('Leo','Room','Leo, please do this.','Leo')
+  for(let i=0,quiet=0;i<40000&&quiet<200;i++){
+    during?.(s);tick(s,.05);life.step(.05);await new Promise(resolve=>setImmediate(resolve))
+    for(let a=s.minds.Leo.doing;a;a=a.under)a.log?.forEach(add)
+    add(s.minds.Leo.result?.result)
+    quiet=log.length&&!s.minds.Leo.doing?quiet+1:0
+  }
+  assert.equal(left.length,0,'every row was used: '+JSON.stringify(left)+log.join('\n'))
+  return {s,log}
+}
+// The feedback lines of a procedure, in their order.
+const promised=(id,log)=>{
+  let from=0
+  for(const r of steps(id)){const at=log.findIndex((line,i)=>i>=from&&line.includes(r.feedback));assert.ok(at>=0,id+': '+r.feedback+' in '+log.join('\n'));from=at}
+}
+// What knowledge.after gives somebody who reads this line: the first topic that knows it, a fault before a missing step.
+const way=line=>{
+  for(const {id} of all('select id from topic order by rowid')){
+    const found=all(`select move from (select 1 as rank,says,remedy as move from fault where machine=?1 union all
+      select 2,says,get from prerequisite where subject=?1 union all select 3,says,step from procedure where subject=?1)
+      where instr(lower(?2),lower(says))>0 order by rank,length(says) desc limit 1`,id,line)
+    if(found.length)return {id,move:found[0].move}
+  }
+}
+const order=text=>JSON.parse(/\{"[^}]*\}/.exec(text||'')?.[0]||'null')
+const told=(id,says,line)=>{
+  assert.ok(line?.includes(says),id+': '+says+' in '+line)
+  const found=way(line);assert.equal(found?.id,id,says+' belongs to another topic')
+  const own=all('select remedy from fault where machine=? and says=?',id,says)[0]?.remedy
+  if(own)assert.equal(found.move,own)
+  return order(found.move)
+}
+const complete=(id,cases)=>assert.deepEqual(cases.map(q=>q[0]).sort(),
+  all('select says from fault where machine=?1 union all select says from prerequisite where subject=?1 and says is not null union all select says from procedure where subject=?1 and says is not null order by 1',id).map(r=>r.says).sort())
+const app=(name,program)=>({do:'open app',name,...(program?{program}:{})}),run=(program,name)=>({do:'run',program,...(name?{name}:{})})
+const sit=JSON.parse(topic('egg computer').example)
+// [refusal, commands of which the last is refused, world before, what must be done before the remedy, what else happens all the while]
+async function atDesk(id,cases){
+  complete(id,cases)
+  for(const [says,commands,prepare,first=[],during] of cases){
+    const own=order(all('select remedy from fault where machine=? and says=?',id,says)[0]?.remedy)
+    const again=own?.do==='start'?[own,run('print(2+3)')]:[sit,...first,own]
+    const {log}=await perform([sit,...commands,...(own&&commands.length?[{do:'leave'}]:[]),...(own?again:[])],prepare,during)
+    const ends=log.filter(line=>/^- at the computer.*(finished|did not work)/s.test(line))
+    assert.ok(ends[0].includes('did not work'),says+': '+ends[0])
+    const move=told(id,says,ends[0]);if(id!=='egg python'||own)assert.deepEqual(move,own)
+    if(own){assert.equal(ends.length,2,says);assert.match(ends[1],/: finished/,says+' '+JSON.stringify(own))}
+  }
+}
+const elsewhere=s=>Object.assign(s.people.Leo,{x:12,z:14,y:0})
+// One step on foot, done by the engine alone.
+function act(s,step,who='Leo'){
+  const {ops,result,bad}=compile(s,who,step)
+  if(bad||!ops?.length)return {ok:false,text:result}
+  enqueue(s,who,ops)
+  const p=s.people[who]
+  for(let i=0;i<1600&&(p.action||p.queue.length);i++)tick(s,.05)
+  const r=s.minds[who].practice.at(-1);return {ok:r.ok,text:r.result}
+}
+const ring=command=>({do:'phone',command})
+// [refusal, steps of which the last is refused, world before, what must be done before the remedy]
+function onFoot(id,cases){
+  complete(id,cases)
+  for(const [says,list,prepare,first=[]] of cases){
+    const s=world();prepare?.(s);let r
+    for(const step of list)if(typeof step==='function')step(s);else r=act(s,typeof step==='string'?ring(step):step)
+    assert.equal(r.ok,false,says+': '+r.text)
+    const move=told(id,says,r.text);if(!move)continue
+    for(const step of first)assert.ok((r=act(s,step)).ok,r.text)
+    r=act(s,move);assert.ok(r.ok,says+' '+JSON.stringify(move)+' '+r.text)
+  }
+}
+
+test('OPUS: the desk procedures run as written',async()=>{
+  for(const id of ['egg computer','egg python','desk files','spreadsheet','calculator','calendar']){
+    promised(id,(await perform([JSON.parse(needs(id,1).get),...steps(id).map(r=>JSON.parse(r.step))])).log)
+    const other=JSON.parse(topic(id).example)
+    if(other.do!=='start')assert.ok((await perform([sit,...(id==='spreadsheet'?[app('table','A1 12')]:[]),other])).log.some(line=>/^- at the computer.*: finished/s.test(line)))
+  }
+})
+test('OPUS: each refusal of the computer is the engine\'s, and its remedy works',async()=>{
+  const at=(who,pc)=>s=>{const {x,z}=deskSpot(pc,s);Object.assign(s.people[who],{x,z,y:0,away:false})}
+  await atDesk('egg computer',[
+    ['Computer off. Use home',[app('home','shutdown'),app('files')]],
+    ['Unknown app',[app('nosuch')]],
+    ['No such action in',[app('sky','foo')]],
+    ['Unknown home command',[app('home','dance')]],
+    ['takes no argument',[app('home','minimize now')]],
+    ['Unknown computer command',[{do:'fly'}]],
+    ['Left the computer without running a command',[]],
+    ['Both computer stations are occupied',[],s=>{at('Nia','nia')(s);at('You','leo')(s)}],
+    ['occupies the space at',[],undefined,[],s=>{if(s.minds.Leo.doing?.deskPC==='leo')at('Nia','leo')(s)}],
+  ])
+  const lines=n=>'a=1\n'.repeat(n),code='print(2+3)',edit=(name,program)=>({do:'edit lines',name,program})
+  await atDesk('egg python',[
+    ['There is no program yet.',[{do:'run'}]],
+    ['No file with that name',[{do:'open a file',name:'none'}]],
+    ['It stopped with an error',[run('x=(')]],
+    ['Give a line or range',[run(code),edit('9','a=1')]],
+    ['Give one unique old piece',[run(code),{do:'replace',program:'foo\n---\nbar'}]],
+    ['No earlier revision',[run(code),{do:'undo'},{do:'undo'}]],
+    ['Put test statements in program',[run(code),{do:'test'}]],
+    ['Run a frame program',[run(code),{do:'key',name:'left'}]],
+    ['Use a file name of 1 to 40',[run(code),{do:'save it',name:'a'.repeat(50)}],undefined,[run(code)]],
+    ['The library holds 60 files',[run(code),{do:'save it',name:'new'}],s=>{for(let i=0;i<60;i++)(s.files??={})['f'+i]={text:code,at:0,by:'Leo'}}],
+    ['Limit 400 lines',[run(lines(500))]],
+    ['The program places no blocks',[{do:'build it',name:'cube',program:code}]],
+    ['Nothing was built, the program has an error',[{do:'build it',name:'cube',program:'x=('}]],
+    ['The printer still has',[1,2,3,4,5].map(n=>({do:'build it',name:'cube'+n,program:'fill("brick",0,0,0,19,19,'+n+')'}))],
+    ['There is no such chip',[run(code),{do:'put it on the chip',chip:'chip 9'}]],
+    ['Use a built display',[run(code),{do:'display',name:'t1.s'}]],
+  ])
+  const file=(command,program=command)=>app(command==='text'||command==='notes'?command:'files',command==='text'||command==='notes'?program:command)
+  const page=[app('text','write Hello'),app('text','save letter')]
+  const full=s=>{for(let i=0;i<128;i++)profile(s,'Leo').files.push({path:'f'+i,type:'text',text:'a',at:0,version:1})}
+  const long=s=>profile(s,'Leo').files.push({path:'long',type:'text',text:'a'.repeat(31999),at:0,version:1})
+  await atDesk('desk files',[
+    ['No such folder',[file('cd nowhere')]],
+    ['No such document',[file('open none')]],
+    ['Choose a document',[file('copy none')]],
+    ['Choose an existing item',[file('move none | other')]],
+    ['Choose an existing file or empty folder',[file('delete none')]],
+    ['Use share file | resident',[...page,file('share letter | Bob')]],
+    ['needs two values separated by',[...page,file('share letter')]],
+    ['needs an argument',[file('mkdir')]],
+    ['Clipboard empty',[app('text','paste')]],
+    [' named /',[file('mkdir plans'),file('mkdir plans')]],
+    ['Folder /',[file('mkdir a/b')]],
+    ['Each name between slashes',[file('mkdir '+'a'.repeat(70))]],
+    ['That path has',[file('mkdir '+'a/'.repeat(80)+'b')]],
+    ['128 files per desktop',[app('text','write Hello'),app('text','save letter')],full],
+    ['Unknown files command',[file('foo')]],
+    ['Give a file name',[app('text','save')]],
+    ['Use write, append, line, new',[app('text','foo bar')]],
+    ['Choose line 1',[app('text','line 9 x')]],
+    ['Give a page number starting at 0',[app('text','page x')]],
+    ['Notes hold 3,000 characters',[app('notes','a'.repeat(3001))]],
+    ['A document holds 32,000 characters',[app('text','open long'),app('text','append more')],long],
+    ['Note missing',[app('notes','Buy milk'),app('notes','/show 7')]],
+  ])
+  const table=program=>app('table',program),sum=program=>app('calculator',program),date=program=>app('calendar',program)
+  await atDesk('spreadsheet',[['Use A1 3 or B2',[table('Z9 4')]],['Use page 0–4',[table('page 9')]]])
+  await atDesk('calculator',[
+    ['Choose matching units',[sum('5 km to kg')]],['Use a numeric expression in x',[sum('sum(3)')]],
+    ['invalid syntax',[sum('2+*')]],['is not defined',[sum('foo+1')]],
+  ])
+  await atDesk('calendar',[
+    ['Give a time and reminder text',[date('tea')]],['Use 15m meeting',[date('25:99 lunch')]],['Use a time within one year',[date('400d x')]],
+    ['cancel takes a reminder number',[date('cancel')]],['No such reminder',[date('cancel 5')]],
+    ['Remove an old reminder first',[date('41m tea')],s=>{for(let i=1;i<41;i++)profile(s,'Leo').events.push({at:i*60,text:'tea',label:i+'m'})}],
+  ])
+})
+test('OPUS: the phone procedures run as written',async()=>{
+  for(const id of ['phone','phone call'])promised(id,(await perform(steps(id).map(r=>JSON.parse(r.step)))).log)
+  promised('phone world',(await perform(steps('phone world').map(r=>JSON.parse(r.step)),withChair)).log)
+  for(const id of ['phone','phone call','phone world']){
+    const s=world();withChair(s);assert.ok(act(s,JSON.parse(needs(id,1).get)).ok);assert.ok(act(s,JSON.parse(topic(id).example)).ok,id)
+  }
+})
+function withChair(s){
+  connectPhone(s,{place:places,plans})
+  s.things.push({id:'t1',name:'Chair',by:'Leo',big:1,done:0,parts:[],does:[],v:0,x:0,y:0,z:1,yaw:0})
+}
+test('OPUS: each refusal of the phone is the engine\'s, and its remedy works',()=>{
+  const empty=s=>{initPhones(s);s.phones.Leo.battery=0},atTable=s=>Object.assign(s.people.Leo,{x:3.45,z:2.1})
+  const borrowed=s=>{initPhones(s);s.phones.Nia.pocket=null;s.people.Leo.held=s.phones.Nia.id;s.items[s.phones.Nia.id]={...s.people.Leo.hand,vx:0,vy:0,vz:0}}
+  const full=[{do:'take',what:'apple'},{do:'take',what:'orange'}]
+  onFoot('phone',[
+    ['Take your phone first',['messages']],
+    ['You need a free hand',[...full,'take']],
+    ['It is out of your pocket',['take','drop','take']],
+    ['The screen is not visible',['take','messages'],s=>{s.minds.Leo.vision=false}],
+    ['Personal apps are locked',['messages'],borrowed],
+    ['Return a borrowed phone',['pocket'],borrowed],
+    ['Empty battery',['take','messages'],empty,[{do:'go',to:'table'}]],
+    ['Stand by the table to charge',['take','charge']],
+    ['Choose other people from Contacts',['take','read Bob']],
+    ['Use a short message',['take','send Nia']],
+    ['Give words for the voice note',['take','voice Nia']],
+    ['That would send only the words',['take','send Nia photo Nia 2']],
+    ['Choose a photo number from Album',['take','photo Nia 3']],
+    ['No such photo',['take','show 4']],
+    ['Choose a matching message number',['take','play 9']],
+    ['Voice playback unavailable',['take','play 1'],s=>{for(const c of ['take','voice Leo Hello'])assert.ok(act(s,ring(c),'Nia').ok)}],
+    ['No picture captured',['take','snap']],
+    ['Choose 1–86400 seconds',['take','timer 0']],
+    ['Use a 24-hour time like 18:30',['take','alarm 25:00']],
+    ['Slide a tile next to the blank',['take','game 1']],
+    ['Choose a cell from 1 to 9',['take','lights 0']],
+    ['Choose on or off',['take','torch']],
+    ['Missing closing bracket',['take','calc 2*(3']],
+    ['Use numbers, + − * /',['take','calc x']],
+    ['Invalid calculation',['take','calc 1/0']],
+    ['No saved song titled',['take','music Nothing']],
+    ['Use radio channel',['take','radio 100 1']],
+    ['Unknown command. Check phone help',['take','foo']],
+  ])
+  const rings=s=>call(s,'Nia','call','Leo')
+  onFoot('phone call',[
+    ['is calling you. Accept or reject first',['take','call Nia'],rings],
+    ['Already connected with',['take','accept','call Nia'],rings],
+    ['Still ringing',['take','call Nia','call Nia']],
+    ['No line available',['take','call Nia'],s=>{initPhones(s);s.phones.Nia.battery=0}],
+    ['There is no call',['take','hang']],
+    ['No matching call',['take','hang'],rings],
+  ])
+  const chair=['take','select t1']
+  onFoot('phone world',[
+    ['The World editor is offline',['take','select t1']],
+    ['Select a nearby thing first',['take','select t99'],withChair],
+    ['Give numbers for',[...chair,'move 1 0'],withChair],
+    ['Nearest free spot checked',[...chair,'move 1 0 2','turn 90','size 1.5'],withChair],
+    ['Use a positive scale',[...chair,'size 0'],withChair],
+    ['take it out of storage or get off first',[...chair,s=>{s.items.t1={x:0,y:0,z:1,vx:0,vy:0,vz:0};s.people.Nia.heldLeft='t1'},'move 1 0 2'],withChair],
+    ['Nothing to undo',['take','undo'],withChair],
+    ['Give a name and x y z',['take','block oak 1 0'],withChair],
+    ['Choose save, preview, check, build or hand',['take','block oak 12 0 14'],withChair],
+  ])
+})
+test('OPUS: notebook, signs and switches do what the catalogue says',async()=>{
+  const block=(kind,x,y=0)=>s=>assert.equal(placeBlock(s,x,y,28,kind)||'','')
+  for(const [id,prepare] of [['notebook'],['signs',s=>{elsewhere(s);block('sign',28)(s)}],['gadgets',s=>{elsewhere(s);block('lever',28)(s)}]])
+    promised(id,(await perform(steps(id).map(r=>JSON.parse(r.step)),prepare)).log)
+  const text=topic('notebook').basics,{s}=await perform([{do:'write',text:'x'.repeat(220)}],s=>{s.minds.Leo.book=Array.from({length:80},(_,i)=>({text:'n'+i,at:0}))})
+  assert.ok(text.includes('last '+s.minds.Leo.book.length+' notes'))
+  assert.ok(text.includes(s.minds.Leo.book.at(-1).text.length+' characters'))
+  const w=world();elsewhere(w);for(const [kind,x] of [['lever',28],['lamp',29],['button',31],['door',21]])block(kind,x)(w)
+  const use=what=>act(w,{do:'use',what}).text
+  assert.equal(use('lever 1'),'The lever is on.');assert.match(use('lamp 1'),/nothing like that/)
+  assert.equal(use('button 1'),'Pressed the button.');assert.equal(use('door 1'),'The door is open.');assert.equal(use('door 1'),'The door is closed.')
+  block('chip',33)(w);assert.match(act(w,{do:'set text',what:'chip 1',text:'def tick():\n    write("front", 15)'}).text,/runs on the chip/)
+  onFoot('signs',[
+    ['There is no sign',[{do:'set text',what:'sign 1',text:'Hello'}],elsewhere],
+    ['There is no display',[{do:'set text',what:'display 1',text:'Hello'}],elsewhere],
+    ['There is no chip',[{do:'set text',what:'chip 1',text:'Hello'}],elsewhere],
+    ['The program has an error in line',[{do:'set text',what:'chip 1',text:'def tick(:'}],s=>{elsewhere(s);block('chip',26)(s)}],
+  ])
+  onFoot('gadgets',[
+    ['There is nothing like that here',[{do:'use',what:'lever 1'}]],
+    ['No such model',[{do:'use',what:'display 5'}]],
+    ['No unique imported library asset',[{do:'use',what:'made 0123456789ab'}]],
+  ])
+})
+test('OPUS: the numbers in the texts are the engine\'s',async()=>{
+  const says=(id,words)=>assert.ok(topic(id).basics.includes(words)||topic(id).purpose.includes(words),id+' '+words)
+  const phone=prepare=>{const s=world();prepare?.(s);assert.ok(act(s,ring('take')).ok);return s}
+  let s=phone()
+  says('phone call','36 seconds');act(s,ring('call Nia'))
+  for(let i=0;i<35*20;i++)tick(s,.05);assert.match(act(s,ring('call Nia')).text,/Still ringing/)
+  for(let i=0;i<40;i++)tick(s,.05);assert.match(act(s,ring('call Nia')).text,/^Calling/)
+  says('phone world','24 metres')
+  for(const [far,sees] of [[23.5,true],[24.5,false]]){
+    s=phone(withChair);Object.assign(s.people.Leo,{x:0,z:1+far,y:0});assert.equal(act(s,ring('select t1')).ok,sees,far)
+  }
+  says('signs','120 characters');s=world();elsewhere(s);placeBlock(s,28,0,28,'sign')
+  assert.equal(act(s,{do:'set text',what:'sign 1',text:'y'.repeat(200)}).text,'It now says “'+'y'.repeat(120)+'”')
+  const near=all("select remedy from fault where says='There is nothing like that here'")[0].remedy;assert.ok(near.includes('30 metres'))
+  for(const [far,sees] of [[29,true],[31,false]]){
+    s=world();placeBlock(s,28,0,28,'lever');Object.assign(s.people.Leo,{x:14.25+far,z:14.25,y:0})
+    assert.equal(!compile(s,'Leo',{do:'use',what:'lever 1'}).bad,sees,far)
+  }
+  says('spreadsheet','A1 to H50')
+  const {log}=await perform([sit,app('table','H50 7'),{do:'leave'},sit,app('table','H51 7')])
+  const ends=log.filter(line=>/^- at the computer/.test(line));assert.match(ends[0],/finished/);assert.match(ends.at(-1),/Cells A1 to H50/)
+})
