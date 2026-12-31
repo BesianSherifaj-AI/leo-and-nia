@@ -8,6 +8,7 @@ export {garments,wear} from './garmentState.js'
 import {wearCoverage} from './wearCoverage.js'
 import {uncovered} from './curtain.js'
 import {nextTask} from './picture-tasks.js'
+import {floatInputs} from './picture-inputs.js'
 const pending=new Map()
 async function asset(id){
   if(!pending.has(id)){
@@ -83,6 +84,7 @@ function unpack(file,row,bones,spec,long,omitTop,coveredBoot,underCoat,roll,acto
   for(let pose=0;pose<4;pose++)geo.setAttribute('drape'+pose,new T.BufferAttribute(maps[pose],4,true))
   geo.setAttribute('seamAO',new T.BufferAttribute(ao,1))
   geo.setIndex(new T.BufferAttribute(ids,1))
+  floatInputs(geo)
   return geo
 }
 

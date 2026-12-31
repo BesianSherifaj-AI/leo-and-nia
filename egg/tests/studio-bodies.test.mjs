@@ -8,6 +8,7 @@ import {createWorld,enqueue,tick} from '../web/engine.js'
 import {Color,Group,PerspectiveCamera,ShaderLib} from '../web/vendor/three.module.min.js'
 import {startPeople} from '../web/picture-start.js'
 import {status} from '../web/__ln_preview.mjs'
+import {floatInputs} from '../web/picture-inputs.js'
 import {god} from '../web/god.js'
 
 globalThis.self=globalThis
@@ -40,7 +41,9 @@ function offline(t,fail=false){
 test('Leo and Nia wear the V4 outfits and move with their original rigs',async t=>{
   const seen=offline(t),scene=new Group(),s=createWorld()
   const people=startPeople()
-  const bodies=people(scene,async()=>{},headers)
+  // As the picture does it: plain bytes become floats inside the preparation.
+  const prepare=async o=>o.traverse(m=>floatInputs(m.geometry))
+  const bodies=people(scene,prepare,headers)
   const actors=['Leo','Nia'],avatars=actors.map(()=>({root:new Group()}))
   try{
     for(const name of actors){
@@ -54,6 +57,14 @@ test('Leo and Nia wear the V4 outfits and move with their original rigs',async t
     scene.traverse(node=>{if(node.material?.name==='Studio outfit')outfits.push(node)})
     assert.equal(outfits.length,2)
     for(const m of outfits)assert.equal(m.skeleton.bones.length,53)
+    // No input is left that makes the first draw build a shader again, and only the joint IDs
+    // take more room: the numbers of the moving face stay shorts.
+    for(const m of outfits.flatMap(o=>o.parent.children.filter(m=>m.isSkinnedMesh))){
+      assert.equal(floatInputs(m.geometry),0)
+      const list=m.geometry.attributes
+      assert.ok(list.skinIndex.array instanceof Float32Array)
+      for(const key of ['lnAt0','lnAt1','lnBy0','lnBy1','lnLid'])if(!outfits.includes(m))assert.equal(list[key].array.BYTES_PER_ELEMENT,2)
+    }
     const swatches={'Leo':'#b77542','Nia':'#506fa2'}
     const host=god(s,{})
     for(const name of actors){

@@ -31,15 +31,21 @@ function crosses(a,b,box){
 }
 const box=(x,z,rx,rz,top,bottom=0)=>[x-rx-.035,bottom-.035,z-rz-.035,x+rx+.035,top+.035,z+rz+.035]
 const furniture=[...Object.entries(solids),...Object.entries(surfaces)].filter(([name])=>name!=='nia computer').map(([station,t])=>Object.assign(box(t.x,t.z,t.rx,t.rz,station==='piano'?.74:t.top),{station}))
-furniture.push(Object.assign(box(-5.61,.9,.19,.81,1.29),{station:'piano'}),Object.assign(box(-6.105,-1.15,.036,.48,1.34,.86),{station:'computer'}),...pots.flatMap(([x,z,h])=>[
+// Somebody at a desk is filmed past their own screens from the chair side. From the other side
+// the backs of those screens are a wall: `back` is where that side begins.
+const screens=(station,x,z,main)=>[box(main,z,.036,.48,1.34,.86),
+  // The upright second screen stands beside the main one (computer.glb, "portrait").
+  box(x-.13,z+.538,.07,.155,1.4,.84)].map(q=>Object.assign(q,{station,back:q[3]}))
+// The lamp on a desk: its head hangs at eye level beside the lens, so it counts for shots of
+// somebody at that desk too. The case below carries the arm of the lamp.
+const deskLamp=(x,z)=>[box(x-.03,z-.595,.2,.24,1.46,.78),box(x+.065,z-.45,.08,.12,1.6,1.3)]
+furniture.push(Object.assign(box(-5.61,.9,.19,.81,1.29),{station:'piano'}),...screens('computer',solids.computer.x,solids.computer.z,-6.105),...pots.flatMap(([x,z,h])=>[
   box(x,z,.34,.34,.68),box(x,z,.4,.46,.8+h,.97)
 ]),box(-5.05,-2.75,.22,.22,1.91,1.52),box(-4.96,-1.15,.065,.25,1.06,.47),
   box(-5,3.71,.52,.52,.95),Object.assign(box(-4.267,4.522,.46,.46,.83),{station:'drums'}),
   box(-1.19,6.16,.54,.23,.98),box(-5.76,2.24,.23,.43,1.17),
   box(4.95,-3.05,.43,.35,2.96,2.13),
-  // The computer case with the lamp arm, and the head of that lamp. It hangs at eye level
-  // beside the lens, so it counts for shots of somebody at the desk too.
-  box(-5.95,-1.745,.2,.24,1.46,.78),box(-5.855,-1.6,.08,.12,1.6,1.3))
+  ...deskLamp(solids.computer.x,solids.computer.z))
 // The lens stays inside the glazing. Include the folds beside the posts.
 for(let i=0;i<24;i++){
   const a=i*Math.PI/12
@@ -58,8 +64,9 @@ function niaScenery(s,includePanels=false){
   const at=s.pcs?.nia&&deskSolid('nia',s)
   if(!at)return includePanels?scenery:furniture
   if(!deskBoxes.has(at)){
-    const extras=[box(at.x,at.z,at.rx,at.rz,at.top),box(at.x-.1546,at.z,.036,.48,1.34,.86),box(at.x-.03,at.z-.595,.2,.24,1.46,.78)]
-    for(const q of extras)q.station='nia computer'
+    // The same desk as Leo's, with the same lamp: the case and the lamp are in the way for everybody.
+    const extras=[Object.assign(box(at.x,at.z,at.rx,at.rz,at.top),{station:'nia computer'}),
+      ...screens('nia computer',at.x,at.z,at.x-.1546),...deskLamp(at.x,at.z)]
     deskBoxes.set(at,{furniture:[...furniture,...extras],scenery:[...scenery,...extras]})
   }
   return deskBoxes.get(at)[includePanels?'scenery':'furniture']
@@ -247,7 +254,8 @@ function clearFrame(s,v,f,hit){
     const pad=far*Math.hypot(f.w,f.h)+.06
     boxes=[]
     for(const q of niaScenery(s,true)){
-      if(v.station&&q.station===v.station||v.type==='paper'&&q.station==='tray')continue
+      // Their own desk belongs in the picture, the back of their own screens does not.
+      if(v.station&&q.station===v.station&&!(a[0]<q.back)||v.type==='paper'&&q.station==='tray')continue
       if(q[0]>Math.max(a[0],v.target[0])+pad||q[3]<Math.min(a[0],v.target[0])-pad||
          q[2]>Math.max(a[2],v.target[2])+pad||q[5]<Math.min(a[2],v.target[2])-pad||
          q[1]>Math.max(a[1],v.target[1])+pad||q[4]<Math.min(a[1],v.target[1])-pad)continue
@@ -420,4 +428,18 @@ export function fitWork(s,v){
   }
   v.mm=Math.max(24,mm)
   v.fov=fov(v.mm)
+}
+
+// The name above a head is part of the picture. Panels of the stream keep off it like off a face.
+// `tags` are the visible name sprites: {at:[x,y,z] centre, height in metres, ratio width/height}.
+export function tagAreas(tags,project,aspect=globalThis.innerWidth/globalThis.innerHeight||16/9){
+  const out=[]
+  for(const tag of tags||[]){
+    const [x,y,z]=tag.at,centre=project(x,y,z),top=project(x,y+tag.height/2,z)
+    if(!centre||!top)continue
+    const h=Math.abs(centre.y-top.y),w=h*tag.ratio/aspect
+    if(!(h>0)||centre.x+w<=0||centre.x-w>=1||centre.y+h<=0||centre.y-h>=1)continue
+    out.push([centre.x-w,centre.y-h,centre.x+w,centre.y+h])
+  }
+  return out
 }

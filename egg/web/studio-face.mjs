@@ -39,15 +39,16 @@ uniform vec2 lnLidUp,lnLidLow;
 uniform vec4 lnEyeTurn[2];
 uniform vec4 lnTuck;
 attribute vec4 lnAt0,lnAt1,lnBy0,lnBy1,lnLid;
+#define lnLidShort (32767.*lnLid)
 varying float vLnMouth;
 void lnFaceAdd(float at,float by,inout vec3 move,inout vec3 turn){
   if(by==0.)return;
-  int k=2*int(at+.5);ivec2 q=ivec2(k%${width},k/${width});
+  int k=2*int(65535.*at+.5);ivec2 q=ivec2(k%${width},k/${width});
   move+=by*texelFetch(lnFace,q,0).xyz;turn+=by*texelFetch(lnFace,q+ivec2(1,0),0).xyz;
 }
 void lnFaceSum(out vec3 move,out vec3 turn){
   move=turn=vec3(0.);
-  vec4 a=lnBy0/16384.,b=lnBy1/16384.;
+  vec4 a=lnBy0*(32767./16384.),b=lnBy1*(32767./16384.);
   lnFaceAdd(lnAt0.x,a.x,move,turn);lnFaceAdd(lnAt0.y,a.y,move,turn);lnFaceAdd(lnAt0.z,a.z,move,turn);lnFaceAdd(lnAt0.w,a.w,move,turn);
   lnFaceAdd(lnAt1.x,b.x,move,turn);lnFaceAdd(lnAt1.y,b.y,move,turn);lnFaceAdd(lnAt1.z,b.z,move,turn);lnFaceAdd(lnAt1.w,b.w,move,turn);
 }
@@ -55,14 +56,14 @@ void lnFaceSum(out vec3 move,out vec3 turn){
 const normals=`
   vec3 lnMove,lnTurn;lnFaceSum(lnMove,lnTurn);
   int lnSide=position.x>0.?0:1;
-  float lnRoll=(lnLidUp[lnSide]*lnLid.x-lnLidLow[lnSide]*lnLid.y)/8000.;
+  float lnRoll=(lnLidUp[lnSide]*lnLidShort.x-lnLidLow[lnSide]*lnLidShort.y)/8000.;
 `
 const skinNormal=`
   objectNormal=normalize(objectNormal+lnTurn);
   if(lnRoll!=0.){float c=cos(lnRoll),s=sin(lnRoll);objectNormal.yz=vec2(c*objectNormal.y+s*objectNormal.z,c*objectNormal.z-s*objectNormal.y);
     // The skin that rests folded under the brow looks at the ground. Unrolled over the eyeball it looks outward.
     vec3 v=position+lnMove-lnBall[lnSide].xyz;v.yz=vec2(c*v.y+s*v.z,c*v.z-s*v.y);
-    float open=smoothstep(0.,.45,lnLidUp[lnSide])*smoothstep(.004,.07,-lnLid.x/8000.);
+    float open=smoothstep(0.,.45,lnLidUp[lnSide])*smoothstep(.004,.07,-lnLidShort.x/8000.);
     objectNormal=normalize(mix(objectNormal,normalize(v),open));
   }
 `
@@ -73,21 +74,21 @@ const place=`
     float angle=atan(v.y,v.z)+lnRoll,r=length(v.yz);
     float inner=sqrt(max(ball.w*ball.w-v.x*v.x,.2025*ball.w*ball.w));
     // Outer and inner side of the lid keep their order, so they never flicker through each other.
-    r=mix(r,inner+clamp(.25*(r-inner),-.0004,.0006),smoothstep(0.,.3,lnLidUp[lnSide])*lnLid.z/8000.);
+    r=mix(r,inner+clamp(.25*(r-inner),-.0004,.0006),smoothstep(0.,.3,lnLidUp[lnSide])*lnLidShort.z/8000.);
     transformed=vec3(v.x,r*sin(angle),r*cos(angle))+ball.xyz;
   }
   vLnMouth=0.;
 `
 // The brow is painted by height. A lid that comes down leaves that paint behind.
 const skinPlace=place+`
-  vLnMouth=lnLid.w/24000.;
+  vLnMouth=lnLidShort.w/24000.;
   vLnRest=1000.*position;
   vLnRest.y=mix(vLnRest.y,1000.*lnBall[lnSide].y-3.,smoothstep(0.,.035,abs(lnRoll)));
 `
 // Features: 1 is an eyeball, 2 a backing sheet behind closed lips that hides while the mouth is open.
 const featurePlace=place+`
-  float lnKind=lnLid.w/8000.;
-  if(lnRoll==0.)vLnMouth=lnLid.z/8000.;
+  float lnKind=lnLidShort.w/8000.;
+  if(lnRoll==0.)vLnMouth=lnLidShort.z/8000.;
   if(lnKind>.5&&lnKind<1.5){
     vec4 q=lnEyeTurn[lnSide];vec3 v=transformed-lnBall[lnSide].xyz;
     transformed=v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v)+lnBall[lnSide].xyz;
@@ -125,8 +126,11 @@ export function installFace(scene,face){
         lid[v+k]=l4[4*r+k]
       }
     }
+    // Normalized shorts: the shader multiplies the whole numbers back. Plain shorts for a float
+    // input make Direct3D browsers build the vertex shader again inside the first draw, and
+    // floats would take twice the memory on up to 800,000 vertices.
     for(const [name,array] of [['lnAt0',at[0]],['lnAt1',at[1]],['lnBy0',by[0]],['lnBy1',by[1]],['lnLid',lid]])
-      g.setAttribute(name,new T.BufferAttribute(array,4))
+      g.setAttribute(name,new T.BufferAttribute(array,4,true))
     const compile=m.onBeforeCompile,key=m.customProgramCacheKey()
     m.onBeforeCompile=function(shader,renderer){
       compile.call(this,shader,renderer)
