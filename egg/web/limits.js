@@ -96,6 +96,10 @@ export function capsuleHit(a,b,r,capsules,skip){
     if(skip&&skip===q.side&&q.self)continue
     const gap=r+q.r
     if(Math.max(a.y,b.y)+gap<q.low||Math.min(a.y,b.y)-gap>q.high)continue
+    // Most limbs in reach of a crowd are apart sideways. Skip the exact distance for those.
+    const c=q.a,d=q.b
+    if(Math.max(a.x,b.x)+gap<Math.min(c.x,d.x)||Math.min(a.x,b.x)-gap>Math.max(c.x,d.x)||
+      Math.max(a.z,b.z)+gap<Math.min(c.z,d.z)||Math.min(a.z,b.z)-gap>Math.max(c.z,d.z))continue
     if(segmentDistance2(a,b,q.a,q.b)<gap*gap)return q.id
   }
   return null
@@ -161,10 +165,15 @@ export function obstacles(s,p){
   for(const id in s.items){
     const b=s.items[id]
     if(b.hidden)continue
-    const w=itemWidth(id,b)??.12,d=itemDepth(id,b)??.12,r=itemHeight(id,b)??.12
-    // A large import can touch the body while its centre lies out of reach.
-    if(Math.abs(b.x-p.x)>Math.max(1.3,w+1)||Math.abs(b.z-p.z)>Math.max(1.3,d+1)||
-      b.y+r<p.y-.3||b.y-r>p.y+2.4)continue
+    // Only an import with its own size can touch the body while its centre lies
+    // out of reach. Every size in item-spec.js is below .3.
+    if(!b.half&&(Math.abs(b.x-p.x)>1.3||Math.abs(b.z-p.z)>1.3))continue
+    const w=itemWidth(id,b)??.12
+    if(Math.abs(b.x-p.x)>Math.max(1.3,w+1))continue
+    const d=itemDepth(id,b)??.12
+    if(Math.abs(b.z-p.z)>Math.max(1.3,d+1))continue
+    const r=itemHeight(id,b)??.12
+    if(b.y+r<p.y-.3||b.y-r>p.y+2.4)continue
     boxes.push([id,b.x-w,b.x+w,b.y-r,b.y+r,b.z-d,b.z+d])
   }
   if(s.grid&&index(s).map.size){

@@ -412,23 +412,33 @@ function visible(view,id,b,people,items){
   if(eye.z>-3.72&&b.z<-3.73&&b.y<.68&&Math.abs(b.x)<2.2)return false
   return true
 }
+// Whether something of this radius can stand in front of any target in view.
+// A sight line stays inside the picture, so its cover is at most one radius outside.
+function canCover(view,q,radius){
+  const {eye,sy,cy,sp,cp}=view,dx=q.x-eye.x,dy=q.y-eye.y,dz=q.z-eye.z
+  const ahead=dx*sy-dz*cy,r=radius+1e-6,depth=ahead*cp+dy*sp+r
+  return depth>=0&&Math.abs(dx*cy+dz*sy)<=depth*.98+r&&Math.abs(dy*cp-ahead*sp)<=depth*.7+r
+}
 export function sense(s){
   // All eyes in this pass see the same positions and occluders.
   const cast=Object.entries(s.people),pockets=new Set(cast.map(([,p])=>p.pocket))
   const people=cast.filter(([,p])=>!p.away).map(([n,p])=>[n,[.45,.9,1.24,1.57].map(y=>pos(p.x,p.y+y-p.crouch,p.z))])
   const items=Object.entries(s.items).map(([id,q])=>[id,q,itemHeight(id,q)*.87])
+  const carriers=new Map()
+  for(const [n,p] of cast)for(const k of slots)if(p[k]&&!carriers.has(p[k]))carriers.set(p[k],n)
   const targets=Object.entries({...s.items,...(s.practiceRoom?{}:fixtures),...s.people}).filter(([id])=>!s.people[id]?.away&&!(s.items[id]&&pockets.has(id)))
   const at=round(s.time)
   for(const n of Object.keys(s.minds)){
     const m=s.minds[n],p=s.people[n];m.seen={}
     const {yaw,pitch}=gazeAngles(p)
     const view={n,p,eye:eyePoint(s,n),sy:Math.sin(yaw),cy:Math.cos(yaw),sp:Math.sin(pitch),cp:Math.cos(pitch)}
+    const cover=items.filter(([,q,radius])=>canCover(view,q,radius))
     for(const [id,t] of targets){
       if(id===n)continue
       const b=s.people[id]?pos(t.x,t.y+1.18-t.crouch,t.z):t
-      if(visible(view,id,b,people,items)||(s.people[id]&&visible(view,id,pos(t.x,t.y+1.55-t.crouch,t.z),people,items))){
+      if(visible(view,id,b,people,cover)||(s.people[id]&&visible(view,id,pos(t.x,t.y+1.55-t.crouch,t.z),people,cover))){
         const obs={...coords(b),at}
-        if(s.items[id])obs.carriedBy=owner(s,id)
+        if(s.items[id])obs.carriedBy=carriers.get(id)||null
         m.seen[id]=obs;m.map[id]=obs
       }
     }
