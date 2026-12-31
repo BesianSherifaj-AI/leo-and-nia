@@ -38,8 +38,10 @@ import {resolveGraphics,startQuality,createGraphics,adopt,sizes as quality} from
 import {graphicsPanel} from './graphicspanel.js'
 import {createLayout,createRefreshGate} from './layout.js'
 import {saveMessage,showSaveWarning,closeFailure} from './save-status.js'
-import {statusLabel,clearMessage,dateMessage,languagePicker,localize,msg,startLanguage} from './lang.js'
-import {navigationMap,rememberPanel} from './panel-nav.js'
+import {clearMessage,dateMessage,languagePicker,localize,msg,startLanguage} from './lang.js'
+import {watchBar} from './topfit.js'
+import {activityText,drawingText} from './activitylabels.js'
+import {arrowTarget,fitText,navigationMap,rememberPanel} from './panel-nav.js'
 import {createPixelController,viewerBuffer} from './render29/pixel-controller.js'
 import {stopping,stopTargets} from './spoken.js'
 import {createSpokenLine} from './spokenline.js'
@@ -198,6 +200,7 @@ $('toolbarStop').onclick=()=>$('stopAll').click()
 $('mind').onclick=()=>show('mind')
 const output=button([icon('stream'),h('span',null,msg('Stream'))],()=>show('stream'),'bare',{id:'output',title:msg('Connected stream windows on this PC. Open broadcast controls.')})
 $('brand').after(output)
+const stopBarFit=watchBar($('top'))
 function speaker(on){$('sound').replaceChildren(icon(on?'sound':'mute'));$('sound').setAttribute('aria-pressed',on);localize($('sound'),on?msg('Sound on'):msg('Sound off'),'aria-label')}
 speaker(false);$('sound').style.cssText='background:none;color:inherit';$('sound').onclick=()=>{const on=$('sound').getAttribute('aria-pressed')!=='true';speaker(on);if(on)sound.start();app.volumes()}
 let closing=false
@@ -239,7 +242,7 @@ function crew(){
     pressed(r.b,app.who===n);const thinking=!!m.thinking;if(r.face.classList.contains('think')!==thinking)r.face.classList.toggle('think',thinking)
     pressed(r.follow,view==='Orbit'&&scene.following===n);pressed(r.eyes,view===n)
     text(r.jobs,open?msg('{count} ›',{count:open}):'›');if(r.open!==open){r.open=open;localize(r.jobs,open?msg('{count} on the list',{count:open}):msg('Inspect {name}',{name:n}),'title')}
-    const activity=(d?.kind==='draw'&&statusLabel(m.label))||d?.title||m.label||msg('Free');text(r.what,activity);localize(r.what,activity,'title')
+    const activity=(d?.kind==='draw'&&drawingText(m.label))||d?.title||activityText(m.label)||msg('Free');text(r.what,activity);localize(r.what,activity,'title')
     const energy=Number.isFinite(m.mood?.energy)?Math.round(m.mood.energy):null,focus=Number.isFinite(m.mood?.focus)?Math.round(m.mood.focus):null,feeling=h_[n]?.feeling||m.feeling||''
     if(r.energyValue!==energy||r.focusValue!==focus||r.feeling!==feeling){
       r.energyValue=energy;r.focusValue=focus;r.feeling=feeling
@@ -642,8 +645,9 @@ addEventListener('keydown',e=>{
   if(typing(e)||e.target.matches('input,select,textarea,[contenteditable]'))return
   if(e.target.closest('#tabs,#menu')&&['ArrowUp','ArrowDown','Home','End'].includes(e.key)){
     e.preventDefault()
-    const a=[...e.target.parentNode.querySelectorAll('button')],i=a.indexOf(e.target)
-    return a[e.key==='Home'?0:e.key==='End'?a.length-1:(i+(e.key==='ArrowUp'?-1:1)+a.length)%a.length]?.focus()
+    // The rail keeps its buttons in groups. The arrows cross them in the order they are drawn.
+    const a=[...e.target.closest('#tabs,#menu').querySelectorAll('button')]
+    return a[arrowTarget(a.length,a.indexOf(e.target.closest('button')),e.key)]?.focus()
   }
   if(e.altKey&&!e.ctrlKey&&!e.metaKey&&/^Digit[1-9]$/.test(e.code)){
     const shortcut='Alt+'+e.code.slice(-1),target=navigation?.find(item=>item.shortcut===shortcut)
@@ -823,7 +827,7 @@ function renderRefresh(){
   const screens=status?.windows?.stream||0,program=s.show?.production?.screen||'live'
   if(output.dataset.linked!==String(!!screens))output.dataset.linked=String(!!screens)
   const outputState=`${program}/${screens}`
-  if(output.dataset.state!==outputState){output.dataset.state=outputState;text(output.lastChild,screens?msg('{screen} · {count}',{screen:cap(program),count:screens}):msg('Stream preview'))}
+  if(output.dataset.state!==outputState){output.dataset.state=outputState;text(output.lastChild,screens?msg('{screen} · {count}',{screen:msg(cap(program)),count:screens}):msg('Stream preview'))}
   const speed=room.h.settings.speed||1;for(const b of $('pace').querySelectorAll('button'))pressed(b,b.value==='0'?!!s.paused:!s.paused&&Number(b.value)===Math.round(speed*10)/10)
   const slowed=!!room.h.speechSlow&&speed>1.02&&(room.h.worldSpeed??speed)<speed-.03,world=Math.round(speed*10)/10,paceKey=`${world}/${slowed}`
   if(paceStatus.dataset.rate!==paceKey){paceStatus.dataset.rate=paceKey;text(paceStatus,msg(slowed?'World {speed}× · slowed for speech':'World {speed}×',{speed:world}))}
@@ -940,18 +944,37 @@ panels.make.graphics=c=>{
 panels.list.splice(panels.list.findIndex(t=>t[0]==='code'),0,['computers','Computers','screen'])
 panels.list.push(['graphics','Graphics','eye'])
 health=installStudio(app,panels,actions)
-const navGroups=new Map()
 const navigation=navigationMap(panels.list.map(([panel])=>panel),panels.extra.map(([panel])=>panel))
-for(const {id,group,groupLabel,entry,shortcut} of navigation.filter(item=>item.entry==='rail')){
+const rail=navigation.filter(item=>item.entry==='rail'),navGroups=new Map()
+for(const {id,group,groupLabel,shortcut} of rail){
   let section=navGroups.get(group)
   if(!section){
-    section=h('div.nav-group',{'data-nav-group':group,role:'group','aria-label':msg(groupLabel)},h('span.nav-group-label',null,msg(groupLabel)))
+    // A group of one needs no heading: its button already says the same.
+    const alone=rail.filter(item=>item.group===group).length<2
+    section=h('div.nav-group',{'data-nav-group':group,role:'group','aria-label':msg(groupLabel)},alone?null:h('span.nav-group-label',null,msg(groupLabel)))
     navGroups.set(group,section);$('tabs').append(section)
   }
   const item=panels.list.find(([panel])=>panel===id),[,label,pic]=item
   const title=msg('Open {panel}',{panel:msg(label)})+(shortcut?' · '+shortcut:'')
   const b=button('',()=>current===id&&prefs.side?shut(true):show(id),'',{value:id,role:'tab',title,'aria-keyshortcuts':shortcut||undefined});b.append(glyph(pic),localize(document.createTextNode(''),msg(label)));section.append(b)
 }
+// The style sheet shares the window height among the buttons, so the rail fits without scrolling.
+$('tabs').style.setProperty('--rail-buttons',rail.length)
+$('tabs').style.setProperty('--rail-groups',navGroups.size)
+$('tabs').style.setProperty('--rail-labels',$('tabs').querySelectorAll('.nav-group-label').length)
+// Words differ in length from language to language. Each heading and button shows all of its text.
+// A timer and not an animation frame: the labels are also fitted while the window is hidden.
+let railFit=0
+const fitRail=()=>{
+  clearTimeout(railFit)
+  railFit=setTimeout(()=>{
+    for(const label of $('tabs').querySelectorAll('.nav-group-label'))fitText(label)
+    for(const b of $('tabs').querySelectorAll('button'))fitText(b,{tall:true})
+  },0)
+}
+const railWords=new MutationObserver(fitRail),railSize=new ResizeObserver(fitRail)
+railWords.observe($('tabs'),{subtree:true,characterData:true,childList:true});railSize.observe($('tabs'))
+fitRail()
 shown.then(()=>panels.warm(['stream','stage','world','computers',...Object.keys(panels.make)]))
 const initialGraphics=app.quality();if(!initialGraphics.ok)tellDetail(initialGraphics.asked,initialGraphics.drawn);hint();cams()
 
@@ -970,7 +993,7 @@ function suspendHud(e){
   if(e.persisted){window.addEventListener('pageshow',resumeHud,{once:true});return}
   paintEvents.abort();cancelAnimationFrame(animation)
   selection?.abort();selection=null;cancelPoll();clearInterval(repeatKeys);clearInterval(statusTimer);clearTimeout(toastTimer)
-  worldSize.disconnect()
+  worldSize.disconnect();railWords.disconnect();railSize.disconnect();clearTimeout(railFit);stopBarFit()
   panels.dispose();refreshGate.dispose();layout.dispose();scene.dispose()
 }
 window.addEventListener('pagehide',suspendHud,{once:true})

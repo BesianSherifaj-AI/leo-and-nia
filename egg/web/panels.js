@@ -13,6 +13,7 @@ import {voiceControls} from './voicepanel.js'
 // refreshes what changed. Every control is one command to the worker or one local request.
 import {h,text,button,controls,field,group,row,note,cap,small,sure,cube,icon,busy,fill} from './ui.js'
 import {catalog} from './agenda.js'
+import {activityText,drawingText} from './activitylabels.js'
 import {kinds,palette,B} from './grid.js'
 import {studioBlocks} from './blockstudio.js'
 import {blockLabel} from './blockkit.js'
@@ -213,7 +214,7 @@ export function createPanels(app){
     title.onchange=()=>{const v=title.value.trim();if(v&&v!==n){app.renamed(n,v);send('resident','rename',n,v)}}
     title.onkeydown=e=>{if(e.key==='Enter')title.blur()}
     c.bind(()=>{
-      const d=pub().doing,q=m();text(now,(q.thinking?'Thinking… ':'')+(q.label||pub().label||'')+(d?.title?': '+d.title:'')+(d?.thought?'. “'+d.thought+'”':''))
+      const d=pub().doing,q=m();const label=q.label||pub().label||'';text(now,(q.thinking?msg('Thinking')+'… ':'')+(d?.kind==='draw'?drawingText(label):activityText(label))+(d?.title?': '+d.title:'')+(d?.thought?'. “'+d.thought+'”':''))
       text(blockage,q.blocked?blockLine(q.blocked):'');blockage.hidden=!q.blocked
       text(last,q.error?'Last problem: '+q.error:q.last?.text?(q.last.ok?'Last result: ':'Did not work: ')+q.last.text:'');last.hidden=!last.textContent
       const p=s().people[n],l=q.heldLeft||(p?.brace==='left'&&q.held),r=q.held,a=q.handActivity
@@ -249,7 +250,7 @@ export function createPanels(app){
         open(t)&&t.status!=='active'&&[small('play',()=>send('task',n,'now',t.id,t.given),'Do this now'),orderArrow(t,current[i-1],'up','Earlier'),orderArrow(t,current[i+1],'down','Later')],small('close',()=>send('task',n,'drop',t.id,t.given),t.status==='active'?'Stop and remove':'Remove')))
     },()=>JSON.stringify(m().tasks))
     // A direct start of one activity.
-    const what=h('select',{'aria-label':msg('Activity')},Object.entries(catalog).filter(([k])=>k!=='task').map(([k,v])=>h('option',{value:k},v.label))),idea=h('input',{placeholder:msg('Idea (optional)'),maxLength:160,'aria-label':msg('Idea')}),mate=h('select',{'aria-label':msg('With')})
+    const what=h('select',{'aria-label':msg('Activity')},Object.entries(catalog).filter(([k])=>k!=='task').map(([k,v])=>h('option',{value:k},activityText(v.label)))),idea=h('input',{placeholder:msg('Idea (optional)'),maxLength:160,'aria-label':msg('Idea')}),mate=h('select',{'aria-label':msg('With')})
     let mates='';c.bind(()=>{const list=crew().filter(k=>k!==n);if(mates!==list.join()){mates=list.join();mate.replaceChildren(h('option',{value:''},msg('Alone or anyone')),...list.map(k=>h('option',{value:k},'With '+k)))}})
     const go=h('form',{style:{display:'grid',gap:'6px'}},row(what,mate),row(idea,h('button.main',null,msg('Start'))));go.onsubmit=e=>{e.preventDefault();return submitOrder(idea,'direct',n,what.value,idea.value,mate.value?{with:mate.value}:undefined)}
     const mood=(k,label)=>c.slider(label,{min:0,max:100,get:()=>m().mood?.[k],set:v=>edit({mood:{[k]:v}}),show:v=>Math.round(v)})
@@ -444,7 +445,7 @@ export function createPanels(app){
       const range=gridRange(all.length,album.scrollTop,album.clientHeight,300,2,2,stickBottom),id=all.length+'/'+all[0]?.id+'/'+all.at(-1)?.id+'/'+[...wall].join()+range.start+range.end
       if(id===albumDrawn)return;albumDrawn=id
       const cards=all.slice(range.start,range.end).map(g=>{const k=h('canvas',{width:340,height:212});paintPiece(k,g.lines);return h('figure',null,k,h('figcaption',null,g.title,h('small',{style:{display:'block'}},'by '+(g.by==='You'?'you':g.by)+(wall.has(g.id)?', on the wall':''))),row(button(msg('Show'),()=>send('board','show',board.id,g.id),'',{title:msg('Put it back on the board above')}),wall.has(g.id)?button(msg('Take off'),()=>send('album','unhang',g.id)):button(msg('Hang up'),()=>send('album','hang',g.id)),button('PNG',()=>save({lines:g.lines},g.title)),button(msg('On stream'),()=>send('board','feature',board.id,g.id)),button(msg('Delete'),()=>send('album','drop',g.id))))})
-      album.replaceChildren(...all.length?[range.before?h('div.virtual-space',{style:{height:range.before+'px','grid-column':'1/-1'}}):null,...cards,range.after?h('div.virtual-space',{style:{height:range.after+'px','grid-column':'1/-1'}}):null]:[h('p.empty',null,msg('Every finished drawing is kept here.'))])
+      album.replaceChildren(...all.length?[range.before?h('div.virtual-space',{style:{height:range.before+'px','grid-column':'1/-1'}}):null,...cards,range.after?h('div.virtual-space',{style:{height:range.after+'px','grid-column':'1/-1'}}):null].filter(Boolean):[h('p.empty',null,msg('Every finished drawing is kept here.'))])
       if(stickBottom)album.scrollTop=Number.MAX_SAFE_INTEGER
     }
     album.onscroll=drawAlbum;c.bind(drawAlbum)
@@ -536,19 +537,21 @@ export function createPanels(app){
     const st=()=>app.status()||{},a=()=>st().audience||{state:'off'}
     const url=note(msg('Local viewer link')),copy=button(msg('Copy link'),()=>app.copyStream(), 'main')
     c.bind(()=>{copy.disabled=!st().liveUrl})
-    const seen=h('p.note');c.bind(()=>{const n=st().windows?.stream||0;text(seen,n?n+(n===1?' stream window is':' stream windows are')+' connected.':'No stream window is connected yet.')})
+    const seen=h('p.note');c.bind(()=>{const n=st().windows?.stream||0;text(seen,n?msg({one:'{count} stream window is connected.',other:'{count} stream windows are connected.'},{count:n}):msg('No stream window is connected yet.'))})
     const channel=h('input',{placeholder:msg('Your channel name'),autocomplete:'off','aria-label':msg('Twitch channel')}),join=h('button',null,msg('Connect')),form=h('form.row',null,channel,join),state=h('p.note')
     form.onsubmit=async e=>{e.preventDefault();try{await room.api('chat',{channel:a().state!=='off'?'':channel.value})}catch(x){app.toast(x.message)}app.poll()}
-    c.bind(()=>{const q=a(),on=q.state!=='off';text(join,on?'Disconnect':'Connect');channel.disabled=on;if(on)channel.value=q.channel;text(state,{off:'Read only. No password or login is used.',connecting:'Connecting to '+q.channel+'…',reconnecting:'Lost the connection. Trying again…',live:'Reading '+q.channel+'. '+q.active+' people chatted in the last 10 minutes, '+q.requests+' requests, '+q.blocked+' blocked.'}[q.state]||'')})
-    const queue=c.list(()=>{const rows=[...H().requests||[]].sort((x,y)=>(x.status==='held'?0:1)-(y.status==='held'?0:1)||y.weight-x.weight||x.at-y.at);return rows.length?rows.map(r=>h('li',null,h('div',null,r.idea||catalog[r.kind]?.label||r.kind,h('small',null,r.kind==='arena'?/^!game\b/i.test(r.idea)?msg('Game vote'):msg('Cheer'):r.kind==='weather'?msg('Weather'):catalog[r.kind]?.label||'Question',r.user?' for '+r.user:''),r.status==='held'&&h('small',{'data-held':''},msg('Held until you allow it.'))),r.status==='held'&&button(msg('Allow'),()=>send('approve',r.id),'main'),small('close',()=>send('drop',r.id),'Remove'))):h('li.empty',null,msg('Requests from your viewers appear here.'))},()=>JSON.stringify((H().requests||[]).map(r=>[r.id,r.status,r.idea,r.user])))
-    const test=h('input',{placeholder:msg('Try a viewer message, like !draw a fox'),'aria-label':msg('Test message')}),trying=h('form.row',null,test,h('button',null,msg('Try')))
-    trying.onsubmit=async e=>{e.preventDefault();const v=test.value.trim();if(!v)return;const say={cooldown:'Too soon after the last one from the same viewer.',blocked:'The filter stopped that message.',vote:'Vote counted.'};try{const {result}=await room.api('try',{user:'Test viewer '+Math.ceil(Math.random()*900),text:v});app.toast(result?say[result]||(result.includes(' ')?result:'Added to the requests.'):'That is not a command, so nothing happens.');test.value=''}catch(x){app.toast(x.message)}}
+    c.bind(()=>{const q=a(),on=q.state!=='off';text(join,msg(on?'Disconnect':'Connect'));channel.disabled=on;if(on)channel.value=q.channel;text(state,{off:msg('Read only. No password or login is used.'),connecting:msg('Connecting to {channel}…',{channel:q.channel}),reconnecting:msg('Lost the connection. Trying again…'),live:msg('Reading {channel}. Chatting in the last 10 minutes: {active}. Requests: {requests}. Blocked: {blocked}.',{channel:q.channel,active:q.active||0,requests:q.requests||0,blocked:q.blocked||0})}[q.state]||'')})
+    const requestKind=r=>r.kind==='arena'?/^!game\b/i.test(r.idea)?msg('Game vote'):msg('Cheer'):r.kind==='weather'?msg('Weather'):activityText(catalog[r.kind]?.label||'Question')
+    const queue=c.list(()=>{const rows=[...H().requests||[]].sort((x,y)=>(x.status==='held'?0:1)-(y.status==='held'?0:1)||y.weight-x.weight||x.at-y.at);return rows.length?rows.map(r=>h('li',null,h('div',null,r.idea||activityText(catalog[r.kind]?.label)||r.kind,h('small',null,r.user?msg('{activity} for {request}',{activity:requestKind(r),request:r.user}):requestKind(r)),r.status==='held'&&h('small',{'data-held':''},msg('Held until you allow it.'))),r.status==='held'&&button(msg('Allow'),()=>send('approve',r.id),'main'),small('close',()=>send('drop',r.id),msg('Remove')))):h('li.empty',null,msg('Requests from your viewers appear here.'))},()=>JSON.stringify((H().requests||[]).map(r=>[r.id,r.status,r.idea,r.user])))
+    // The explanation is a line of its own that may wrap. Inside the field only two words have to fit.
+    const test=h('input',{placeholder:msg('Test message'),'aria-label':msg('Test message')}),trying=h('form.row.try',null,test,h('button',null,msg('Try'))),tryHint=note(msg('Try a viewer message, like !draw a fox'))
+    trying.onsubmit=async e=>{e.preventDefault();const v=test.value.trim();if(!v)return;const say={cooldown:msg('Too soon after the last one from the same viewer.'),blocked:msg('The filter stopped that message.'),vote:msg('Vote counted.')};try{const {result}=await room.api('try',{user:'Test viewer '+Math.ceil(Math.random()*900),text:v});app.toast(result?say[result]||(result.includes(' ')?result:msg('Added to the requests.')):msg('That is not a command, so nothing happens.'));test.value=''}catch(x){app.toast(x.message)}}
     const goal=()=>S().goal||{},put=o=>set('goal',{...goal(),...o}),now=c.line(msg('Now'),()=>goal().mode==='builds'?s().show?.goal.now:goal().now,v=>put({now:v}),{type:'number',min:0})
     c.bind(()=>{now.querySelector('input').disabled=goal().mode==='builds'})
     const vote=button(msg('Start a vote now'),()=>{send('poll');app.toast(msg('Viewers can vote with 1, 2 or 3 for one minute.'))});c.bind(()=>{vote.disabled=!!s().poll})
     return [h('h2',null,msg('Stream')),group(msg('Put it in OBS'),note(msg('Add a Browser source, paste this link and set the size to 1920 × 1080.')),row(url,copy),seen),
       group(msg('On screen'),c.line(msg('Title'),()=>S().title,v=>set('title',v),{maxLength:60}),c.toggle(msg('Captions'),()=>S().captions!==false,v=>set('captions',v),msg('What they say, at the bottom of the picture')),c.toggle(msg('Speech bubbles'),()=>S().bubbles,v=>set('bubbles',v),msg('On the stream they appear when captions are off')),c.toggle(msg('Realistic bodies'),()=>S().bodies!=='simple',v=>set('bodies',v?'real':'simple'),msg('Off shows the simple figures, which need less of the graphics card')),c.toggle(msg('Name tags'),()=>S().names,v=>set('names',v)),c.toggle(msg('Show their thoughts'),()=>!!S().thoughts,v=>set('thoughts',v),msg('Off by default, because a thought can touch on private talks')),c.toggle(msg('Speak out loud'),()=>S().voice,v=>set('voice',v),msg('Local voices, one for each resident'))),
-      group(msg('Twitch chat'),form,state),group(msg('Requests'),c.toggle(msg('Hold requests until I allow them'),()=>S().approve,v=>set('approve',v)),queue,trying),
+      group(msg('Twitch chat'),form,state),group(msg('Requests'),c.toggle(msg('Hold requests until I allow them'),()=>S().approve,v=>set('approve',v)),queue,tryHint,trying),
       group(msg('Votes'),c.pick(msg('Start one every'),[[0,msg('Never')],[5,msg('5 minutes')],[10,msg('10 minutes')],[20,msg('20 minutes')],[30,msg('30 minutes')]],()=>S().poll,v=>set('poll',Number(v))),row(vote)),
       group(msg('Goal'),c.line(msg('What for'),()=>goal().label,v=>put({label:v}),{maxLength:60,placeholder:msg('Leave empty to hide')}),c.pick(msg('Counts'),[['builds',msg('Finished buildings')],['manual',msg('My own number')]],()=>goal().mode,v=>put({mode:v})),h('div.two',null,now,c.line(msg('Target'),()=>goal().target,v=>put({target:v}),{type:'number',min:1})))]
   }

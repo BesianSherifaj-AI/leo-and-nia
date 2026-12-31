@@ -177,7 +177,9 @@ function ready(id,spec){
 }
 async function verify(g,pins){
   const attributes={...g.attributes,index:g.index}
-  await Promise.all(Object.entries(pins).map(([key,pin])=>exportHash(attributes[key].array,pin)))
+  // Preparation hands the joint IDs over as floats. The pin is of the bytes they came from.
+  const bytes=(key,a)=>key==='skinIndex'&&a instanceof Float32Array&&a.every(x=>x===(x&255))?Uint8Array.from(a):a
+  await Promise.all(Object.entries(pins).map(([key,pin])=>exportHash(bytes(key,attributes[key].array),pin)))
 }
 
 export function sleeveReceipt(scene){

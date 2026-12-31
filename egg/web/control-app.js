@@ -18,7 +18,8 @@ import {createRefreshGate} from './layout.js'
 import {portrait} from './studiopanel.js'
 import {blockReplayShortcut} from './block-history.js'
 import {$,h,text,button,group,field} from './ui.js'
-import {statusLabel,msg,localize,startLanguage,dateMessage} from './lang.js'
+import {msg,localize,startLanguage,dateMessage} from './lang.js'
+import {activityText,drawingText} from './activitylabels.js'
 
 void startLanguage()
 
@@ -601,7 +602,7 @@ function renderCards(){
       energy===null?'':msg('{label} {count}',{label:msg('Energy'),count:energy}),
       focus===null?'':msg('{label} {count}',{label:msg('Focus'),count:focus})
     ].filter(Boolean),mood={toString:()=>fields.join(' · ')}
-    const activity=(mindState.doing?.kind==='draw'&&statusLabel(mindState.label))||mindState.doing?.title||mindState.label||msg('Free')
+    const activity=(mindState.doing?.kind==='draw'&&drawingText(mindState.label))||mindState.doing?.title||activityText(mindState.label)||msg('Free')
     text(card.label,name)
     text(card.doing,activity);localize(card.doing,activity,'title')
     localize(card.mood,mood);localize(card.mood,mood,'title')

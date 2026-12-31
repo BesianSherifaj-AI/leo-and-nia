@@ -1,6 +1,7 @@
 import * as T from './vendor/three.module.min.js'
 import {clipSize,clipTile,clippedRoots} from './hair-filter.js'
 import {hairMotion} from './hair-motion.js'
+import {floatInputs} from './picture-inputs.js'
 import {fibreVertex,fibreFragment,hairLight} from './hair-shader.js'
 
 import {hairStyles as styles,savedHairStyle} from './hair-choice.js'
@@ -109,6 +110,7 @@ function strip(bundle,shell,fly=false){
   geo.setAttribute('position',new T.Float32BufferAttribute(points,3))
   geo.setAttribute('fiber',new T.InstancedBufferAttribute(shell?attr.subarray(0,clusters*4):attr.subarray((clusters+(fly?strands-bundle.fly:0))*4),4))
   geo.setIndex(indices)
+  floatInputs(geo)
   geo.instanceCount=shell?clusters:fly?bundle.fly:strands
   return geo
 }

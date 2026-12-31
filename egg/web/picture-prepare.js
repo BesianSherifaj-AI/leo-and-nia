@@ -7,6 +7,7 @@ import {createShapes} from './picture-shapes.js'
 import {programGuard} from './picture-guard.js'
 import {createIdle} from './picture-idle.js'
 import {frameUploads,nextTask} from './picture-tasks.js'
+import {floatInputs,inputGate} from './picture-inputs.js'
 
 const clock=()=>performance.now(),yieldTask=()=>new Promise(resolve=>setTimeout(resolve,4))
 const maps=['map','normalMap','alphaMap','emissiveMap','roughnessMap','metalnessMap','aoMap','bumpMap']
@@ -77,6 +78,8 @@ export function createPreparation(gl,light,post,eyes=false){
   const budget=()=>covered?10:2
   const originals=new WeakMap()
   const guard=programGuard(ctx,o=>later(originals.get(o)||o))
+  // Bone numbers and the like as floats, so that no first draw builds its vertex shader again.
+  const floats={bytes:0},changedInputs=inputGate(floats,()=>gl.info?.render?.frame)
   let drawing=false
   function begin(){drawing=true;if(primed)guard.begin()}
   function end(){guard.end();drawing=false}
@@ -153,6 +156,8 @@ export function createPreparation(gl,light,post,eyes=false){
   async function preparePreview(scene,cam,rt){
     await nextTask()
     if(disposed||ctx.isContextLost())throw Error('Graphics context is unavailable')
+    // Now, because a preview is drawn once and no part of it may wait for its data.
+    scene.traverse(o=>floatInputs(o.geometry,floats))
     const programs=new Set()
     const compilePreview=dest=>target(dest,()=>{
       for(const m of gl.compile(scene,cam))for(const p of gl.properties.get(m).programs?.values()||[])programs.add(p)
@@ -247,6 +252,21 @@ export function createPreparation(gl,light,post,eyes=false){
     }
     for(const o of leaves){
       if(disposed)return
+      floatInputs(o.geometry,floats)
+      // Three measures a body for its drawing order when it first draws it: every vertex with all
+      // its expressions and bones, and every body part in the same picture. Measured here in small
+      // steps, a first look at somebody costs nothing. The copies below use this result.
+      if(o.isSkinnedMesh&&o.boundingSphere===null&&o.skeleton){
+        const sphere=new T.Sphere().makeEmpty(),v=new T.Vector3(),n=o.geometry.attributes.position.count
+        for(let i=0;i<n;i++){
+          if(!(i&255)&&clock()-t>budget()){
+            await slice()
+            if(disposed)return
+          }
+          sphere.expandByPoint(o.getVertexPosition(i,v))
+        }
+        o.boundingSphere??=sphere
+      }
       const list=Array.isArray(o.material)?o.material:[o.material]
       for(const m of list){
         if(!m)continue
@@ -368,7 +388,7 @@ export function createPreparation(gl,light,post,eyes=false){
     if(queued.has(object))return queued.get(object)
     light.prepareObject(object)
     const leaves=[]
-    const visit=o=>{if(o.material&&o.geometry)leaves.push(o)}
+    const visit=o=>{if(o.material&&o.geometry){floatInputs(o.geometry,floats);leaves.push(o)}}
     if(visibleOnly)object.traverseVisible(visit)
     else object.traverse(visit)
     const p=startJob(leaves)
@@ -396,6 +416,10 @@ export function createPreparation(gl,light,post,eyes=false){
     return true
   }
   gl.renderBufferDirect=function(cam,scene,geometry,m,o,group){
+    // Replaced data is uploaded when Three next looks at the geometry: at the start of a render call, or in its shadow
+    // pass, never in here (Three's renderBufferDirect only binds what is already on the card). Drawing before that would
+    // leave the input unbound for good. So the thing misses the rest of this render call and is whole in the next.
+    if(!force&&changedInputs(geometry))return
     if(buffersOnly||!force&&!uploading&&(mounting.has(o)||waiting.has(o)))return
     const wait=!force&&!uploading&&(failed.get(o)||0)<3
     if(primed&&wait&&(scene===light.scene||!scene&&m.isMeshDepthMaterial)&&!prepared.has(o)){later(o);return}
@@ -507,6 +531,6 @@ export function createPreparation(gl,light,post,eyes=false){
     begin,end,
     get settledNow(){return primed&&!jobs.size&&!scheduled},
     async settled(){while(!disposed&&(!primed&&started||jobs.size||scheduled))await new Promise(resolve=>setTimeout(resolve,12))},
-    info:()=>({preparing:jobs.size+(started&&!primed?1:0),presented:primed,parallel,linksMs,maxSlice,maxLink,maxInspect,maxUpload,uploads,first,full,programs:gl.info.programs.length,late:[...guard.late],lateCount:guard.count,misses:guard.misses}),
+    info:()=>({preparing:jobs.size+(started&&!primed?1:0),presented:primed,parallel,linksMs,maxSlice,maxLink,maxInspect,maxUpload,uploads,first,full,floatBytes:floats.bytes,programs:gl.info.programs.length,late:[...guard.late],lateCount:guard.count,misses:guard.misses}),
     dispose(){disposed=true;clearTimeout(delay);uploadFrames.dispose();idle?.dispose();guard.dispose();ctx.shaderSource=shaderSource;gl.renderBufferDirect=direct;gl.render=render;tmp.dispose();shapes.dispose();paint.dispose()}}
 }

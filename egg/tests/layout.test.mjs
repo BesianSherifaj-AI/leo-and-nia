@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {createRefreshGate,draggedWidth,initialLayout,layoutTracks} from '../web/layout.js'
 import {gridRange,windowRange} from '../web/panels.js'
 import {text} from '../web/ui.js'
+import {readFileSync as readSource,readdirSync} from 'node:fs'
 
 assert.deepEqual(initialLayout({crew:false,side:false}),{crew:'closed',side:'closed',crewWidth:216,sideWidth:370})
 assert.deepEqual(initialLayout({crewState:'full',sideState:'closed',crewWidth:310}),{crew:'full',side:'closed',crewWidth:310,sideWidth:370})
@@ -123,3 +124,16 @@ layout.dispose()
 assert.equal((docListeners.get('pointermove')||[]).length,0)
 
 console.log('P12 layout checks passed: six viewport widths, bounded lists, unchanged text, and 4 Hz refresh gate')
+
+// A list at its top or bottom has no spacer there. replaceChildren and append write a
+// missing node out as the word "null", so such a list drops its empty places first.
+{
+  const web=new URL('../web/',import.meta.url),spread=/(?:replaceChildren|\.append|\.prepend|\.before|\.after)\(\.\.\.[^\n]*\?[^\n]*:null[,\]]/
+  assert.match("a.replaceChildren(...[x?y:null,...rows])",spread)
+  let kept=0
+  for(const name of readdirSync(web).filter(name=>name.endsWith('.js')))for(const line of readSource(new URL(name,web),'utf8').split('\n')){
+    if(!spread.test(line))continue
+    assert.match(line,/:null\]\.filter\(Boolean\)/,name+' may write "null" into the page');kept++
+  }
+  assert.equal(kept,2,'the tool catalog and the album')
+}

@@ -23,9 +23,9 @@ const invariant={
 }
 // Read by hand: the same word is used in that language.
 const sameWords={
-  de:"Position (m)|Normal|Engine|Bob|Layout|Studio|Position|Radius|Gujarati|Hindi|Internet|Kannada|Malayalam|Marathi|Odia|Tagalog|Tamil|Telugu|Urdu|Journal|Neon|Countdown|Details",
+  de:"Position (m)|Normal|Engine|Bob|Layout|Studio|Position|Radius|Gujarati|Hindi|Internet|Kannada|Malayalam|Marathi|Odia|Tagalog|Tamil|Telugu|Urdu|Journal|Neon|Countdown|Details|Live",
   es:"Internet|Local (m)|ERROR|Panel|Normal",
-  fr:"Local (m)|Position (m)|CONSOLE|Direct|Normal|2 minutes|24 minutes|48 minutes|8 minutes|96 minutes|10 minutes|20 minutes|30 minutes|5 minutes|Long|Gadget|Machine|Studio|Dimensions|Position|Rotation|code|imports|table|Internet|Match|Angle|Journal|Neon|Table",
+  fr:"Local (m)|Position (m)|CONSOLE|Direct|Normal|2 minutes|24 minutes|48 minutes|8 minutes|96 minutes|10 minutes|20 minutes|30 minutes|5 minutes|Long|Gadget|Machine|Studio|Dimensions|Position|Rotation|code|imports|table|Internet|Match|Angle|Journal|Neon|Table|Question",
   id:"Internet|Edit {name}|Folder|Normal|PRINTER|Bob|Neon|Panel|Studio|Radius|Transfer|orbit|Bengali|Hindi|Kannada|Malayalam|Marathi|Odia|Punjabi|Tagalog|Tamil|Telugu|Thai|Urdu",
   it:"Internet|CONSOLE|Studio|Neon|Spray",
   nl:"CONSOLE|Later|PRINTER|Man|Close-up|Neon|Machine|Studio|west|code|hand|Gujarati|Hindi|Internet|Kannada|Malayalam|Marathi|Odia|Punjabi|Tagalog|Tamil|Telugu|Urdu|Details",
@@ -41,6 +41,8 @@ const buttonKeys='Add|Remove|Save|Save and close|Open|Close|Stop everyone|Set fr
 const glyphWidth=char=>/\p{Mark}/u.test(char)?0:/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(char)?14:/\s/u.test(char)?4:/[ilI.,’']/u.test(char)?4.5:8.5
 const width=value=>[...value].reduce((sum,char)=>sum+glyphWidth(char),0)
 // The formatting patterns keep units, model names and technical notation as entered.
+// The desk labels with a colon are the same loanwords as the plain ones above.
+for(const [code,same] of Object.entries({de:'Radio:|Block:',es:'Radio:',id:'Radio:',it:'Radio:',nl:'Machines:|Radio:',pl:'Radio:',ro:'Radio:'}))invariant[code]+='|'+same
 const technicalKeys=new Set(['#{id} · {person} · {count} × {name} · {seconds} s','{axes}  ·  {distance} m','Arch Linux','LM Studio','Voxel {number}','{count} s','{length} m','Linux','Hindi','gpu-fence','three-async','sync'])
 const technical=key=>technicalKeys.has(key)||!/[\p{L}]/u.test(key.replace(/\{\w+\}/g,''))
 

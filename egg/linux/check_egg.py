@@ -2,8 +2,9 @@
     py -3.11 egg/linux/check_egg.py"""
 import base64, pathlib, sys, tempfile, threading, time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1])); sys.stdout.reconfigure(encoding='utf8')
-from computers import Computers
-tmp = tempfile.mkdtemp(); t0 = time.time(); c = Computers(tmp); bad = []
+from computers import Computers, HOME, desks
+# The profile goes to a scratch folder, the machines are the ones of the Egg's own data folder.
+tmp = tempfile.mkdtemp(); t0 = time.time(); c = Computers(tmp, desks_of=lambda _data: desks(HOME)); bad = []
 def ok(name, good, told=''):
     print(('  ok   ' if good else '  FAIL ') + name + (f' · {told}' if told != '' else ''), flush=True); good or bad.append(name)
 def ask(op, pc='leo', res=False, **f):

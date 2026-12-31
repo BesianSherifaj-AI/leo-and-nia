@@ -356,7 +356,8 @@ function finishSheet(s,n,a,title){
   page.boardTitle=title
   const own=!a.keepSheet||a.separate
   page.showOnReplace=own&&a.place==='tablet'
-  archiveDrawing(s,n,page,{hang:own&&a.place!=='tablet'})
+  // life.js tells its makers where this very picture is. A title alone can belong to another one.
+  a.picture=archiveDrawing(s,n,page,{hang:own&&a.place!=='tablet'})?.id
   s.heavy++
   return true
 }
@@ -807,7 +808,7 @@ const own={
     a.since??=s.time
     if(!a.seconds&&a.stay!==false)return wait(1)
     if(a.seconds&&s.time-a.since<a.seconds)return wait(Math.min(1,a.seconds-(s.time-a.since)))
-    a.told='You were awake the whole time.'
+    a.told=a.over||'You were awake the whole time.'
     return done
   },
   watch(s,n,a){
