@@ -1,7 +1,7 @@
 // Queue a copy into a separate buffer before the next draw can reuse the target. Fetching that buffer
 // makes the page wait for everything queued behind it, such as the next view with a new shader, so it
 // is fetched only when nothing was drawn behind it. The world keeps running until then.
-const work=({render,programs,memory})=>[render.frame,render.calls,programs?.length,memory?.textures,memory?.geometries].join()
+const work=({render,programs,memory}={})=>[render?.frame,render?.calls,programs?.length,memory?.textures,memory?.geometries].join()
 export function countNonBlack(bytes){
   let count=0
   for(let i=0;i<bytes.length;i+=4)if(bytes[i]||bytes[i+1]||bytes[i+2])count++
