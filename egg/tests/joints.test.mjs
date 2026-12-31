@@ -5,6 +5,7 @@ import {adultJoints,jointRange,jointTarget,linkDistance,limbDistance,driveAngle,
 import {movementRig} from './lab/movement-rig.mjs'
 import {runBench,table} from './lab/human-bench.mjs'
 import {createMotion} from '../web/motion.js'
+import {movement} from '../web/agent.js'
 
 test('the physical table covers each articulated chain and all finger segments',async()=>{
   for(const name of ['Leo','Nia']){
@@ -95,7 +96,7 @@ test('both residents replay saved angles in the original units',async()=>{
     const copy=upgrade(JSON.parse(JSON.stringify(s))),p=copy.people[name]
     snapPose(copy,name);tick(copy,1/60)
     assert.equal(p.motor.left.curl.thumb,.5)
-    assert.deepEqual(Object.fromEntries(Object.keys(values).map(k=>[k,p.joints[k]])),{...values,rightThumb:50,torsoYaw:35})
+    assert.deepEqual(Object.fromEntries(Object.keys(values).map(k=>[k,p.joints[k]])),{...values,torsoYaw:35})
     assert.deepEqual(copy.moves[0].keys[0].values,values)
     const body=await movementRig(name),motion=createMotion(body),thumb=body.bones.thumb_02_l
     motion.update(p,{dt:1/60,s:copy,name})
@@ -106,6 +107,20 @@ test('both residents replay saved angles in the original units',async()=>{
     snapPose(copy,name)
     assert.equal(p.joints.leftWrist,65)
   }
+})
+
+test('both residents curl the thumb of a fist on the full command scale',()=>{
+  for(const name of ['Leo','Nia']){
+    const s=createWorld(),p=s.people[name]
+    enqueue(s,name,[{op:'body',frames:movement([{fingers:'fist'}]),hold:true}])
+    const peak={left:0,right:0}
+    for(let i=0;i<90;i++){
+      tick(s,1/60)
+      for(const side of ['left','right'])peak[side]=Math.max(peak[side],p.motor[side].curl.thumb)
+    }
+    for(const side of ['left','right'])assert.ok(Math.abs(peak[side]-80/90)<1e-6,`${name} ${side}: ${peak[side]}`)
+  }
+  assert.deepEqual(adultJoints.thumbCmc.x,[0,50])
 })
 
 test('actual worker and fitted rigs stay within bounds through every named action and move',async t=>{

@@ -46,10 +46,9 @@ export function armUse(p,side){
   if(op==='arena')return 'work'
   if(['raise','wave','salute'].includes(op))return (a.target==='left'?'left':'right')===side?'brief':''
   if(['emote','move','muscle'].includes(op))return 'brief'
-  if(['greet','press','fire','lights','highfive','examine','handover','phone'].includes(op)){
-    const leftEmpty=op==='greet'&&a.kind!=='hug'&&side==='left'
-    const otherEmpty=op!=='greet'&&op!=='phone'&&side==='left'
-    return leftEmpty||otherEmpty?'':'brief'
+  if(op==='greet')return 'brief'
+  if(['press','fire','lights','highfive','examine','handover','phone'].includes(op)){
+    return op!=='phone'&&side==='left'?'':'brief'
   }
   if(['take','drop'].includes(op))return a.both||(a.hand||'right')===side?'work':''
   if(['catch','give','accept','stow','retrieve','throw'].includes(op))return side==='right'?'work':''
@@ -58,6 +57,24 @@ export function armUse(p,side){
 }
 
 const handItem=(p,side)=>side==='right'?p.held:p.heldLeft
+function orderOf(s,n){
+  const mind=s.minds?.[n]
+  for(let a=mind?.doing;a;a=a.under){
+    const id=a.row??a.data?.row
+    const row=id==null?null:mind.tasks?.find(r=>r.id===id&&r.from==='You'&&r.status==='active')
+    if(row)return {id,text:row.instruction||row.text,given:row.given}
+    if(a.host&&a.data?.text)return {text:a.data.text}
+  }
+  return {}
+}
+function asksToKeep(text,side){
+  const request=/(?:^|[.!?,;]|\band)\s*(?:please\s+)?(?:keep|hold)\s+(?:(?:your|the|this)\s+)?(?:(left|right|both)\s+)?(?:arms?|hands?|pose|it|them)\s+(?:(?:as they are|there|raised|up|out|forward|still|in place)\b|(?:until|for the rest of)\s)/gi
+  return [...(text||'').matchAll(request)].some(([,which])=>!which||which.toLowerCase()!==(side==='left'?'right':'left'))
+}
+
+export function keptOrder(p,id){
+  return sides.map(side=>p.armsHeld?.[side]).find(h=>h&&!h.drop&&h.order?.text&&(id==null||h.order.id===id))?.order.text
+}
 
 // Report whether an existing hold cannot move safely.
 export function blocked(p,side){
@@ -77,7 +94,8 @@ export function resting(p,side){
 
 // Return whether a queued action needs a held arm to lower before it starts.
 export function lowering(p,side){
-  return !p.action&&!!p.queue.length&&resting(p,side)&&['work','brief'].includes(armUse({...p,action:p.queue[0]},side))
+  const next=p.queue[0]
+  return !p.action&&!!next&&resting(p,side)&&['work','brief'].includes(armUse({...p,action:next},side))
 }
 
 // How far a sinking arm has come on its last 40 degrees, 0 to 1.
@@ -104,10 +122,12 @@ export function beginArms(s,n,p,action){
   for(const side of sides){
     const h=p.armsHeld?.[side]
     if(!h)continue
+    if(!['body','look','face','gaze','hold','follow'].includes(action.op)&&!h.persist)dropArm(p,side)
     const use=armUse(p,side)
     if(!use||use==='own')continue
     clear(p,side)
-    if(use==='work'&&byHost(s,n)){
+    if(h.drop||!p.armsHeld[side])delete p.armsHeld[side]
+    else if(use==='work'&&byHost(s,n)){
       delete p.armsHeld[side]
       feelIt(s,n,'My '+side+' arm came down, I need it for '+action.op)
     }else{
@@ -122,9 +142,21 @@ export function beginArms(s,n,p,action){
 // Advance held arms and return the sides whose joints changed this tick.
 export function stepArms(s,n,p,dt){
   const wrote=[]
+  const following=p.action?.op==='follow'&&p.walk
+  const followOrder=following?orderOf(s,n):null
   for(const side of sides){
     const h=p.armsHeld?.[side]
     if(!h)continue
+    const id=h.order?.id
+    const row=id==null?null:s.minds?.[n]?.tasks?.find(r=>r.id===id&&r.from==='You')
+    // The receipt can finish while the pose still belongs to that order.
+    const ended=id!=null&&(!row||['stopped','failed'].includes(row.status)||(row.instruction||row.text)!==h.order.text)
+    // An earlier follow order can run after the owner's newer pose.
+    const newFollow=following&&!(followOrder?.given<row?.given)
+    if(ended||newFollow&&!h.persist){
+      dropArm(p,side)
+      if(!p.armsHeld[side])continue
+    }
     const use=armUse(p,side)
     if(h.wait){
       if(!use&&!blocked(p,side)){
@@ -168,7 +200,7 @@ export function stepArms(s,n,p,dt){
 }
 
 // Save arm poses as holds. Whoever calls this has checked that it is the host's word.
-export function holdArms(s,p,which,joints,names){
+export function holdArms(s,p,which,joints,names,order){
   p.armsHeld??={}
   for(const side of which){
     const old=p.armsHeld[side],goal={}
@@ -183,7 +215,7 @@ export function holdArms(s,p,which,joints,names){
     )
     p.armsHeld[side]={
       goal,now,name:names?.[side]||'held',at:s.time,item:handItem(p,side),
-      ...(same?{at:old.at}:{})
+      ...(same?{at:old.at}:{}),order,persist:asksToKeep(order?.text,side)
     }
   }
 }
@@ -195,15 +227,17 @@ export function letArms(p,which){
   if(!Object.keys(p.armsHeld).length)delete p.armsHeld
 }
 
+function dropArm(p,side){
+  const h=p.armsHeld?.[side]
+  if(h){
+    if(h.wait)delete p.armsHeld[side]
+    else{h.drop=true;delete h.free}
+  }
+}
+
 // Begin a smooth drop of all held arms.
 export function dropArms(p){
-  for(const side of sides){
-    const h=p.armsHeld?.[side]
-    if(h){
-      if(h.wait)delete p.armsHeld[side]
-      else{h.drop=true;delete h.wait;delete h.free}
-    }
-  }
+  for(const side of sides)dropArm(p,side)
   if(p.armsHeld&&!Object.keys(p.armsHeld).length)delete p.armsHeld
 }
 
@@ -235,7 +269,7 @@ export function settleArms(s,n,p,a){
     // A wave is a movement and no position: the arm goes back to where it was held before.
     if(name==='wave')continue
     if(name==='rest')letArms(p,[side])
-    else if(a.hold)holdArms(s,p,[side],a.goal,names)
+    else if(a.hold)holdArms(s,p,[side],a.goal,names,orderOf(s,n))
   }
   if(!Object.keys(names).length&&a.hold){
     const last=a.frames.at(-1)
@@ -265,13 +299,13 @@ export function armsText(s,n){
   const age=side=>Math.max(0,Math.floor(s.time-(p.armsHeld[side].at||s.time)))
   const desc=side=>(word[p.armsHeld[side].name]||'held')+' and stay so, for '+age(side)+' s now'
   if(hs.length===2&&p.armsHeld.right.name===p.armsHeld.left.name&&!hs.some(side=>p.armsHeld[side].wait)){
-    const note=' Your host asked for this: keep them until your host says otherwise.'
+    const note=p.armsHeld.right.persist&&p.armsHeld.left.persist?' Your host asked you to keep them there.':''
     return 'Your arms are '+desc('right')+'.'+note
   }
   return hs.map(side=>{
     const h=p.armsHeld[side]
     if(h.wait)return 'Your '+side+' arm is busy and goes back up afterwards.'
-    const note=' Your host asked for this: keep it until your host says otherwise.'
+    const note=h.persist?' Your host asked you to keep it there.':''
     return 'Your '+side+' arm is '+(word[h.name]||'held')+' and stays so, for '+age(side)+' s now.'+note
   }).join(' ')
 }

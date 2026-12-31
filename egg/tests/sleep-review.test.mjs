@@ -149,9 +149,12 @@ test('a stopped drawing stays in the gallery under its maker',async()=>{
   assert.ok(s.gallery.some(g=>g.id===id&&g.by==='Leo'&&g.title==='Unfinished'&&only(g,'Leo')))
 })
 
-test('ink of the host on the sheet is hung under the name of the host',async()=>{
+test('ink of the host stays on the sheet and out of the album when a resident draws there',async()=>{
   const {s,life,until}=twoDrawings('whiteboard')
   s.lines=[[.1,.1,.2,.2,'#2b2f36',.01],[.2,.2,.3,.3,'#2b2f36',.01]]
+  const ink=JSON.stringify(s.lines)
   life.hear('Nia','Room','Nia, draw a box.','Nia');await until(120,()=>s.gallery.length)
-  assert.deepEqual([s.gallery[0].title,s.gallery[0].by],['Unfinished','You'])
+  assert.equal(JSON.stringify(s.lines.slice(0,2)),ink)
+  assert.ok(![...s.gallery,...s.album].some(g=>g.by==='You'))
+  assert.deepEqual(s.album.map(g=>[g.title,g.by]),[['Nia box','Nia']]);assert.ok(only(s.album[0],'Nia'))
 })

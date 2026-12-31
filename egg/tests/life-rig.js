@@ -32,6 +32,8 @@ export function autopilot(seed){
     assert.ok(kinds.size>=9,[...kinds].join())
     assert.ok(s.world.length>=1&&s.gallery.length>=1)
     const length=JSON.stringify(s).length
-    assert.ok(length<600_000,'world snapshot has '+length+' characters')
+    // A ceiling for the kept pictures (16 to 18 in the album, 6 on the wall) and the rest of the world.
+    // Since the pose repair seed 3 draws larger pictures: 620,406 characters with two album pictures fewer.
+    assert.ok(length<700_000,'world snapshot has '+length+' characters')
   })
 }

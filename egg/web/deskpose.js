@@ -1,4 +1,4 @@
-import {typingKey,keyPosition} from './deskkeys.js'
+import {typingKey,keyPosition,typingStroke} from './deskkeys.js'
 import {chairUser,deskDistance,deskLabel,deskPC,deskPoint,deskSpot,eggDesk,pcForStation,seatPC} from './deskstations.js'
 export function deskSeat(s,n,p,a,dt,end,rest){
   const sit=a.op==='sit',current=seatPC(p),requested=sit&&pcForStation(a.target)
@@ -36,7 +36,9 @@ export function deskSeat(s,n,p,a,dt,end,rest){
   return end(true,(sit?'Seated at ':'Standing at ')+label+'.')
 }
 export function typeHands(s,n,p,a,k,t,u,dt){
-  const pc=a.pc||deskPC(s,n),desk=eggDesk(s,pc).desk,key=typingKey(s,pc)
+  const pc=a.pc||deskPC(s,n),desk=eggDesk(s,pc).desk,clock=a.keyClock
+  const progress=clock&&(s.time-clock.at)*clock.rate
+  const key=clock?typingStroke(s,pc,clock,progress):typingKey(s,pc)
   for(const side of ['left','right']){
     if(side==='left'&&p.heldLeft)continue
     const mouse=side==='right'&&desk?.input?.mouse&&s.time<desk.input.until
@@ -51,8 +53,8 @@ export function typeHands(s,n,p,a,k,t,u,dt){
     p[hand]=k.mix(p[hand],target,Math.min(u,1-Math.exp(-dt*42)))
   }
   const stroke=desk?.input||desk?.doc?.typing
-  const i=stroke&&Math.floor((s.time-(stroke.at??desk.at))*stroke.rate)
-  const hit=key&&i!==a.stroke
-  a.stroke=i
+  const i=clock?Math.floor(progress):stroke&&Math.floor((s.time-(stroke.at??desk.at))*stroke.rate)
+  const hit=key&&(!clock||key.depth>.0007)&&i!==a.stroke
+  if(!clock||hit)a.stroke=i
   return hit
 }

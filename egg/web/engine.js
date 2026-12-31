@@ -501,7 +501,7 @@ export function enqueue(s,name,actions){
       ...(handed?{hand}:{}),...(a.op==='take'&&target==='cube'&&a.hand===undefined?{both:true}:{}),
       ...(a.op==='take'&&a.partner!=null?{partner:a.partner}:{}),
       ...(a.op==='draw'&&a.strokes?.shape?{strokes:a.strokes}:{}),
-      ...(a.op==='draw'&&Number.isSafeInteger(a.sheetRun)?{sheetRun:a.sheetRun,keepSheet:!!a.keepSheet,kept:a.kept,keptBase:a.keptBase}:{}),
+      ...(a.op==='draw'&&Number.isSafeInteger(a.sheetRun)?{sheetRun:a.sheetRun,keepSheet:!!a.keepSheet,...(a.separate?{separate:true}:{}),kept:a.kept,keptBase:a.keptBase}:{}),
       amount:clamp(Number(a.amount)||0,-360,360),points:valid?a.points.map(t=>t.slice()):[],
       color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#2365b4',...(a.op==='draw'&&Number.isFinite(a.width)?{width:clamp(a.width,.002,.09)}:{}),
       ...(a.op==='draw'?{opacity:inkOpacity(a.opacity),layer:layers.includes(a.layer)?a.layer:'main'}:{}),
@@ -562,6 +562,31 @@ function onBoard(p,a,b,work){
   }
 }
 const sheet=(s,a)=>a.board&&a.board!=='wall'?s.boards[a.board]:s
+const pianoCollision=new WeakMap()
+function pianoZone(zone,x,z,stance){
+  const dx=x-zone.x,dz=z-zone.z,lateral=zone.c*dx-zone.sn*dz,depth=zone.sn*dx+zone.c*dz
+  if(Math.abs(lateral)<.89&&depth>-.48&&depth<.327)return 'piano'
+  const atKeys=stance===2||stance===1&&Math.abs(lateral)<.014&&Math.abs(depth-pianoStool.stand)<.014
+  if(Math.abs(lateral)<pianoStool.width*.5+.27&&Math.abs(depth-pianoStool.depth)<pianoStool.halfDepth+(atKeys?.145:.263))return 'piano stool'
+  return ''
+}
+function pianoBlock(s,me,x,z){
+  let zone=pianoCollision.get(s)
+  if(!zone||zone.time!==s.time){
+    const at=instrumentPlacement(s,'piano')
+    zone={time:s.time,x:at[0],z:at[2],c:Math.cos(at[3]),sn:Math.sin(at[3]),walkers:new WeakMap()}
+    pianoCollision.set(s,zone)
+  }
+  const a=me.action,stance=a?.pianoExit?2:a?.op==='station'&&a.target?.toLowerCase()==='piano'?(a.pianoSide?2:1):0
+  const hit=pianoZone(zone,x,z,stance)
+  if(!hit)return ''
+  let from=zone.walkers.get(me)
+  if(!from||from.x!==me.x||from.z!==me.z||from.stance!==stance){
+    from={x:me.x,z:me.z,stance,hit:pianoZone(zone,me.x,me.z,stance)}
+    zone.walkers.set(me,from)
+  }
+  return from.hit===hit?'':hit
+}
 function blocked(s,n,x,z,y,ghost,escaping){
   if(frame)({x,z}=toWorld(frame,x,z))
   const ring=s.stageControls?.people?.[n]?.keep
@@ -595,17 +620,8 @@ function blocked(s,n,x,z,y,ghost,escaping){
     // Someone already inside a new footprint may always walk out of it.
     const me=s.people[n]
     const solids=roomSolids(s)
-    const at=instrumentPlacement(s,'piano'),c=Math.cos(at[3]),sn=Math.sin(at[3])
-    const pianoZone=q=>{
-      const dx=q.x-at[0],dz=q.z-at[2],lateral=c*dx-sn*dz,depth=sn*dx+c*dz
-      if(Math.abs(lateral)<.89&&depth>-.48&&depth<.327)return 'piano'
-      const atKeys=me.action?.op==='station'&&me.action.target?.toLowerCase()==='piano'&&
-        (me.action.pianoSide||Math.abs(lateral)<.014&&Math.abs(depth-pianoStool.stand)<.014)
-      if(Math.abs(lateral)<pianoStool.width*.5+.27&&Math.abs(depth-pianoStool.depth)<pianoStool.halfDepth+(atKeys?.145:.263))return 'piano stool'
-      return ''
-    }
-    const piano=pianoZone({x,z})
-    if(piano&&pianoZone(me)!==piano)return piano
+    const piano=pianoBlock(s,me,x,z)
+    if(piano)return piano
     for(const id in solids){
       if(id==='piano')continue
       const t=solids[id],within=q=>t.round?Math.hypot(q.x-t.x,q.z-t.z)<t.rx+.24:Math.abs(q.x-t.x)<t.rx+.24&&Math.abs(q.z-t.z)<t.rz+.24
@@ -709,6 +725,7 @@ function penSpots(p,tray,item){
   return spots.filter(spot=>pickupReach({...spot,y:p.y},item).ok)
     .sort((a,b)=>dist(a,item)-dist(b,item)||dist(p,a)-dist(p,b))
 }
+const penTaken=(s,id,who)=>'The '+id+(s.people[who].held===id||s.people[who].heldLeft===id?' is in '+who+'’s hand.':' is with '+who+'.')
 function clearPenRoute(a){delete a.path;delete a.walkFailure;a.replans=0;a.slid=0;a.paceNow=0}
 // Return true at a free stance, a reason after bounded attempts, or wait.
 function reachPen(s,n,p,a,tray,item,dt){
@@ -1497,6 +1514,7 @@ function act(s,n,p,dt){
   if(op==='approach'||op==='look'||op==='search'||offerApproach){
     if(!id||id===n)return fail('Choose another visible target')
     if(op==='approach'&&b&&owner(s,id)===n)return fail('You already carry the '+id+'. Check hands, belt and pocket.')
+    if(op==='approach'&&b&&kindOf(id)==='pen'&&s.people[owner(s,id)])return fail(penTaken(s,id,owner(s,id)))
     if(!goal||a.scan||op==='search'&&s.minds[n]){
       if(!fixtures[id]){
         const located=search(s,n,p,a,id,dt)
@@ -1627,7 +1645,7 @@ function act(s,n,p,dt){
     if(a.lift)return p[slot]===id?lift():fail(label+' grip lost during lift.')
     if(p[slot]===id)return end(true,label+' hand already holds '+id)
     if(p[slot])return fail(label+' hand occupied by '+p[slot]+'. Choose a free hand.')
-    if(owner(s,id))return fail('The '+id+' is already carried or stored.')
+    if(owner(s,id))return fail(kindOf(id)==='pen'&&s.people[owner(s,id)]?penTaken(s,id,owner(s,id)):'The '+id+' is already carried or stored.')
     if(a.edgeLoad){
       const result=edgeLoad(s,n,p,a,b,assessment,dt)
       if(result!==false)fail(result||assessment.text)

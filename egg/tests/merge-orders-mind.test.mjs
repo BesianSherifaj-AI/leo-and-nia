@@ -52,16 +52,15 @@ test('A due viewer follow-up leaves the hearing slot for the owner',async()=>{
   assert.ok(r.m.pending.includes(pending))
 })
 
-for(const mode of ['order','ask'])test('A viewer '+mode+' waits while a paused owner task is outstanding',async()=>{
+for(const mode of ['order','ask'])test('A viewer '+mode+' can be heard beside a hand-paused owner task',async()=>{
   const r=room()
   r.viewer(mode)
   r.m.tasks.push({id:'owner',text:ownerText,sourceKind:'owner',sourceName:'You',from:'You',must:true,status:'paused',manual:true})
   r.unpause()
-  assert.equal(r.next(),undefined)
-  r.life.step(.05);await flush()
-  assert.ok(!r.calls.some(q=>q.c.name===n&&q.kind==='hear'))
-  r.life.task(n,'drop','owner')
   assert.equal(r.next(),viewerText)
+  r.life.step(.05);await flush()
+  assert.deepEqual(r.calls.filter(q=>q.c.name===n&&q.kind==='hear').map(q=>[q.c.source,q.c.text]),[['viewer',viewerText]])
+  assert.equal(r.m.tasks[0].status,'paused')
 })
 
 test('A paused worker keeps its due owner hearing queued until readiness returns',async()=>{

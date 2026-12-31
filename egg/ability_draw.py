@@ -52,7 +52,8 @@ def request(c):
             "Each batch adds to all earlier marks. A stopped stream can leave a partial picture. "
             "Check the existing marks first. A fill still gets a dark outline unless color is none. "
             "Later layers cover earlier ones. Use change on a named part to revise it without drawing it twice. "
-            "keep going returns a measured look. finished hangs your work after the last stroke. "
+            "keep going returns a measured look. finished ends your work after the last stroke. "
+            "The finished picture is in the album and the gallery. It stays on the board until a new separate picture starts there. "
             "To finish an existing sheet you can use then finished with no more strokes. "
             "For the next look you may set grid, zoom [left,top,width,height] "
             "or observe for your current view. lookAt names an object or partner, turnView turns your body by degrees to look before the next observation. Choose place and paper on a fresh sheet. " +

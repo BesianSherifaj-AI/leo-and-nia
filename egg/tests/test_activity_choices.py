@@ -106,6 +106,19 @@ class ActivityChoices(unittest.TestCase):
 
         self.assertEqual(resident.turn("asked", c, "", ask, express.read)["answer"], "yes, after this")
 
+    def test_busy_resident_can_only_decline_a_gesture_gift_or_talk(self):
+        for request in (dict(greeting="handshake"), dict(offer=True), dict(talk=True)):
+            with self.subTest(request=request):
+                c = dict(self.c, source="peer", text="Would you like to?", orderActive=True, **request)
+
+                def ask(system, prompt, schema, **options):
+                    # The engine cannot start any of these beside owner work, so only the true answer is offered.
+                    self.assertTrue(resident._fits(dict(answer="no"), schema))
+                    self.assertFalse(resident._fits(dict(answer="yes, now"), schema))
+                    return dict(answer="no")
+
+                self.assertEqual(resident.turn("asked", c, "", ask, express.read)["answer"], "no")
+
     def test_viewer_order_uses_viewer_authority_and_cannot_stop_work(self):
         c = dict(self.c, source="viewer", must=True, streamOrder=True, free=False, text="wave", doing="resting")
         calls = []
@@ -118,7 +131,26 @@ class ActivityChoices(unittest.TestCase):
 
         self.assertEqual(resident.turn("hear", c, "", ask, express.read)["kind"], "order")
         self.assertIn("viewer’s wish from the stream", calls[0])
+        self.assertIn("requires the act", calls[0])
+        self.assertIn("no authority over private matters", calls[0])
+        self.assertNotIn("Free choice.", calls[0])
+        self.assertNotIn("acts if you choose", calls[0])
         self.assertNotIn(act.ORDER, calls[0])
+
+    def test_viewer_order_keeps_its_scope_after_the_hearing(self):
+        c = dict(self.c, source="viewer", must=True, streamOrder=True, task="Wave", doing="waving")
+
+        def ask(system, prompt, schema, **options):
+            self.assertIn("requires the act", prompt)
+            self.assertIn("no authority over private matters", prompt)
+            self.assertNotIn("Free choice.", prompt)
+            self.assertNotIn(act.ORDER, prompt)
+            self.assertNotIn('wait "pause"', prompt)
+            self.assertFalse(resident._fits(dict(steps=[], then="stop"), schema))
+            self.assertTrue(resident._fits(dict(steps=[], then="cannot"), schema))
+            return dict(steps=[], then="finished")
+
+        self.assertEqual(resident.turn("act", c, "", ask, express.read)["then"], "finished")
 
 
 if __name__ == "__main__":

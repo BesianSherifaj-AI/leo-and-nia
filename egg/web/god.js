@@ -31,9 +31,10 @@ import {paceValue} from './pace.js'
 import {clockStamp,timeStep} from './clock.js'
 import {settingsObject} from './settings-transaction.js'
 import {powerKeys,validateSettingsPatch} from './settings-validation.js'
-import {archiveDrawing,clearDrawing,protectedDrawingReason} from './activities.js'
+import {archiveDrawing,clearDrawing,showDrawing} from './activities.js'
 import {boardSegment} from './board.js'
-import {layers,ownerInk} from './strokes.js'
+import {layers,ownerInk,visibleInk} from './strokes.js'
+import {msg} from './lang.js'
 
 import {addressed,called,doubtfulAddress,withoutAddress,stopping,stopTargets} from './spoken.js'
 
@@ -506,18 +507,19 @@ export function god(s,life){
       // The host draws as well. Points arrive as x, y pairs from 0 to 1.
       const pts=(Array.isArray(a)?a:[]).slice(0,400).map(p=>[num(p?.[0],0,1,0),num(p?.[1],0,1,0)]),color=/^#[0-9a-f]{6}$/i.test(b?.color)?b.color:'#2b2f36',width=num(b?.width,.002,.08,.01)
       const style=b?.style?String(b.style).slice(0,10):undefined
-      const opacity=b?.opacity===undefined?undefined:num(b.opacity,0,1,1),layer=b?.layer===undefined?undefined:layers.includes(b.layer)?b.layer:'main'
-      const row=[];for(let i=1;i<pts.length;i++)row.push(boardSegment(pts[i-1],pts[i],{color,width,style,opacity,layer}))
+      const opacity=b?.opacity===undefined?undefined:num(b.opacity,0,1,1);if(opacity===0)throw Error(String(msg('Ink at 0 % cannot be seen. Raise the brush opacity.')))
+      const layer=b?.layer===undefined?undefined:layers.includes(b.layer)?b.layer:'main'
+      const row=[];for(let i=1;i<pts.length;i++)row.push(boardSegment(pts[i-1],pts[i],{color,width,style,opacity,layer,by:'You'}))
       if(q.lines.length+row.length>6000)throw Error('This board is full. Save or wipe it before adding ink.')
-      if(row.length){q.lines=q.lines.concat(row);q.boardTitle=null;delete q.boardSaved;delete q.showOnReplace;s.heavy++}
+      // The residents' picture beneath keeps its name and its copy: a mark of the host is not part of it.
+      if(row.length){if(!q.lines.some(l=>visibleInk(l)&&!ownerInk(l))){q.boardTitle=null;delete q.boardSaved;delete q.showOnReplace}q.lines=q.lines.concat(row);s.heavy++}
     }else if(what==='keep'){
       if(!q.lines.length)throw Error('This board is empty.')
       archiveDrawing(s,(q.artists||[])[0]||'You',q,{title:line(a,60),includeOwner:true})
     }else if(what==='show'){
       const g=[...s.album,...s.gallery].find(g=>g.id===a)
-      if(!g||q.boardSaved===g.id)return
-      if(q.lines.some(ownerInk))throw Error(protectedDrawingReason)
-      clearDrawing(q);q.lines=g.lines.slice();q.boardTitle={title:g.title,by:g.by,series:g.series,ask:g.ask};q.boardSaved=g.id;s.heavy++
+      if(!g||q.boardSaved===g.id&&q.lines.filter(ownerInk).length<=g.lines.filter(ownerInk).length)return
+      showDrawing(s,q,g,id==='garden'?'garden':'wall')
     }
   }
   function flag(at){s.flag=at?(({x,z})=>({x,z}))(spotIn(at)):null}

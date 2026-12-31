@@ -14,6 +14,7 @@ import {deskLabel,pcForStation} from './deskstations.js'
 import {fountainProblem} from './fountain.js'
 import {furnitureTop} from './item-placement.js'
 import {ownerInk,visibleInk} from './strokes.js'
+import {coversOwnerInk} from './board.js'
 import {itemHeight} from './item-spec.js'
 import {withoutAddress} from './spoken.js'
 
@@ -66,6 +67,15 @@ export function pausedDrawings(s,board){
 }
 export const wins=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]]
 
+// Ink of an older save has no author. On a sheet that names residents it is theirs.
+// The host's own ink of that time carries a layer or an opacity already.
+export function signOldInk(page){
+  if(!page?.lines)return
+  const names=page.artists?.length?page.artists:String(page.boardTitle?.by||page.by||'').split(' & ').filter(Boolean)
+  const by=names.length&&!names.includes('You')?names[0]:null
+  const maker=l=>l&&!l[7]?.by&&(l[7]&&!l[7].shape?'You':by)
+  if(page.lines.some(maker))page.lines=page.lines.map(l=>maker(l)?[...l.slice(0,6),l[6]||'marker',{...l[7],by:maker(l)}]:l)
+}
 // Contact tests every short step of a library stroke. In an album copy,
 // contiguous opaque marker segments on the same straight leg need only its ends.
 function albumInk({lines:rows,sheetBase},includeOwner){
@@ -90,7 +100,9 @@ export function archiveDrawing(s,n,page,{hang=false,title,includeOwner=n==='You'
   const lines=albumInk(page,includeOwner)
   if(!lines.length)return null
   let piece=page.boardSaved&&[...s.album,...s.gallery].find(g=>g.id===page.boardSaved)
-  const sameLines=piece=>piece.lines.length===lines.length&&piece.lines.every((l,i)=>l===lines[i]||JSON.stringify(l)===JSON.stringify(lines[i]))
+  const same=rows=>rows.length===lines.length&&rows.every((l,i)=>l===lines[i]||JSON.stringify(l)===JSON.stringify(lines[i]))
+  // An older copy still holds every contact step that the packing above joins.
+  const sameLines=piece=>same(piece.lines)||same(albumInk({lines:piece.lines,sheetBase:page.sheetBase},true))
   if(piece&&!sameLines(piece))piece=null
   if(!piece)delete page.boardSaved
   if(!piece&&!page.boardSaved&&!page.sheetRun&&page.boardTitle){
@@ -112,23 +124,39 @@ export function archiveDrawing(s,n,page,{hang=false,title,includeOwner=n==='You'
   }
   return piece
 }
+// The host shows a piece from the album. What is live goes to the album first, unless a copy is there already.
+export function showDrawing(s,page,piece,board){
+  if(page.lines.some(visibleInk)){
+    const kept=archiveDrawing(s,(page.artists||[])[0]||'You',page,{includeOwner:true})
+    for(const {who,a:d} of pausedDrawings(s,board))if(d.kept===undefined){
+      d.kept=kept.lines.some(l=>l[7]?.by===who)||page.artists?.includes(who)?kept.id:0
+      if(d.kept&&d.sheetRun===page.sheetRun)d.keptBase=(page.lines||[]).slice(0,page.sheetBase||0).filter(visibleInk).length
+    }
+  }
+  clearDrawing(page)
+  page.lines=piece.lines.slice();page.boardTitle={title:piece.title,by:piece.by,series:piece.series,ask:piece.ask};page.boardSaved=piece.id;s.heavy++
+}
 export function clearDrawing(page){
   page.lines=[];page.boardTitle=null;page.artists=null
   delete page.boardSaved;delete page.sheetRun;delete page.sheetBase;delete page.showOnReplace
 }
-function putDrawingAside(s,n,page,board,run){
-  if(!page.lines.length)return ''
+// How many of the marks beneath a drawing its album copy also holds. The host's ink is never in it.
+const baseCount=page=>(page.lines||[]).slice(0,page.sheetBase||0).filter(l=>visibleInk(l)&&!ownerInk(l)).length
+// `keep` leaves the host's marks on the live sheet and moves only what the residents drew.
+function putDrawingAside(s,n,page,board,run,keep){
+  const left=keep?page.lines.filter(ownerInk):[]
+  if(!page.lines.length||keep&&!page.lines.some(l=>visibleInk(l)&&!ownerInk(l)))return ''
   const saved=page.boardSaved,unfinished=!page.boardTitle||page.boardTitle.title==='Unfinished'
   if(!saved&&unfinished){
-    const makers=[...new Set([...(page.artists||[]),...page.lines.map(l=>l[7]?.by)].filter(Boolean))].sort()
+    const makers=[...new Set([...(page.artists||[]),...page.lines.map(l=>l[7]?.by)].filter(who=>who&&(!keep||who!=='You')))].sort()
     page.boardTitle={title:'Unfinished',by:makers.join(' & ')||'You',ask:null}
   }
   const serial=s.serial,piece=archiveDrawing(s,n,page,{hang:!saved&&unfinished||page.showOnReplace})
   for(const {who,a:d} of pausedDrawings(s,board))if((!run||d.sheetRun!==run)&&d.kept===undefined){
     d.kept=piece&&(piece.lines.some(l=>l[7]?.by===who)||page.artists?.includes(who))?piece.id:0
-    if(d.kept&&d.sheetRun===page.sheetRun)d.keptBase=page.sheetBase||0
+    if(d.kept&&d.sheetRun===page.sheetRun)d.keptBase=baseCount(page)
   }
-  clearDrawing(page);s.heavy++
+  clearDrawing(page);page.lines=left;s.heavy++
   return s.serial===serial?'':unfinished?'Saved the previous unfinished drawing to the album. ':'Saved the previous drawing to the album. '
 }
 function restoreDrawing(s,page,pic,a){
@@ -161,9 +189,12 @@ export function beginDrawingInk(s,n,a,page){
   if(a.sheetRun&&page.sheetRun!==a.sheetRun){
     const pic=a.kept&&[...s.album,...s.gallery].find(g=>g.id===a.kept)
     const preserve=n!=='You'&&!mayWipeDrawing(s,n)&&page.lines.some(ownerInk)
-    if(!preserve&&(!a.keepSheet||pic))a.savedDrawing=putDrawingAside(s,n,page,a.board||'wall',a.sheetRun)
-    if(pic&&!preserve)restoreDrawing(s,page,pic,a)
-    else {page.sheetRun=a.sheetRun;page.sheetBase=a.keepSheet||preserve?page.lines.length:0}
+    if(!a.keepSheet||a.separate||pic)a.savedDrawing=putDrawingAside(s,n,page,a.board||'wall',a.sheetRun,preserve)
+    const left=page.lines
+    if(pic&&!(preserve&&pic.lines.some(l=>visibleInk(l)&&!ownerInk(l)&&coversOwnerInk(left,l)))){
+      restoreDrawing(s,page,pic,a)
+      if(preserve){page.lines=[...left,...page.lines.filter(l=>!ownerInk(l))];page.sheetBase+=left.length}
+    }else{page.sheetRun=a.sheetRun;page.sheetBase=page.lines.length}
   }
   if(a.sheetRun&&!(page.artists??=[]).includes(n))page.artists.push(n)
   delete page.showOnReplace
@@ -183,6 +214,7 @@ export function upgrade(s){
   const life=freshLife()
   for(const [k,v] of Object.entries(life))if(s[k]===undefined)s[k]=v
   for(const [food,count] of Object.entries(larder()))s.pantry[food]??=count
+  for(const page of [s,...Object.values(s.boards),...s.album,...s.gallery])signOldInk(page)
   recall(s)
   for(const [n,m] of Object.entries(s.minds)){
     m.mood??=freshMood();m.recent??=[];m.tasks??=[];m.book??=[]
@@ -210,7 +242,8 @@ export function winner(cells){
   return cells.every(Boolean)?{who:'draw'}:null
 }
 export const inPlot=(p,margin=0)=>Math.abs(p.x-plot.x)<plot.half+margin&&Math.abs(p.z-plot.z)<plot.half+margin
-export const near=(p,id,r=.42)=>stations[id].some(t=>Math.hypot(p.x-t.x,p.z-t.z)<r)
+export const near=(p,id,r=id==='piano'?.05:.42,s)=>
+  (id==='piano'?[pianoReady(s)]:stations[id]).some(t=>Math.hypot(p.x-t.x,p.z-t.z)<r)
 
 // Where to stand for the next cells: the closest open edge of the rug.
 function edges(point){
@@ -259,6 +292,12 @@ export function activity(s,n,p,a,dt,end,k){
         }
       }
       if(!a.arrived){
+        if(id==='piano'&&!a.pianoSide){
+          const x=p.x-a.spot.x,z=p.z-a.spot.z,c=Math.cos(a.spot.yaw),sn=Math.sin(a.spot.yaw)
+          const behind=z*c-x*sn
+          // Recover a standing resident saved between the old seat and the keys.
+          if(Math.abs(x*c+z*sn)<.05&&behind>=0&&behind<.35)a.pianoSide=true
+        }
         if(id==='piano'&&!a.pianoSide&&Math.hypot(p.x-a.spot.x,p.z-a.spot.z)>.15){
           a.entry??=[pianoReady(s,-1.03),pianoReady(s,1.03)]
             .filter(q=>!k.blocked(s,n,q.x,q.z,p.y))
@@ -277,6 +316,7 @@ export function activity(s,n,p,a,dt,end,k){
           if(d>.008){
             const step=Math.min(d,dt*.75)/d
             if(!k.move(s,n,x*step,z*step))return fail(p.touch+'; no clear path to the piano')
+            a.pianoMoved=true
             return
           }
         }else{
@@ -287,7 +327,9 @@ export function activity(s,n,p,a,dt,end,k){
         a.arrived=true;p.walk=0
       }
       look(id==='telescope'?.12:id==='gallery'||id==='hoop'?.12:id==='stage'?-.05:-.42)
-      if(turn(a.spot.yaw))end(true,'At the '+id)
+      if(!turn(a.spot.yaw))return
+      if(a.pianoMoved&&a.t<(a.planted??=a.t+.28))return
+      end(true,'At the '+id)
       return
     }
     case 'hang':{
@@ -298,6 +340,7 @@ export function activity(s,n,p,a,dt,end,k){
       const u=envelope(1.7,.4)
       pose('right',.42,1.62,.52,u);pose('left',.42,1.62,.52,u)
       if(a.t<1.7)return
+      signOldInk(page)
       if(n!=='You'&&!mayWipeDrawing(s,n)&&page.lines.some(ownerInk))return fail(protectedDrawingReason)
       if(a.back!==undefined){
         const pic=[...s.gallery,...s.album].find(g=>g.id===a.back)
@@ -310,7 +353,7 @@ export function activity(s,n,p,a,dt,end,k){
       if(!hung)return fail('The saved drawing was removed from the album')
       for(const {who,a:d} of pausedDrawings(s,a.board||'wall'))if(d.kept===undefined){
         d.kept=hung.lines.some(l=>l[7]?.by===who)||page.artists?.includes(who)?hung.id:0
-        if(d.kept&&d.sheetRun===page.sheetRun)d.keptBase=page.sheetBase||0
+        if(d.kept&&d.sheetRun===page.sheetRun)d.keptBase=baseCount(page)
       }
       clearDrawing(page);s.heavy++
       feel(s,n,{create:6})
@@ -410,7 +453,7 @@ export function activity(s,n,p,a,dt,end,k){
     }
     case 'perform':{
       const ready=pianoReady(s)
-      if(Math.hypot(p.x-ready.x,p.z-ready.z)>.42)return fail('Go to the piano first')
+      if(!near(p,'piano',undefined,s))return fail('Go to the piano first')
       if(!Array.isArray(a.notes)||!a.notes.length)return fail('No melody to play')
       if(!turn(ready.yaw))return
       look(-.36)

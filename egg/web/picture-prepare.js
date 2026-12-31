@@ -219,7 +219,8 @@ export function createPreparation(gl,light,post,eyes=false){
     }
     if(passes){
       for(const p of [light.mixer,...post.passes]){
-        link([p.mesh],empty,p.camera,p===post.passes.at(-1)&&!eyes?null:tmp)
+        if(p===post.passes.at(-1)&&!eyes)link([p.mesh],empty,p.camera,null)
+        link([p.mesh],empty,p.camera,tmp)
         if(clock()-t>budget())await slice()
       }
     }

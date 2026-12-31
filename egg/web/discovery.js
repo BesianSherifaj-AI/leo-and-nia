@@ -21,7 +21,7 @@ function measure(rows,drawing){
   for(const r of rows){
     if(!Array.isArray(r))return null
     if(drawing){
-      if(r.length<6||r.length>7||!r.slice(0,4).every(v=>Number.isFinite(v)&&v>=0&&v<=1)||!Number.isFinite(r[5])||r[5]<=0)return null
+      if(r.length<6||r.length>8||!r.slice(0,4).every(v=>Number.isFinite(v)&&v>=0&&v<=1)||!Number.isFinite(r[5])||r[5]<=0)return null
       if(r[6]==='eraser'||/^#ffffff$/i.test(r[4]))continue
     }else if(r.length!==4||!r.slice(0,3).every(v=>Number.isInteger(v)&&v>=0&&v<plot.cells))return null
     const raw=r[drawing?4:3]

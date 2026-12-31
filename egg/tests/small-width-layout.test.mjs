@@ -407,6 +407,30 @@ test('Plain Studio keeps the Step in dock above the composer and clear of panel 
   assert.match(studioCss,/#side\{\s*bottom:min\(calc\(var\(--tray\) \+ var\(--ask-space,0px\) \+ var\(--step-panel-gap,228px\)\),calc\(100dvh - 112px\)\)/)
   assert.match(studioCss,/@media\(max-width:620px\)\{\s*[^{}]+#top\{max-height:104px\}\s*[^{}]+#side\{--step-panel-gap:262px\}/)
 })
+// The panel and the grip are both fixed to the window, so their rules alone give their places.
+function fixedPlace(target,property,{width,height,ask}){
+  const list=[]
+  for(const [,limit,block] of studioCss.replace(/\/\*[\s\S]*?\*\//g,'').matchAll(/@media\(max-width:(\d+)px\)\{((?:[^{}]|\{[^{}]*\})*)\}/g))
+    if(width<=+limit)for(const [,selector,body] of block.matchAll(/([^{}]+)\{([^{}]*)\}/g))
+      if(selector.includes('layout-side-normal')&&selector.includes(target)&&(ask||!selector.includes('#ask-guide')))list.push(...body.split(';').map(d=>d.trim()))
+  const value=name=>list.findLast(d=>d.startsWith(name+':'))?.slice(name.length+1)
+  const vars={'--tray':studioCss.match(/:root\{--tray:([^}]+)\}/)[1]}
+  const expression=value(property)
+  assert.ok(expression,target+' has no '+property+' at '+width)
+  const source=expression.replace(/var\((--[\w-]+)(?:,([^)]*))?\)/g,(_,name,fallback)=>value(name)??vars[name]??fallback)
+    .replace(/([\d.]+)dvh/g,(_,n)=>n*height/100).replace(/([\d.]+)px/g,'$1').replaceAll('calc','').replaceAll('min','Math.min')
+  assert.match(source,/^(?:Math.min|[\d.\s+()*,-])+$/)
+  return {at:Function('return '+source)(),value}
+}
+test('Step in with Settings open keeps the right grip below the tab buttons at every window height',()=>{
+  for(const width of [320,390,620,621,800,980])for(const ask of [false,true])for(let height=300;height<=1600;height+=20){
+    const view={width,height,ask},panel=height-fixedPlace('#side','bottom',view).at,grip=fixedPlace('.layout-edge.side','top',view)
+    assert.ok(grip.at>=panel&&grip.at<=panel+8,JSON.stringify({...view,panel,grip:grip.at}))
+    assert.equal(grip.value('transform'),'none')
+    assert.ok(grip.at+126<=height,'the grip leaves the window at '+height)
+  }
+  assert.match(studioCss,/#stage:has\(#body:not\(\[hidden\]\)\) #newScreen\{inset-inline-end:max\(12px,var\(--step-grip-end,0px\)\)\}/)
+})
 test('F12: Studio idle controls fade separately from the seat line',()=>{
   assert.match(studioCss,/body\.layout-empty:not\(\.layout-awake\):not\(\.clean\) #stage #body>button:not\(\.seat-flash\)\{opacity:0;pointer-events:none\}/)
   assert.match(studioCss,/body\.layout-empty #stage #world\{height:100%\}/)

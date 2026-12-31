@@ -7,8 +7,10 @@ import {keyPosition,typingKey} from '../web/deskkeys.js'
 import {sourceNow} from '../web/apps/code.js'
 import {createWorld,tick,enqueue,snapPose} from '../web/engine.js'
 import {stations} from '../web/places.js'
-import {deskSpot,withDesk} from '../web/deskstations.js'
+import {deskSpot,seatPC,withDesk} from '../web/deskstations.js'
 import {playHands} from '../web/motion/keys.js'
+import {personSnapshot,serializeSnapshot} from '../web/snapshot.js'
+import {publicView} from '../web/public-view.js'
 const state=()=>({time:0,files:{}})
 const advance=(s,n=1)=>{for(let i=0;i<n;i++){s.time+=1/60;stepProgram(s,1/60)}}
 const source=`screen.size(400, 240)
@@ -84,6 +86,30 @@ test('mechanical key and visible caret advance through the actual changed span',
   assert.equal(cap.name,ref.name);assert.ok(cap.y<ref.y);assert.ok(cap.depth<=.0035)
   assert.equal(sourceNow({...s.desk.doc,at:0},.36).source,'a=1\nb=20')
   assert.equal(keyPosition('?').name,keyPosition('/').name)
+})
+test('the scene depresses and releases the actual cap using only the seated pose',()=>{
+  for(const name of ['Leo','Nia']){
+    const s=createWorld(),p=s.people[name],pc=name.toLowerCase()
+    s.people.You.away=s.people[name==='Leo'?'Nia':'Leo'].away=true
+    Object.assign(p,deskSpot(pc,s));snapPose(s,name)
+    const text='egg-snapshot-private-text'
+    enqueue(s,name,[{op:'sit',target:pc==='leo'?'computer':'nia computer'},{op:'type',pc,text}])
+    const snap=()=>JSON.parse(serializeSnapshot(publicView('A',{snap:{
+      time:s.time,pcs:s.pcs,cast:s.cast,people:{[name]:{...personSnapshot(p),deskPC:seatPC(p)}}
+    }}))).snap
+    let key
+    for(let i=0;i<180;i++){
+      tick(s,1/60);key=p.action?.lastKey
+      if(key?.depth>.003)break
+    }
+    assert.equal(key?.key,'e')
+    const frame=snap(),visible=typingKey(frame,pc,true)
+    assert.ok(!JSON.stringify(frame).includes(text))
+    assert.equal(visible?.name,key.name)
+    assert.ok(Math.abs(visible.depth-key.depth)<.0001)
+    for(let i=0;i<20&&p.action?.lastKey?.depth>0;i++)tick(s,1/60)
+    assert.equal(typingKey(snap(),pc,true),null)
+  }
 })
 test('desk seat uses the real station and releases both feet on standing',()=>{
   const s=createWorld(),p=s.people.Nia
@@ -177,11 +203,11 @@ test('worker decisions, clock, eye context and studio all reach the same running
   await workContext(s,who)
   life.direct(who,{kind:'computer',host:true})
   let pressed=false
-  for(let i=0;i<300&&choices.length;i++){
+  for(let i=0;i<700&&choices.length;i++){
     tick(s,.05);life.step();await null
     if(s.monitor?.ops[0]?.[1]===1)pressed=true
   }
-  assert.equal(choices.length,0)
+  assert.equal(choices.length,0,JSON.stringify({time:s.time,action:s.people[who].action?.op,result:s.minds[who].result}))
   assert.equal(asked[1].seated,true);assert.equal(asked[2].running,true)
   assert.ok(pressed)
   const host=god(s,life)

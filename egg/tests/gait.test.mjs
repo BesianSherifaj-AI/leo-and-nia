@@ -62,7 +62,7 @@ for(const name of ['Leo','Nia']){
     t.diagnostic('1.35 m/s, slide '+(slide*1000).toFixed(3)+' mm, peak knee '+peak.toFixed(1)+'°, thigh '+low.toFixed(1)+' to '+high.toFixed(1)+'°')
   })
   for(const kind of ['computer','piano'])test(name+' finger pads reach actual '+kind+' keys and release',async t=>{
-    const {s,p}=scene(name,stations[kind][0]),b=await loadRig(name.toLowerCase()),motion=createMotion(b)
+    const {s,p}=scene(name,kind==='piano'?pianoReady:stations[kind][0]),b=await loadRig(name.toLowerCase()),motion=createMotion(b)
     const desk=kind==='computer'
     enqueue(s,name,[desk?{op:'type',text:'asdf jkl;zxcv',seconds:3}:
       {op:'perform',notes:[[0,55,.24],[.81,66,.34],[1.15,60,.21],[1.46,67,.24]]}])
@@ -235,7 +235,7 @@ test('a seated operator tracks actual app inputs and releases the mouse at rest'
 })
 
 test('legacy perform reaches key 1 through 88 on the instrument map',()=>{
-  const {s,p}=scene('Leo',stations.piano[0])
+  const {s,p}=scene('Leo',pianoReady)
   const notes=Array.from({length:88},(_,i)=>[.42+i*.32,21+i,.1])
   enqueue(s,'Leo',[{op:'perform',notes}])
   tick(s,.02)

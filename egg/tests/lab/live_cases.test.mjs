@@ -96,7 +96,13 @@ await test('rest-solo',k=>k==='hear'?order({do:'wait',seconds:60})():{steps:[],t
   assert.ok(Object.values(r.evidence.seconds).every(seconds=>seconds>=59.9&&seconds<=61))
   assert.ok(follow[0].at-log.calls[0].at>=60)
 },65)
-await test('rest-solo',order(task('rest')),verify(false),66,'world time limit')
+await test('rest-solo',order(task('rest')),(r,s)=>{
+  verify(null)(r)
+  const row=s.minds.Nia.tasks[0]
+  assert.equal(row.status,'paused');assert.equal(row.block.tries,3)
+  assert.match(row.block.reason,/Choose 1–30 minutes/)
+  assert.equal(r.evidence.seconds.Nia,0)
+},66,'world time limit')
 await test('game-solo',()=>({kind:'cannot',reply:"I'm alone."}),verify(false,true))
 await test('viewer-wish',()=>({wish:1,accept:false}),r=>{verify(false)(r);assert.equal(r.evidence.refusal,'Leo')})
 await test('write-solo',order({do:'write',text:'Blue Peak'}),r=>{

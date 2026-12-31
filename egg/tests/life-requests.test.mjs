@@ -45,7 +45,8 @@ test('arena votes and a stream poll winner wait for approval, even after a rush 
   assert.equal(winner.status,'held')
   host.set('approve',false)
   for(let i=0;i<40;i++)life.request({kind:'emote',idea:'wave',user:'Fan '+i,weight:100})
-  assert.equal(s.requests.length,40)
+  // The held game votes share one row, which is not counted among the 40.
+  assert.equal(s.requests.length,41)
   assert.deepEqual(s.requests.filter(r=>r.status==='held').map(r=>r.id),[winner.id,ballot.id])
   host.set('approve',true)
   for(let i=0;i<40;i++)life.request({kind:'emote',idea:'wave',user:'Another fan '+i,weight:100})
@@ -54,6 +55,47 @@ test('arena votes and a stream poll winner wait for approval, even after a rush 
   assert.equal(s.arena.votes.basketball,1)
   life.approve(winner.id)
   assert.equal(winner.status,'waiting')
+})
+
+test('held cheers and game votes share a row each and never crowd out a request',async()=>{
+  const {s,life}=rig(),host=god(s,life)
+  s.settings.auto=false
+  host.set('approve',true)
+  for(let i=0;i<40;i++)life.request({kind:'arena',idea:'!cheer leo',user:'twitch:spammer'})
+  assert.equal(s.requests.length,1)
+  const cheers=s.requests[0]
+  assert.deepEqual([cheers.idea,cheers.user,cheers.status],['!cheer leo 40','twitch:spammer','held'])
+  life.request({kind:'arena',idea:'!cheer Nia',user:'twitch:amy'})
+  assert.deepEqual([cheers.idea,cheers.user],['!cheer leo 40, nia 1',null])
+  for(let i=0;i<60;i++)life.request({kind:'arena',idea:'!game chess',user:'twitch:fan'+i})
+  life.request({kind:'arena',idea:'!game basketball',user:'twitch:fan0'})
+  for(const idea of ['!cheer nobody','!game nonsense','hello'])assert.equal(life.request({kind:'arena',idea,user:'twitch:amy'}),null)
+  assert.equal(s.requests.length,2)
+  const votes=s.requests[1]
+  assert.equal(votes.idea,'!game chess 59, basketball 1')
+  const wishes=Array.from({length:40},(_,i)=>life.request({kind:'draw',idea:'a fox',user:'fan '+i}).id)
+  for(const id of wishes)assert.ok(s.requests.some(r=>r.id===id),'a cheer took the place of a request')
+  assert.equal(s.arena?.votes,undefined)
+  // The tally survives a save, and one Allow counts all of it.
+  s.requests=JSON.parse(JSON.stringify(s.requests))
+  life.approve(votes.id)
+  assert.deepEqual({...s.arena.votes},{chess:59,basketball:1})
+  s.arena.match={players:['Leo','Nia'],phase:'play'}
+  life.approve(cheers.id)
+  assert.deepEqual(s.arena.cheers,[40,1])
+  assert.equal(s.requests.length,40)
+})
+test('the row of the owner stays and comes first when kept viewer rows fill the list',()=>{
+  const {s,life}=rig(),host=god(s,life)
+  s.settings.auto=false
+  host.set('approve',true)
+  for(let i=0;i<40;i++)life.request({kind:'draw',idea:'a fox',user:'fan '+i,weight:100})
+  host.set('approve',false)
+  const own=life.request({kind:'draw',who:'Leo',idea:'a boat',weight:100,host:true,own:true})
+  assert.equal(s.requests.length,41)
+  life.request({kind:'draw',idea:'a cat',user:'late fan',weight:100})
+  assert.equal(s.requests[0].id,own.id)
+  assert.equal(s.requests.filter(r=>r.status==='held').length,40)
 })
 
 test('a promise is kept when both boards are taken, also without free time',async()=>{

@@ -1,4 +1,4 @@
-import {localize,msg as localeMessage} from './lang.js'
+import {localize,msg,msg as localeMessage} from './lang.js'
 // The studio only operates the controls. The worker owns every pose and the
 // server owns the moderation queue, even across studio reconnects.
 import {$,h,text,button as uiButton,group,row,note,cap,small,sure,icon} from './ui.js'
@@ -314,7 +314,8 @@ function audience(c,app){
       const action=(icon,op,title,off=false)=>{
         const b=small(icon,()=>command(op,op==='play'?{id:q.id,mode:q.mode}:{id:q.id}),title);b.disabled=off;return b
       }
-      return h('li.stage-request',null,h('div',null,q.text,h('small',null,summary(q)),!locked.has(q.id)&&
+      return h('li.stage-request',null,h('div',null,q.text,h('small',null,summary(q)),q.held&&h('small',{'data-held':''},msg('Held until you allow it.')),q.mode==='order'&&!read().autoOrders&&
+        h('small',null,msg('Order wishes wait for Send to Orders.')),!locked.has(q.id)&&
         button(localeMessage('Send to Orders'),()=>command('order',{id:q.id}),'',{disabled:!enabled()||!!current()})),
         locked.has(q.id)?h('small',null,localeMessage('In vote')):row(
           action('play','play',localeMessage('Play this wish'),!enabled()||!!current()),
@@ -322,12 +323,12 @@ function audience(c,app){
           action('down','down',localeMessage('Later'),i===rows.length-1||locked.has(rows[i+1]?.id)),
           action('close','drop',localeMessage('Remove this wish'))))
     })
-  },()=>JSON.stringify([enabled(),!!current(),queue(),poll()?.options.map(q=>q.id)]))
+  },()=>JSON.stringify([enabled(),!!current(),read().autoOrders,queue(),poll()?.options.map(q=>q.id)]))
   c.bind(()=>{
     const s=read(),q=current(),round=poll(),count=queue().length
     text(counter,localeMessage('{count} waiting',{count}))
     const feedback=app.room.h.stage?.failure||(s.waiting&&!q?s.waiting:s.notice)
-    notice.hidden=!feedback;text(notice,feedback||'')
+    notice.hidden=!feedback;text(notice,feedback==='Order wishes wait for Send to Orders.'?msg('Order wishes wait for Send to Orders.'):feedback||'')
     headline.hidden=finish.hidden=!q
     if(q)text(headline,[summary(q),q.text,s.waiting|| (s.pending?localeMessage('Waiting for delivery…'):'')].filter(Boolean).join('\n'))
     vote.hidden=!!round;vote.disabled=!enabled()||count<2
@@ -337,16 +338,16 @@ function audience(c,app){
     text(stats,localeMessage('{blocked} blocked · {early} too soon · {full} over limit',{blocked:n.blocked||0,early:n.cooldown||0,full:n.full||0}))
   })
   const user=h('input',{value:'Test viewer',maxLength:25,'aria-label':localeMessage('Test viewer name')})
-  const msg=h('input',{placeholder:'!leo wave',maxLength:240,'aria-label':localeMessage('Test chat message'),autocomplete:'off'})
-  const buttonTry=h('button',null,localeMessage('Send')),form=h('form.row',null,msg,buttonTry),result=h('p.note',{'aria-live':'polite'})
+  const message=h('input',{placeholder:'!leo wave',maxLength:240,'aria-label':localeMessage('Test chat message'),autocomplete:'off'})
+  const buttonTry=h('button',null,localeMessage('Send')),form=h('form.row',null,message,buttonTry),result=h('p.note',{'aria-live':'polite'})
   form.onsubmit=async e=>{
     e.preventDefault()
-    if(!msg.value.trim()||buttonTry.disabled)return
-    const sample=msg.value.trim();buttonTry.disabled=true
+    if(!message.value.trim()||buttonTry.disabled)return
+    const sample=message.value.trim();buttonTry.disabled=true
     try{
       const data=await app.room.api('try',{user:user.value.trim()||'Test viewer',text:sample})
       text(result,data.result||localeMessage('No stage command found.'))
-      if(msg.value.trim()===sample)msg.select()
+      if(message.value.trim()===sample)message.select()
       await app.poll()
     }catch(e){text(result,e.message)}
     finally{buttonTry.disabled=false}
@@ -368,7 +369,7 @@ function audience(c,app){
       note(localeMessage('Review the first two or three wishes. Opening a vote puts them on stream, including free text. Viewers type 1, 2 or 3. The winner goes first.'))),
     group(localeMessage('Local test chat'),user,form,result,
       note(localeMessage('Try !leo wave, !nia spin, !both dance or !leo act like a robot. A test can appear on stream.'))),
-    group(localeMessage('Who decides?'),note(localeMessage('Ask lets them choose. Order requires the act. They invent their own performance for free text.')),modes,
+    group(localeMessage('Who decides?'),note(msg('Ask lets them choose. Order requires the act. Viewers have no authority over private matters. They invent their own performance for free text.')),modes,
       c.toggle(localeMessage('Auto-play short commands'),()=>read().auto,auto=>command('set',{auto}),
         localeMessage('For commands set to Ask. One at a time, 30 seconds apart. Free text always waits for review.'))),
     group(localeMessage('Limits'),h('div.two',null,number('cooldown',localeMessage('Cooldown (s)'),0,300),number('limit',localeMessage('Per viewer'),1,5)),number('seconds',localeMessage('Vote duration (s)'),10,120),stats)

@@ -43,13 +43,34 @@ class StageTest(unittest.TestCase):
         self.assertIsNone(self.stage.feed({"hold": True, "ready": ["Leo"], "model": True})["delivery"])
         new = self.add("Ben", "!leo spin")
         self.assertIsNone(self.feed()["delivery"])
-        self.assertEqual([r["id"] for r in self.stage.status()["queue"]], [old, new])
+        later = self.add("Cleo", "!leo bow")
+        self.assertEqual([(r["id"], r.get("held")) for r in self.stage.status()["queue"]], [(old, True), (new, True), (later, None)])
+        # The mark is for the owner only.
+        self.cmd("poll", ids=[old, new, later])
+        self.assertNotIn("held", json.dumps(self.feed()))
+        self.cmd("cancel")
+        self.cmd("drop", id=later)
         self.cmd("drop", id=new)
         self.cmd("play", id=old)
         manual = self.feed()
         self.assertEqual(manual["delivery"]["id"], old)
         self.assertNotIn("automatic", manual)
         self.assertFalse(self.stage.status()["queue"])
+
+    def test_automatic_ask_can_pass_an_order_waiting_for_the_owner(self):
+        self.cmd("set", auto=True)
+        self.cmd("mode", kind="wave", mode="order")
+        order = self.add("Alice", "!leo wave")
+        ask = self.add("Ben", "!leo spin")
+        self.assertEqual(self.stage.status()["waiting"], "Order wishes wait for Send to Orders.")
+        self.assertEqual(self.feed()["delivery"]["id"], ask)
+        self.feed(ack=ask)
+        self.now += 31
+        self.assertIsNone(self.feed()["delivery"])
+        self.assertEqual(self.stage.status()["waiting"], "Order wishes wait for Send to Orders.")
+        self.cmd("order", id=order)
+        self.assertEqual((delivery := self.feed()["delivery"])["id"], order)
+        self.assertEqual(delivery["mode"], "order")
 
     def test_loopback_bridge_reconnect_two_hundred_viewers_and_studio(self):
         with ThreadingHTTPServer(("127.0.0.1", 0), server.Handler) as room:

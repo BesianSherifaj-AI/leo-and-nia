@@ -36,9 +36,8 @@ for(const how of ['stop','lost'])test('an ordered game that never began is not d
   await r.run(80)
   assert.equal(r.count('Nia','act'),1,'Nia is asked again')
   const [row]=r.s.minds.Nia.tasks
-  assert.equal(row.status,'paused')
-  assert.equal(row.manual,true)
-  assert.match(r.life.blockedText(row),/^paused: blocked: /)
+  assert.equal(row.status,'failed')
+  assert.match(row.result,/not possible/i)
   assert.ok(r.s.minds.Nia.tasks.every(q=>q.status!=='done'))
   assert.ok(!r.s.minds.Nia.recent.some(q=>q.kind==='game'&&q.ok))
   assert.equal(r.s.minds.Nia.pair,undefined)

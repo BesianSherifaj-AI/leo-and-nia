@@ -10,6 +10,8 @@ import {segmentDistance2} from '../web/limits.js'
 import {hugContact,resolvePartners} from '../web/motion/partner.js'
 import {god} from '../web/god.js'
 import {handActivity,restPalm} from '../web/hands.js'
+import {compile} from '../web/agent.js'
+import {createLife} from '../web/life.js'
 
 const names=['Leo','Nia'],dt=1/60
 function pair(kind,d,pats,owner=0){
@@ -284,6 +286,45 @@ test('interrupted handshake releases its elbow hints before music and a failed w
         const rest=restPalm(body,sign)
         assert.ok(Math.hypot(hand.x-rest.x,hand.y-rest.y,hand.z-rest.z)<.06,JSON.stringify({i,side,hand,rest}))
       }
+    }
+  }
+})
+
+test('an ordinary host arm pose does not come back after a handshake, order removal or failed walk',()=>{
+  const s=pair('handshake',.86),{Leo:p,Nia:q}=s.people
+  s.people.You.away=true;s.open=true
+  p.queue=[];q.queue=[]
+  const life=createLife(s,{ready:()=>false,demo:()=>false,engaged:()=>false,changed(){},speak(){}})
+  const row={id:100,from:'You',must:true,status:'active',text:'Put both arms forward.'}
+  s.minds.Leo.tasks.push(row);s.minds.Leo.doing={kind:'task',row:row.id,host:true}
+  const body=compile(s,'Leo',{do:'body',host:true,poses:[{both_arms:'forward',tenths:20}]}).ops
+  enqueue(s,'Leo',body)
+  for(let i=0;i<95;i++)tick(s,dt)
+  assert.ok(p.hand.y>1.3&&p.left.y>1.3,'the host pose actually raises both hands')
+  while(p.action)tick(s,dt)
+  for(const [name,to] of [['Leo','Nia'],['Nia','Leo']])enqueue(s,name,[{op:'greet',kind:'handshake',to}])
+  let joined=0,leftHigh=0
+  for(let i=0;i<250;i++){
+    tick(s,dt)
+    if(p.action?.gripContact){joined++;leftHigh=Math.max(leftHigh,p.left.y)}
+  }
+  assert.ok(joined>10,'a real clasp took place')
+  life.task('Leo','drop',row.id)
+  enqueue(s,'Leo',[{op:'station',target:'piano'},{op:'perform',notes:[[0,60,.6,.6]]},{op:'go',to:{x:0,z:8},near:.15}])
+  for(let i=0;i<1300&&(p.action||p.queue.length);i++)tick(s,dt)
+  assert.ok(p.z>7.5,s.minds.Leo.result?.result)
+  s.locked=true
+  enqueue(s,'Leo',[{op:'go',to:{x:0,z:5},near:.15}])
+  for(let i=0;i<68/dt;i++)tick(s,dt)
+  assert.match(s.minds.Leo.result.result,/locked/i)
+  assert.equal(p.action,null)
+  assert.ok(leftHigh<.92,'the spare hand stayed down during the clasp: '+leftHigh)
+  for(const res of [p,q]){
+    assert.equal(res.armsHeld,undefined)
+    for(const [side,sign,hand] of [['right',1,res.hand],['left',-1,res.left]]){
+      const rest=restPalm(res,sign)
+      assert.equal(handActivity(res,side),'free')
+      assert.ok(Math.hypot(hand.x-rest.x,hand.y-rest.y,hand.z-rest.z)<.06)
     }
   }
 })

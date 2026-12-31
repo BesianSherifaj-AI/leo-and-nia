@@ -17,6 +17,9 @@ import {deskSpot,eggDesk,withDesk} from '../web/deskstations.js'
 import {fittedSurface,poseFitted} from './fitted-scene.mjs'
 import {startTyping} from '../web/deskedit.js'
 import {keyPosition,typingKey} from '../web/deskkeys.js'
+import {sourceNow} from '../web/apps/code.js'
+import {near} from '../web/activities.js'
+import {seatedFrameTiming} from './lab/human-bench.mjs'
 import {placement,worldPoint} from '../web/fingering.js'
 import {musicianSeat} from '../web/motion/props.js'
 
@@ -97,13 +100,13 @@ test('desk and piano contacts use the actual fingertip markers on both fitted ri
             count++
           }
         }
-        assert.equal(count,fit.startsWith('mouse')||!desk?2:1)
+        assert.equal(count,fit.startsWith('mouse')||!desk?2:1,name+' '+fit+' '+JSON.stringify(p.action?.keyClock))
       }
     }finally{b.dispose()}
   }
 })
 
-test('piano entry and pedal keep fitted legs outside the stool',async t=>{
+test('piano entry, pedal and departure keep fitted legs outside the stool',async t=>{
   const boxes=[]
   musicianSeat((color,x,y,z,w,h,d)=>boxes.push([x,y,z,w/2,h/2,d/2]),.69,.70)
   for(const side of [-1,1]){
@@ -127,12 +130,13 @@ test('piano entry and pedal keep fitted legs outside the stool',async t=>{
       return [m,ids]
     })
     const at=placement(s,'piano',name),c=Math.cos(at[3]),sn=Math.sin(at[3])
-    enqueue(s,name,[{op:'station',target:'piano'},{op:'perform',notes:[[.3,48,.8,.6],[.3,55,.8,.6],[.3,60,.8,.6],[.3,64,.8,.6],[.3,67,.8,.6],[.55,69,1,.6]]}])
-    let deepest=0,frame=0,pedal=0,contactFrames=0,played=false
-    for(let i=0;i<640;i++){
+    const exit={x:-2.9,z:z>.9?1.6:-.7}
+    enqueue(s,name,[{op:'station',target:'piano'},{op:'perform',notes:[[.3,48,.8,.6],[.3,55,.8,.6],[.3,60,.8,.6],[.3,64,.8,.6],[.3,67,.8,.6],[.55,69,1,.6]]},{op:'go',to:exit,near:.08}])
+    let deepest=0,frame=0,pedal=0,contactFrames=0,played=false,departed=false
+    for(let i=0;i<960&&(p.queue.length||p.action);i++){
       tick(s,dt)
       poseFitted(b,motion,p,{s,name,dt,t:s.time,alive:true})
-      if(played&&(!s.tune||s.tune.over)&&!p.motor.stool)break
+      departed||=p.action?.op==='go'&&Math.hypot(p.x-exit.x,p.z-exit.z)<.15
       if(!played&&s.tune){
         played=true
         s.tune.notes=s.tune.notes.map(([t,m,d,v])=>[t,m,d,v,'piano','1',
@@ -157,23 +161,51 @@ test('piano entry and pedal keep fitted legs outside the stool',async t=>{
     }
     assert.ok(parts.some(([,ids])=>ids.length>100))
     t.diagnostic(name+' from '+[x,z]+' stool penetration '+(deepest*1000).toFixed(1)+' mm (frame '+frame+'), pedal pad within '+(pedal*1000).toFixed(1)+' mm')
-    results.push({name,x,z,deepest,pedal,contactFrames})
+    results.push({name,x,z,deepest,pedal,contactFrames,departed})
     b.dispose()
   }
-  assert.ok(results.every(r=>r.contactFrames>50&&r.deepest<.00001&&r.pedal<=.001),JSON.stringify(results))
+  assert.ok(results.every(r=>r.contactFrames>50&&r.deepest<.00001&&r.pedal<=.001&&r.departed),JSON.stringify(results))
 })
 
-test('typing uses fitted fingertips on the keys and above the home row at each real desk',async t=>{
-  const results=[]
+test('saved occupants at the old stool spot first go to the piano station',async()=>{
+  for(const name of ['Leo','Nia']){
+    const s=createWorld(),p=s.people[name],notes=[[0,60,.6,.6]]
+    s.people[name==='Leo'?'Nia':'Leo'].away=true
+    Object.assign(p,{x:-4.78,z:.9});snapPose(s,name)
+    assert.equal(near(p,'piano',undefined,s),false)
+    enqueue(s,name,[{op:'perform',notes}])
+    for(let i=0;i<180&&(p.queue.length||p.action);i++)tick(s,1/60)
+    assert.ok(!s.tune)
+    enqueue(s,name,[{op:'station',target:'piano'},{op:'perform',notes}])
+    const b=await loadHuman(name.toLowerCase(),{},fallback),motion=createMotion(b),v=new Vector3(),hip=new Vector3()
+    try{
+      let jump=0,at
+      for(let i=0;i<650&&(p.queue.length||p.action);i++){
+        tick(s,1/60);poseFitted(b,motion,p,{s,name,dt:1/60,t:s.time,alive:true})
+        v.setFromMatrixPosition(b.bones.pelvis.matrixWorld)
+        if(i&&v.distanceTo(hip)>jump){jump=v.distanceTo(hip);at={i,x:p.x,z:p.z,action:p.action?.op,stool:p.motor.stool,hip:v.toArray(),previous:hip.toArray()}}
+        hip.copy(v)
+      }
+      assert.ok(near(p,'piano',undefined,s)&&s.tune?.over)
+      assert.ok(jump<.04,'hip moved '+jump+' m in one frame '+JSON.stringify(at))
+    }finally{b.dispose()}
+  }
+})
+
+for(const mode of ['document','app input','named key','plain text'])test('seated '+mode+' uses fitted fingertips on the keys and above the home row at each real desk',async t=>{
+  const results=[],model=JSON.parse(await readFile(new URL('./desk-model/keys.json',import.meta.url)))
   for(const name of ['Leo','Nia']){
     const pc=name.toLowerCase(),s=createWorld(),p=s.people[name],dt=1/60
     s.people[name==='Leo'?'Nia':'Leo'].away=true
     const spot=deskSpot(pc,s),c=Math.cos(spot.yaw),sn=Math.sin(spot.yaw)
     const across=v=>v.x*c+v.z*sn,forward=v=>v.x*sn-v.z*c
-    const corners=['Esc','Del','Ctrl','Right'].map(key=>keyPosition(key,pc,s))
-    const keyTop=keyPosition('J',pc,s).y
-    const bounds=f=>[Math.min(...corners.map(f))-.009,Math.max(...corners.map(f))+.009]
-    const [minX,maxX]=bounds(across),[minZ,maxZ]=bounds(forward)
+    const home=keyPosition('j',pc,s),keyTop=home.y
+    // The keyboard case in desk-model/build.py extends past the last caps.
+    const centerX=across(home)-.00475,centerZ=forward(home)
+    const caps=model.map(({key,width})=>{
+      const p=keyPosition(key,pc,s)
+      return {x:across(p),z:forward(p),width,key:p.key}
+    })
     Object.assign(p,spot);snapPose(s,name)
     const b=await loadHuman(pc,{},fallback),motion=createMotion(b),v=new Vector3(),arm=find(b,'Near_Arms')
     const tips={}
@@ -188,21 +220,26 @@ test('typing uses fitted fingertips on the keys and above the home row at each r
     }
     assert.equal(p.seated,'computer')
     const script='abcdefghijklmnopqrstuvwxyz0123456789 qwert asdfg zxcvb yuiop hjkl nm 12345 67890'
-    const seconds=withDesk(s,pc,()=>startTyping(s,name,{}, {do:'save it',program:script}))
-    enqueue(s,name,[{op:'type',pc,seconds,standing:false}])
-    const {at,doc:{typing:{rate}}}=eggDesk(s,pc).desk
-    for(let i=0;i<36;i++){
+    const named=mode==='named key'
+    const route=mode==='document'?{do:'save it',program:script}:named?{do:'key',name:'ArrowRight'}:{do:'open app',name:script}
+    const seconds=mode==='plain text'?0:withDesk(s,pc,()=>startTyping(s,name,{},route))
+    enqueue(s,name,[{op:'type',pc,seconds,standing:false,...(mode==='plain text'?{text:script}:{})}])
+    const desk=eggDesk(s,pc).desk,source=mode==='document'?desk.doc.typing:desk?.input
+    const at=source?.at??desk?.at,rate=source?.rate
+    for(let i=0;i<(named?1:36);i++){
+      if(!source)break
       const released=typingKey({...s,time:at+(i+.2)/rate},pc)
       const loaded=typingKey({...s,time:at+(i+.665)/rate},pc)
-      assert.equal(released.key,script[i]);assert.equal(loaded.key,released.key)
+      assert.equal(released.key,named?'Right':script[i]);assert.equal(loaded.key,released.key)
       assert.ok(released.depth===0&&Math.abs(loaded.depth-.0035)<1e-8)
     }
     const travel=new Map()
-    let press=0,hover=0,outside=0,worst=0,samples=0,miss
-    for(let i=0;i<Math.ceil((seconds+1)/dt);i++){
+    let press=0,hover=0,outside=0,worst=0,samples=0,miss,highHover,lowHover,edge
+    const timing=seatedFrameTiming(()=>poseFitted(b,motion,p,{name,s,dt,t:s.time,alive:true}))
+    for(let i=0;i<40/dt&&(p.action||p.queue.length);i++){
       tick(s,dt)
-      poseFitted(b,motion,p,{name,s,dt,t:s.time,alive:true})
-      const key=typingKey(s,pc)
+      timing.frame(p.motor.instrument==='desk'&&[p.motor.left,p.motor.right].some(h=>h.seatedKeys))
+      const key=source?typingKey(s,pc):p.action?.lastKey
       if(p.seated!=='computer'||p.motor.instrument!=='desk')continue
       for(const [side,suffix] of [['left','_l'],['right','_r']]){
         const h=p.motor[side]
@@ -216,6 +253,17 @@ test('typing uses fitted fingertips on the keys and above the home row at each r
           for(const id of tips[bone]){
             arm.getVertexPosition(id,v).applyMatrix4(arm.matrixWorld)
             if(!lowest||v.y<lowest.y)lowest=v.clone()
+            if(!contact&&v.y<keyTop){
+              const x=across(v),z=forward(v)
+              for(const cap of caps){
+                const depth=keyTop-v.y-(key?.key===cap.key?key.depth:0)
+                // Match the cap's two bevels. Air between adjacent caps is clear.
+                const u=Math.max(0,Math.min(1,depth/.002)),w=Math.max(0,Math.min(1,(depth-.002)/.010))
+                if(depth<=0||Math.abs(x-cap.x)>(.019*cap.width-.0053+.0019*u+.0021*w)/2||
+                  Math.abs(z-cap.z)>(.0137+.0019*u+.0021*w)/2)continue
+                if(depth>-worst){worst=-depth;lowHover={i,digit,side,tip:v.toArray(),key:cap.key}}
+              }
+            }
             // The cap is a surface. In particular, the space bar can be
             // pressed by either thumb anywhere along its width.
             gap=Math.min(gap,Math.hypot(v.y-cap.y,
@@ -230,19 +278,47 @@ test('typing uses fitted fingertips on the keys and above the home row at each r
             samples++
           }
           else{
-            hover=Math.max(hover,v.y-keyTop);worst=Math.min(worst,v.y-keyTop)
             const x=across(v),z=forward(v)
-            outside=Math.max(outside,minX-x,x-maxX,minZ-z,z-maxZ)
+            const point={i,digit,side,pad,tip:v.toArray(),key:key?.key}
+            if(v.y-keyTop>hover){hover=v.y-keyTop;highHover=point}
+            const margin=Math.max(Math.abs(x-centerX)-.321/2,Math.abs(z-centerZ)-.111/2)
+            if(margin>outside){outside=margin;edge=point}
           }
         }
       }
     }
     t.diagnostic(name+' press '+(press*1000).toFixed(1)+' mm, hover '+(hover*1000).toFixed(1)+' mm, outside '+(outside*1000).toFixed(1)+' mm, low '+(worst*1000).toFixed(1)+' mm '+JSON.stringify(miss))
-    const full=[...script.slice(0,36)].filter(k=>travel.get(k)?.[1]>=.0031)
-    results.push({name,press,hover,outside,worst,samples,full:full.length})
+    if(hover>.020||worst<0||outside>=.001)t.diagnostic(JSON.stringify({highHover,lowHover,edge}))
+    if(mode==='document')t.diagnostic(name+' '+timing.report())
+    const full=(named?['Right']:[...script.slice(0,36)]).filter(k=>travel.get(k)?.[1]>=.0031)
+    results.push({name,press,hover,outside,worst,samples,full:full.length,done:s.minds[name].result?.ok})
     b.dispose()
   }
-  assert.ok(results.every(r=>r.full===36&&r.samples>100&&r.press<=.005&&r.hover<=.020&&r.outside<.001&&r.worst>=0),JSON.stringify(results))
+  assert.ok(results.every(r=>r.full===(mode==='named key'?1:36)&&r.samples>(mode==='named key'?1:100)&&r.press<=.005&&r.hover<=.020&&r.outside<.001&&r.worst>=0&&r.done),JSON.stringify(results))
+})
+
+test('a seated document type finishes at the last key, with the whole document visible',()=>{
+  const s=createWorld(),p=s.people.Leo,pc='leo',dt=1/60
+  Object.assign(p,deskSpot(pc,s));snapPose(s,'Leo')
+  enqueue(s,'Leo',[{op:'sit',target:'computer'}])
+  for(let i=0;i<120&&(p.action||p.queue.length);i++)tick(s,dt)
+  assert.equal(p.seated,'computer')
+  const text='print(12345)\n'.repeat(10)+'z'
+  const seconds=startTyping(s,'Leo',{}, {do:'save it',program:text})
+  enqueue(s,'Leo',[{op:'type',pc,seconds}])
+  let last=false
+  const document={...s.desk.doc,at:s.desk.at}
+  for(let i=0;i<40/dt&&(p.action||p.queue.length);i++){
+    tick(s,dt)
+    if(p.action?.lastKey?.key==='z'&&p.action.lastKey.depth>.0031){
+      last=true
+      if((s.time-s.desk.at)*document.typing.rate%1>.665)assert.equal(sourceNow(document,s.time).source,text)
+    }
+  }
+  assert.ok(last,'the last key was actually depressed')
+  assert.ok(Math.abs(s.time-s.desk.at-seconds+.34)<2*dt,'action and document finished at different times')
+  assert.equal(sourceNow(document,s.time).source,text)
+  assert.ok(s.minds.Leo.result?.ok)
 })
 
 for(const [distance,heading,offset] of [[.58,Math.PI/2,0],[.86,Math.PI/2,0],[.94,-.76,.42]])test('handshake at '+distance+' m brings the fitted right palms together without interpenetrating fingers',async t=>{

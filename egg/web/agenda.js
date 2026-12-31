@@ -16,7 +16,7 @@ import {editRefused,sheetRequest} from './workshop.js'
 import {isSheet} from './sheet.js'
 import {winner,inPlot,near,record,isNight,archiveDrawing,mayWipeDrawing,protectedDrawingReason} from './activities.js'
 import {ownerInk,visibleInk} from './strokes.js'
-import {drawingPlace,freeDrawingRoom,fitDrawingOps,resumedDrawing} from './board.js'
+import {drawingPlace,freeDrawingRoom,fitDrawingOps,resumedDrawing,drawingBase,freshSheet} from './board.js'
 import {limits} from './own.js'
 import {siteKey} from './grid.js'
 import {musicTask} from './band.js'
@@ -252,12 +252,41 @@ export function drawingIntent(s,n,a){
   let root=a;while(root.under)root=root.under
   const row=s.minds[n].tasks.find(row=>row.id===root.row)
   const text=[row?.instruction||row?.text,root.idea,a.idea].filter(Boolean).join(' ')
-  const direction=/\b(?:below|under(?:neath)?)\s+\S/i.test(text)?'below':/\babove\s+\S/i.test(text)?'above':/\b(?:beside|next to)\s+\S/i.test(text)?'beside':undefined
-  const keepSheet=!!direction||/\b(?:cop(?:y|ying|ies)|reproduc\w*|continu\w*|finish|add\b.{0,50}\bto|more|on top of)\b/i.test(text)
   const wish=a.wish||drawSurfaces[a.pick]?.board||
     (/\bgarden (?:board|wall)\b/i.test(text)?'garden':/\b(?:big board|whiteboard)\b/i.test(text)?'wall':undefined)
-  return {keepSheet,direction,wish}
+  return {...keptBy(row?.sourceKind==='owner'?row.instruction||row.text||'':'',(wish?[wish]:boardSpots.map(b=>b.id)).map(board=>sheet(s,{board})),s),wish}
 }
+// Does the host's order point at something that is already on the sheet? Only that keeps the sheet:
+// "under the sample" or "beside your house", when there is a house. "A cat under a tree" is a new picture.
+const plainWords=new Set('the and with for from that this untitled unfinished big small little large long short old new good nice red blue green yellow black white pink orange brown purple grey gray two three'.split(' '))
+function keptBy(text,pages,s){
+  if(!text||!pages.some(p=>p.lines.length))return {keepSheet:false}
+  const words=q=>String(q||'').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[]
+  const there=new Set(pages.flatMap(p=>[p.boardTitle?.title,p.boardSaved&&[...s.album,...s.gallery].find(g=>g.id===p.boardSaved)?.title,...p.lines.map(l=>l[7]?.part)]).flatMap(words).filter(w=>!plainWords.has(w)))
+  const host=pages.some(p=>p.lines.some(ownerInk))
+  const made=/\b(?:draw|paint|sketch|make|create)\s+(?:me\s+|us\s+)?(?:an?|some|something|one|two|three|another|\d+)\b/i.exec(text)?.index??Infinity
+  const phrase=/\b(?:my|your|our|his|her|their|the|this|that|these|those|\p{L}+['’]s)((?:\s+(?!(?:on|in|at|and|or|with|to|of|by|from|then|together|again|below|under|underneath|above|beside|next|please)\b)[\p{L}\p{N}-]+){1,4})/iu
+  // `later` is a verb such as finish. After "draw a house" its picture is the new one.
+  const names=(q,at,later)=>words(q).some(w=>there.has(w)||there.has(w.replace(/s$/,''))||
+    /^(?:sample|reference|original|example|artwork|mark|ink|stroke)s?$/.test(w)||/^(?:picture|drawing|sketch|painting)s?$/.test(w)&&!(later&&made<at))||
+    host&&!(later&&made<at)&&!/\b(?:board|whiteboard|wall|easel|table|floor|tablet|sheet|paper|sea|sky|sun|moon|stars?|water|ground|earth|world|clouds?|rain)\b/i.test(q)
+  const mentioned=at=>{for(const m of text.slice(0,at).matchAll(new RegExp(phrase.source,'giu')))if(names(m[1],m.index))return true;return false}
+  const points=(at,later)=>{
+    const rest=text.slice(at)
+    if(/^\s*(?:(?:of|with|drawing|painting|sketching)\s+)*(?:(?:it|them|mine|yours)\b|(?:this|that|these|those)\s*(?:$|[.,;!?]))/i.test(rest))return mentioned(at)
+    const m=phrase.exec(rest)
+    return !!m&&/^\s*(?:(?:all|of|with|drawing|painting|sketching)\s+)*$/i.test(rest.slice(0,m.index))&&names(m[1],at,later)
+  }
+  const any=(re,later)=>{for(const m of text.matchAll(re))if(points(m.index+m[0].length,later))return true;return false}
+  const direction=any(/\b(?:below|beneath|under(?:neath)?)\b/gi)?'below':any(/\babove\b/gi)?'above':any(/\b(?:beside|next to)\b/gi)?'beside':undefined
+  const keepSheet=!!direction||any(/\bon top of\b/gi)||any(/\b(?:cop(?:y|ying|ies)|reproduc(?:e|ing)|continu(?:e|ing)|finish(?:ing)?)\b/gi,true)||
+    any(/\badd(?:ing)?\b.{0,50}?\bto\b/gi)||made===Infinity&&/\bcontinue(?:\s+(?:drawing|painting|sketching))?\s*(?:$|[.,;!?])/i.test(text)||
+    /\badd\s+(?:some\s+|a (?:few|little|bit)\s+)?more\b|\b(?:draw|paint|sketch)\s+(?:some\s+|a (?:few|little|bit)\s+)?more\s*(?:$|[.,;!?]|(?:on|to|below|under|above|beside)\b)/i.test(text)
+  return {keepSheet,...(direction?{direction}:{})}
+}
+// Who still draws at a shared picture. A paused partner holds nobody up and can come back.
+const atShared=(s,a,who)=>s.drawingOrders[a.sharedOrder].consent[who]==='accepted'&&
+  !!s.minds[who]?.tasks.some(q=>q.sharedOrder===a.sharedOrder&&q.status==='active')
 // Reserve the sheet here. The motor replaces it only at the first ink contact.
 function prepare(s,n,a){
   if(Object.hasOwn(drawSurfaces,a.pick)&&!a.surface){a.surface=a.pick;a.place=drawSurfaces[a.pick].place;a.wish=drawSurfaces[a.pick].board}
@@ -268,11 +297,23 @@ function prepare(s,n,a){
       !s.minds[who]?.orders.some(q=>q.sharedOrder===a.sharedOrder)&&
       !s.minds[who]?.tasks.some(q=>q.sharedOrder===a.sharedOrder&&['active','waiting','paused'].includes(q.status)))group.consent[who]='declined'
     if(group.consent[n]==='declined')return {declined:'Declined the shared drawing.'}
-    if(group.members.some(who=>!group.consent[who]||group.consent[who]==='asking'))return wait(.25)
+    const undecided=who=>!group.consent[who]||group.consent[who]==='asking'
+    if(undecided(n))return wait(.25)
+    // Whoever agreed starts after a short wait. A later yes joins on the free side.
+    const open=group.members.filter(undecided)
+    if(open.length&&!group.participants&&s.time-(a.sharedSince??=s.time)<20){a.drawPhase='Waiting for '+open[0];return wait(.25)}
     group.participants??=group.members.filter(who=>group.consent[who]==='accepted')
+    if(!group.participants.includes(n))group.participants.push(n)
     const slot=group.participants.indexOf(n)
-    if(slot>=2&&group.participants.slice(0,slot-1).some(who=>group.consent[who]==='accepted'))return wait(.25)
-    a.side=group.participants.length>1?slot%2?'right':'left':''
+    const before=slot>=2&&group.participants.slice(0,slot-1).find(who=>atShared(s,a,who))
+    if(before){a.drawPhase='Waiting for '+before;return wait(.25)}
+    // The sides follow where they stand along the board, until the first of them plans a stroke.
+    if(a.ops?.length)group.sided=true
+    if(!group.sided){
+      const b=boardSpots.find(b=>b.id===(group.board||a.wish||'wall')),[x,y]=group.participants.map(who=>{const p=s.people[who];return (p.x-b.x)*Math.cos(b.yaw)+(p.z-b.z)*Math.sin(b.yaw)})
+      group.flip=y===undefined?open.length>0&&x>0:x>y
+    }
+    if(!group.sided||!a.sidedShare){a.sidedShare=!!group.sided;a.side=group.participants.length>1||open.length?!!(slot%2)===!!group.flip?'left':'right':''}
     a.mate=group.participants.find((who,i)=>i%2!==slot%2&&group.consent[who]==='accepted')
     if(group.board)a.wish=group.board
   }
@@ -291,10 +332,11 @@ function prepare(s,n,a){
     if(group)group.board=id
   }
   const page=sheet(s,a),mate=a.mate&&doing(s,a.mate),shared=mate?.kind==='draw'&&mate.mate===n&&mate.board===a.board&&mate.clean
-  if(!mayWipeDrawing(s,n)&&page.lines.some(ownerInk))a.keepSheet=true
+  // A picture of its own beside the host's ink still lives and hangs like every other picture.
+  if(!a.keepSheet&&!mayWipeDrawing(s,n)&&page.lines.some(ownerInk))a.keepSheet=a.separate=true
   if(!a.sheetRun){
     a.sheetRun=group?(group.run??=++s.serial):shared&&mate.sheetRun||++s.serial
-    if(shared){a.keepSheet||=mate.keepSheet;a.direction||=mate.direction;if(a.keepSheet)a.place=mate.place||a.place}
+    if(shared){if(mate.keepSheet){a.keepSheet=true;a.separate=mate.separate};a.direction||=mate.direction;if(a.keepSheet)a.place=mate.place||a.place}
     // A drawing from an older save that already made marks is still on this sheet.
     if(a.clean&&a.had_draw&&a.kept===undefined&&!page.sheetRun)page.sheetRun=a.sheetRun
   }
@@ -305,22 +347,23 @@ function prepare(s,n,a){
       delete a.kept;delete a.keptBase
     }
   }
-  if(a.keepSheet&&!a.place&&page.lines.length)a.place=drawingPlace(page.lines.at(-1)?.[7]?.place)
+  if(a.keepSheet&&!a.separate&&!a.place&&page.lines.length)a.place=drawingPlace(page.lines.at(-1)?.[7]?.place)
 }
-const drawBatch=(a,ops)=>act(ops.map(o=>({...o,sheetRun:a.sheetRun,keepSheet:a.keepSheet,kept:a.kept,keptBase:a.keptBase})))
+const drawBatch=(a,ops)=>act(ops.map(o=>({...o,sheetRun:a.sheetRun,keepSheet:a.keepSheet,separate:a.separate,kept:a.kept,keptBase:a.keptBase})))
 function finishSheet(s,n,a,title){
   const page=sheet(s,a)
   if(page.sheetRun!==a.sheetRun||!page.lines.slice(page.sheetBase||0).some(visibleInk))return false
   page.boardTitle=title
-  page.showOnReplace=!a.keepSheet&&a.place==='tablet'
-  archiveDrawing(s,n,page,{hang:!a.keepSheet&&a.place!=='tablet'})
+  const own=!a.keepSheet||a.separate
+  page.showOnReplace=own&&a.place==='tablet'
+  archiveDrawing(s,n,page,{hang:own&&a.place!=='tablet'})
   s.heavy++
   return true
 }
 export function drawingStatus(s,n,a){
   const {action,held}=s.people[n]
   if(a.finished)return 'Finishing the drawing'
-  if(a.drawPhase==='Waiting for the board')return a.drawPhase
+  if(a.drawPhase?.startsWith('Waiting for '))return a.drawPhase
   if(action?.op==='draw'){
     if(action.put||action.prev)return 'Drawing'
     return action.started||action.reserved?'Positioning the pen':'Walking to the board'
@@ -376,11 +419,9 @@ const policies={
         let ops=a.strokes.slice(index,index+5).map(t=>({op:'draw',target:'board',board:a.board,...t}))
         if(a.keepSheet){
           if(a.place&&a.place!=='board')return {fail:'This stroke format needs a board. Use named drawing paths on the '+a.place+'.'}
-          const page=sheet(s,a),pic=resumedDrawing(s,a,page)
-          const base=pic?pic.lines.slice(0,a.keptBase||0):page.sheetRun===a.sheetRun?page.lines.slice(0,page.sheetBase):page.lines
-          const room=freeDrawingRoom(base,'board',a.side,a.direction||a.below)
-          if(!room)return {fail:protectedDrawingReason}
-          ops=fitDrawingOps(ops,room,a.side)
+          const page=sheet(s,a),room=freeDrawingRoom(drawingBase(s,a,page),'board',a.side,a.direction||a.below)
+          if(!room&&!freshSheet(s,a,page))return {fail:protectedDrawingReason}
+          if(room)ops=fitDrawingOps(ops,room,a.side)
         }
         return drawBatch(a,ops)
       }
@@ -420,7 +461,7 @@ const policies={
     const p=s.people[n]
     if(p.held||down(p))return act(emptyHand(p,a))
     if(a.step)return done
-    if(!near(p,'piano'))return act([{op:'station',target:'piano'}])
+    if(!near(p,'piano',undefined,s))return act([{op:'station',target:'piano'}])
     if(!a.notes)return {need:'tune'}
     if(made(s,n,a,'perform'))return {act:[{op:'emote',target:'bow'}],after:()=>{a.step=1}}
     return act([{op:'perform',text:a.title,ask:a.ask,notes:a.notes}])
@@ -590,14 +631,18 @@ const own={
     if(first)return first
     const group=s.drawingOrders?.[a.sharedOrder]
     if(group&&a.half){
-      if(group.members.some(who=>group.consent[who]==='accepted')){
+      if(group.members.some(who=>atShared(s,a,who))){
         if(group.participants.length>2&&p.held===a.tool&&p.held)return act([{op:'drop',hand:'right'}])
         return wait(.25)
       }
-      if(!group.saved){
-        const authors=(sheet(s,a).artists||[]).slice().sort().join(' & ')
+      // Somebody who joined late finishes the same picture. The fuller copy takes the place of the first one.
+      const finished=group.members.filter(who=>group.consent[who]==='finished').length
+      if(group.saved!==true&&group.saved!==finished){
+        const page=sheet(s,a),authors=(page.artists||[]).slice().sort().join(' & '),live=new Set(page.lines.map(l=>JSON.stringify(l)))
+        const old=group.piece&&page.boardSaved!==group.piece&&s.album.find(g=>g.id===group.piece)
+        if(old?.lines.every(l=>live.has(JSON.stringify(l)))){s.album=s.album.filter(g=>g!==old);s.gallery=s.gallery.filter(g=>g.id!==old.id)}
         if(!finishSheet(s,n,a,{title:group.title,by:authors,ask:a.ask||null}))return {fail:'There are no new marks left on the sheet.'}
-        group.saved=true
+        group.saved=finished;group.piece=page.boardSaved
         record(s,n,'draw','finished drawing '+group.title,{ask:a.ask||null})
       }
     }
@@ -615,7 +660,7 @@ const own={
         return drawBatch(a,batch)
       }
       if(a.study&&!a.then){const look=a.study;delete a.study;return act([look])}
-      if(!a.then)return {need:'stroke'}
+      if(!a.then){if(group)group.sided=true;return {need:'stroke'}}
       a.finished=true
       if(a.then==='give up'||!a.ops.length){
         // What is on the board stays there until somebody needs the space.
@@ -679,7 +724,7 @@ const own={
     if(a.composing)return musicTask(s,n,a)
     if(p.held||a.next&&down(p))return act(emptyHand(p,a))
     if(a.next){
-      if(!near(p,'piano'))return act([{op:'station',target:'piano'}])
+      if(!near(p,'piano',undefined,s))return act([{op:'station',target:'piano'}])
       const notes=a.next;a.next=null
       // A pianist thinks about the next phrase while the hands still play this one.
       return {act:[{op:'perform',text:a.title||(a.secret?'':a.idea)||'Making it up',ask:a.ask,notes,bpm:a.nextBpm,quiet:!!a.begun}],after:()=>{a.begun=true},ahead:a.then||a.turn>=limits.music?null:'phrase'}

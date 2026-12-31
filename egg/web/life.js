@@ -3,7 +3,7 @@ import {programInfo} from './deskprogram.js'
 import {planCells} from './site-turn.js'
 import {createDeepThoughts,sentence as thoughtSentence} from './deepthink.js'
 import {spend,refund,restoreFocus,powerFacts,refusal} from './powers.js'
-import {dropArms} from './heldarms.js'
+import {dropArms,keptOrder} from './heldarms.js'
 import {createQuick} from './quickturn.js'
 // Free time. Asks each resident what they want to do, and then asks again for every
 // stroke, block, phrase, throw and word. The answers become small steps for the
@@ -11,7 +11,7 @@ import {createQuick} from './quickturn.js'
 // it or when there is no model on this PC, and it is labelled.
 import {enqueue,halt,setWalkHold,say as post} from './engine.js'
 import {catalog,boardFor,possible,begin,finishDoing,next,pauseProgress,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar,noteSteps,drawSurfaceText,sleeping,drawingIntent,drawingStatus} from './agenda.js'
-import {freeDrawingRoom,fitDrawingOps,resumedDrawing} from './board.js'
+import {freeDrawingRoom,fitDrawingOps,drawingBase,freshSheet} from './board.js'
 import {advanceWorkSession,sessionLimit,renewWorkSession} from './work-session.js'
 import {settle as settleJob,compile,scene,surroundings,doingText,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,whereText,label as itemName,candidates} from './agent.js'
 import {attention,applyAttention,interrupts} from './attention.js'
@@ -29,7 +29,7 @@ import {deskPC,deskScreens,withDesk} from './deskstations.js'
 import {openApp} from './deskapps.js'
 import {deskDecisions} from './deskdecision.js'
 import {member} from './cast.js'
-import {crowd} from './arena.js'
+import {crowd,crowdLine} from './arena.js'
 import {drawings,builds,find,beyond,line,chatter,page,seedsFor} from './library.js'
 import {strokes} from './drawing.js'
 import {expand} from './build.js'
@@ -243,11 +243,13 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   const residentSource=name=>({sourceKind:'resident',sourceName:name})
   const streamRow=q=>q?.sourceKind==='stream'||!!q?.viewer
   const ownerRow=q=>q?.sourceKind==='owner'&&!!q.must&&!streamRow(q)
+  // The next decision can use an early failure preserved across an interruption.
+  const runnable=q=>q.status==='active'||ripe(q)&&!q.manual&&(!q.block||q.block.tries<3)
   const residentControls=q=>q?.sourceKind==='resident'||streamRow(q)&&q.choice&&!q.must
   function ownerOutstanding(n,except){
     const m=s.minds[n]
     return m.orders.some(ownerRow)||m.pending.some(hostOrder)||
-      m.tasks.some(q=>q.id!==except&&ownerRow(q)&&(q.status==='active'||ripe(q)))||
+      m.tasks.some(q=>q.id!==except&&ownerRow(q)&&runnable(q))||
       (ownerPair(m)&&(!except||m.pair.goal.data.row&&m.pair.goal.data.row!==except))||behindMovement(n,-Infinity)
   }
   const ownerPair=m=>m.pair?.goal.data.must&&
@@ -294,6 +296,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     m.tasks=m.tasks.filter(row=>{
       const viewerLabel=typeof row.from==='string'&&row.from.startsWith('Viewer ')&&row.from.slice(7)
       const resident=Object.hasOwn(s.minds,row.from)
+      if(!row.must&&!row.from&&!row.viewer&&(!row.sourceKind||row.sourceKind==='unknown'&&!row.sourceName))Object.assign(row,residentSource(n))
       restoreSource(row,row.viewer?streamSource(row.viewer):viewerLabel&&!resident?streamSource(viewerLabel):
         row.must&&row.from==='You'?ownerSource:!row.must&&resident&&!viewerLabel?residentSource(row.from):orderSource({sourceName:row.from}))
       if(row.sourceKind==='stream'){
@@ -816,7 +819,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
           .map(row=>({id:String(row.id),text:row.wish||row.text,status:row.status||'waiting',...orderSource(row)}))
       }
       if(orderFeedback.has(m))c.orderFeedback=orderFeedback.get(m)
-      if(kind==='hear'&&t.item){c.item=t.item.id;if(t.must&&streamRow(t.item))c.streamOrder=true}
+      if(kind==='hear'&&t.item)c.item=t.item.id
+      if(t.must&&source==='viewer')c.streamOrder=true
       if(t.blind){delete c.image;c.eyeLine='No current eye picture is available. Do not claim to see the scene or guess visual details.'}
       if(computer?.linux)c.linux=computer.linux
       if(linux){
@@ -1142,7 +1146,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       }
       if(!c.private&&work&&r.lesson)remember(n,r.lesson)
       const top=work&&root(work),active=top&&m.tasks.find(q=>q.id===top.row)
-      if((mode==='pause'||mode==='later')&&ownerRow(active||top)){
+      if((mode==='pause'||mode==='later')&&(active||top)?.must&&(ownerRow(active||top)||streamRow(active||top))){
         work.pending=false
         delete work.revisit
         orderFeedback.set(m,protectedOrder(active||top)+' Use the next decision to work on it.')
@@ -1256,7 +1260,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(!item&&!t.item)item=entry(n,{text:d.text,to:d.to,channel:t.channel,must:t.must,wish:d.wish,viewer:t.viewer,state:'asked',
         ...(t.viewer?streamSource(t.viewer):t.sourceKind?orderSource(t):t.must?ownerSource:orderSource({})),...(t.given!=null?{given:t.given}:{})})
       if(!item)return
-      if(streamRow(item)&&ownerOutstanding(n)){item.state='waiting';item.due=s.time;return}
+      if(!eligibleHearing(n,item)){item.state='waiting';item.due=s.time;return}
       if(ownerRow(item)&&hostStop(n,d.text)){
         settle(n,item)
         if(!newer(s.minds[n],item.given))return stop(n)
@@ -1281,22 +1285,47 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       const w=weatherFor(r.idea||'')
       s.sky.weather=w;s.sky.until=w==='clear'?0:s.time+240
       record(s,null,'weather',(r.user||'Chat')+' changed the weather: '+w)
-    }else crowd(s,r.user,r.idea)
+    }else if(r.lines)for(const [key,target,count] of r.lines)for(let i=0;i<count;i++)crowd(s,key,r.cmd+' '+target)
+    else crowd(s,r.user,r.idea)
+  }
+  // Held cheers and game votes share one row each. They never take the place of a real request.
+  function holdCrowd(r){
+    const {cmd,target}=crowdLine(s,r.idea)||{},user=String(r.user||'').slice(0,56)
+    if(!cmd||!user)return null
+    let row=s.requests.find(q=>q.lines&&q.cmd===cmd)
+    if(!row)s.requests.push(row={id:++s.serial,kind:'arena',cmd,user:user.slice(0,40),who:null,weight:0,at:s.time,status:'held',lines:[]})
+    else if(row.user!==user.slice(0,40))row.user=null
+    // A cheer counts for its name. A vote counts once for each viewer, the latest one.
+    const key=cmd==='!cheer'?target:user,line=row.lines.find(q=>q[0]===key)
+    if(line){line[1]=target;if(cmd==='!cheer')line[2]++}
+    else if(row.lines.length<256)row.lines.push([key,target,1])
+    const sums=new Map()
+    for(const [,name,count] of row.lines)sums.set(name,(sums.get(name)||0)+count)
+    const list=[...sums].sort((a,b)=>b[1]-a[1])
+    row.idea=(cmd+' '+list.map(([name,count])=>list.length>1||count>1?name+' '+count:name).join(', ')).slice(0,120)
+    changed()
+    return row
   }
   const immediate=r=>r.kind==='weather'||r.kind==='arena'
-  const priority=(a,b)=>b.weight-a.weight||a.at-b.at
+  const ownFirst=(a,b)=>Number(!!b.own)-Number(!!a.own)
+  const priority=(a,b)=>ownFirst(a,b)||b.weight-a.weight||a.at-b.at
   const retained=r=>r.status==='held'&&(r.retained||!s.settings.approve)
   function request(r){
     const held=s.settings.approve&&!r.host
     if(immediate(r)&&!held){audienceEffect(r);changed();return null}
+    if(held&&r.kind==='arena')return holdCrowd(r)
     const kind=r.kind,row={id:++s.serial,kind,idea:String(r.idea||'').slice(0,120),user:String(r.user||'').slice(0,40)||null,
       who:s.minds[r.who]?r.who:null,weight:Math.max(0,Math.min(100,Number(r.weight)||0)),at:s.time,status:held?'held':'waiting'}
     // Marks for work that was promised before: whose it is, how often it failed, and the build it belongs to.
     for(const k of ['own','secret','tries','credited','plot'])if(r.host&&r[k])row[k]=r[k]
     if(kind!=='ask'&&!catalog[kind]&&!immediate(row))throw Error('Unknown request')
     s.requests.push(row)
-    // A rush of new requests must not discard ones already held for the owner.
-    if(s.requests.length>40)s.requests=s.requests.sort((a,b)=>Number(!!retained(b))-Number(!!retained(a))||priority(a,b)).slice(0,40)
+    // A rush of new requests must not discard ones already held for the owner. His own rows and the shared crowd rows are not counted.
+    const counted=q=>!q.own&&!q.lines
+    if(s.requests.filter(counted).length>40){
+      let room=40
+      s.requests=s.requests.sort((a,b)=>ownFirst(a,b)||Number(!!retained(b))-Number(!!retained(a))||priority(a,b)).filter(q=>!counted(q)||room-->0)
+    }
     changed()
     return row
   }
@@ -1324,7 +1353,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function take(n){
     // Orders come first, then promises to others, then the audience.
     // Between two spoken sentences larger work does not pull the body away again. It goes on when he is silent.
-    const list=s.minds[n].tasks.filter(r=>!(r.state&&!r.quick&&quick.holds(n,r))),available=r=>!r.manual&&ripe(r)&&can(n,r)
+    const list=s.minds[n].tasks.filter(r=>!(r.state&&!r.quick&&quick.holds(n,r))),available=r=>ripe(r)&&runnable(r)&&can(n,r)
     const job=list.find(r=>ownerRow(r)&&available(r))||(!ownerOutstanding(n)&&
       (list.find(r=>r.must&&available(r))||list.find(r=>r.from&&available(r))))
     if(job&&!demo())return {row:job}
@@ -1468,7 +1497,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     let can,old,open_,putDown,options,list
     function prepare(){
       can=possible(s,n).filter(k=>named[k])
-      old=m.tasks.filter(q=>ripe(q)&&!q.secret&&(!q.from||q.voluntary&&q.state)).slice(-3)
+      old=m.tasks.filter(q=>ripe(q)&&!q.secret&&(!q.from||q.voluntary&&q.state)&&(!ownerOutstanding(n)||ownerRow(q)&&runnable(q))).slice(-3)
       open_=s.grid.makes.filter(q=>q.open&&!q.printed&&(q.name||q.idea)).slice(-3)
       // Full hands stop some work. Putting the thing down is a choice like any other.
       const p=s.people[n],full=[p.held,p.heldLeft].filter(Boolean)
@@ -1551,7 +1580,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         const row=s.minds[n].tasks.find(q=>q.id===a.row)
         if(otherOrderWord(s,n,row,a,r.say)){row.skippedWord=true;r.say='';delete r.express;delete r.tone}
       }
-      a.jobs=r.steps
+      if(!r.keepSteps)a.jobs=r.steps
       if(r.closeFromRecord){
         a.log.push('Two closing answers were invalid. Previous results stand. You can finish with empty steps, continue or stop.')
       }else if(r.then==='cannot'){a.reason=r.think;a.jobs=[]}
@@ -1559,7 +1588,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         a.fin=true
         if(r.unmeasured)a.told='closed without a measured result'
         else if(!r.steps.length&&r.verified)a.told='You cited: '+plain_(r.verified)
-        else if(!r.steps.length&&!a.log.length)a.told='No steps recorded.'
+        else if(!r.keepSteps&&!r.steps.length&&!a.log.length)a.told='No steps recorded.'
       }
     }],
     site:(n,a)=>{
@@ -1663,10 +1692,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         r.then='keep going';a.log.push('Use named drawing paths to add marks on the '+a.place+'.');return
       }
       const page=a.board==='garden'?s.boards.garden:s
-      const pic=a.keepSheet&&resumedDrawing(s,a,page)
-      const base=pic?pic.lines.slice(0,a.keptBase||0):page.sheetRun===a.sheetRun?page.lines.slice(0,page.sheetBase):page.lines
-      const room=a.keepSheet?freeDrawingRoom(base,'board',a.side,a.direction||a.below):null
-      if(a.keepSheet&&!room){r.then='keep going';a.log.push('There is no free drawing room '+(a.below?'below':'beside')+' the existing marks.');return}
+      const room=a.keepSheet?freeDrawingRoom(drawingBase(s,a,page),'board',a.side,a.direction||a.below):null
+      if(a.keepSheet&&!room&&!freshSheet(s,a,page)){r.then='keep going';a.log.push('There is no free drawing room '+(a.below?'below':'beside')+' the existing marks.');return}
       const fresh=[]
       for(const t of r.strokes){const text=strokeText(t);if(!a.log.includes(text)){a.log.push(text);fresh.push(...strokeOps(t,a.side).map(o=>({...o,board:a.board||'wall'})))}}
       a.ops=[...(a.ops||[]),...(room?fitDrawingOps(fresh,room,a.side):fresh)].slice(0,160);if(r.title)a.name=r.title
@@ -1738,7 +1765,13 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(kind==='code')atDesk(n,()=>computerReceipt(a,s.monitor?.by===n?s.monitor:null))
     const [context,use]=turns[kind](n,a)
     workTurn(n,a,kind,{subject:a.idea||'',viewer:a.ask||undefined,done:a.log.slice(),turn:a.turn||0,limit:a.must?30:limits[a.kind],...context},r=>{
-      if(fresh){delete a.priorityDecision;a.job=null;a.jobs=[];a.fin=false;a.then=null}
+      if(fresh){
+        delete a.priorityDecision
+        // An empty finish does not replace the remaining steps of an interrupted plan.
+        if(r.then==='finished'&&!r.steps?.length&&(a.job||a.jobs?.length))r.keepSteps=true
+        else{a.job=null;a.jobs=[]}
+        a.fin=false;a.then=null
+      }
       if(kind==='code'){
         a.lastCommand=r.do
         a.lastApp=r.do==='open app'?r.name:context.app
@@ -1851,8 +1884,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function remembered(n,a,ok){
     if(['rest','talk'].includes(a.kind))return
     const what=(named[a.kind]||catalog[a.kind].label)+(a.title||a.idea?' “'+String(a.title||a.idea).slice(0,120)+'”':'')
-    const hung=a.kind==='draw'&&s.gallery?.slice().reverse().find(g=>g.title===(a.title||a.idea)&&g.by?.includes(n))
-    const drawFeedback=hung?'The picture is now in the gallery. The board was cleared on purpose when it was hung. To keep a picture on the board, leave the drawing unfinished instead of hanging it.':''
+    const mine=g=>g.title===(a.title||a.idea)&&g.by?.includes(n),hung=a.kind==='draw'&&s.gallery?.some(mine)
+    const drawFeedback=hung||a.kind==='draw'&&s.album?.some(mine)?'The finished picture is in the album'+(hung?' and the gallery':'')+'. It stays on the board until a new separate picture starts there.':''
     const how=a.kind==='draw'?[a.told,drawFeedback,!a.told&&a.ops?.length?drawnParts(a.ops):''].filter(Boolean).join(' '):a.told||(['task','site','computer','stargaze'].includes(a.kind)?(a.log||[]).slice(-4).map(l=>l.replace(/^- /,'').split('\n')[0]).join('; '):'')
     if(a.secret)return live(s,n,ok?'You closed private task '+what+'.'+(how?' '+how:''):'Private task '+what+' did not finish.'+(a.why?' '+a.why:''),420,true)
     live(s,n,ok?(['task','computer'].includes(a.kind)?'You closed: ':'You finished: ')+what+'.'+(how?' '+how:''):'It did not work: '+what+'. '+(a.why||''),520)
@@ -1917,8 +1950,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       events.reset();previous.clear()
     }
     world();pollStep();answer();utter()
-    for(const n of residents)if(!s.people[n].away)advanceWorkSession(s.minds[n].doing,workSeconds??realSeconds)
     if(!demo()&&!ready()){for(const n of residents)pauseSession(n);return}
+    // Only time in which the minds could work counts as work.
+    for(const n of residents)if(!s.people[n].away)advanceWorkSession(s.minds[n].doing,workSeconds??realSeconds)
     for(const n of crew()){
       quick.watch(n)
       const m=s.minds[n],p=s.people[n]
@@ -1967,7 +2001,10 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         // A pending invitation can wait on the very conversation that needs this turn.
         // So can one that waits under a game its two tasks are already sharing.
         const sharing=m.doing?.under&&m.doing.with===m.pair?.mate&&nested(m.pair)
-        if(m.pair&&(ownerPair(m)||!ownerOutstanding(n))&&!sharing&&!roomFor(s,n)?.members.includes(m.pair.mate)){join(n);if(m.pair)continue}
+        if(m.pair){
+          const joining=(ownerPair(m)||!ownerOutstanding(n))&&!sharing&&!roomFor(s,n)?.members.includes(m.pair.mate)
+          join(n,joining);if(joining&&m.pair)continue
+        }
         if(m.doing?.kind==='rest'&&!thinking[n]&&!m.pending.some(q=>q.data?.resting)){
           const reports=interrupts(s,n),event=reports.find(q=>q.at>=m.doing.at&&!heard[n]?.includes(q.id))
           if(event){
@@ -2075,8 +2112,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         if(!kept.length&&!deliveredOrder(s,n,activeOrder,a)){
           if(!a.fin){
             const reason='Steps for another request were skipped.'
-            if(a.tripRejected||activeOrder.again)a.failure=reason
-            else{(a.log??=[]).push('- '+reason);a.lines=(a.lines||0)+1}
+            if(a.tripRejected||activeOrder.again){markBlocked(activeOrder,reason,'plan');pauseBlocked(n,activeOrder);continue}
+            ;(a.log??=[]).push('- '+reason);a.lines=(a.lines||0)+1
           }
           a.tripRejected=true
         }
@@ -2132,6 +2169,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
           if(!missed&&!found.sure&&!row.received)row.word=true
         }
         if(row?.block&&!confirmed&&!a.under){pauseBlocked(n,row);continue}
+        if(row?.retriedBlock&&!confirmed&&!a.under)missed='No progress after Play.'
         const room=roomFor(s,n),members=room?.members
         if(a.later&&!a.mine)tell(n,canned(n,a.later,{title:a.title}))
         if(a.mine&&a.kind==='music'&&(a.playing||a.begun)&&s.tune)record(s,n,'music','finished playing'+(a.title?' “'+a.title+'”':''))
@@ -2139,11 +2177,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         if(missed)a.why=missed
         remembered(n,a,!missed)
         finishDoing(s,n);hold[n]=s.time+(m.doing?.1:demo()?.6+random()*1.6:.6)
-        if(a.under&&activeOrder?.block?.tool==='activity:'+a.kind){delete activeOrder.block;changed()}
+        if(a.under)clearBlock(activeOrder)
         if(!m.doing&&row){
           if(missed)closeRow(n,row.id,'failed',missed)
           else closeRow(n,row.id,'done',receipt||a.told||a.log?.at(-1)?.replace(/^- /,'')||'Done')
-          if(row.small)m.tasks=m.tasks.filter(q=>q!==row)
+          if(row.small&&!keptOrder(s.people[n],row.id))m.tasks=m.tasks.filter(q=>q!==row)
         }
         if(room&&!demo())for(const k of members.length>2?[n]:members){
           if(s.minds[k])keepTalk(k,members.filter(v=>v!==k).join(', '),
@@ -2158,11 +2196,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         closeRow(n,activeOrder.id,'failed',r.declined);continue
       }
       if(r.fail){
-        if(activeOrder){
-          const retry=a.under&&root(a).kind==='task'&&root(a).mine
-          const tries=stepResult?.ok===false?activeOrder.block.tries:
-            a.kind==='task'&&activeOrder.block?activeOrder.block.tries:markBlocked(activeOrder,r.fail,'activity:'+a.kind)
-          if(!retry||tries>=3){pauseBlocked(n,activeOrder);continue}
+        if(activeOrder&&!(a===root(a)&&a.kind==='task'&&a.then==='cannot')){
+          const tries=stepResult?.ok===false&&activeOrder.block?.reason===r.fail?
+            activeOrder.block.tries:markBlocked(activeOrder,r.fail,'activity:'+a.kind)
+          if(tries>=3){pauseBlocked(n,activeOrder);continue}
+          if(!a.under){delete a.failure;hold[n]=s.time+1;continue}
         }
         const row=m.tasks.find(q=>q.id===a.row);a.why=r.fail;if(!a.secret)m.lastFail=r.fail;remembered(n,a,false);finishDoing(s,n,false);hold[n]=s.time+(m.doing?.2:1)
         if(row&&!m.doing)closeRow(n,row.id,'failed',r.fail)
@@ -2175,6 +2213,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         else{tell(n,r.ask,null,r.show);if(s.minds[r.who])s.minds[r.who].asks.push({from:n,text:r.ask,at:s.time})}
       }else if(r.tell||r.show)deliver(n,secret?n:'Room',r.tell,r.show)
       if(r.write)remember(n,r.write,secret)
+      if(r.tell&&job?.do==='say'||r.write)clearBlock(activeOrder)
       if(r.begin){nest(n,{...r.begin,screen:job?.screen});hold[n]=s.time+.1;changed();continue}
       if(r.say&&demo())tell(n,canned(n,r.say,{title:m.doing.title||m.doing.idea||'it'}))
       else if(r.say&&moments[r.say])live(s,n,moments[r.say]({title:m.doing.title||'it',peer:peerOf(s,n)}))
@@ -2212,7 +2251,24 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // others are there because the resident said yes. Own work that was interrupted waits as well.
   const ripe=r=>(r.status==='waiting'||r.status==='paused')
   const root=a=>{while(a?.under)a=a.under;return a}
-  const blockedText=row=>row?.block?(row.status==='paused'?'paused: ':'')+'blocked: '+row.block.reason+(row.status==='active'?', trying another way':''):''
+  function blockDetails(n,row){
+    if(!row?.block)return null
+    const a=s.minds[n]?.doing,paused=row.status==='paused'
+    const retry=row.status==='active'&&root(a)?.row===row.id&&!!(a.pending||a.priorityDecision||a.job||a.jobs?.length||a.sent!==undefined)
+    return {reason:row.block.reason,paused,retry}
+  }
+  const blockedText=(row,n)=>{
+    const block=blockDetails(n,row)
+    return block?(block.paused?'paused: ':'')+'blocked: '+block.reason+(block.retry?', trying another way':''):''
+  }
+  function currentBlock(n){
+    const m=s.minds[n],p=s.people[n],a=root(m.doing)
+    if(thinking[n]?.key==='hear'||m.pair)return
+    if(a)return m.tasks.find(r=>r.id===a.row)
+    const last=m.blockedOrder
+    if(!last||last.superseded||last.results!==(m.results||0)||thinking[n]||p.action||p.queue.length)return
+    return m.tasks.find(row=>row.id===last.id&&row.status==='paused')
+  }
   function supersedeBlocked(m){if(m.blockedOrder)m.blockedOrder.superseded=true}
   function markBlocked(row,reason,tool,to){
     const counts=row.block?.counts||[],entry=counts.find(q=>q.reason===reason)
@@ -2225,8 +2281,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const step=a.stepResult;delete a.stepResult
     if(!row||!step)return 0
     if(!step.ok)return markBlocked(row,step.result||'The step did not work.',step.tool,step.to)
-    if(row.block&&row.block.tool===step.tool&&row.block.to===step.to){delete row.block;changed()}
+    clearBlock(row)
     return 0
+  }
+  function clearBlock(row){
+    if(row?.block||row?.retriedBlock){delete row.block;delete row.retriedBlock;changed()}
   }
   function pauseBlocked(n,row){
     suspend(n,false,true)
@@ -2243,7 +2302,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(row.must)row.given=r.given??(s.orderSeq=(s.orderSeq||0)+1)
     const i=m.tasks.findIndex(q=>ripe(q)&&(ownerRow(row)?!ownerRow(q):!q.must))
     if(row.must&&i>=0)m.tasks.splice(i,0,row);else m.tasks.push(row)
-    const over=m.tasks.filter(q=>!ripe(q)&&q.status!=='active');for(const q of over.slice(0,-12))m.tasks.splice(m.tasks.indexOf(q),1)
+    const over=m.tasks.filter(q=>!ripe(q)&&q.status!=='active');for(const q of over.slice(0,-12))if(!keptOrder(s.people[n],q.id))m.tasks.splice(m.tasks.indexOf(q),1)
     // Three pieces of interrupted free-time work are enough.
     const own=m.tasks.filter(q=>ripe(q)&&!q.from&&!q.must);for(const q of own.slice(0,-3))m.tasks.splice(m.tasks.indexOf(q),1)
     changed()
@@ -2252,7 +2311,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   const orderAge=(m,q)=>m.orders.find(o=>o.id===q.item)?.given??q.given
   const behindMovement=(n,given)=>s.minds[n].movementGiven>given&&
     !!(s.people[n].action||s.people[n].queue.length)
-  const newer=(m,given)=>m.tasks.some(r=>ownerRow(r)&&r.given>given&&(r.status==='active'||ripe(r)))||
+  const newer=(m,given)=>m.tasks.some(r=>ownerRow(r)&&r.given>given&&runnable(r))||
     m.pending.some(q=>hostOrder(q)&&orderAge(m,q)>given)||m.orders.some(q=>ownerRow(q)&&q.given>given)
   function pause(){
     clearEyes()
@@ -2268,7 +2327,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!row)return null
     const group=s.drawingOrders?.[row.sharedOrder]
     if(group&&group.consent[n]!=='finished')group.consent[n]='declined'
-    row.status=status;row.result=String(result||'').slice(0,200);row.ended=Math.round(s.time);delete row.state;delete row.plan;delete row.saw;delete row.parts;delete row.why;delete row.planRetryAt;delete row.skippedWord;delete row.block
+    row.status=status;row.result=String(result||'').slice(0,200);row.ended=Math.round(s.time);delete row.state;delete row.plan;delete row.saw;delete row.parts;delete row.why;delete row.planRetryAt;delete row.skippedWord;clearBlock(row)
     changed();return row
   }
   // The worker calls this before publishing a new isolated route. Invalidate
@@ -2418,13 +2477,13 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     }
   }
   // The host's word. It goes first, unless the host wants it afterwards.
-  function order(n,{text,steps,fin,when='now',secret,goal,soft,from='You',sourceKind='owner',sourceName='You',instruction,said,given,check,woke:wasWoken,choice,sharedOrder}){
+  function order(n,{text,steps,fin,when='now',secret,goal,soft,from='You',sourceKind='owner',sourceName='You',instruction,said,given,check,woke:wasWoken,choice,sharedOrder,promoted}){
     if(!soft)given??=s.orderSeq=(s.orderSeq||0)+1
     const m=s.minds[n],row=addRow(n,{text,from,sourceKind,sourceName,must:!soft,plan:steps,fin,secret,goal,instruction,said,given,check,choice,sharedOrder})
     // A hand-authored open session still needs its next turn after the
     // first result. Keep explicit false distinct from an omitted flag.
     if(fin===false&&!instruction)row.fin=false
-    if(!ownerRow(row)&&ownerOutstanding(n))return row
+    if(!ownerRow(row)&&ownerOutstanding(n)&&(!promoted||when==='after'))return row
     if(ownerRow(row))supersedeBlocked(m)
     // An older hearing can return after the wake order has already finished.
     if(sleepIntent(n,row)==='sleep'&&m.tasks.some(q=>q.given>given&&
@@ -2476,7 +2535,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       m.doing.sharedOrder=row.sharedOrder
       if(!group.consent[n]){
         group.consent[n]='asking'
-        m.asks.push({from:peer,at:s.time,text:'Work on one shared drawing for your host: '+(row.instruction||row.text),sharedOrder:row.sharedOrder})
+        m.asks.push({from:'You',at:s.time,text:'Your host asked you and '+group.members.filter(k=>k!==n).join(' and ')+' for one shared picture. Will you take part? The order: “'+(row.instruction||row.text)+'”',sharedOrder:row.sharedOrder})
       }
     }else if(data.with&&shared.has(kind))invite(n,data.with,kind,idea)
   }
@@ -2531,10 +2590,20 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     delete m.pair
     const id=p.goal.data.row
     if(id&&root(m.doing)?.row!==id)closeRow(n,id,'stopped',reason)
+    live(s,n,reason)
     changed()
   }
-  function join(n){
-    const m=s.minds[n],{mate,goal,accepted}=m.pair,other=s.minds[mate]
+  function join(n,joining=true){
+    const m=s.minds[n],invitation=m.pair,{mate,goal,accepted}=invitation,other=s.minds[mate]
+    if(accepted){
+      // Owner work may never end by itself, so an accepted invitation it holds back expires with a
+      // reason. A mate who finishes work of their own is waited for, as in the released game.
+      const theirs=other&&m.doing&&nested(m.pair)&&nested(other.pair)&&other.pair.mate===n&&other.pair.accepted?other.doing:null
+      const held=!ownerPair(m)&&ownerOutstanding(n)||!!other&&ownerOutstanding(mate,root(theirs)?.row)
+      if(!held||!Number.isFinite(invitation.acceptedAt)||invitation.acceptedAt>s.time)invitation.acceptedAt=s.time
+      if(s.time-invitation.acceptedAt>=45)return retireInvitation(n,'Invitation expired before both residents were free.')
+    }
+    if(!joining)return
     if(!other)return retireInvitation(n,'The invited resident is no longer here.')
     if(!accepted)return recoverInvitation(n,other)
     // Both said yes to an invitation from the other's task. Each task only stands by for the
@@ -2588,7 +2657,13 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // is saved with the world, so a busy model, a lost link or a new start cannot drop an order.
   // The mind answered “later”. Such an order holds nobody up, least of all a newer one.
   const parked=(n,q)=>q.state==='asked'&&thinking[n]?.item!==q.id&&s.minds[n].pending.some(t=>t.item===q.id&&t.due>s.time)
-  const eligibleHearing=(n,q)=>!streamRow(q)||!ownerOutstanding(n)
+  const eligibleHearing=(n,q)=>{
+    const item=q?.item?s.minds[n].orders.find(r=>r.id===q.item)||q:q
+    if(item?.kind==='hear'||!item?.kind&&item?.channel!==undefined){
+      if((streamRow(item)||!item.must)&&sleeping(s.people[n]))return false
+    }
+    return !streamRow(item)||item.renewed||!ownerOutstanding(n)
+  }
   const ordered=n=>!!s.minds[n].orders?.some(q=>q.must&&eligibleHearing(n,q)&&!parked(n,q))
   const listening=n=>ordered(n)||quick.attentive(n)
   const pressing=(n,active)=>!!s.minds[n].orders?.some(q=>q.must&&eligibleHearing(n,q)&&!(active?.given>q.given)&&!parked(n,q)&&(q.state!=='waiting'||q.due-s.time<=1))
@@ -2598,7 +2673,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     s.minds[n].orders.push(item);return item
   }
   // An order heard late never takes the place of one the host gave after it.
-  const overtaken=(n,item)=>s.minds[n].tasks.some(q=>q.must&&(!ownerRow(item)||ownerRow(q))&&(q.status==='active'||ripe(q)&&!q.manual)&&q.given>(item.given??item.seq))
+  const overtaken=(n,item)=>s.minds[n].tasks.some(q=>q.must&&(!ownerRow(item)||ownerRow(q))&&runnable(q)&&q.given>(item.given??item.seq))
   function settle(n,item){
     const m=s.minds[n]
     if(!item||!m?.orders.includes(item))return
@@ -2640,8 +2715,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(q.due-s.time<=1)return
     }
     if(!next&&!preferred&&!planning&&!ordered(n))next=list.find(q=>!q.must&&eligibleHearing(n,q)&&!behindMovement(n,q.given)&&q.state==='waiting'&&q.due<=s.time)
-    // An Ask lets the sleeper sleep.
-    if(next&&(next.must||!sleeping(s.people[n])))return next
+    return next
   }
   function nextOrder(n,planning,preferred){
     if(!s.minds[n]?.orders?.length||demo()||!ready()||thinking[n])return false
@@ -2736,7 +2810,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     }
     const data={text,to,free:!must,doing:m.doing?doingText(s,n):'',history:history(n,channel),queue:queued(n),wordsOnly:item.wordsOnly,stopped:item.stopped,...(woke?{woke:true}:{})}
     // A short spoken sentence is decided from the words and the body alone, without the picture.
-    const short=owner&&!thread.help&&!thread.considered&&quick.fits(n,item)?quick.batch(n,item):null
+    const short=source==='host'&&!thread.help&&!thread.considered&&quick.fits(n,item)?quick.batch(n,item):null
     const target=short&&(root(m.doing)||s.people[n].action)
     offer(n,'hear',data,r=>{
       if(short)return quickly(n,short,r,target)
@@ -2782,12 +2856,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         return
       }
       if(r.kind==='order'||r.kind==='yes'||heldReply&&r.kind==='talk'){
-        const when=(owner?overtaken(n,item):ownerOutstanding(n)||must&&overtaken(n,item))?'after':r.when
+        const promoted=!!item.renewed,when=(owner||promoted?overtaken(n,item):ownerOutstanding(n)||must&&overtaken(n,item))?'after':promoted?'now':r.when
         const replyWords=plain_(r.reply)||plain_(data.wordsOnly),onlyLooking=Array.isArray(r.steps)&&r.steps.length>0&&r.steps.every(step=>['look','examine','wait'].includes(step?.do)),
           finished=!!r.steps?.length&&r.finished&&!(must&&onlyLooking&&!replyWords)
         settle(n,item)
         const row=order(n,{text:viewer?wish||text:r.task||text,instruction:must?String(wish||text).slice(0,1800):undefined,
-          ...provenance,steps:r.steps,fin:finished,when,secret,given:item.given??item.seq,soft:!must,woke,choice:!!viewer&&!must,
+          ...provenance,steps:r.steps,fin:finished,when,secret,given:item.given??item.seq,soft:!must,woke,choice:!!viewer&&!must,promoted,
           said:replyWords||undefined})
         if(heldReply)row.skippedWord=true
         return row
@@ -2897,7 +2971,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!q||p.asleep||thinking[n]&&thinking[n].key!=='choose')return
     const valid=()=>{
       const giver=s.people[q.from],sender=s.minds[q.from]
-      if(!sender||!giver||q.pair&&sender.pair?.id!==q.pair)return false
+      if(!sender&&!q.sharedOrder||!giver||q.pair&&sender.pair?.id!==q.pair)return false
       if(q.trayWait&&!waitingAtTray(q))return false
       if(q.sharedOrder&&s.drawingOrders?.[q.sharedOrder]?.consent[n]!=='asking')return false
       if(q.talk){
@@ -2915,13 +2989,13 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(q.goal&&a?.mate===n){a.mate=null;if(!a.turn)a.side=null}
       if(why==='words'){
         if(q.goal||q.pair)root(a)?.log?.push('- '+n+' spoke about it, but has not joined.')
-        live(s,n,'The invitation from '+q.from+' closed without an answer. You spoke about it and did not join.')
+        live(s,n,'The invitation from '+(q.sharedOrder?'your host':q.from)+' closed without an answer. You spoke about it and did not join.')
       }
       if(q.sharedOrder&&s.drawingOrders?.[q.sharedOrder]?.consent[n]==='asking')s.drawingOrders[q.sharedOrder].consent[n]='declined'
       if(q.pair&&other?.pair?.id===q.pair)leavePair(q.from,why==='decline'?n+' declined the invitation.':'No agreement to start together.')
     }
     if(thinking[n])preempt(n)
-    const data={from:q.from,greeting:q.kind,offer:!!q.offer,pair:!!q.pair,talk:!!q.talk,text:q.offer?'Here, take the '+itemName(s,q.offer)+'.':q.text,doing:m.doing?doingText(s,n):'',orderActive:!!ownerOutstanding(n),said:q.said}
+    const data={from:q.sharedOrder?'Your host':q.from,greeting:q.kind,offer:!!q.offer,pair:!!q.pair,talk:!!q.talk,text:q.offer?'Here, take the '+itemName(s,q.offer)+'.':q.text,doing:m.doing?doingText(s,n):'',orderActive:!!ownerOutstanding(n),said:q.said}
     offer(n,'asked',data,r=>{
       const now=r.answer==='yes, now'||r.answer==='yes',yes=now||r.answer==='yes, after this',busy=ownerOutstanding(n)
       if(q.sharedOrder){s.drawingOrders[q.sharedOrder].consent[n]=yes?'accepted':'declined';changed()}
@@ -2930,20 +3004,20 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         if(!now||busy||q.offer&&p.held){live(s,n,'Could not accept now: '+(p.held?'right hand occupied.':'busy.'));return}
         interject(n,[q.kind?{op:'greet',to:q.from,kind:q.kind,seconds:9}:{op:'accept',target:q.from}])
       }else if(q.talk){
-        if(!now||busy||m.pair)return
+        if(!now||busy||m.pair){live(s,n,'Could not join the conversation now: busy.');return}
         if(m.doing)suspend(n)
         joinTalk(s,n,roomFor(s,q.from),r.cutIn)
       }else if(q.pair){
         if(now&&!busy&&m.doing)suspend(n)
-        s.minds[q.from].pair.accepted=true
+        Object.assign(s.minds[q.from].pair,{accepted:true,acceptedAt:s.time})
         join(q.from)
       }else{
         const row=addRow(n,{text:q.text,from:q.from,...residentSource(q.from),goal:q.goal,trayWait:q.trayWait,trayFrom:q.from})
         if(now&&!busy){suspend(n);perform(n,row)}
       }
-      const a=root(s.minds[q.from].doing)
+      const a=!q.sharedOrder&&root(s.minds[q.from].doing)
       if(q.text&&a?.log&&r.answer)a.log.push('- '+n+' answered: '+r.answer+(r.say?' “'+r.say+'”':''))
-    },{source:'peer',thread,original:q,valid,end})
+    },{source:q.sharedOrder?'host':'peer',thread,original:q,valid,end})
   }
   function interject(n,ops){
     const p=s.people[n],m=s.minds[n]
@@ -3029,7 +3103,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // What the host can do with the list in the panel.
   function playHearing(n,item){
     const m=s.minds[n]
-    if(!eligibleHearing(n,item))return
+    if(wake(n))item.woke=true
     suspend(n,false,true);rest[n]=hold[n]=0;delete m.stoppedUntil
     m.pending=m.pending.filter(q=>q.item!==item.id)
     waiting[n]=(waiting[n]||[]).filter(q=>q.retry?.item!==item.id)
@@ -3041,13 +3115,14 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     row.status='waiting';delete m.stoppedUntil
     if(renew){row.renewed=true;row.given=s.orderSeq=(s.orderSeq||0)+1}
     if(row.block){
-      row.block.tries=0;row.block.counts=[]
       const draw=row.state
       if(row.block.tool==='draw'&&draw?.kind==='draw'&&Array.isArray(draw.ops)){
         // Keep completed marks and visible partial ink. A failed suffix needs a fresh stroke plan.
         draw.ops=draw.ops.slice(0,draw.had_draw||0)
         delete draw.then
       }
+      delete row.block
+      row.retriedBlock=true
     }
     suspend(n,false,true);rest[n]=hold[n]=0;perform(n,row)
     if(renew&&root(m.doing)?.row===row.id&&m.doing.mine){
@@ -3055,7 +3130,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(!engaged(n))decidePriority(n,m.doing)
     }
   }
-  const protectedOrder=row=>'This order has a '+row.sourceKind+' source. Only the owner can change it.'
+  const protectedOrder=row=>'This order comes from '+row.sourceKind+'. Only the owner can change it.'
   function residentOrderChange(n,change,secret){
     const {op,id,text}=change||{}
     if(!['up','down','edit','drop'].includes(op)||typeof id!=='string'||!id||
@@ -3123,7 +3198,6 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(what==='now'){
       // Old windows sent no age. Accept their first click only.
       if(value==null?row.renewed:value!==row.given)return
-      if(streamRow(row)&&ownerOutstanding(n))return 'Waiting for owner orders.'
       m.tasks.splice(i,1);m.tasks.unshift(row);playTask(n,row)
     }
     else if(what==='up'||what==='down'){
@@ -3135,7 +3209,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       }
       if(peer){
         const j=m.tasks.indexOf(peer);[m.tasks[i],m.tasks[j]]=[peer,row]
-        if(what==='up'&&peer.status==='active'&&(!resident&&!streamRow(row)||!ownerOutstanding(n)))playTask(n,row,!resident)
+        if(what==='up'&&peer.status==='active'&&(!resident||!ownerOutstanding(n)))playTask(n,row,!resident)
       }
       changed()
       return what==='up'?'Order moved earlier.':'Order moved later.'
@@ -3146,7 +3220,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         // A retry loses its deadline once planning starts. An edit after an
         // interruption still replaces the plan and all evidence for its old words.
         if(row.must)row.instruction=words
-        for(const key of ['state','left','plan','goal','fin','said','soon','parts','saw','received','again','word','why','skippedWord','block'])delete row[key]
+        for(const key of ['state','left','plan','goal','fin','said','soon','parts','saw','received','again','word','why','skippedWord','block','retriedBlock'])delete row[key]
       }
       row.text=words.slice(0,300)
       changed()
@@ -3246,14 +3320,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     modelState:n=>thinking[n]?.sent||deepThoughts.state(n)==='thinking'?'thinking':thinking[n]||deepThoughts.state(n)==='waiting'?'waiting':'idle',
     nextMindOrder,
     orderList(n){return (s.minds[n]?.orders||[]).filter(q=>q.must).map(q=>({id:q.id,given:q.given,text:q.wish||q.text,...hearingFrom(q),must:true,secret:q.secret,queue:'hearing',status:'waiting',state:thinking[n]?.item===q.id&&!thinking[n]?.queued?'thinking':'waiting',at:q.at,...((q.state==='waiting'||parked(n,q))&&q.why?{result:q.why}:{})}))},
-    blockedText,blockedStatus(n){
-      const m=s.minds[n],p=s.people[n],a=root(m.doing)
-      if(thinking[n]?.key==='hear'||m.pair)return ''
-      if(a)return blockedText(m.tasks.find(r=>r.id===a.row))
-      const last=m.blockedOrder
-      if(!last||last.superseded||last.results!==(m.results||0)||thinking[n]||p.action||p.queue.length)return ''
-      return blockedText(m.tasks.find(row=>row.id===last.id&&row.status==='paused'))
-    },
+    blockedText,blockDetails,currentBlock,blockedStatus:n=>blockedText(currentBlock(n),n),
     label(n){const a=s.minds[n].doing;return thinking[n]?.key==='hear'?(thinking[n].viewer?'Listening to the stream':'Listening to you'):a?a.kind==='task'?(a.secret?'Busy for you':a.idea||'Busy'):a.kind==='draw'?drawingStatus(s,n,a):catalog[a.kind].label:thinking[n]?.key==='choose'?'Deciding what to do':s.people[n].action&&!['idle','rest'].includes(s.people[n].action.op)?({go:'On the way',follow:'Following',circle:'Walking in circles',ride:'Riding',greet:'Greeting',kick:'Kicking the ball',body:'Moving',face:'Looking'})[s.people[n].action.op]||'Busy':'Free'},
     // Without a model an order that was understood goes straight to the body.
     act(n,steps){

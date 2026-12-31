@@ -4,7 +4,8 @@ import {createWorld,tick,enqueue,halt,upgrade} from '../web/engine.js'
 import {compile,whereText,pose} from '../web/agent.js'
 import {openStep} from '../web/open.js'
 import {createLife} from '../web/life.js'
-import {armUse,armsText,dropArms,holdArms,stepArms,byHost} from '../web/heldarms.js'
+import {armUse,armsText,dropArms,holdArms,stepArms,byHost,keptOrder} from '../web/heldarms.js'
+import {fittedScene} from './fitted-scene.mjs'
 
 const palmsUp=p=>p.hand.y>p.y+1.75&&p.left.y>p.y+1.75
 const palmGap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
@@ -23,10 +24,11 @@ function run(s,who,step,seconds=30){
   return p
 }
 
-// Raise both arms and retain them until a later instruction changes them.
+const keep='Keep both hands up until I say to lower them.'
+// Retain the pose only because the order explicitly asks for it.
 function held(s,who='Leo'){
   const mind=s.minds[who],doing=mind.doing
-  mind.doing={kind:'task',host:true}
+  mind.doing={kind:'task',host:true,data:{text:keep}}
   try{return run(s,who,{do:'body',poses:[{right_arm:'up',left_arm:'up'}]})}
   finally{mind.doing=doing}
 }
@@ -53,6 +55,32 @@ test('held arms stay up, round trip through upgrade, and survive locomotion',()=
     }
     assert.ok(min>p.y+1.75)
     if(step.do==='walk')assert.ok(Math.hypot(p.x-before.x,p.z-before.z)>1.7)
+  }
+})
+
+test('a completed order still owns its pose and its words stay off the scene wire',()=>{
+  for(const end of ['done','removed','replaced','work']){
+    const s=createWorld(),p=s.people.Leo,m=s.minds.Leo
+    const text='Raise both arms for the private rehearsal.'
+    const row={id:17,text,from:'You',status:'active'}
+    m.tasks.push(row);m.doing={kind:'task',host:true,row:row.id}
+    run(s,'Leo',{do:'body',poses:[{both_arms:'up'}]})
+    assert.ok(palmsUp(p))
+    assert.equal(keptOrder(p),text)
+    assert.doesNotMatch(JSON.stringify(fittedScene({Leo:p})),/private rehearsal|armsHeld|keptOrder/)
+    if(end==='done'){row.status='done';m.doing=null}
+    if(end==='removed')m.tasks=[]
+    if(end==='replaced')row.text='Make music.'
+    if(end==='work')enqueue(s,'Leo',[{op:'go',to:'table'}])
+    for(let i=0;i<180;i++)tick(s,1/60)
+    if(end==='done'){
+      assert.equal(keptOrder(p),text)
+      assert.ok(palmsUp(p))
+      continue
+    }
+    assert.equal(keptOrder(p),undefined,end)
+    assert.equal(p.armsHeld,undefined,end)
+    assert.ok(p.hand.y<1.1&&p.left.y<1.1,end)
   }
 })
 
@@ -418,7 +446,7 @@ test('where text reports held arms and omits them when empty',()=>{
 test('his own example through the entry of host orders: hands up, forward, still up in free time, hands down',async()=>{
   const s=createWorld(),p=s.people.Leo,told=[]
   const answers={
-    'put your hands up':[{do:'body',poses:[{both_arms:'up'}]}],
+    [keep]:[{do:'body',poses:[{both_arms:'up'}]}],
     'move forward':[{do:'walk',forward:1.5,right:0}],
     'put your hands down':[{do:'body',poses:[{both_arms:'rest'}]}]
   }
@@ -434,7 +462,7 @@ test('his own example through the entry of host orders: hands up, forward, still
   const life=createLife(s,{brain,ready:()=>true,demo:()=>false,picture:()=>null,eyes:()=>null,engaged:()=>false,changed(){},speak(){}})
   const run=async(seconds,each)=>{for(let t=0;t<seconds;t+=.05){tick(s,.05);life.step();await null;each?.()}}
   const say=text=>life.hear('Leo','Room',text,'Leo')
-  say('put your hands up')
+  say(keep)
   await run(5)
   assert.ok(palmsUp(p),'up after his first sentence')
   const from={x:p.x,z:p.z}
@@ -462,7 +490,7 @@ test('a pose stays by itself, relax lets it sink, and a forgotten relax never fr
   assert.equal(p.armsHeld,undefined,'relax true sinks back')
   run(s,'Nia',{do:'body',poses:[{right_arm:'wave'}]})
   assert.equal(p.armsHeld,undefined,'a wave is over when it is over')
-  s.minds.Nia.doing={kind:'task',host:true}
+  s.minds.Nia.doing={kind:'task',host:true,data:{text:keep}}
   run(s,'Nia',{do:'body',poses:[{both_arms:'up'}]})
   assert.ok(palmsUp(p),'both arms from one field')
   run(s,'Nia',{do:'body',poses:[{both_arms:'up',left_arm:'rest'}]})
@@ -551,7 +579,7 @@ test('a step that is taken back while the arms sink lets them go up again',()=>{
 test('on the ground both arms go up together around the thighs, and the body stays seated',t=>{
   for(const who of ['Leo','Nia']){
     const s=createWorld(),p=s.people[who]
-    s.minds[who].doing={kind:'task',host:true}
+    s.minds[who].doing={kind:'task',host:true,data:{text:keep}}
     run(s,who,{do:'sit on the ground'})
     enqueue(s,who,compile(s,who,{do:'body',poses:[{both_arms:'up'}]}).ops)
     let most=0,apart=0

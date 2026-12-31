@@ -170,7 +170,7 @@ export function createDesk({holder,keep,pc='leo',assetHeaders,model=deskModel(ke
       led.emissiveIntensity=off?0:busy?1.35:.45
     }
     if(!s.paused&&!off)for(const fan of fans)fan.rotateZ(-dt*(busy?4.4:1.8))
-    press?.(typingKey(s,pc))
+    press?.(typingKey(s,pc,true))
     if(chair){
       const wish=chairWish(s.people,pc,s)
       aside=aside===undefined?wish:Math.abs(wish-aside)<.002?wish:aside+(wish-aside)*(1-Math.exp(-since*6.5))
