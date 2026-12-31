@@ -42,7 +42,7 @@ const worldSize=new ResizeObserver(([e])=>{width=e.contentRect.width;height=e.co
 worldSize.observe($('world'))
 const tiers={high:[1.5,2_600_000,2048],medium:[1,2_100_000,1536],low:[1,950_000,1024]}
 let tier=tiers[q.get('quality')]?q.get('quality'):'medium'
-const building=createSceneAsync($('world'),()=>{},false,null,{quality:tier,fps,people,assetHeaders:{'X-Room-Key':viewer},ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,fitSpeech:mode=>mode==='Live'||!q.get('follow')&&(cam==='auto'||cam==='arena'),edgeSpeech,tags:ui==='full'})
+const building=createSceneAsync($('world'),()=>{},false,null,{quality:tier,fps,people,studioBodies:true,assetHeaders:{'X-Room-Key':viewer},ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,fitSpeech:mode=>mode==='Live'||!q.get('follow')&&(cam==='auto'||cam==='arena'),edgeSpeech,tags:ui==='full'})
 let measureAfter=Infinity
 curtain(building,()=>room.s,document.body,fps).then(()=>{measureAfter=performance.now()+3000})
 const scene=await building
