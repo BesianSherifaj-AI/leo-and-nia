@@ -62,7 +62,7 @@ function orderOf(s,n){
   for(let a=mind?.doing;a;a=a.under){
     const id=a.row??a.data?.row
     const row=id==null?null:mind.tasks?.find(r=>r.id===id&&r.from==='You'&&r.status==='active')
-    if(row)return {id,text:row.instruction||row.text}
+    if(row)return {id,text:row.instruction||row.text,given:row.given}
     if(a.host&&a.data?.text)return {text:a.data.text}
   }
   return {}
@@ -72,8 +72,8 @@ function asksToKeep(text,side){
   return [...(text||'').matchAll(request)].some(([,which])=>!which||which.toLowerCase()!==(side==='left'?'right':'left'))
 }
 
-export function keptOrder(p){
-  return sides.map(side=>p.armsHeld?.[side]).find(h=>h&&!h.drop&&h.order?.text)?.order.text
+export function keptOrder(p,id){
+  return sides.map(side=>p.armsHeld?.[side]).find(h=>h&&!h.drop&&h.order?.text&&(id==null||h.order.id===id))?.order.text
 }
 
 // Report whether an existing hold cannot move safely.
@@ -122,7 +122,7 @@ export function beginArms(s,n,p,action){
   for(const side of sides){
     const h=p.armsHeld?.[side]
     if(!h)continue
-    if(action.op!=='body'&&!h.persist)dropArm(p,side)
+    if(!['body','look','face','gaze','hold','follow'].includes(action.op)&&!h.persist)dropArm(p,side)
     const use=armUse(p,side)
     if(!use||use==='own')continue
     clear(p,side)
@@ -142,11 +142,18 @@ export function beginArms(s,n,p,action){
 // Advance held arms and return the sides whose joints changed this tick.
 export function stepArms(s,n,p,dt){
   const wrote=[]
-  const order=orderOf(s,n)
+  const following=p.action?.op==='follow'&&p.walk
+  const followOrder=following?orderOf(s,n):null
   for(const side of sides){
     const h=p.armsHeld?.[side]
     if(!h)continue
-    if(!h.persist&&(h.order?.id==null||h.order.id!==order.id||h.order.text!==order.text)){
+    const id=h.order?.id
+    const row=id==null?null:s.minds?.[n]?.tasks?.find(r=>r.id===id&&r.from==='You')
+    // The receipt can finish while the pose still belongs to that order.
+    const ended=id!=null&&(!row||['stopped','failed'].includes(row.status)||(row.instruction||row.text)!==h.order.text)
+    // An earlier follow order can run after the owner's newer pose.
+    const newFollow=following&&!(followOrder?.given<row?.given)
+    if(ended||newFollow&&!h.persist){
       dropArm(p,side)
       if(!p.armsHeld[side])continue
     }
