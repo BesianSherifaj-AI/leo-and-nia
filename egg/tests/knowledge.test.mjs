@@ -210,6 +210,9 @@ test('the hand rules and refusals are the engine\'s',()=>{
 // Each topic: its procedure is done in the real engine, then every refusal is provoked and its way out is taken.
 import {enqueue} from '../web/engine.js'
 import {deskSpot} from '../web/deskstations.js'
+import {god} from '../web/god.js'
+import {fountainProblem} from '../web/fountain.js'
+import {cook} from '../web/senses.js'
 import {profile} from '../web/deskstate.js'
 import {connectPhone} from '../web/phoneworld.js'
 import {call,initPhones} from '../web/messages.js'
@@ -218,11 +221,12 @@ import * as places from '../web/place.js'
 import * as plans from '../web/plans.js'
 
 // A resident who answers every turn with the next row: steps on foot, commands at the desk, the pot, a choice in the garden.
+// Steps on foot come as one plan up to a start. null ends a plan early, so what follows is a new decision.
 async function perform(rows,prepare,during){
-  const s=world(),log=[],left=rows.map(r=>({...r}))
+  const s=world(),log=[],left=rows.map(r=>r&&({...r}))
   prepare?.(s)
   const add=line=>{if(line&&!log.includes(line))log.push(line)}
-  const foot=()=>{const out=[];while(left.length){out.push(left.shift());if(out.at(-1).do==='start')break}return out}
+  const foot=()=>{const out=[];while(left.length){const r=left.shift();if(!r&&out.length)break;if(!r)continue;out.push(r);if(r.do==='start')break}return out}
   const life=createLife(s,{brain:async(kind,c)=>{
     c.done?.forEach(add)
     if(kind==='hear')return {kind:'order',steps:foot(),finished:false}
@@ -497,4 +501,79 @@ test('OPUS: the numbers in the texts are the engine\'s',async()=>{
   says('spreadsheet','A1 to H50')
   const {log}=await perform([sit,app('table','H50 7'),{do:'leave'},sit,app('table','H51 7')])
   const ends=log.filter(line=>/^- at the computer/.test(line));assert.match(ends[0],/finished/);assert.match(ends.at(-1),/Cells A1 to H50/)
+})
+test('OPUS: cooking, eating and the garden run as written',async()=>{
+  for(const id of ['cooking','eating','garden'])promised(id,(await perform(steps(id).map(r=>JSON.parse(r.step)))).log)
+  const {log}=await perform([JSON.parse(topic('cooking').example),{put:['potato','water'],seconds:36,dish:'soup',then:'eat it'}])
+  assert.match(log.join('\n'),/done just right[\s\S]*Ate “soup”/)
+  assert.match((await perform([JSON.parse(topic('eating').example)])).log.join('\n'),/Ate the orange\. It tasted/)
+})
+test('OPUS: the kitchen and garden numbers are the engine\'s',()=>{
+  const list=['potato','carrot','onion','corn','tomato','water']
+  for(let n=1;n<=6;n++)for(const spice of [[],['salt'],['salt','sugar','pepper']]){
+    const parts=[...list.slice(0,n),...spice],need=20+8*n
+    assert.equal(cook(parts,need).state,'done just right');assert.equal(cook(parts,need*.7).state,'still hard');assert.equal(cook(parts,need*2).state,'overcooked')
+  }
+  const far=x=>fountainProblem({name:'Water Fountain',big:1,on:true,does:['water'],x:4.3+x,z:3.4},true)
+  assert.ok(all("select remedy from fault where says='The fountain is too far from the garden'")[0].remedy.includes('6 metres'))
+  assert.equal(far(5.9),'');assert.equal(far(6.1),'The fountain is too far from the garden')
+  let s=world();act(s,{do:'take',what:'apple'});assert.ok(act(s,{do:'eat'}).ok)
+  for(let i=0;i<43*20;i++)tick(s,.05);assert.ok(s.items.apple.hidden)
+  for(let i=0;i<7*20;i++)tick(s,.05);assert.ok(!s.items.apple.hidden)
+  s=world();s.garden=[1,0].map(water=>({seed:'carrot',grown:0,water,by:'Leo',at:0})).concat(null,null);s.sky.weather='clear'
+  const ripe=[];for(let t=0;t<920&&ripe.length<2;t+=.05){for(const i of [0,1])if(!ripe[i]&&s.garden[i].grown>=1)ripe[i]=t;tick(s,.05);if(s.garden[0].water<.4)s.garden[0].water=1}
+  assert.ok(Math.abs(ripe[0]-200)<2&&Math.abs(ripe[1]-900)<2,ripe)
+  Object.assign(s.people.Leo,{x:3.58,z:2.68,y:0});enqueue(s,'Leo',[{op:'harvest',amount:1}]);const had=s.pantry.carrot||0
+  for(let i=0;i<200;i++)tick(s,.05);assert.match(s.minds.Leo.practice.at(-1).result,/now in the pantry of the kitchen/);assert.equal(s.pantry.carrot,had+5)
+})
+// [refusal, answers in their order, world before, does knowledge.after see it, what happens all the while]
+test('OPUS: each refusal of the kitchen and the garden is the engine\'s, and its remedy works',async()=>{
+  const start={do:'start',activity:'cook'},soup={put:['potato','water'],seconds:36,dish:'soup',then:'eat it'},snack=target=>({do:'start',activity:'snack',...(target?{target}:{})})
+  const holds=(held,heldLeft)=>s=>Object.assign(s.people.Leo,{held,heldLeft}),gone=(...ids)=>s=>{for(const id of ids)s.items[id].hidden=999}
+  const lines=async(...a)=>(await perform(...a)).log
+  const kitchen=[
+    ['The right hand is occupied',[start],holds('apple',null),[start,soup]],
+    ['Cooking needs both hands free',[start,soup],holds(null,'apple'),[start,soup]],
+    ['Somebody is using the pot',[start,soup],s=>{s.pot={parts:['potato'],by:'Nia',at:0,seconds:30,state:'raw'}}],
+    ['There is not enough',[start,{...soup,put:Array(5).fill('potato')}]],
+    ['Nothing for the pot',[start,{...soup,put:[]}]],
+  ]
+  complete('cooking',kitchen)
+  for(const [says,rows,prepare,then=[]] of kitchen){
+    const log=await lines(rows,prepare),move=told('cooking',says,log.find(line=>line.includes(says)))
+    if(!move)continue
+    const again=await lines([...rows,null,...(move.put?[start,move]:[move,...then])],prepare)
+    assert.match(again.join('\n'),/Ate “soup”/,says)
+  }
+  const food=[
+    ['The food must be in my hand',[{do:'eat'}]],
+    ['No available target for snack',[snack()],gone('apple','orange')],
+    ['The selected fruit is no longer available',[snack('apple')],undefined,s=>{if(s.minds.Leo.doing?.kind==='snack'&&s.people.Leo.action)s.people.Nia.held='apple'}],
+    ['There is no apple to take',[{do:'take',what:'apple'}],gone('apple')],
+    ['There is no orange to take',[{do:'take',what:'orange'}],gone('orange')],
+    ['has been eaten. A new one grows soon',[{do:'take',what:'apple'}],undefined,s=>{if(s.people.Leo.action?.op==='take')s.items.apple.hidden=999}],
+  ]
+  complete('eating',food)
+  for(const [says,rows,prepare,during] of food){
+    const move=told('eating',says,(await lines(rows,prepare,during)).find(line=>line.includes(says)))
+    if(move)assert.match((await lines([...rows,null,move,...(move.do==='take'?[{do:'eat'}]:[soup])],prepare,during)).join('\n'),/Ate /,says)
+  }
+  const corn={seed:'corn',grown:.2,water:.1,at:0,by:'Nia'},fountain=(on,x=8.4,z=4)=>s=>{s.garden[0]={...corn};const f=god(s,{}).thing('spawn','fountain',{x,z});f.on=on;assert.equal(f.id,'t1')}
+  const bed=(op,amount,plot)=>s=>{s.garden[0]=plot;Object.assign(s.people.Leo,{x:4.06,z:2.68,y:0});enqueue(s,'Leo',[{op,amount,target:op==='plant'?'carrot':''}])}
+  const wet={do:'use',what:'water bed 1 from fountain t1'},drink={do:'use',what:'drink from fountain t1'}
+  const plots=[
+    ['Go to the garden first',s=>{bed('water',1,corn)(s);s.people.Leo.x=0}],['is already planted',bed('plant',1,corn)],[' is empty',bed('water',1,null)],
+    ['needs more time',bed('harvest',1,corn)],['Choose a garden bed from 1 to 4',bed('harvest',5,null)],
+    ['The fountain is off',fountain(false),wet],['The fountain is off',fountain(false),drink],['The fountain is too far from the garden',fountain(true,14,14),wet],['The fountain is gone',()=>{},drink],
+  ]
+  complete('garden',plots.filter((q,i)=>i!==6))
+  for(const [says,prepare,step] of plots){
+    const s=world();prepare(s)
+    for(let i=0;i<200;i++)tick(s,.05)
+    const r=step?act(s,step):s.minds.Leo.practice.at(-1),move=told('garden',says,r.text||r.result)
+    assert.equal(r.ok,false)
+    if(move?.do==='use'){assert.ok(act(s,move).ok);assert.match(act(s,step).text,/from the fountain$/)}
+    else if(move)assert.match((await lines([move,{next:'plant carrot in bed 2'}],s=>{s.garden[0]={...corn}})).join('\n'),/Planted carrot in bed 2/)
+  }
+  const w=world();fountain(true)(w);assert.equal(act(w,drink).text,'Drank from the fountain');assert.equal(act(w,wet).text,'Watered bed 1 from the fountain')
 })

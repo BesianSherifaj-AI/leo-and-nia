@@ -474,6 +474,62 @@ insert into fault values
   ('gadgets', 'No such model', 'display and shelve need the number of a small model that you made yourself.'),
   ('gadgets', 'No unique imported library asset', 'made needs the 12 characters of something you brought in from the computer.');
 
+-- ---------- Kitchen, food and garden ----------
+insert into topic values
+  ('cooking', 'activity', 'Cook a dish from the pantry on the fire, then eat it or take it along.',
+   'You need both hands free. After the start you name one to six pieces for the pot and the seconds on the fire. Just right is about 20 seconds and 8 more for each piece, water counts, salt, sugar and pepper are free. '
+   || 'Much less stays hard, twice as long is overcooked. The pantry holds what was harvested in the garden.',
+   '{"do":"start","activity":"cook"}', 'cook'),
+  ('eating', 'activity', 'Eat an apple, an orange or a dish that you cooked.',
+   'The food must be in your hand, then eat. The start of a snack with the fruit as target takes it and eats it in one go. An eaten fruit is back after about 45 seconds.',
+   '{"do":"start","activity":"snack","target":"orange"}', null),
+  ('garden', 'activity', 'Four beds to plant, water and harvest.',
+   'After the start you choose one thing each turn, finished here ends it. A watered plant is ripe after 200 seconds, a dry one after 900. Water it when it is thirsty. '
+   || 'The harvest goes to the pantry of the kitchen. With a Water Fountain that is on you can also drink or water a bed with the step use.',
+   '{"do":"start","activity":"garden"}', 'garden');
+
+insert into alias values
+  ('cook', 'cooking', 1), ('cooking', 'cooking', 1), ('kitchen', 'cooking', 1), ('soup', 'cooking', 0), ('pot', 'cooking', 0), ('meal', 'cooking', 0),
+  ('koche', 'cooking', 1), ('kochen', 'cooking', 1), ('küche', 'cooking', 1), ('gatuaj', 'cooking', 1),
+  ('eat', 'eating', 1), ('eating', 'eating', 1), ('snack', 'eating', 1), ('hungry', 'eating', 0), ('fruit', 'eating', 0), ('essen', 'eating', 1), ('iss', 'eating', 1),
+  ('garden', 'garden', 1), ('garten', 'garden', 1), ('kopsht', 'garden', 1), ('plant', 'garden', 0), ('harvest', 'garden', 0), ('seeds', 'garden', 0),
+  ('fountain', 'garden', 0);
+
+insert into prerequisite values
+  ('cooking', 1, 'Both hands are free. The start walks to the kitchen.', '{"do":"start","activity":"cook"}', null),
+  ('eating', 1, 'The food is in your hand.', '{"do":"take","what":"apple"}', 'The food must be in my hand'),
+  ('garden', 1, 'Your hands are free. The start walks there.', '{"do":"start","activity":"garden"}', 'Go to the garden first');
+
+insert into procedure values
+  ('cooking', 1, '{"do":"start","activity":"cook"}', 'At the kitchen', null),
+  ('cooking', 2, '{"put":["potato","carrot","water","salt"],"seconds":44,"dish":"vegetable soup","then":"take it along"}', 'It is done just right and in my hand now', null),
+  ('cooking', 3, '{"do":"eat"}', 'Ate “vegetable soup”. It tasted', null),
+  ('eating', 1, '{"do":"take","what":"apple"}', 'Right hand holds apple', null),
+  ('eating', 2, '{"do":"eat"}', 'Ate the apple. It tasted', null),
+  ('garden', 1, '{"do":"start","activity":"garden"}', 'At the garden', null),
+  ('garden', 2, '{"next":"plant carrot in bed 1"}', 'Planted carrot in bed 1', null),
+  ('garden', 3, '{"next":"water bed 1 (carrot, growing)"}', 'Watered bed 1', null),
+  ('garden', 4, '{"next":"finished here"}', 'gardening: finished', null);
+
+insert into fault values
+  ('cooking', 'The right hand is occupied', 'Free it first: {"do":"put on","where":"floor"}. Then start again.'),
+  ('cooking', 'Cooking needs both hands free', 'Lay down what you hold: {"do":"put on","where":"floor"}. Then start again.'),
+  ('cooking', 'Somebody is using the pot', 'There is one pot. Wait until that dish is done, then start again.'),
+  ('cooking', 'There is not enough', 'The stock is told with the pot. Use fewer pieces of it, or harvest more in the garden.'),
+  ('cooking', 'Nothing for the pot', 'Put in at least one piece from the stock, like {"put":["potato","water"],"seconds":36,"dish":"soup","then":"eat it"}.'),
+  ('eating', 'The selected fruit is no longer available', 'Somebody took it. Take the other fruit, or cook something.'),
+  ('eating', 'No available target for snack', 'No fruit is there now. Wait about 45 seconds until it grows back, or cook something: {"do":"start","activity":"cook"}.'),
+  ('eating', 'has been eaten. A new one grows soon', 'It is back after about 45 seconds. Take the other fruit: {"do":"take","what":"orange"}.'),
+  ('eating', 'There is no apple to take', 'It was eaten and is back after about 45 seconds. Take the other fruit: {"do":"take","what":"orange"}.'),
+  ('eating', 'There is no orange to take', 'It was eaten and is back after about 45 seconds. Take the other fruit: {"do":"take","what":"apple"}.'),
+  ('garden', 'is already planted', 'Choose an empty bed, or harvest this one when it is ripe.'),
+  ('garden', ' is empty', 'Nothing grows there. Plant something in it first.'),
+  ('garden', 'needs more time', 'It is not ripe. Water it and come back later.'),
+  ('garden', 'Choose a garden bed from 1 to 4', 'There are four beds, bed 1 to bed 4.'),
+  ('garden', 'The fountain is off', 'Switch it on: {"do":"use","what":"Water Fountain","at":"nothing"}.'),
+  ('garden', 'The fountain is too far from the garden', 'It waters only within 6 metres of the garden. Water by hand: {"do":"start","activity":"garden"}.'),
+  ('garden', 'The fountain is gone', 'That fountain is not there any more. Water by hand: {"do":"start","activity":"garden"}.');
+
 insert into search
   select id, (select group_concat(word, ' ') from alias where machine = topic.id), purpose, basics
   from topic where id not in (select id from search);

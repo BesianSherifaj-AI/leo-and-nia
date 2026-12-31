@@ -19,7 +19,7 @@ def operate(**fields):
     return dict(do="operate", what="printer", **fields)
 
 
-HANDY = dict(holding="apple", food=True, phone=True, labels=["sign 1"], usable=["lever 1", "drink from fountain t1", "water bed 1 from fountain t1"])
+HANDY = dict(agency=2, targetsByActivity={"snack": ["apple", "orange"]}, holding="apple", food=True, phone=True, labels=["sign 1"], usable=["lever 1", "drink from fountain t1", "water bed 1 from fountain t1"])
 DESK = {"run", "build it", "save it", "open app", "put it on the chip", "open a file", "edit lines", "replace", "test", "undo", "key", "mouse", "display", "leave"}
 
 
@@ -178,7 +178,7 @@ class Opus(unittest.TestCase):
         texts = [(r["id"], r["example"]) for r in data["topic"]] + [(r["subject"], r["step"]) for r in data["procedure"]]
         texts += [(r["subject"], r["get"]) for r in data["prerequisite"]]
         texts += [(r["machine"], m) for r in data["fault"] for m in re.findall(r'\{"[^}]*\}', r["remedy"])]
-        c = {**NEAR, **HANDY, "small": ["apple", "phone1"], "places": ["fabricator", "computer", "table"], "cast": ["Nia"]}
+        c = {**NEAR, **HANDY, "small": ["apple", "orange", "phone1"], "places": ["fabricator", "computer", "table"], "cast": ["Nia"]}
         turns = {"act": c, "code": dict(name="Leo", program="print(1)", files=["sum"], chips=["chip 1"], computer={}),
                  "cook": dict(pantry=["potato", "carrot", "water", "salt"]),
                  "step": dict(options=[json.loads(t)["next"] for _, t in texts if '"next"' in t])}
@@ -192,7 +192,7 @@ class Opus(unittest.TestCase):
             fields = resident._request(kind, turns[kind])[2] if kind != "act" else None
             rule = act.steps_schema(c) if kind == "act" else {"type": "object", "properties": fields}
             self.assertTrue(resident._fits(step, rule), (subject, text))
-        self.assertLessEqual({"act", "code"}, seen)
+        self.assertEqual({"act", "code", "cook", "step"}, seen)
 
     def test_each_topic_is_short_called_by_name_and_stays_out_of_other_orders(self):
         for id in OPUS:
@@ -221,7 +221,7 @@ class Opus(unittest.TestCase):
                 self.assertLessEqual(len(told), 240)
 
 
-OPUS = ("egg computer", "egg python", "desk files", "spreadsheet", "calculator", "calendar", "phone", "phone call", "phone world",
+OPUS = ("cooking", "eating", "garden", "egg computer", "egg python", "desk files", "spreadsheet", "calculator", "calendar", "phone", "phone call", "phone world",
         "notebook", "signs", "gadgets")
 
 if __name__ == "__main__":
