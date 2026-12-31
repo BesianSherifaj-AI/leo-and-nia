@@ -24,6 +24,17 @@ test('repeat rows update in place and report the measured count and time span',(
   assert.match(m.repeatFacts[0].text,/4 times in 3 minutes/)
 })
 
+test('a stale newer row cannot hide a refreshed repeat',()=>{
+  const m={story:[],reviewAt:1000},line='We planned a dawn walk by the pond.'
+  storyRow(m,line,0,'Monday','14:00')
+  storyRow(m,'The telescope lens is clean.',1,'Monday','14:00')
+  storyRow(m,line,500,'Monday','14:08')
+  storyRow(m,line,600,'Monday','14:10')
+  assert.equal(m.story.length,3)
+  assert.match(m.story[1],/\(x3, last 14:10\)/)
+  assert.match(m.repeatFacts[0].text,/3 times in 10 minutes/)
+})
+
 test('repeats repair chained suffixes from saves and keep second-resolution timestamps',()=>{
   const m={story:['— Monday —','14:22:01 I walked by the pond. (x2, last 14:22:05) (x2, last 14:22:09)'],
     rowTimes:[null,109],rowFirstTimes:[null,101],day:'Monday'}

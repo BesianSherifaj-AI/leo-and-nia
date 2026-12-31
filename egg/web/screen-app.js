@@ -609,7 +609,17 @@ async function start(){
   if(!hold.held)return cover(taken)
   link=createLink('stage',{known,on:handlers,peer:()=>refresh()})
   let opened;const shown=new Promise(resolve=>{opened=resolve})
-  let over=false,first=true
+  let over=false,first=true,ticking,floor,captionSpace,worldSize
+  const loading=new AbortController(),redrawEvents=['click','input','change','keydown','keyup','visibilitychange']
+  function dispose(){
+    if(over)return
+    over=true
+    cancelAnimationFrame(animation);clearInterval(ticking);clearTimeout(popupTimer)
+    loading.abort();captionSpace?.disconnect();worldSize?.disconnect()
+    for(const event of redrawEvents)document.removeEventListener(event,redraw,true)
+    link.close();gate?.dispose();floor?.dispose();hold.release()
+    if(scene){scene.dispose();if(window.egg?.scene===scene)window.egg.scene=null;scene=null}
+  }
   gate=createGate({link,tool:()=>tool,shown,redraw,on:{
     ready:()=>refresh(),change:()=>refresh(),
     word(w){
@@ -623,13 +633,13 @@ async function start(){
     stopFirst:()=>popup(msg('Stop first.')),
     driveOff:()=>popup(msg('This ride is off.')),
     blockResult:text=>popup(msg(text)),
-    closed(){over=true;cover(msg('Everything is saved. You can close this window.'));link.close();setTimeout(()=>window.close(),1500)}
+    closed(){if(over)return;cover(msg('Everything is saved. You can close this window.'));dispose();setTimeout(()=>window.close(),1500)}
   }})
-  void hold.lost.then(()=>{over=true;cover(taken);link.close();gate.dispose()})
-  addEventListener('pagehide',()=>{link.close();gate.dispose();cancelAnimationFrame(animation);clearInterval(ticking);scene?.dispose();hold.release()},{once:true})
+  void hold.lost.then(()=>{if(!over){cover(taken);dispose()}})
+  addEventListener('pagehide',dispose,{once:true})
   // A page that comes back from the browser's memory has let go of everything.
   addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
-  const ticking=setInterval(()=>{
+  ticking=setInterval(()=>{
     if(!ready())return
     if(first){
       // Open on the people when they are together. Free restores the wide shot.
@@ -638,10 +648,12 @@ async function start(){
     }
     refresh();if(held.size&&gate.h.inside)gate.send('keys',[...held])
   },180)
-  sound=createSound(gate.soundKey,{music:0},createFloor('studio'))
+  floor=createFloor('studio');sound=createSound(gate.soundKey,{music:0},floor)
   const building=createSceneAsync($('world'),picked,false,null,{quality:startQuality(prefs),people,studioBodies:true,fitSpeech:()=>view==='Live'||view==='Stage',speechTop,edgeSpeech,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:gate.assetHeaders,hover:e=>{mouse=e}})
-  void curtain(building,()=>gate.s,$('stage')).then(opened)
-  scene=await building
+  void curtain(building,()=>gate.s,$('stage'),undefined,loading.signal).then(opened)
+  const built=await building
+  if(over){built.dispose();return}
+  scene=built
   // The lips of the bodies follow the voice that is really playing.
   scene.hear(sound.mouth)
   if(adopt(prefs))saveGraphics()
@@ -650,14 +662,13 @@ async function start(){
   applyVolumes()
   updateStepView();scene.ready.then(redraw,redraw);shown.then(redraw)
   const stage=$('stage'),bar=$('body'),bottom=$('bottom')
-  const captionSpace=new ResizeObserver(()=>{
+  captionSpace=new ResizeObserver(()=>{
     const {top,height}=bar.getBoundingClientRect()
     stage.style.setProperty('--step-caption-bottom',height?`${stage.getBoundingClientRect().bottom-top+8}px`:'')
   })
   for(const node of [stage,bar,bottom])captionSpace.observe(node)
-  addEventListener('pagehide',()=>captionSpace.disconnect(),{once:true})
-  new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height);redraw()}).observe($('world'))
-  for(const event of ['click','input','change','keydown','keyup','visibilitychange'])document.addEventListener(event,redraw,true)
+  worldSize=new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height);redraw()});worldSize.observe($('world'))
+  for(const event of redrawEvents)document.addEventListener(event,redraw,true)
   window.egg={room:gate,scene,app:{select,look,arm,camera,get view(){return view},get tool(){return tool}}}
   last=lastPicture=performance.now();animation=requestAnimationFrame(frame);refresh()
 }

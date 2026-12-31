@@ -317,12 +317,13 @@ function counter(body,state,scene,meshes,driver,flex,hands,dress){
       if(masked){restore();return}
       const r=renderer.info.render
       if(!Number.isSafeInteger(calls)||!(r.calls>calls)||!Number.isSafeInteger(r.frame)||
-         !active(m)||body.model.visible||!ready()||body.root.parent!==world||
+         !active(m)||body.model.visible||body.root.parent!==world||
          renderer.getContext().isContextLost())return
       if(frame!==r.frame||cam!==camera){seen=0;frame=r.frame;cam=camera}
       seen|=1<<i
       if(seen!==15)return
       seen=0
+      if(!ready())return
       // Reject mere warm-up submissions and wholly off-camera characters.
       vector.setFromMatrixPosition(driver.target.Chest.matrixWorld).project(camera)
       if(![vector.x,vector.y,vector.z].every(x=>Math.abs(x)<=1))return

@@ -70,9 +70,9 @@ export function visible(document){
 
 export const stubs={'./scene.js':'export const createSceneAsync=(...a)=>globalThis.rig.build(...a)','./picture-entry.js':'export const people={}','./sound.js':'export const createSound=(...a)=>globalThis.rig.makeSound(...a)','./curtain.js':'export const curtain=async b=>{await b}'}
 let pages=0
-export async function openPage(t,{state,host={},stored={},session={},hash='#KEY123',lockTaken=false,connected=true,app='screen-app.js',html='screen.html'}={}){
+export async function openPage(t,{state,host={},stored={},session={},hash='#KEY123',lockTaken=false,connected=true,app='screen-app.js',html='screen.html',building}={}){
   const url=new URL(app+'?page='+(++pages),web).href,old=new Map(),events={},timers=new Map()
-  let clock=1e6,ids=0,frame=null,socket=null
+  let clock=1e6,ids=0,frame=null,socket=null,loseStage
   const log={calls:[],sent:[],channel:[],opened:[],assigned:[],console:[],sound:[],scene:[],fetched:[],connectTroubles:[],status:200,drawn:[],forbidden:[],closed:0,built:0,trouble:''}
   const document=makeDocument(read(html)),store=v=>{const m=new Map(Object.entries(v));return {getItem:k=>m.get(k)??null,setItem:(k,x)=>m.set(k,String(x)),removeItem:k=>m.delete(k),map:m}}
   const canvas=document.getElementById('world');canvas.requestPointerLock=async()=>{document.pointerLockElement=canvas;for(const f of document.listeners.pointerlockchange||[])f({})}
@@ -80,7 +80,12 @@ export async function openPage(t,{state,host={},stored={},session={},hash='#KEY1
   Node.prototype.showModal=forbid('showModal');Node.prototype.getContext=()=>({measureText:v=>({width:v.length*8}),fillText:v=>log.drawn.push(String(v)),fillRect(){},clearRect(){},strokeText(){},beginPath(){},fill(){},stroke(){},save(){},restore(){}})
   const lines=new Set(),taken=new Set(lockTaken?['egg-stage']:[]),resizeObservers=new Set()
   class Line{constructor(){lines.add(this)}postMessage(m){m=structuredClone(m);log.channel.push(m);for(const l of lines)if(l!==this)queueMicrotask(()=>l.onmessage?.({data:structuredClone(m)}))}close(){lines.delete(this)}}
-  const locks={query:async()=>({held:[...taken].map(name=>({name}))}),request(name,options,run){if(taken.has(name))return Promise.resolve(run(null));taken.add(name);return Promise.resolve(run({name})).finally(()=>taken.delete(name))}}
+  const locks={query:async()=>({held:[...taken].map(name=>({name}))}),request(name,options,run){
+    if(taken.has(name))return Promise.resolve(run(null))
+    taken.add(name)
+    const held=Promise.resolve(run({name})),result=name==='egg-stage'?Promise.race([held,new Promise((_,lose)=>{loseStage=lose})]):held
+    return result.finally(()=>taken.delete(name))
+  }}
   const later=every=>(f,ms=0)=>{timers.set(++ids,{f,at:clock+ms,every:every?Math.max(1,ms):0});return ids}
   const scene={focus:{x:1,y:0,z:2},far:9,heading:0,following:null,viewportSize:{width:1200,height:800},picture:{loading:false,gl:{domElement:{clientWidth:1200,clientHeight:800,width:1200,height:800}},resize(){}},ready:Promise.resolve()}
   for(const name of ['setQuality','hear','select','resetCamera','lookAt','adjustCamera','glide','setShot','sketch','mark','dispose'])scene[name]=(...a)=>{log.scene.push([name,...a])}
@@ -88,10 +93,10 @@ export async function openPage(t,{state,host={},stored={},session={},hash='#KEY1
   scene.render=(...a)=>{scene.stepThirdPerson=!!(a[1]==='Walk'&&a[3]&&scene.stepRequested&&!scene.stepBlocked);log.scene.push(['render',...a])}
   Object.assign(scene,{track(n){scene.following=n},project:()=>({x:.5,y:.5}),aim:null,pick:()=>scene.aim,ground:()=>({kind:'ground',point:{x:3,y:0,z:4},next:[6,0,8]}),viewer(){},setBuffer(){}})
   const page={document,log,scene,canvas,events}
-  const rig={build:async(_canvas,picked,_a,_b,options)=>{log.built++;page.sceneOptions=options;page.pick=(hit,which=0,shift=false)=>picked(hit,{button:which,x:300,y:300,shift});options.hover({clientX:300,clientY:300});return scene},
+  const rig={build:async(_canvas,picked,_a,_b,options)=>{log.built++;page.sceneOptions=options;page.pick=(hit,which=0,shift=false)=>picked(hit,{button:which,x:300,y:300,shift});options.hover({clientX:300,clientY:300});if(building)await building;return scene},
     makeSound:()=>({start:()=>log.sound.push(['start']),set:(k,v)=>log.sound.push(['set',k,v]),update(){},mouth(){}})}
   const say=kind=>(...a)=>log.console.push(kind+' '+a.map(String).join(' '))
-  const globals={rig,document,window:globalThis,innerWidth:1200,innerHeight:800,localStorage:store(stored),sessionStorage:store(session),
+  const globals={rig,document,window:globalThis,egg:undefined,innerWidth:1200,innerHeight:800,localStorage:store(stored),sessionStorage:store(session),
     location:{hash,pathname:'/'+html,search:'',assign:a=>log.assigned.push(a),replace:a=>log.assigned.push(a),reload:()=>log.assigned.push('reload')},history:{replaceState(){globalThis.location.hash=''}},
     navigator:{locks,languages:['en'],language:'en',getGamepads:()=>[],mediaDevices:{getUserMedia:forbid('getUserMedia')}},performance:{now:()=>clock},
     BroadcastChannel:Line,ResizeObserver:class{constructor(run){this.run=run;this.nodes=new Set();resizeObservers.add(this)}observe(node){this.nodes.add(node)}disconnect(){resizeObservers.delete(this)}},NodeFilter:{SHOW_TEXT:4,SHOW_ELEMENT:1,SHOW_ALL:-1},
@@ -119,7 +124,7 @@ export async function openPage(t,{state,host={},stored={},session={},hash='#KEY1
     press(id,label){const b=page.$(id).querySelectorAll('button').find(b=>named(b)===label);if(!b)throw Error('no button '+label+' in '+id+': '+page.buttons(id));b.click()},
     commands(run){const n=log.sent.length;run();return log.sent.slice(n).map(c=>c)},
     async world(patch){await page.give({snap:{...page.moving,...patch}})},
-    socket:()=>socket,Line
+    socket:()=>socket,loseStage:()=>loseStage(new DOMException('Replaced','AbortError')),Line
   })
   await import(url);await flush()
   if(lockTaken)await page.wait(1700)

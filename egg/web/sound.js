@@ -23,8 +23,14 @@ export function createSound(key,levels={},floor){
   const level={master:.9,voice:1,piano:.75,effects:.6,music:0,...levels}
   let ac,out,ending,heardBy,low=false,bus={},started=false,rack,schedule,backRack,effectRack,last={},seen=null,heard=null,back=null,noise,world,roomLevel,duck
   function start(){
-    if(started){ac.resume();return}
-    started=true
+    if(started){ac.resume().catch(()=>{});return}
+    try{setup();started=true}catch{
+      ac?.close().catch(()=>{})
+      ac=out=ending=rack=schedule=noise=world=roomLevel=duck=null
+      for(const k of Object.keys(bus))delete bus[k]
+    }
+  }
+  function setup(){
     ac=new AudioContext({latencyHint:'interactive'})
     const limit=ending=limiter(ac)
     out=ac.createGain();out.connect(limit)

@@ -117,19 +117,21 @@ function obstacles(s,ph){
     fixed('shell'+i,7*Math.sin(a),2,7*Math.cos(a),[1.4,4,.28],{rotation:{x:0,y:Math.sin(a/2),z:0,w:Math.cos(a/2)}})
   }
   fixed('hearth',campfire.x,.23,campfire.z,[1,.46,1])
-  let grid,worldKey,cut,people=new Set()
-  const plots=[],blocks=new Set()
+  let grid,worldKey,cut,forms,formRev,formCount,people=new Set()
+  const plots=[],boxes=[],blocks=new Map()
   function block(k){
-    const id='#cell'+k
-    if(!isSolid(s.grid.cells[k])){if(blocks.delete(k))ph.remove(id);return}
-    if(blocks.has(k))return
-    const [x,y,z]=k.split(',').map(n=>(Number(n)+.5)*B)
-    fixed('cell'+k,x,y,z,[B,B,B]);blocks.add(k)
+    const c=s.grid.cells[k],id='#cell'+k,form=c&&kinds[c[0]]?.form
+    const height=isSolid(c)?(form==='slab'||form==='seat'?B/2:B):0
+    if((blocks.get(k)||0)===height)return
+    if(blocks.delete(k))ph.remove(id)
+    if(!height)return
+    const [x,y,z]=k.split(',').map(Number)
+    fixed('cell'+k,(x+.5)*B,y*B+height/2,(z+.5)*B,[B,height,B]);blocks.set(k,height)
   }
   return ()=>{
     if(s.grid?.cells){
       if(grid!==s.grid.cells){
-        for(const k of blocks)ph.remove('#cell'+k)
+        for(const k of blocks.keys())ph.remove('#cell'+k)
         blocks.clear();grid=s.grid.cells
         for(const k in grid)block(k)
       }else for(const k of index(s).changed)block(k)
@@ -154,13 +156,26 @@ function obstacles(s,ph){
         }
       }
     }
+    if(forms!==s.forms||formRev!==s.formRev||formCount!==s.forms?.length){
+      forms=s.forms;formRev=s.formRev;formCount=forms?.length
+      for(const id of boxes)ph.remove(id)
+      boxes.length=0
+      for(const f of forms||[])if(f.shape==='box'&&!f.ghost){
+        const angle=Math.PI/360,a=-(f.turn||0)*angle,b=(f.tilt||0)*angle,c=(f.roll||0)*angle
+        const A=Math.cos(a),B=Math.cos(b),C=Math.cos(c),p=Math.sin(a),q=Math.sin(b),r=Math.sin(c)
+        const rotation={x:A*q*C+p*B*r,y:p*B*C-A*q*r,z:A*B*r-p*q*C,w:A*B*C+p*q*r}
+        const id='box'+boxes.length
+        fixed(id,f.x,f.y,f.z,[f.w,f.h,f.d],{rotation,material:f.mat});boxes.push('#'+id)
+      }
+    }
     const active=new Set()
     for(const [n,p] of Object.entries(s.people||{}))if(!p.away&&!p.ride){
-      const id='#person:'+n,y=(p.y||0)+.85
-      const b=ph.get(id)||ph.body(id,{type:'kinematic',shape:'capsule',radius:.25,halfHeight:.6,x:p.x,y,z:p.z})
+      const id='#person:'+n,halfHeight=Math.max(0,.6-(p.crouch||0)/2),y=(p.y||0)+halfHeight+.25
+      const b=ph.get(id)||ph.body(id,{type:'kinematic',shape:'capsule',radius:.25,halfHeight,x:p.x,y,z:p.z})
       // Compare previous inputs, not rounded float32 solver output. A resting
       // capsule must not wake everything touching it every frame.
       const q=b.userData
+      if(q.halfHeight!==halfHeight){q.halfHeight=halfHeight;b.collider(0).setHalfHeight(halfHeight)}
       if(q.x!==p.x||q.z!==p.z||q.y!==y){
         q.x=p.x;q.y=y;q.z=p.z;b.setNextKinematicTranslation(q)
       }

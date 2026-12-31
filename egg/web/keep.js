@@ -96,7 +96,6 @@ export function storyRow(m, line, at, day, nowLabel, privateRow = false) {
   if (!line) return false
   for (let i = m.story.length - 1; i >= 0; i--) {
     const then = m.rowTimes[i]
-    if (Number.isFinite(then) && at - then > 540) break
     if (then == null || at - then < 0 || at - then > 540) continue
     if (!!m.rowPrivate[i] !== !!privateRow) continue
     const old = rowText(m.story[i])

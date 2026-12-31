@@ -22,6 +22,7 @@ import {$,h,text,button,group,field} from './ui.js'
 import {msg,localize,startLanguage,dateMessage} from './lang.js'
 import {activityText,drawingText} from './activitylabels.js'
 
+async function start(){
 void startLanguage()
 
 const $box=(storage,name,value)=>{try{return value===undefined?storage.getItem(name):storage.setItem(name,value)}catch{return null}}
@@ -141,6 +142,12 @@ const on={
 }
 link=createLink('director',{known,on,peer})
 lease=await holdWindow('director',{link})
+if(!lease.held){
+  link.close()
+  $('cover').className=''
+  text($('coverText'),msg('Director could not open. Close this window and try again.'))
+  return
+}
 
 // store
 try{
@@ -884,3 +891,5 @@ function leave(lost=false,newer=false){
     }catch{}
   },0)
 }
+}
+await start()

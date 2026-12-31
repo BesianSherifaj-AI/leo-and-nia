@@ -19,7 +19,7 @@ export function streak(fps=60){
     return good>=3
   }
 }
-export function curtain(build,state,place,fps){
+export function curtain(build,state,place,fps,signal){
   const element=name=>document.createElement(name)
   const box=element('div'),title=element('b'),bar=element('i'),fill=element('span'),line=element('small')
   box.setAttribute('role','status')
@@ -33,6 +33,7 @@ export function curtain(build,state,place,fps){
   let world=false,scene,finishing=false,gone=false,release,remove
   waiting=new Promise(resolve=>{release=resolve})
   const limit=setTimeout(reveal,30000)
+  signal?.addEventListener('abort',dispose,{once:true})
   let lastLabel='World',lastDone,lastTotal
   function progress(value,label,done,total){
     if(label!==lastLabel||done!==lastDone||total!==lastTotal){
@@ -45,6 +46,7 @@ export function curtain(build,state,place,fps){
   function dispose(){
     if(gone)return false
     gone=true;clearTimeout(limit);clearTimeout(remove)
+    signal?.removeEventListener('abort',dispose)
     box.remove();scene?.picture.cover(null);release()
     return true
   }

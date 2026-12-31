@@ -271,6 +271,22 @@ function fakeAudio(){
   return {ac,sources}
 }
 
+test('audio startup can be retried after constructor and partial setup failures',async t=>{
+  const {ac}=fakeAudio(),old=globalThis.AudioContext
+  let attempts=0,closed=0,resumed=0
+  globalThis.AudioContext=class{constructor(){
+    if(++attempts===1)throw Error('audio unavailable')
+    if(attempts===2)return {...ac,createGain(){throw Error('setup failed')},async close(){closed++}}
+    return Object.assign(ac,{async resume(){resumed++;throw Error('resume rejected')}})
+  }}
+  t.after(()=>{if(old)globalThis.AudioContext=old;else delete globalThis.AudioContext})
+  const sound=createSound('')
+  sound.start();assert.equal(sound.running,false)
+  sound.start();assert.equal(sound.running,false);assert.equal(closed,1)
+  sound.start();assert.equal(sound.running,true)
+  sound.start();await settle();assert.equal(resumed,1);assert.equal(attempts,3)
+})
+
 test('caption clock, delayed decode, output latency, pause, mute, seek and handover',async t=>{
   const {ac,sources}=fakeAudio(),requests=[]
   const old=globalThis.AudioContext
