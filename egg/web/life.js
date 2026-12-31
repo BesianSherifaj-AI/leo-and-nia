@@ -2596,9 +2596,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   function join(n,joining=true){
     const m=s.minds[n],invitation=m.pair,{mate,goal,accepted}=invitation,other=s.minds[mate]
-    // Legacy accepted invitations have no recorded acceptance time.
-    if(accepted&&Number.isFinite(invitation.acceptedAt)){
-      if(invitation.acceptedAt>s.time)invitation.acceptedAt=s.time
+    if(accepted){
+      // Owner work may never end by itself, so an accepted invitation it holds back expires with a
+      // reason. A mate who finishes work of their own is waited for, as in the released game.
+      const theirs=other&&m.doing&&nested(m.pair)&&nested(other.pair)&&other.pair.mate===n&&other.pair.accepted?other.doing:null
+      const held=!ownerPair(m)&&ownerOutstanding(n)||!!other&&ownerOutstanding(mate,root(theirs)?.row)
+      if(!held||!Number.isFinite(invitation.acceptedAt)||invitation.acceptedAt>s.time)invitation.acceptedAt=s.time
       if(s.time-invitation.acceptedAt>=45)return retireInvitation(n,'Invitation expired before both residents were free.')
     }
     if(!joining)return

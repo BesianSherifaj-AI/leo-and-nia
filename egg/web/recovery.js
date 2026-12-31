@@ -109,11 +109,7 @@ export function recoverSaved(s){
   keep(s,'paint','Spray',p=>point(p)&&vector([p.nx,p.ny,p.nz])&&Number.isFinite(p.r))
   keep(s,'lines','Wall stroke',validInk)
   keep(s.boards?.garden,'lines','Garden stroke',validInk)
-  for(const key of ['album','gallery'])keep(s,key,key,p=>{
-    if(key==='gallery'&&p?.inkFromAlbum===true&&!Object.hasOwn(p,'lines')){
-      const album=s.album?.findLast(a=>a.id===p.id)
-      if(album){p.lines=album.lines;delete p.inkFromAlbum}
-    }
+  for(const key of ['gallery','album'])keep(s,key,key,p=>{
     // Early gallery pages predate the numbered frames and still carry a story.
     if(!Array.isArray(p?.lines)||key==='gallery'&&p.slot!=null&&!Number.isInteger(p.slot))return false
     keep(p,'lines',key+' '+p.id+' '+p.title+' stroke',validInk)

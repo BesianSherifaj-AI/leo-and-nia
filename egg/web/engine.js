@@ -56,20 +56,8 @@ import {initAnimals,stepAnimals} from './animals.js'
 import {upgradePowers,stepPowers,spend,refusal} from './powers.js'
 import {wearArms,beginArms,stepArms,restoreArms,lowering,landing} from './heldarms.js'
 import {msg} from './lang.js' // L12 floor pickup
-// A hung copy can reuse the album's ink in the save. A frame remains a
-// complete copy in the running world, even if its album entry is evicted.
-function saveWorld(){
-  const inkById=new Map(this.album.map(p=>[p.id,p.lines]))
-  const gallery=this.gallery.map(p=>{
-    const {lines,...frame}=p,ink=inkById.get(p.id)
-    if(!Array.isArray(ink)||!Array.isArray(lines)||ink!==lines&&JSON.stringify(ink)!==JSON.stringify(lines))return p
-    return {...frame,inkFromAlbum:true}
-  })
-  return {...this,gallery}
-}
 export function upgrade(s){
   recoverSaved(s)
-  Object.defineProperty(s,'toJSON',{value:saveWorld,configurable:true})
   let serial=s.drawSerial||0
   for(const page of [s,...Object.values(s.boards||{}),...(s.album||[]),...(s.gallery||[])])
     for(const l of page.lines||[])if(Number.isSafeInteger(l[7]?.id))serial=Math.max(serial,l[7].id)

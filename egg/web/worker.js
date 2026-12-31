@@ -304,7 +304,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
 
   let builds=0,editVersion=0,savedOrders=life.hasOrders()
   let writeId
-  function saveState(){const {voiceCut,...state}=s.toJSON();return state}
+  function saveState(){const {voiceCut,...state}=s;return state}
   async function writeSnapshot(){
     writeId??=crypto.randomUUID()
     let reply=await api('save',{revision,writeId,state:saveState()})
