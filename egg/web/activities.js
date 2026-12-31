@@ -387,9 +387,10 @@ export function activity(s,n,p,a,dt,end,k){
     }
     case 'lay':{
       const q=s.plot
-      if(!q)return fail('Nothing to build')
-      if(q.done>=q.cells.length)return end(true,'All blocks are already placed')
-      const next=q.cells[q.done],point=cellPoint(next)
+      if(q&&q.done>=q.cells.length&&!a.dropped)return end(true,'All blocks are already placed')
+      const next=q?.cells[a.dropped?a.for:q.done]
+      if(!next){p.crouch=0;return fail('Nothing to build')}
+      const point=cellPoint(next)
       if(!a.dropped&&(!a.spot||a.for!==q.done)){
         // Two builders can work from different sides on the same structure.
         const free=edges(point).filter(t=>!k.blocked(s,n,t.x,t.z,p.y))
@@ -407,12 +408,12 @@ export function activity(s,n,p,a,dt,end,k){
       }
       if(!turn(Math.atan2(point.x-p.x,p.z-point.z)))return
       a.laying??=a.t
-      const bodyT=a.t-a.laying,length=1.15
-      if(a.workElapsed==null)a.workElapsed=bodyT
+      const length=1.15
+      if(a.workElapsed==null)a.workElapsed=a.t-a.laying
       else a.workElapsed+=k.workDelta(s,n,dt)
-      const t=a.workElapsed,bodyU=ease(clamp(Math.min(bodyT/.4,(length-bodyT)/.35),0,1)),u=ease(clamp(Math.min(t/.4,(length-t)/.35),0,1))
+      const t=a.workElapsed,u=ease(clamp(Math.min(t/.4,(length-t)/.35),0,1))
       const height=clamp(point.y+.12,.3,1.86)
-      p.crouch=clamp(1.02-height,0,.62)*bodyU;look(clamp((height-1.5)*.6,-.7,.25));k.rest(p)
+      p.crouch=clamp(1.02-height,0,.62)*u;look(clamp((height-1.5)*.6,-.7,.25));k.rest(p)
       const reach=clamp(Math.hypot(point.x-p.x,point.z-p.z),.3,.62)
       pose('right',.17,height+p.crouch,reach,u);pose('left',.17,height+p.crouch,reach,u)
       if(!a.dropped&&t>=.5){
@@ -680,7 +681,7 @@ export function activity(s,n,p,a,dt,end,k){
       if(a.workElapsed==null)a.workElapsed=Math.max(0,a.t-dt)
       a.workElapsed+=k.workDelta(s,n,dt)
       const t=a.workElapsed,u=ease(clamp(Math.min(t/.5,(length-t)/.5),0,1))
-      look(-.5);pose('left',.09,1.12,.34,u);pose('right',.05+.045*Math.sin(t*11),1.17,.36,u)
+      look(-.5);pose('left',.09,1.12,.34,u);pose('right',.05+.045*Math.sin(a.t*11),1.17,.36,u)
       if(t<length)return
       const text=String(a.text||'').trim().slice(0,260)
       if(!text)return fail('Nothing to write')

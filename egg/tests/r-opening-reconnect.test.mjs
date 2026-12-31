@@ -94,7 +94,7 @@ test('a slate still prepares the covered world and stops drawing once visible',t
   const oldWindow=globalThis.window
   globalThis.window={devicePixelRatio:1}
   t.after(()=>{if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow})
-  const source={people:{}},scene={picture:{loading:true,gl:{domElement:canvas},resize(width,height,ratio){
+  const source={people:{}},scene={viewportSize:{width:800,height:450},picture:{loading:true,gl:{domElement:canvas},resize(width,height,ratio){
     resizes.push(ratio);canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio)
   }},render(...args){calls.push(args)}}
   const pixelController=createPixelController({floor:.5,down:.8,targetMs:10})

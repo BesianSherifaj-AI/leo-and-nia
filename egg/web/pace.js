@@ -99,7 +99,7 @@ export function handPace(s,n,dt){
   const realDt=clamp((Number(dt)||0)/Math.max(.05,worldSpeed(s)),0,.25)
   let state=m.paceStep
   if(!state)state=m.paceStep={value:1,target,mode,from:1,elapsed:0}
-  if(state.mode!==mode||Math.abs(state.target-target)>.3){
+  if(state.mode!==mode||target===1&&state.target!==1||Math.abs(state.target-target)>.3){
     state.from=state.value;state.target=target;state.mode=mode;state.elapsed=0
   }
   state.elapsed=Math.min(.5,state.elapsed+realDt)

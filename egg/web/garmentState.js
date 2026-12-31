@@ -163,7 +163,8 @@ export function wardrobeAction(s,n,command){
     const it=resolve(k)
     if(!it)return bad('That piece is no longer available.')
     ids.push(it.id);labels[it.id]=k
-    colours[it.id]=it.style||current.colours[it.id]||{}
+    const same=(current.names?.[it.id]||it.id)===k
+    colours[it.id]=it.style||(same?current.colours[it.id]:null)||{}
   }
   const result=wear(c,ids,colours,n)
   if(!result.ok)return result

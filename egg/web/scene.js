@@ -11,6 +11,7 @@ import {drawingError,validLook} from './recovery.js'
    Metres, Y up, zero yaw looks down -Z. The display never advances the simulation. */
 import {createWeather} from './weather.js';
 import {material,setMaterialQuality,loadMaterials,disposeMaterials} from './materials.js';
+import {viewerBuffer} from './render29/pixel-controller.js';
 import {createMaterialWall} from './materialwall.js';
 import {createPicture} from './picture.js';
 import {buildInSteps,viewport} from './picture-tasks.js'
@@ -1380,25 +1381,23 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     }
   }
   const screen=viewport(canvas,options.redraw||((state,chosen)=>{invalidate();render(state,chosen)}))
+  const viewer={picture,viewportSize:screen.size}
   function syncViewport(){const size=screen.sync();invalidate();return size}
   function render(state,chosen='Orbit',dt=0,onFoot=false){
     if(!screen.frame(state,chosen)||!picture.due())return
     const {width:w,height:h}=screen.size
+    const resized=viewerBuffer(viewer,options.ratio||1.65,options.pixels||3200000)
     if(mode!==chosen)picture.changeView()
     if(mode!==chosen){eyeYaw=eyePitch=0;eyeZoom=1}
     const key=decor?'live '+(++serial):signature(state,chosen);
-    if(!decor&&w===width&&h===height&&key===prevFrame&&state.lines===prevLines&&state.paint===prevPaint){
+    if(!decor&&!resized&&w===width&&h===height&&key===prevFrame&&state.lines===prevLines&&state.paint===prevPaint){
       // Only publish after the next animation tick agrees that the rendered
       // scene is still current. Continuous motion keeps measurements disabled.
       if(displayed)probe?.confirm(displayed);
       return;
     }
     clearFrame();
-    if(w!==width||h!==height){
-      width=w;height=h;
-      picture.resize(w,h,Math.min(options.ratio||1.65,window.devicePixelRatio||1,Math.sqrt((options.pixels||3200000)/(w*h))));
-
-    }
+    width=w;height=h;
     mode=chosen;latest=state;stepInside=onFoot;clock.alive=!state.paused;clock.dt=clock.alive?dt:0;clock.t+=clock.dt;sync(state);
     lastCam=view(state,mode,w/h,false,dt);
     animals?.update(state.wildlife,state.time,lastCam.position,practiceOnly||state.practiceRoom)
@@ -1709,7 +1708,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     disposeMaterials();picture.dispose();
   }
   return {render,capture,captureResult,focusEyes,stepCamera(on){thirdPerson=!!on;invalidate()},get stepThirdPerson(){return stepActive},ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,tags:()=>Object.values(people).filter(o=>o.tag?.visible&&o.root?.visible!==false).map(o=>({at:o.tag.position.toArray(),height:o.tag.scale.y,ratio:o.tag.userData.ratio})),sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,frameBody,decor,track,lookAt,goToLandmark,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
-    prepareEyes:gather,sleep:screen.sleep,syncViewport,get asleep(){return screen.asleep},
+    prepareEyes:gather,sleep:screen.sleep,syncViewport,viewportSize:screen.size,get asleep(){return screen.asleep},
     built:()=>arena.ready()&&stageView.ready()&&decor?.built()!==false,
     prepareStage:()=>stageView.prime(picture.prepare),
     // Everybody who should have a real body has put it on.

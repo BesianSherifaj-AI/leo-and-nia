@@ -5,6 +5,7 @@ import {topAt} from './forms.js'
 import {trees,land,lots,plot,campfire,treeMask} from './places.js'
 import {gravity,massKg,materialBounce} from './weight.js'
 const instances=new WeakMap(),dt=1/60
+const finiteVector=v=>Number.isFinite(v?.x)&&Number.isFinite(v.y)&&Number.isFinite(v.z)
 let loading
 export const physics=s=>instances.get(s)??null
 export const loadRapier=()=>loading??=import('./vendor/rapier-0.21.js').then(async r=>{await r.init();return r})
@@ -28,7 +29,9 @@ export async function initPhysics(s){
     if(prior){
       // A save has pose and velocity, but its support may have moved or been removed.
       const {p,q,v,w}=prior
-      d.setTranslation(p.x,p.y,p.z).setRotation(q).setLinvel(v.x,v.y,v.z).setAngvel(w)
+      if(finiteVector(p)&&finiteVector(v)&&finiteVector(w)&&finiteVector(q)&&Number.isFinite(q.w)&&
+        Math.abs(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w-1)<.001)
+        d.setTranslation(p.x,p.y,p.z).setRotation(q).setLinvel(v.x,v.y,v.z).setAngvel(w)
     }
     const c=shape==='ball'?R.ColliderDesc.ball(radius):shape==='capsule'?R.ColliderDesc.capsule(halfHeight,radius):
       shape==='cylinder'?R.ColliderDesc.cylinder(halfHeight,radius):R.ColliderDesc.cuboid(...size.map(v=>v/2))

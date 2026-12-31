@@ -1,10 +1,15 @@
-import {keepOut,relative,spec,seatX,seatZ,seatPose,seatHands,vehicleTool} from './vehicle.js'
+import {keepOut,relative,spec,seatX,seatZ,seatPose,seatHands,steeringLock,vehicleTool} from './vehicle.js'
 import {recordHearing} from './mind-details.js'
 import {roadTool,firstRoads} from './roads.js'
 import {ponds,trees,treeHidden} from './places.js'
 import {plan,straight,zone} from './nav.js'
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x)}
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
+function insideTurn(t,m,q,near){
+  const radius=m.base/Math.tan(steeringLock(m))+.25
+  const angle=Math.atan2(q.x-t.x,t.z-q.z)-t.yaw,length=dist(t,q)
+  return radius-Math.hypot(Math.abs(length*Math.sin(angle))-radius,length*Math.cos(angle))>near+.35
+}
 export function driveFields(a,step){
   if(a.op==='garage'||a.op==='road'){
     step.kind=String(a.kind||'').slice(0,16)
@@ -170,7 +175,8 @@ export function navigate(s,n,t,a,end,k,whereIs){
   // A short stretch the other way, to get free or to line up. Whoever drives a route does that without being told.
   if(a.back){
     const gone=Math.abs(t.turned-a.back.from),hit=t.warning&&s.time-a.back.at>.6
-    if(gone<a.back.metres&&!hit&&s.time-a.back.at<9&&!a.back.done?.()){
+    const goal=a.back.untilClear
+    if(gone<a.back.metres&&!hit&&s.time-a.back.at<9&&(!goal||insideTurn(t,m,goal,goal.near))){
       t.steer=a.back.steer;t.goalSpeed=a.back.dir*Math.min(1.4,speed);return
     }
     t.goalSpeed=0;t.steer=0
@@ -178,7 +184,7 @@ export function navigate(s,n,t,a,end,k,whereIs){
     delete a.back;delete a.way;delete a.blocked
     return
   }
-  const backOff=(metres,dir,steer,done)=>{a.backs=(a.backs||0)+1;a.back={from:t.turned,at:s.time,metres,dir,steer,done}}
+  const backOff=(metres,dir,steer,untilClear)=>{a.backs=(a.backs||0)+1;a.back={from:t.turned,at:s.time,metres,dir,steer,untilClear}}
   if(t.warning){
     a.blocked??=s.time;a.met=t.warning
     if(s.time-a.blocked>.45){
@@ -212,9 +218,10 @@ export function navigate(s,n,t,a,end,k,whereIs){
     if(a.index===endIndex&&gap(endIndex)<.8)return stop('Completed the '+c+' lap.')
     let i=a.index+1
     while(i<endIndex&&gap(i)<(c==='circuit'?Math.max(1.35,m.base):4.6))i++
-    const [x,z]=points[i%N],dy=Math.atan2(x-t.x,t.z-z)-t.yaw
-    const steer=Math.atan2(2*m.base*Math.sin(dy),Math.max(1,gap(i)))
-    t.steer=clamp(steer/.585,-1,1)
+    const [x,z]=points[i%N],angle=Math.atan2(x-t.x,t.z-z)-t.yaw
+    const dy=Math.atan2(Math.sin(angle),Math.cos(angle))
+    const lock=steeringLock(m),steer=Math.atan2(2*m.base*Math.sin(dy),Math.max(1,gap(i)))
+    t.steer=Math.abs(dy)>Math.PI/2?Math.sign(dy):clamp(steer/lock,-1,1)
     t.goalSpeed=Math.min(pace,endIndex-a.index<6?Math.max(.7,Math.sqrt(6*gap(endIndex))):speed)
     if(gap(a.index)>road.width*1.5)return stop('Lost the marked course.',false)
     return
@@ -263,14 +270,10 @@ export function navigate(s,n,t,a,end,k,whereIs){
     if(s.time-a.nearAt>5)return stop(arrived())
   }
   // A goal inside the turning circle is never reached by circling around it.
-  if(!water&&!reverse&&!following&&a.way.length===1){
+  if(!water&&!reverse&&!following&&a.way.length===1&&insideTurn(t,m,q,near)){
     // How far the tightest turn would pass beside it.
-    const R=m.base/Math.tan(m.two?.68:.585)+.25,inside=()=>{
-      const e=Math.atan2(q.x-t.x,t.z-q.z)-t.yaw,l=dist(t,q)
-      return R-Math.hypot(Math.abs(l*Math.sin(e))-R,l*Math.cos(e))>near+.35
-    }
-    if(inside()&&(a.backs||0)>5)return stop('Drove to within '+d.toFixed(1)+' m of '+goal.name+', there is no room to line up closer.',d<3)
-    if(inside())return backOff(9,-1,-Math.sign(dy)*.8,()=>!inside())
+    if((a.backs||0)>5)return stop('Drove to within '+d.toFixed(1)+' m of '+goal.name+', there is no room to line up closer.',d<3)
+    return backOff(9,-1,-Math.sign(dy)*.8,{x:q.x,z:q.z,near})
   }
   t.steer=clamp(dy*2.6,-1,1)*(reverse?-1:1)
   const slow=Math.sqrt((water?2:7)*Math.max(.01,d-near))
