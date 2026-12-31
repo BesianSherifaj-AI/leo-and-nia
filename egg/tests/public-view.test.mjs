@@ -162,10 +162,10 @@ test('viewers read a fixed activity name, never the words of a task or a raw kin
   s.people.Nia.held='pen1'
 },(a,d)=>{
   assert.equal(a.minds.Leo.label,'Busy')
-  assert.ok(['Drawing','Paused'].includes(a.minds.Nia.label))   // a fixed word either way: the test world has no mind online, so the drawing may be paused
+  assert.equal(a.minds.Nia.label,'Paused')   // this test pauses the world, so the true state of the drawing is paused
   assert.ok(!JSON.stringify(a.minds).includes('Orchid778'))
   assert.equal(d.minds.Leo.label,'Orchid778 under the stairs')
-  assert.equal(d.minds.Nia.label,'Waiting for Leo')
+  assert.equal(d.minds.Nia.label,'Paused')
 }))
 
 test('viewers can tell who works on the same building',t=>heard(t,({s})=>{
