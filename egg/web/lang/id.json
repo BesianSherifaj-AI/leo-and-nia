@@ -2519,5 +2519,7 @@
   "Resize settings panel": "Ubah lebar panel pengaturan",
   "Keep the drawing in the album": "Simpan gambar di album",
   "Hand pace: {value}": "Kecepatan tangan: {value}",
-  "AI World": "AI World"
+  "AI World": "AI World",
+  "The microphone was disconnected.": "Mikrofon terputus.",
+  "Director could not open. Close this window and try again.": "Director tidak dapat dibuka. Tutup jendela ini dan coba lagi."
 }

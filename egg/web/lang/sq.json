@@ -2523,5 +2523,7 @@
   "Resize settings panel": "Ndrysho gjerësinë e panelit të cilësimeve",
   "Keep the drawing in the album": "Ruaje vizatimin në album",
   "Hand pace: {value}": "Ritmi i duarve: {value}",
-  "AI World": "AI World"
+  "AI World": "AI World",
+  "The microphone was disconnected.": "Mikrofoni u shkëput.",
+  "Director could not open. Close this window and try again.": "Director nuk u hap dot. Mbylleni këtë dritare dhe provoni përsëri."
 }

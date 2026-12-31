@@ -2519,5 +2519,7 @@
   "Resize settings panel": "Đổi độ rộng bảng cài đặt",
   "Keep the drawing in the album": "Giữ bức vẽ trong album",
   "Hand pace: {value}": "Tốc độ tay: {value}",
-  "AI World": "AI World"
+  "AI World": "AI World",
+  "The microphone was disconnected.": "Mic đã bị ngắt kết nối.",
+  "Director could not open. Close this window and try again.": "Không mở được Director. Hãy đóng cửa sổ này và thử lại."
 }

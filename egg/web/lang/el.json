@@ -2523,5 +2523,7 @@
   "Resize settings panel": "Αλλαγή πλάτους πάνελ ρυθμίσεων",
   "Keep the drawing in the album": "Κράτησε το σχέδιο στο άλμπουμ",
   "Hand pace: {value}": "Ρυθμός χεριών: {value}",
-  "AI World": "AI World"
+  "AI World": "AI World",
+  "The microphone was disconnected.": "Το μικρόφωνο αποσυνδέθηκε.",
+  "Director could not open. Close this window and try again.": "Το Director δεν άνοιξε. Κλείσε αυτό το παράθυρο και δοκίμασε ξανά."
 }

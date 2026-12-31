@@ -2519,5 +2519,7 @@
   "Resize settings panel": "调整设置面板宽度",
   "Keep the drawing in the album": "将画作保存到相册",
   "Hand pace: {value}": "手部速度：{value}",
-  "AI World": "AI World"
+  "AI World": "AI World",
+  "The microphone was disconnected.": "麦克风已断开连接。",
+  "Director could not open. Close this window and try again.": "无法打开 Director。请关闭此窗口后重试。"
 }

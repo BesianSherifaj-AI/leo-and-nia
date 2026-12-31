@@ -2523,5 +2523,7 @@
   "Resize settings panel": "Ayarlar panelini boyutlandır",
   "Keep the drawing in the album": "Çizimi albümde sakla",
   "Hand pace: {value}": "El hızı: {value}",
-  "AI World": "AI World"
+  "AI World": "AI World",
+  "The microphone was disconnected.": "Mikrofonun bağlantısı kesildi.",
+  "Director could not open. Close this window and try again.": "Director açılamadı. Bu pencereyi kapatıp yeniden deneyin."
 }

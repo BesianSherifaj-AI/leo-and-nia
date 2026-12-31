@@ -2527,5 +2527,7 @@
   "Resize settings panel": "Redimensionar o painel de definições",
   "Keep the drawing in the album": "Guardar o desenho no álbum",
   "Hand pace: {value}": "Ritmo das mãos: {value}",
-  "AI World": "AI World"
+  "AI World": "AI World",
+  "The microphone was disconnected.": "O microfone foi desconectado.",
+  "Director could not open. Close this window and try again.": "Não foi possível abrir o Director. Feche esta janela e tente novamente."
 }

@@ -2527,5 +2527,7 @@
   "Resize settings panel": "Redimensionează panoul setărilor",
   "Keep the drawing in the album": "Păstrează desenul în album",
   "Hand pace: {value}": "Ritmul mâinilor: {value}",
-  "AI World": "AI World"
+  "AI World": "AI World",
+  "The microphone was disconnected.": "Microfonul a fost deconectat.",
+  "Director could not open. Close this window and try again.": "Director nu s-a putut deschide. Închide această fereastră și încearcă din nou."
 }

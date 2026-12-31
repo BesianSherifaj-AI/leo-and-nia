@@ -2539,5 +2539,7 @@
   "Resize settings panel": "تغيير عرض لوحة الإعدادات",
   "Keep the drawing in the album": "احتفظ بالرسم في الألبوم",
   "Hand pace: {value}": "سرعة اليدين: {value}",
-  "AI World": "AI World"
+  "AI World": "AI World",
+  "The microphone was disconnected.": "تم فصل الميكروفون.",
+  "Director could not open. Close this window and try again.": "تعذّر فتح Director. أغلق هذه النافذة وحاول مرة أخرى."
 }

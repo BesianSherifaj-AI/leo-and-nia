@@ -2523,5 +2523,7 @@
   "Resize settings panel": "सेटिंग के पैनल की चौड़ाई बदलें",
   "Keep the drawing in the album": "चित्र एल्बम में रखें",
   "Hand pace: {value}": "हाथों की गति: {value}",
-  "AI World": "AI World"
+  "AI World": "AI World",
+  "The microphone was disconnected.": "माइक डिस्कनेक्ट हो गया।",
+  "Director could not open. Close this window and try again.": "Director नहीं खुल सका। यह विंडो बंद करें और फिर कोशिश करें।"
 }

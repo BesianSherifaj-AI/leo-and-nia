@@ -2523,5 +2523,7 @@
   "Resize settings panel": "Resize settings panel",
   "Keep the drawing in the album": "Keep the drawing in the album",
   "Hand pace: {value}": "Hand pace: {value}",
-  "AI World": "AI World"
+  "AI World": "AI World",
+  "The microphone was disconnected.": "The microphone was disconnected.",
+  "Director could not open. Close this window and try again.": "Director could not open. Close this window and try again."
 }

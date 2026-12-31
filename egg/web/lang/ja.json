@@ -2519,5 +2519,7 @@
   "Resize settings panel": "設定パネルの幅を変更",
   "Keep the drawing in the album": "絵をアルバムに残す",
   "Hand pace: {value}": "手の速さ: {value}",
-  "AI World": "AI World"
+  "AI World": "AI World",
+  "The microphone was disconnected.": "マイクの接続が切れました。",
+  "Director could not open. Close this window and try again.": "Director を開けませんでした。このウィンドウを閉じて、もう一度お試しください。"
 }

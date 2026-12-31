@@ -2523,5 +2523,7 @@
   "Resize settings panel": "Breedte van instellingenpaneel aanpassen",
   "Keep the drawing in the album": "Tekening in het album bewaren",
   "Hand pace: {value}": "Handtempo: {value}",
-  "AI World": "AI World"
+  "AI World": "AI World",
+  "The microphone was disconnected.": "De microfoon is losgekoppeld.",
+  "Director could not open. Close this window and try again.": "Director kon niet worden geopend. Sluit dit venster en probeer het opnieuw."
 }
