@@ -41,11 +41,11 @@ export function dockFixture(t, studio) {
   studio.room.settings = client.api
   t.after(() => { client.dispose(); Object.assign(globalThis,saved) })
 
-  function readings(ops = []) {
+  function readings(ops = [], revision = 0) {
     const pending = packets.slice(readOffset)
     readOffset = packets.length
     for (const [type,req] of pending) if (type === 'settings.read') {
-      client.receive(type,{readId:req.readId, scope:req.scope, ownerEpoch, revision:0,
+      client.receive(type,{readId:req.readId, scope:req.scope, ownerEpoch, revision,
         sampleSeq:++seq, ownerTick:40+seq, deadline:999999, active:active[req.scope], ops})
     }
   }
@@ -59,6 +59,7 @@ export function dockFixture(t, studio) {
   }
   function open() { studio.$('observer-dock').querySelector('.dock-handle').click() }
   const panel = () => studio.$('observer-dock-panel')
+  function connect() { panel().querySelector('[data-dock-refresh]').click() }
   function query(value) {
     const search = panel().querySelector('.dock-search')
     search.value = value
@@ -85,5 +86,10 @@ export function dockFixture(t, studio) {
     const req = writes().at(-1)[1]
     client.receive('settings.ack',{ok:false,code:'stale_revision',opId:req.opId, scope:req.scope, ownerEpoch, revisionAfter:0})
   }
-  return {open,panel,query,editor,submit,press,writes,readings,advance,reject,packets,active}
+  function acknowledge() {
+    const req = writes().at(-1)[1]
+    client.receive('settings.ack',{ok:true,opId:req.opId,scope:req.scope,ownerEpoch,
+      revisionAfter:1,appliedTick:40+seq+1,effective:req.patch})
+  }
+  return {open,connect,panel,query,editor,submit,press,writes,readings,advance,reject,acknowledge,packets,active}
 }

@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url'
 import {loadStudio} from './fixtures/hud-studio.mjs'
 import {adapterIds, createPageAdapters, settingsCallbacks} from '../web/hud/adapters.js'
 import {indexCatalogue} from '../web/hud/search.js'
-import {getLanguage} from '../web/lang.js'
+import {getLanguage,msg} from '../web/lang.js'
 
 const entries = indexCatalogue(JSON.parse(readFileSync(new URL('../web/hud/catalog.json', import.meta.url))))
 const wanted = {
@@ -86,5 +86,31 @@ export async function probeAdapters() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   test('each dock adapter invokes its original Studio setter and reads that state back', async () => {
     assert.equal((await probeAdapters()).length, adapterIds.length)
+  })
+
+  test('R5-04 ? either preset can restore the same saved custom graphics after reopening',async()=>{
+    const {createGraphics}=await import('../web/graphics.js')
+    const prefs={quality:'mid'}, configuration=createGraphics({prefs,save(){},apply(){return {ok:true}}})
+    configuration.set('detail',3)
+    configuration.set('shadows','off')
+    configuration.set('world','simple')
+    const original=configuration.snapshot(), recovery={}
+    const setting=entries.find(row=>row.id==='prefs.quality'), step=entries.find(row=>row.id==='graphics.step')
+    const page={graphics:configuration,settings:ui=>ui.pick(msg('Picture quality'),['mid','high'],()=>prefs.quality,v=>configuration.step(v==='mid'?'medium':v))}
+    for (const [first,second] of [[setting,step],[step,setting]]) {
+      const open=createPageAdapters(page,recovery)
+      assert.deepEqual(await open.write(first,'high'),{ok:true})
+      const reopened=createPageAdapters(page,recovery)
+      assert.deepEqual(await reopened.write(second,second===step?'medium':'mid'),{ok:true})
+      assert.notDeepEqual(configuration.snapshot(),original)
+      assert.ok(reopened.restore(second))
+      assert.deepEqual(configuration.snapshot(),original)
+    }
+  })
+
+  test('R5-15 ? saved name tags retain their value alongside the effective HUD override',()=>{
+    const row=entries.find(row=>row.id==='prefs.tags')
+    const dock=createPageAdapters({settings:ui=>ui.toggle(msg('Name tags here'),()=>true,()=>{}),namesOverridden:()=>true})
+    assert.deepEqual(dock.read(row),{value:true,active:false,overridden:true,source:'window'})
   })
 }

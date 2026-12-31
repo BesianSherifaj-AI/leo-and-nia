@@ -203,7 +203,7 @@ try{
     controlRoots:[document.body,$('stage'),$('dock'),$('hud')],
     storage:localStorage,redraw,state:()=>room?.s,
     dockWindow:()=>({prefs,view,following:view==='Orbit'?scene.following:null,who:app.who,brush:app.brush,form:app.form,clean:document.body.classList.contains('clean'),speaker:$('sound').getAttribute('aria-pressed')==='true',recipient:$('to').value,pinned:status?.pinned,crew:layout.state('crew'),side:layout.state('side'),picture:scene.picture?.info?.()}), // dock
-    dockStudio:()=>({settings:panels?.make.settings,graphics:app.graphics,picture:()=>scene.picture?.info?.(),activeWorld:()=>dockActiveWorld,layout, // dock
+    dockStudio:()=>({settings:panels?.make.settings,graphics:app.graphics,picture:()=>scene.picture?.info?.(),activeWorld:()=>dockActiveWorld,namesOverridden:()=>!!observerDraw,layout, // dock
       clean:{get:()=>document.body.classList.contains('clean'),set:clean}, // dock
       sound:{get:()=>$('sound').getAttribute('aria-pressed')==='true',set:on=>{if(on!==($('sound').getAttribute('aria-pressed')==='true'))$('sound').onclick()}}, // dock
       show:id=>{if(!Object.hasOwn(panels.make,id)||!room?.live)return null;show(id);return $('panel')}}), // dock
@@ -733,7 +733,7 @@ addEventListener('keydown',e=>{
 })
 let speaking=0,swallowV=false,draftV=null
 const releaseKey=e=>{if(e.code==='KeyV'){draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop()}}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])} // dock
-addEventListener('keyup',e=>{if(observerEvent(e))return observe('ownsDock',e.target)&&releaseKey(e);releaseKey(e)}) // dock
+addEventListener('keyup',releaseKey,true) // dock: the owner of a held key sees releases before dock handlers
 const releaseInputs=()=>{draftV=null;swallowV=false;if(speaking){speaking=0;mic.stop(false)}if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}} // dock
 addEventListener('blur',releaseInputs) // dock
 const repeatKeys=setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
@@ -1033,7 +1033,8 @@ const initialGraphics=app.quality();if(!initialGraphics.ok)tellDetail(initialGra
 const worldSize=new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height);redraw()})
 worldSize.observe($('world'))
 const hud=createHud($('hud'),scene),field_=v=>(v<1?v.toFixed(1):Math.round(v))+'° wide'
-const pictures=createPictureGate()
+const picturePacing={fps:60,maxInputSkips:2} // bench
+const pictures=createPictureGate(picturePacing.fps,picturePacing.maxInputSkips)
 const paintEvents=new AbortController()
 for(const event of ['click','input','change','keydown','keyup','visibilitychange'])
   document.addEventListener(event,e=>{
@@ -1102,4 +1103,4 @@ function frame(now){
   observerFrame?.(now,!!drawn&&!covered,idle,asleep||covered,dt*1000)
 }
 animation=requestAnimationFrame(frame)
-window.egg={room,scene,app,get observer(){return observer}} // bench
+window.egg={room,scene,app,get observer(){return observer},get picturePacing(){return {...picturePacing}}} // bench

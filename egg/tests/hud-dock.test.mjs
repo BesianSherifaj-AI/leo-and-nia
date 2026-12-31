@@ -56,12 +56,14 @@ async function openStudio(initial) {
   const fetches = catalogueFetch(), settings = settingsFixture(s)
   s.master().click()
   s.frame()
+  handle(s).focus()
   handle(s).click()
   fetches[0].finish()
   await turn()
   s.frame()
   const panel = s.$('observer-dock-panel')
   assert.ok(panel?.querySelector('.dock-results'), s.root.querySelector('.observer-error')?.textContent)
+  panel.querySelector('[data-dock-refresh]').click()
   const search = panel.querySelector('.dock-search'), list = panel.querySelector('.dock-results')
   const detail = panel.querySelector('.dock-detail'), rows = panel.querySelector('.dock-rows')
   function query(value) { search.value = value; search.oninput() }
@@ -127,7 +129,20 @@ test('HUD off and closed never load or subscribe; reopening aborts or reuses the
   s.writes.length = 0
   for (let i = 0; i < 4; i++) s.frame()
   assert.equal(s.writes.filter(write => s.$('observer-dock').contains(write.node)).length, 0)
+  s.room.h.inside=true
+  s.$('world').focus()
+  s.key('KeyA')
+  s.key('KeyV')
   handle(s).click()
+  assert.deepEqual(s.sent,[['keys',['KeyA']]],'pointer opening preserves the current Studio input')
+  assert.deepEqual(s.micCalls,['start'])
+  assert.ok(document.activeElement===s.$('world'))
+  assert.equal(settings.subscribed(),0)
+  s.dispatch('keyup',handle(s),{code:'KeyA'})
+  s.dispatch('keyup',handle(s),{code:'KeyV'})
+  assert.deepEqual(s.sent,[['keys',['KeyA']],['keys',[]]])
+  assert.deepEqual(s.micCalls,['start','stop'])
+  s.room.h.inside=false
   assert.equal(fetches.length, 1)
   label(s.$('observer-dock'), 'Close control dock').click()
   assert.ok(fetches[0].signal.aborted)
@@ -137,6 +152,8 @@ test('HUD off and closed never load or subscribe; reopening aborts or reuses the
   handle(s).click()
   fetches[1].finish()
   await turn()
+  assert.equal(settings.subscriptions.size, 0)
+  s.$('observer-dock-panel').querySelector('[data-dock-refresh]').click()
   assert.equal(settings.subscriptions.size, 3)
   assert.ok(handlers().length)
   s.layers().click()
@@ -181,7 +198,7 @@ test('the fixture draws only the visible results, gives the dock an excluded edg
   }
   assert.equal(peak, Math.ceil(list.clientHeight/resultRowHeight)+3)
   t.diagnostic(`${peak} result rows maximum from ${entries.length} records in the ${list.clientHeight}px fixture viewport.`)
-  assert.equal(globalThis.document.activeElement, search)
+  assert.ok(document.activeElement === search, 'Key-open focuses search')
   s.$('menu').hidden = false
   s.reset()
   for (const type of ['pointerdown', 'pointerup', 'wheel', 'pointermove', 'keydown', 'contextmenu', 'input', 'change', 'click']) {
@@ -193,11 +210,11 @@ test('the fixture draws only the visible results, gives the dock an excluded edg
   assert.deepEqual(settings.writes, [])
   query('world.speed')
   assert.ok(gesture(s, 'keydown', search, {key: 'ArrowDown'}).defaultPrevented)
-  assert.equal(document.activeElement, list)
+  assert.ok(document.activeElement === list, 'Result list receives focus')
   for (const key of ['Home', 'End', 'ArrowUp', 'PageDown']) gesture(s, 'keydown', list, {key})
   assert.ok(list.getAttribute('aria-activedescendant'))
   assert.ok(gesture(s, 'keydown', list, {key: 'Escape'}).defaultPrevented)
-  assert.equal(document.activeElement, s.$('world'))
+  assert.ok(document.activeElement === s.$('world'), 'Focus returns to Studio')
   assert.equal(settings.subscriptions.size, 0)
 })
 
@@ -331,7 +348,7 @@ test('Show me selects the original editor control inside its own panel', () => {
   assert.match(undo.style.outline, /2px/)
 })
 
-test('a compact Studio uses an edge band and closes safely when no clear slot fits', async () => {
+test('a compact Studio uses an edge band or a focusable stage overlay', async () => {
   const {s, settings, search} = await openStudio()
   const region = s.$('observer-dock')
   s.$('world').box = {left: 100, top: 70, width: 480, height: 550}
@@ -341,9 +358,46 @@ test('a compact Studio uses an edge band and closes safely when no clear slot fi
   const top = parseFloat(region.style.top), height = parseFloat(region.style.height)
   assert.ok(top+height <= 550*.175 || top >= 550*.825)
   search.focus()
-  s.$('world').box = {left: 100, top: 70, width: 380, height: 260}
-  s.frame()
-  assert.equal(s.$('observer-dock-panel'), undefined)
+  s.$('world').box = {left: 100, top: 70, width: 320, height: 322}
+  for (const dir of ['ltr','rtl']) {
+    document.documentElement.dir=dir
+    s.frame()
+    assert.ok(region.classList.contains('dock-compact'),dir)
+    assert.ok(!region.hidden)
+    assert.ok(s.$('observer-dock-panel'))
+  }
+  document.documentElement.dir='ltr'
+  assert.equal(settings.subscriptions.size, 3)
+  gesture(s, 'keydown', search, {key:'Escape'})
   assert.equal(settings.subscriptions.size, 0)
-  assert.equal(document.activeElement, s.$('world'))
+  assert.ok(!handle(s).disabled)
+  assert.equal(handle(s).getAttribute('aria-label'), 'Control dock (covers the stage)')
+  handle(s).focus(); handle(s).click()
+  assert.ok(document.activeElement === s.$('observer-dock-panel').querySelector('.dock-search'))
+})
+
+test('R5-09 | a Studio field returning to its old value keeps its Studio provenance',async()=>{
+  const {createDockControls}=await import('../web/hud/controls.js')
+  const {createValueReader}=await import('../web/hud/dock-values.js')
+  const room={live:true,role:'host',s:{}}, row=entries.find(item=>item.id==='world.speed')
+  const controls=createDockControls({onChange(scope,receive){
+    if(scope==='world.sim')receive({ownerEpoch:'owner',sampleSeq:1,ownerTick:10,revision:0,active:{speed:1}})
+  }})
+  const values=createValueReader(controls,()=>room,()=>({}),{getItem:()=>null})
+  values.refresh()
+  assert.deepEqual(values.read(row),{value:1,effective:undefined,source:'world',tick:10})
+  for(const speed of [2,1]){
+    room.h={settings:{speed}}
+    controls.observe(room)
+    assert.deepEqual(values.read(row),{value:speed,effective:undefined,source:'studio'})
+  }
+  controls.close()
+})
+
+test('R5-11 | voice preview navigation highlights the identified Voices button without playing it',()=>{
+  const {place}=entries.find(row=>row.id==='resident.voice.preview')
+  const button={style:{},closest:()=>null,getAttribute:()=> 'voice-preview',click:()=>assert.fail('Played voice')}
+  const panel={querySelectorAll:selector=>selector==='[data-dock-control]'?[button]:[]}
+  assert.equal(showCommand(place,{show:page=>page==='voices'?panel:null}),true)
+  assert.match(button.style.outline,/2px/)
 })

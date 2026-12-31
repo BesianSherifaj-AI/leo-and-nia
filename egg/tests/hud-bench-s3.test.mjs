@@ -29,7 +29,7 @@ async function capture(t, enabled) {
   if (enabled) {
     studio.master().click(); studio.frame()
     studio.choose('BENCH_HUD_SELECTED_37')
-    dock.open(); await turn(); dock.readings(); studio.frame()
+    dock.open(); await turn(); dock.connect(); dock.readings(); studio.frame()
     dock.query('world.speed'); dock.submit(String(pendingValue))
     const detail = () => dock.panel().querySelector('.dock-detail').textContent
     assert.match(detail(),/Press Apply again to confirm/)

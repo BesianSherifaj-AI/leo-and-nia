@@ -305,7 +305,8 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   let builds=0,editVersion=0,savedOrders=life.hasOrders()
   const simSettings=()=>({speed:s.settings.speed,paused})
   let skyRate,skySync,skyWeather,skyUntil,skyLights
-  const transactions=createSettingsTransactions({
+  let transactions // dock: allocate the owner only when a private settings request arrives
+  const settingsOwner=()=>transactions??=createSettingsTransactions({
     epoch:engineId,now:()=>performance.now(),available:()=>!conflict&&!quitting,
     sample(scope){
       if(scope==='world.sim')return simSettings()
@@ -395,7 +396,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       // explicitly while the warning stays up, or retry while paused.
       if(migrationPending&&!saveError&&!e.conflict)doors.pause(true)
       dirty=true;saveStatus='Save failed';saveError=saveFailure(e)
-      if(e.conflict){conflict=true;paused=true;transactions.reconcile('world.sim');life.clearEyes()}
+      if(e.conflict){conflict=true;paused=true;transactions?.reconcile('world.sim');life.clearEyes()}
       post('H',{error:e.message})
     }).finally(()=>{
       writing=null;publishSave()
@@ -623,7 +624,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     if(kind==='Everything'||kind==='Creations'){delete s.pc;delete s.modelDrafts;delete s.modelGifts;if(s.desk?.app==='model')delete s.desk}
     if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.musicRecording;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
     s.settings=kept;s.place??=homePlace();s.sky.sync??=true;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
-    if(kind==='Everything'||kind==='Environment')transactions.reconcile('world.sky',true)
+    if(kind==='Everything'||kind==='Environment')transactions?.reconcile('world.sky',true)
     if(kind==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
     s.caption=null;s.lines2=[];delete s.voiceCut;delete s.expressions;speech.reset()
     for(const p of Object.values(s.people)){delete p.face;delete p.gesture;delete p.lean;p.speaking=false}
@@ -641,8 +642,8 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     s.paused=paused=!!on;doors.releaseControls(false)
   }
   const doors={
-    'settings.apply':transactions.apply,
-    'settings.read':transactions.read,
+    'settings.apply':(...args)=>settingsOwner().apply(...args),
+    'settings.read':(...args)=>settingsOwner().read(...args),
     studio:opening.studio,
     pcInput(pc,input){
       desktop.switchInput(pc,input)
@@ -757,10 +758,10 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     stop(n){if(n!=='everyone'&&!s.minds[n])throw Error('That resident has left.');for(const k of n==='everyone'?crew():[n])if(s.minds[k])life.stop(k,30)},
     free(n){for(const k of n==='everyone'?crew():[n])if(s.minds[k])life.resume(k)},
     setting(k,v){
-      const scope=k==='speed'?'world.sim':'world.settings',before=JSON.stringify(s.settings[k])
-      transactions.reconcile(scope)
+      const scope=k==='speed'?'world.sim':'world.settings',before=transactions&&JSON.stringify(s.settings[k])
+      transactions?.reconcile(scope)
       host.set(k,v)
-      transactions.reconcile(scope,JSON.stringify(s.settings[k])!==before)
+      transactions?.reconcile(scope,JSON.stringify(s.settings[k])!==before)
       if(k==='motion'||k==='eyes')life.clearEyes()
       if(k==='approve')stage.holdRequests()
     },
@@ -830,10 +831,10 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     board(...a){host.board(...a)},
     album(...a){host.album(...a)},
     sky(a){
-      transactions.reconcile('world.sky')
+      transactions?.reconcile('world.sky')
       const hour=s.sky.hour
       host.sky(a)
-      transactions.reconcile('world.sky',hour!==s.sky.hour)
+      transactions?.reconcile('world.sky',hour!==s.sky.hour)
     },
     speaking(on){life.speaking(!!on)},
     peek(n){peek=n&&s.minds[n]?n:null;shown=null;if(paused)changed=true},
@@ -856,7 +857,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     },
     face(yaw,pitch){const p=s.people.You;if(!p.away&&Number.isFinite(yaw)&&!p.ride){if(paused)changed=true;p.yaw=yaw;p.pitch=Math.max(-1.4,Math.min(1.4,Number(pitch)||0))}},
     scenery(on){s.scenery=!!on;scene?.setScenery(s.scenery)},
-    pause(on){pause(on);transactions.reconcile('world.sim')},
+    pause(on){pause(on);transactions?.reconcile('world.sim')},
     reset:wipe,
     async save(saveId){
       if(conflict)throw Error('A newer snapshot exists.')
@@ -953,7 +954,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   socket.addEventListener?.('close',()=>document.removeEventListener?.('visibilitychange',visibility))
   const loop=setInterval(()=>{
     if(quitting||socket.readyState!==1)return
-    transactions.boundary()
+    transactions?.boundary()
     const began=performance.now(),now=began,elapsed=Math.max(0,(now-lastTick)/1000),dt=Math.min(.25,elapsed)
     if(elapsed>1)console.warn('The engine paused for '+elapsed.toFixed(1)+' s')
     if(!conflict&&!paused){
@@ -966,9 +967,11 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       const workSeconds=!document.hidden&&!wasHidden&&elapsed<=1&&s.time>before?dt:0
       life.step(elapsed,workSeconds);host.step()
     }
-    const {rate,sync,weather,until,lights}=s.sky
-    if(rate!==skyRate||sync!==skySync||weather!==skyWeather||until!==skyUntil||lights!==skyLights)
-      transactions.reconcile('world.sky')
+    if(transactions){
+      const {rate,sync,weather,until,lights}=s.sky
+      if(rate!==skyRate||sync!==skySync||weather!==skyWeather||until!==skyUntil||lights!==skyLights)
+        transactions.reconcile('world.sky')
+    }
     stage.poll(now)
     wasHidden=!!document.hidden;lastTick=now;steps++
     if(!paused)dirty=true

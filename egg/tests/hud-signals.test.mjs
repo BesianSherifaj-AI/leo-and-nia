@@ -57,7 +57,7 @@ test('missing measurements stay missing and zero and false stay measurable', () 
   assert.equal(processing({thinking: null}), false)
   assert.equal(processing({thinking: 'longer thought'}), true)
   assert.equal(processing({thinking: true}), invalid)
-  assert.equal(pick(residentSignals({body: {}}), 'speaking').value, false)
+  for (const id of ['speaking','rightHeld','leftHeld']) assert.equal(pick(residentSignals({body: {}}), id).kind, 'not-measured')
 })
 
 test('same-snapshot pose comparisons and optional published activity ignore unrelated fields', () => {

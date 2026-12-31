@@ -52,7 +52,8 @@ function activity(value) {
 }
 
 function held(value) {
-  if (value === null || value === undefined || value === false || value === '') return false
+  if (value === undefined) return null
+  if (value === null || value === false || value === '') return false
   return word(value) ? value : invalid
 }
 
@@ -114,7 +115,7 @@ export function residentSignals({body, mind, owner, event, history, scope = {}} 
   bodyRow('position',msg('World position'),'point','.{x,y,z}',p =>
     point(p) ?? (['x','y','z'].some(k => Object.hasOwn(p,k)) ? invalid : null))
   bodyRow('speaking',msg('Speaking flag'),'boolean','.speaking',p =>
-    Object.hasOwn(p,'speaking') && p.speaking === null ? invalid : flag(p.speaking) ?? false)
+    Object.hasOwn(p,'speaking') && p.speaking === null ? invalid : flag(p.speaking))
   add('pending',msg('Resident processing'),'boolean',m+'.thinking',() => processing(mind))
   add('doing',msg('Activity kind'),'code',m+'.doing.{kind,at}',() => secret(mind) ? null : activity(mind?.doing))
   add('recent',msg('Latest logged activity'),'code',m+'.recent[].kind',() => secret(mind) ? null :

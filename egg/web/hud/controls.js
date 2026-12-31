@@ -55,10 +55,10 @@ export function dockPatch(row, value, snapshot) {
 }
 
 export function createDockControls(client, {changed, connected = () => true,
-  schedule = setTimeout, cancel = clearTimeout, remembered = new Map(), rows = new Map()} = {}) {
-  const fresh = new Set(), live = new Map(), observed = new Map(), stops = []
+  schedule = setTimeout, cancel = clearTimeout, remembered = new Map(), rows = new Map(), manual = false} = {}) {
+  const fresh = new Set(), live = new Map(), fields = new Map(), observed = new Map(), reads = new Map(), stops = []
   const snapshots = remembered
-  let active = true, transport, goalCount
+  let active = true, transport, goalCount, requested = !manual
 
   function update(row, phase, fields = {}) {
     Object.assign(row, fields, {phase})
@@ -69,7 +69,7 @@ export function createDockControls(client, {changed, connected = () => true,
     const ack = row.ack
     if (row.phase !== 'acknowledged' || !ack || !snapshot || snapshot.ownerEpoch !== ack.ownerEpoch ||
         snapshot.revision < ack.revisionAfter || snapshot.ownerTick < (ack.appliedTick ?? ack.ownerTick) ||
-        snapshot.sampleSeq <= row.base.sampleSeq && ack.code !== 'unchanged') return
+        snapshot.sampleSeq <= row.base.sampleSeq) return
     const value = settingValue(row.address, snapshot.active)
     if (!isKnown(value)) return
     cancel(row.timer)
@@ -88,9 +88,17 @@ export function createDockControls(client, {changed, connected = () => true,
 
   function receive(scope, snapshot) {
     if (!active) return
+    const before = snapshots.get(scope)
+    if (before?.ownerEpoch === snapshot.ownerEpoch && (snapshot.sampleSeq <= before.sampleSeq ||
+        snapshot.revision < before.revision || snapshot.ownerTick < before.ownerTick)) return
+    const pendingAck = [...rows.values()].find(row => row.address.scope === scope && row.phase === 'acknowledged')?.ack
+    if (pendingAck?.ownerEpoch === snapshot.ownerEpoch && (snapshot.revision < pendingAck.revisionAfter ||
+        snapshot.ownerTick < (pendingAck.appliedTick ?? pendingAck.ownerTick))) return
     snapshots.set(scope, snapshot)
     fresh.add(scope)
     live.delete(scope)
+    fields.delete(scope)
+    reads.delete(scope)
     for (const [id, row] of rows) {
       if (row.address.scope !== scope) continue
       if (row.phase === 'confirmed' && (row.ack.ownerEpoch !== snapshot.ownerEpoch ||
@@ -101,8 +109,11 @@ export function createDockControls(client, {changed, connected = () => true,
   }
 
   function subscribe() {
-    if (!connected()) return
-    transport = client?.openDock ? client.openDock(receive) : client
+    if (!requested || !connected()) return
+    transport = client?.openDock ? client.openDock(receive, {status(scope, code) {
+      reads.set(scope, code)
+      changed?.()
+    }}) : client
     if (!client?.openDock) for (const scope of worldScopes) {
       const stop = client?.onChange(scope, snapshot => receive(scope, snapshot))
       if (stop) stops.push(stop)
@@ -134,6 +145,7 @@ export function createDockControls(client, {changed, connected = () => true,
     cancel(latest?.timer)
     const row = {id: option.id, address, base, requested: value, phase: 'sent'}
     rows.set(option.id, row)
+    fresh.delete(scope)
     startTimer(row)
     changed?.(row.id)
     let ack
@@ -157,13 +169,13 @@ export function createDockControls(client, {changed, connected = () => true,
 
   function scopeSnapshot(scope) {
     const base = snapshots.get(scope)
-    return base && {...base, fresh: fresh.has(scope), sampled: base.active,
+    return base && {...base, fresh: fresh.has(scope), fields: fields.get(scope),
       active: live.has(scope) ? {...base.active, ...live.get(scope)} : base.active}
   }
   function snapshot(row) { return scopeSnapshot(settingsAddress(row)?.scope) }
 
   function observe(room) {
-    if (!active || !connected() || !room) return
+    if (!active || !transport || !connected() || !room) return
     const {s, h} = room
     const sky = s?.sky
     const scopes = {
@@ -184,6 +196,14 @@ export function createDockControls(client, {changed, connected = () => true,
         if (scope === 'world.settings' && key === 'speed' || !isKnown(value) || sameValue(before[key], value)) continue
         if (!live.has(scope)) live.set(scope, {})
         live.get(scope)[key] = value
+        if (!fields.has(scope)) fields.set(scope, new Set())
+        const updatedFields = fields.get(scope)
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          for (const [member, next] of Object.entries(value)) {
+            if (!sameValue(before[key]?.[member], next)) updatedFields.add(key+'.'+member)
+          }
+        }
+        updatedFields.add(key)
         if (scope !== 'world.sky' || key !== 'hour' || clockFieldValue(before[key]) !== clockFieldValue(value) ||
             rows.get('sky.hour')?.phase === 'confirmed') updated = true
       }
@@ -202,6 +222,8 @@ export function createDockControls(client, {changed, connected = () => true,
     for (const stop of stops.splice(0)) stop()
     fresh.clear()
     live.clear()
+    fields.clear()
+    reads.clear()
     observed.clear()
     goalCount = undefined
     for (const [id, row] of rows) {
@@ -211,7 +233,16 @@ export function createDockControls(client, {changed, connected = () => true,
     }
   }
 
-  return {apply, snapshot, scopeSnapshot, observe, pending: row => pending(settingsAddress(row)?.scope),
+  function refresh(scope) {
+    requested = true
+    if (!transport) subscribe()
+    else if (transport.refresh) transport.refresh(scope)
+    else for (const key of scope ? [scope] : worldScopes) {
+      Promise.resolve(transport.read?.(key)).then(result => { if (result) receive(key, result) })
+    }
+  }
+
+  return {apply, snapshot, scopeSnapshot, observe, refresh, readStatus: row => reads.get(settingsAddress(row)?.scope), pending: row => pending(settingsAddress(row)?.scope),
     invalidate(next = client) { disconnect(); client = next; subscribe(); changed?.() },
     status: row => rows.get(row.id), isConnected: () => !!transport && connected(),
     close() { active = false; disconnect() }}

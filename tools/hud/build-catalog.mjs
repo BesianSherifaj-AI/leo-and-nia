@@ -24,6 +24,7 @@ const impacts = {
   'settings.goal.*': 'Progress already shown to viewers cannot be recalled.',
   'settings.printer': 'Construction already completed at this rate remains in the world.',
   'settings.bodies settings.bubbles settings.captions settings.figures settings.names settings.title sky.lights': 'Pictures or text already shown to viewers cannot be recalled.',
+  'graphics.step prefs.quality': 'Changing the preset replaces individual picture settings. The dock can restore the previous bundle.',
   'prefs.sayNow prefs.liveMicDelay': 'Words already submitted by the microphone cannot be recalled.'
 }
 const impactById = new Map(Object.entries(impacts).flatMap(([ids, impact]) => ids.split(' ').map(id => [id, impact])))
@@ -84,13 +85,32 @@ export function decorateOption(row, route) {
 }
 
 export const extraRecords = [
+  ...Object.entries({enabled: ['HUD', false], labels: ['Labels', true], inspector: ['Inspector', true],
+    dock: ['Operator dock', true], diagnostics: ['Diagnostics', false]}).map(([key, [label, value]]) => ({
+    id: 'observer.'+key, kind: 'option', label, scope: 'window', category: 'View', type: 'toggle',
+    aliases: ['egg.observer', key === 'enabled' ? 'Observer HUD' : 'HUD '+label],
+    menu_path: key === 'enabled' ? 'Studio > HUD' : 'Studio > HUD > Layers',
+    default: value, route: 'none', apply: 'read-only', risk: 'view', storage_keys: ['egg.observer'],
+    effect: key === 'enabled' ? 'Shows or hides the Studio HUD.' : 'Shows or hides this layer of the Studio HUD.',
+    sources: ['egg/web/hud/index.js:defaults', 'egg/web/hud/index.js:readSettings', 'egg/web/hud/index.js:set']
+  })),
+  ...[
+    ['diagnose', 'Rule based diagnosis', 'Refresh', 'Reads the last hour of recorder events and evaluates diagnosis rules.', 'none'],
+    ['timeline', 'Recorder timeline', 'Refresh', 'Reads the last hour of recorder events for the timeline.', 'none'],
+    ['report', 'Save report', 'Save report', 'Writes a report from the last 24 hours of recorder events.', 'consequential']
+  ].map(([task, label, button, effect, risk]) => ({
+    id: 'http.blackbox-'+task, kind: 'command', label, scope: 'window', category: 'Recorder', risk,
+    menu_path: 'Studio > Recorder', aliases: ['blackbox-'+task], studio_labels: [button], permission: 'owner only',
+    route: 'command:/api/blackbox-'+task, message_types: ['/api/blackbox-'+task], effect,
+    handler: 'egg/server.py:blackbox_'+task, sources: ['egg/web/recorderpanel.js:recorderPanel', 'egg/server.py:HOST_API']
+  })),
   {id: 'physics.collider', label: 'Collision and friction', aliases: ['collision', 'friction', 'CCD', 'collider', 'restitution'],
     effect: 'In egg/web/physics.js, dynamic bodies enable continuous collision detection by default. Collider friction defaults to 0.7. Restitution uses the material or defaults to 0.06. The solver advances in steps of 1/60 s.',
     sources: ['egg/web/physics.js:7', 'egg/web/physics.js:26', 'egg/web/physics.js:40']},
   {id: 'physics.objectMass', label: 'Object mass and density', aliases: ['mass', 'weight', 'density'],
     effect: 'In egg/web/weight.js, object mass uses explicit kg, material density and volume, or a known item weight. Wood is 650 kg/m³, a table is 24 kg, and the fallback is 0.3 kg.',
     sources: ['egg/web/weight.js:7', 'egg/web/weight.js:16', 'egg/web/weight.js:56']}
-].map(row => ({...row, kind: 'read-only', scope: 'world', category: 'Physics', menu_path: 'Engine constants'}))
+].map(row => row.kind ? row : ({...row, kind: 'read-only', scope: 'world', category: 'Physics', menu_path: 'Engine constants'}))
 
 export const legacyRecords = Object.entries(patch).filter(([, fields]) => fields.kind).map(([id, fields]) => ({id, ...fields}))
 
@@ -98,7 +118,7 @@ export const legacyRecords = Object.entries(patch).filter(([, fields]) => fields
 const studioSources = {
   'panels.js': '', 'app.js': '', 'control-app.js': '', 'studiopanel.js': '', 'layout.js': '',
   'graphicspanel.js': 'graphics', 'stagepanel.js': 'stage', 'recorder.js': 'recorder',
-  'animalpanel.js': 'animals', 'voicepanel.js': 'settings', 'studio-bindings.js': '',
+  'animalpanel.js': 'animals', 'voicepanel.js': 'voices', 'studio-bindings.js': '',
   'inspectorpanel.js': '', 'residentpanel.js': 'person', 'recorderpanel.js': 'recorder',
   'deskpanel.js': 'code', 'materialpanel.js': 'build', 'benchpanel.js': 'bench',
   'phonepanel.js': 'phone', 'wearpanel.js': '', 'cloth-panel.js': '', 'arenaPanel.js': ''
@@ -204,7 +224,7 @@ export function reconcileStudioLabels(catalogue, audit) {
     if (!labels.has(key) && !added.has(key)) {
       const page = site.alternate ? 'Private Director' : 'Studio'
       added.set(key, {id: 'studio.literal.' + (added.size+1), label: site.label, category: page,
-        kind: 'read-only', menu_path: site.page ? page + ' > ' + site.page : page,
+        kind: 'read-only', aliases: [], route: 'none', menu_path: site.page ? page + ' > ' + site.page : page,
         scope: 'window', risk: 'none', apply: 'read-only', effect: 'Find this label on the original interface. Its action depends on the active control and selection.',
         sources: []})
     }
@@ -218,6 +238,11 @@ export function reconcileStudioLabels(catalogue, audit) {
     remove: 'remove', removeLast: 'back', restore: 'restore', save: 'save', scale: 'scale', sendToPrinter: 'build',
     share: 'share', turn: 'turn', undo: 'undo', ungroup: 'ungroup', unlockArea: 'release', world: 'all'}
   for (const row of catalogue.commands) {
+    if (row.id === 'resident.voice.preview') {
+      row.menu_path = 'Studio > Voices'
+      row.place = {page: 'voices', control: 'voice-preview'}
+      continue
+    }
     if (row.id.startsWith('build.editor.')) {
       const id = editor[row.id.slice('build.editor.'.length)]
       if (id && audit.sites.some(site => site.page === 'editor' && site.id === id)) row.place = {page: 'editor', id, shadow: true}
@@ -448,7 +473,7 @@ for (const row of [...collected.values()].sort((a, b) => compare(a.id, b.id))) {
   const messageRoute = messageTypes.find(name => workerKeys.includes(name) || name.startsWith('/api/'))
   const pageOwner = row.page_owner ?? (scope === 'window' && row.owner && row.owner !== unknown
     ? row.owner.split(':')[0].split('/').at(-1).replace(/\.js$/, '') : null)
-  const route = group !== 'options' ? 'none' : row.route ?? (
+  const route = group !== 'options' ? row.route ?? 'none' : row.route ?? (
     setting === 'wishes' || noHudWrite.test(String(row.permission)) ? 'none'
       : allowlisted ? 'settings.apply:' + routeScope(setting)
         : row.id.startsWith('sky.') ? 'settings.apply:world.sky'
@@ -838,6 +863,7 @@ function report() {
 const runtimeFields = 'id label category menu_path aliases scope type unit min max step choices default route risk apply permission effect'
 const hud = Object.fromEntries(order.slice(0, 3).map(group => [group, catalog[group].map(row => {
   const fields = fill({...row, route: row.route ?? (row.message_types?.length === 1 ? 'command:' + row.message_types[0] : 'none')}, runtimeFields)
+  if (!Array.isArray(fields.aliases)) fields.aliases = []
   for (const key of ['category', 'menu_path', 'effect', 'unit', 'min', 'max', 'step', 'choices', 'default', 'apply']) {
     if (fields[key] === unknown) fields[key] = null
   }

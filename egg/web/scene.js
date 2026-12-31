@@ -142,7 +142,7 @@ const ownerOf = object => {
 const covers = m => m?.visible&&m.colorWrite&&m.opacity>0&&
   !(m.transmission>0)&&(!m.transparent||m.opacity>=.999)&&(m.blending===T.NormalBlending||m.blending===T.NoBlending)
 const imagePixels=new WeakMap()
-function textureChannel(texture,uv,channel){
+function textureChannel(texture,uv,channel,cost){
   if(!texture||!uv)return 1
   const image=texture.image
   if(!image?.width||!image.height)return null
@@ -151,8 +151,10 @@ function textureChannel(texture,uv,channel){
   if(!pixels){
     let saved=imagePixels.get(texture)
     if(!saved||saved.version!==texture.version||saved.image!==image){
+      if(cost)cost.alphaMisses++
       try{
         const canvas=document.createElement('canvas')
+        if(cost)cost.alphaCanvases++
         canvas.width=width;canvas.height=height
         const reader=canvas.getContext('2d',{willReadFrequently:true})
         reader.drawImage(image,0,0,width,height)
@@ -181,23 +183,25 @@ function textureChannel(texture,uv,channel){
   const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy
   return (read(ix,iy)*(1-fx)+read(ix+1,iy)*fx)*(1-fy)+(read(ix,iy+1)*(1-fx)+read(ix+1,iy+1)*fx)*fy
 }
-function coversAt(material,hit){
+function coversAt(material,hit,cost){
   if(!covers(material))return false
   if(!material.alphaTest&&!material.transparent&&!material.alphaHash)return true
   const uv=texture=>texture?.channel===1?hit.uv1:hit.uv
-  const map=textureChannel(material.map,uv(material.map),3)
-  const alpha=textureChannel(material.alphaMap,uv(material.alphaMap),1)
+  const map=textureChannel(material.map,uv(material.map),3,cost)
+  const alpha=textureChannel(material.alphaMap,uv(material.alphaMap),1,cost)
   if(map===null||alpha===null)return false
   const opacity=material.opacity*map*alpha
   return opacity>=material.alphaTest&&(!(material.transparent||material.alphaHash)||opacity>=.999)
 }
-export function sceneOcclusion(scene,cam,ray,aim,items){
+export function sceneOcclusion(scene,cam,ray,aim,items,cost){
   const hits=[],matrix=cam.matrixWorld.elements
   let candidates
   return (name,{nx,ny,depth})=>{
     if(!candidates){
       candidates=new Map()
+      if(cost)cost.candidateMaps++
       const add=(mesh,material)=>{
+        if(cost)cost.candidateVisits++
         if(!mesh.isMesh||!mesh.layers.test(cam.layers)||mesh.userData.sky||!covers(material))return
         let entry=candidates.get(mesh)
         if(!entry){
@@ -207,6 +211,7 @@ export function sceneOcclusion(scene,cam,ray,aim,items){
             try{mesh.boundingSphere=null;mesh.computeBoundingSphere();sphere=mesh.boundingSphere}
             finally{mesh.boundingSphere=original}
           }
+          if(cost)cost.meshCandidates++
           candidates.set(mesh,entry={owner:ownerOf(mesh),sphere,materials:new Set()})
         }
         entry.materials.add(material)
@@ -225,6 +230,7 @@ export function sceneOcclusion(scene,cam,ray,aim,items){
       for(const [mesh,{owner,sphere,materials}] of candidates){
         if(owner===name)continue
         hits.length=0
+        if(cost)cost.raycasts++
         if(sphere){
           const original=mesh.boundingSphere
           try{mesh.boundingSphere=sphere;mesh.raycast(ray,hits)}
@@ -232,7 +238,7 @@ export function sceneOcclusion(scene,cam,ray,aim,items){
         }else mesh.raycast(ray,hits)
         if(hits.some(hit=>{
           const material=Array.isArray(mesh.material)?mesh.material[hit.face?.materialIndex]:mesh.material
-          return materials.has(material)&&coversAt(material,hit)
+          return materials.has(material)&&coversAt(material,hit,cost)
         }))return true
       }
       return false
@@ -240,15 +246,17 @@ export function sceneOcclusion(scene,cam,ray,aim,items){
   }
 }
 
-export function renderedObserverPicture({items,cam,people,bodies,eye,viewport,current}){
+export function renderedObserverPicture({items,cam,people,bodies,eye,viewport,current,cost}){
   const heads=new Map()
   const roots=new Map()
+  if(cost)cost.pictures++
   for(const [name,avatar] of Object.entries(people)){
     const root=bodies?bodies.drawnRoot(name,avatar.root):avatar.root
     if(root)roots.set(root,{name,avatar})
   }
   for(const {object,material} of items){
     if(heads.size===roots.size)break
+    if(cost)cost.headItemVisits++
     if(!object.isMesh||!object.layers.test(cam.layers)||!material?.visible||!material.colorWrite||material.opacity<=0)continue
     for(let node=object;node;node=node.parent){
       const row=roots.get(node)
@@ -263,7 +271,7 @@ export function renderedObserverPicture({items,cam,people,bodies,eye,viewport,cu
   }
   const ray=new T.Raycaster(),aim=new T.Vector2()
   return {eye,viewport,current,view:cam.matrixWorldInverse.elements.slice(),projection:cam.projectionMatrix.elements.slice(),
-    head:name=>heads.get(name)||null,blocked:sceneOcclusion(null,cam,ray,(x,y)=>ray.setFromCamera(aim.set(x,y),cam),items)}
+    head:name=>heads.get(name)||null,blocked:sceneOcclusion(null,cam,ray,(x,y)=>ray.setFromCamera(aim.set(x,y),cam),items,cost)}
 }
 
 export function createScene(...args){
@@ -1289,6 +1297,10 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     if(right||forward)follow=null;
     pan.x=clamp(pan.x+right*Math.cos(azimuth)-forward*Math.sin(azimuth),-panLimit,panLimit);pan.z=clamp(pan.z-right*Math.sin(azimuth)-forward*Math.cos(azimuth),-panLimit,panLimit);pan.y=clamp(pan.y+up,-1.05,14);
   }
+  function saveObserverCamera(){ // bench
+    const saved=[azimuth,elevation,distance,topScale,eyeYaw,eyePitch,eyeZoom,follow],position=pan.clone()
+    return ()=>{[azimuth,elevation,distance,topScale,eyeYaw,eyePitch,eyeZoom,follow]=saved;pan.copy(position);invalidate()}
+  }
   function resetCamera(){
     azimuth=studio.visible?PI:.047;
     elevation=studio.visible?.105:.4;
@@ -1545,7 +1557,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
         w===canvas.clientWidth&&h===canvas.clientHeight&&canvas.width===ticket.width&&canvas.height===ticket.height&&
         state.lines===prevLines&&state.paint===prevPaint&&key===signature(state,chosen)
     });
-    const presented=observe&&((renderList,rectangle)=>observe(()=>{
+    const presented=observe&&((renderList,rectangle)=>observe(cost=>{
       const eye=chosen!=='Live'&&chosen!=='Top'&&!(chosen==='Scope'&&state.scope)&&
         state.people[who]&&!state.people[who].away?who:null;
       const viewport=rectangle();
@@ -1553,7 +1565,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
         Object.entries(rectangle()).every(([key,value])=>viewport[key]===value);
       const list=renderList();
       observed=renderedObserverPicture({items:[...list.opaque,...list.transmissive,...list.transparent],
-        cam:lastCam,people,bodies,eye,viewport,current});
+        cam:lastCam,people,bodies,eye,viewport,current,cost});
     }));
     const drawn=relief.during(displayedOwner,lastCam,displayedVariant,()=>
       probe?.draw(lastCam,state,chosen,eyeYaw,eyePitch,eyeZoom,ticket)||
@@ -1853,7 +1865,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     for(const r of resources)r.dispose();
     disposeMaterials();picture.dispose();
   }
-  return {render,capture,captureResult,focusEyes,stepCamera(on){thirdPerson=!!on;invalidate()},get stepThirdPerson(){return stepActive},ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,frameBody,decor,track,lookAt,goToLandmark,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,observerPicture,
+  return {render,capture,captureResult,focusEyes,stepCamera(on){thirdPerson=!!on;invalidate()},get stepThirdPerson(){return stepActive},ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,frameBody,decor,track,lookAt,goToLandmark,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,observerPicture,saveObserverCamera, // bench
     prepareEyes:gather,sleep:screen.sleep,syncViewport,get asleep(){return screen.asleep},
     built:()=>arena.ready()&&stageView.ready()&&decor?.built()!==false,
     prepareStage:()=>stageView.prime(picture.prepare),

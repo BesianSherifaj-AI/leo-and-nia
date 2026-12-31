@@ -22,13 +22,14 @@ const settings = {
   'prefs.quality': 'Picture quality', 'prefs.tags': 'Name tags here', 'prefs.guiRepair': 'Repaired layout',
   'prefs.speech': 'My language', 'prefs.sayNow': 'Send at once', 'prefs.liveMicDelay': 'Live microphone auto-send'
 }
+const preset = new Set(['graphics.step', 'prefs.quality'])
 const graphics = ['step', 'detail', 'shadows', 'effects', 'surfaces', 'size', 'world', 'auto']
 const layout = {'prefs.crewState': 'crew', 'prefs.sideState': 'side'}
 
 export const adapterIds = [...Object.keys(settings), ...graphics.map(key => 'graphics.'+key),
   ...Object.keys(layout), 'prefs.clean', 'interface.language', 'studio.sound']
 
-export function createPageAdapters(studio) {
+export function createPageAdapters(studio, recovery = {}) {
   const fields = settingsCallbacks(studio?.settings)
   const adapters = new Map()
   for (const [id, label] of Object.entries(settings)) {
@@ -46,6 +47,7 @@ export function createPageAdapters(studio) {
       ...(key === 'world' && {active: studio.activeWorld})
     })
   }
+  if (adapters.has('prefs.tags')) adapters.get('prefs.tags').overridden = studio?.namesOverridden
   if (studio?.layout) for (const [id, key] of Object.entries(layout)) {
     adapters.set(id, {get: () => studio.layout.state(key), set: value => studio.layout.set(key, value)})
   }
@@ -53,10 +55,12 @@ export function createPageAdapters(studio) {
   if (studio?.sound) adapters.set('studio.sound', studio.sound)
   adapters.set('interface.language', {get: getLanguage, set: setLanguage})
 
+  const config = studio?.graphics
+  const canRestore = row => preset.has(row.id) && recovery.saved && sameValue(config.snapshot(), recovery.applied)
   const read = row => {
     const adapter = adapters.get(row.id)
     const value = adapter?.get()
-    return isKnown(value) ? {value, source: 'window', ...(adapter.active && {staged: true, active: adapter.active()})} : {}
+    return isKnown(value) ? {value, source: 'window', ...(adapter.overridden?.() && {overridden: true, active: false}), ...(adapter.active && {staged: true, active: adapter.active()})} : {}
   }
   async function write(row, value) {
     const adapter = adapters.get(row.id)
@@ -65,12 +69,29 @@ export function createPageAdapters(studio) {
       (!row.step || Math.abs((value-row.min)/row.step-Math.round((value-row.min)/row.step)) < 1e-7)
     if (!valid || !adapter || !isKnown(adapter.get())) return {ok: false, code: 'invalid_value'}
     try {
+      if (preset.has(row.id) && config?.snapshot) {
+        const before = config.snapshot()
+        const result = adapter.set(value)
+        const after = config.snapshot()
+        if (!sameValue(before, after) && result !== false && result?.ok !== false) {
+          if (!recovery.saved || !sameValue(before, recovery.applied)) recovery.saved = before
+          recovery.applied = after
+        }
+        if (result === false || result?.ok === false || !sameValue(read(row).value, value)) return {ok: false, code: 'no_effect'}
+        return {ok: true}
+      }
       const result = await adapter.set(value)
       if (result === false || result?.ok === false || !sameValue(read(row).value, value)) return {ok: false, code: 'no_effect'}
       return {ok: true}
     } catch { return {ok: false, code: 'unavailable'} }
   }
-  return {read, write, has: row => adapters.has(row.id)}
+  function restore(row) {
+    if (!canRestore(row)) return false
+    if (config.restore(recovery.saved)?.ok === false || !sameValue(config.snapshot(), recovery.saved)) return false
+    recovery.saved = recovery.applied = null
+    return true
+  }
+  return {read, write, canRestore, restore, has: row => adapters.has(row.id)}
 }
 
 export function adapterReason(row) {

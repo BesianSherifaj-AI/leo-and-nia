@@ -5,11 +5,13 @@ import {showCommand} from './dock-places.js'
 import {clockFieldValue, controlProblem, createDockControls, settingsAddress} from './controls.js'
 import {createValueReader} from './dock-values.js'
 import {dockStyle} from './dock-style.js'
-import {indexCatalogue, isKnown, resultRowHeight, resultWindow, sameValue, searchCatalogue} from './search.js'
+import {indexCatalogue, isKnown, localizePath, resultRowHeight, resultWindow, sameValue, searchCatalogue} from './search.js'
 
 const catalogue = new URL('./catalog.json', import.meta.url)
 const data = value => msg('{value}', {value})
 const known = value => isKnown(value) ? data(value) : msg('Unknown')
+const description = value => typeof value === 'string' ? msg(value) : known(value)
+const menuPath = value => value ? data(localizePath(value, part => String(msg(part)))) : msg('Unknown')
 
 function scopeName(scope) {
   return ({
@@ -45,7 +47,7 @@ function provenance(readback) {
   switch (readback.source) {
     case 'world': return msg('Read back from the world at tick {tick}', {tick: readback.tick})
     case 'studio': return msg('Latest Studio world snapshot')
-    case 'stale': return msg('From before, being checked')
+    case 'stale': return msg('Last known value')
     case 'saved': return msg('This window’s saved value')
     case 'configured': return msg('This window’s configured value')
     case 'window': return msg('This window’s current value')
@@ -73,7 +75,7 @@ function receiptText(status, value, fresh) {
       return status.normalized ? msg('Applied at tick {tick}. The world adjusted the value.', {tick: status.tick})
         : msg('Applied at tick {tick}. Confirmed by world readback.', {tick: status.tick})
     case 'unconfirmed': return fresh ? msg('Not confirmed: the world has {value}', {value: valueName(value)})
-      : msg('Not confirmed. Checking what the world has.')
+      : msg('Not confirmed. Refresh world settings to check.')
     case 'refused': return msg('Change refused · {reason}', {reason: failureReason(status.code)})
     default: return ''
   }
@@ -93,6 +95,7 @@ function failureReason(code) {
 }
 
 export function readOnlyReason(row) {
+  if (row.id.startsWith('observer.')) return 'Use the HUD button and its Layers controls.'
   if (row.scope === 'window' || row.scope === 'device' || row.id === 'mind.pinned') return adapterReason(row)
   if (row.id === 'settings.wishes' || row.id === 'world.scenery') return 'No behavior-changing owner route was found.'
   if (row.scope === 'resident') return 'This resident option has no owner settings route.'
@@ -106,8 +109,8 @@ function optionDetails(row) {
   const range = isKnown(row.min) && isKnown(row.max)
     ? msg(row.max_exclusive ? '{min} to less than {max}' : '{min} to {max}', {min: row.min, max: row.max}) : msg('Unknown')
   return [
-    h('p.dock-meta', null, msg('Menu path: {path}', {path: known(row.menu_path)})),
-    ...(row.type === 'number' ? [h('p.dock-meta', null, msg('Unit: {unit} · Range: {range} · Step: {step}', {unit: known(row.unit), range, step: known(row.step)}))] : []),
+    h('p.dock-meta', null, msg('Menu path: {path}', {path: menuPath(row.menu_path)})),
+    ...(row.type === 'number' ? [h('p.dock-meta', null, msg('Unit: {unit} · Range: {range} · Step: {step}', {unit: description(row.unit), range, step: known(row.step)}))] : []),
     h('p.dock-meta', null, msg('Default: {value} · Apply: {timing}', {value: valueName(row.default), timing: timingName(row.apply)}))
   ]
 }
@@ -203,7 +206,7 @@ const stopEvent = event => event.stopPropagation()
 
 export function createDock(region, {canvas, connection, storage, windowState, studio, release, reflow, owned, failed}) {
   let panel, records, enabled = false, fits = true
-  const remembered = new Map(), receipts = new Map()
+  const remembered = new Map(), receipts = new Map(), graphicsRecovery = {}
   const handle = button(msg('Control dock'), owned(open), 'dock-handle', {
     'aria-expanded': 'false', 'aria-controls': 'observer-dock-panel'
   })
@@ -265,13 +268,14 @@ export function createDock(region, {canvas, connection, storage, windowState, st
   }
 
   function open() {
-    if (!enabled || !fits || panel) return
+    if (!enabled || panel) return
     const abort = new AbortController()
     const search = h('input.dock-search', {type: 'search', placeholder: msg('Search options and commands'),
       'aria-label': msg('Search options and commands'), autocomplete: 'off'})
     const done = button(msg('Close'), owned(() => { close(); handle.focus() }), '', {'aria-label': msg('Close control dock')})
     const notice = h('p.dock-status', {role: 'status'}, msg('Loading the settings catalogue…'))
     const root = h('div.dock-panel', {id: 'observer-dock-panel'}, h('div.dock-toolbar', null, search, done), notice)
+    const focusSearch = document.activeElement === handle
     const context = {abort, root, search, notice, link: link()}
     panel = context
     for (const type of events) region['on'+type] = stopEvent
@@ -281,8 +285,7 @@ export function createDock(region, {canvas, connection, storage, windowState, st
     handle.setAttribute('aria-expanded', 'true')
     region.classList.toggle('is-open', true)
     region.append(h('style', {textContent: dockStyle}), root)
-    release?.()
-    search.focus({preventScroll: true})
+    if (focusSearch) { release?.(); search.focus({preventScroll: true}) }
     reflow()
     if (panel === context) void load(context)
   }
@@ -325,17 +328,18 @@ export function createDock(region, {canvas, connection, storage, windowState, st
       return input
     }
     const fields = h('div.dock-filter-fields', null,
-      pick('category', msg('Category'), data), pick('scope', msg('Where it lives'), scopeName),
+      pick('category', msg('Category'), description), pick('scope', msg('Where it lives'), scopeName),
       pick('apply', msg('Apply timing'), timingName), pick('risk', msg('Risk'), riskName),
       h('label.dock-changed', null, changedOnly, msg('Changed from default')))
     const options = h('details.dock-filters', null, h('summary', null, msg('Filters'), ' · ', count), fields)
     notice.remove()
-    root.append(options, h('div.dock-body', null, list, detail))
     let view = [], selected = null, shown, start = -1, end = -1, drawnView
     const idAt = position => 'dock-result-'+position
     const state = () => !!context.link && connection()?.live && connection()?.role === 'host'
-    const controls = createDockControls(connection()?.settings, {connected: state, changed: owned(changed), remembered, rows: receipts})
-    const page = studio?.(), adapters = createPageAdapters(page)
+    const controls = createDockControls(connection()?.settings, {connected: state, changed: owned(changed), remembered, rows: receipts, manual: true})
+    const refresh = button(msg('Connect or refresh world settings'), owned(() => controls.refresh()), '', {'data-dock-refresh': ''})
+    root.append(options, refresh, h('div.dock-body', null, list, detail))
+    const page = studio?.(), adapters = createPageAdapters(page, graphicsRecovery)
     const values = createValueReader(controls, connection, windowState, storage, adapters)
     context.controls = controls
     context.refresh = changed
@@ -365,7 +369,7 @@ export function createDock(region, {canvas, connection, storage, windowState, st
           return h('div.dock-result', {id: idAt(position), role: 'option',
             'aria-posinset': position+1, 'aria-setsize': view.length, 'aria-selected': String(row.id === selected),
             onclick: owned(() => { list.focus({preventScroll: true}); select(position) })},
-          h('b', null, row.display), h('small', null, row.display !== row.label ? row.label : known(row.menu_path)))
+          h('b', null, row.display), h('small', null, row.display !== row.label ? row.label : menuPath(row.menu_path)))
         }))
       }
       if (active >= start && active < end) list.setAttribute('aria-activedescendant', idAt(active))
@@ -400,29 +404,39 @@ export function createDock(region, {canvas, connection, storage, windowState, st
           }), failed)
           drawDetail()
         }, owned)
+        const restore = adapter && button(msg('Restore previous picture settings'), owned(() => {
+          shown.local = adapters.restore(row) ? 'confirmed' : 'no_effect'
+          changed()
+        }), '', {'data-dock-restore-graphics': ''})
+        if (restore) restore.hidden = true
         detail.replaceChildren(h('h3', null, row.display), ...(row.display !== row.label ? [h('p.dock-meta', null, row.label)] : []), h('p.dock-meta', null,
-          msg('{category} · {scope} · Risk: {risk}', {category: known(row.category), scope: scopeName(row.scope), risk: riskName(row.risk)})),
+          msg('{category} · {scope} · Risk: {risk}', {category: description(row.category), scope: scopeName(row.scope), risk: riskName(row.risk)})),
         ...(row.group === 'commands' ? [
           h('p', null, msg(row.impact ?? ({none: 'Opens or shows information.', view: 'Changes what you see.', reversible: 'Changes a setting you can set back.', destructive: 'Can discard or remove existing state.'})[row.risk] ?? 'Can change the running world or its state.')),
-          h('p.dock-meta', null, msg('Menu path: {path}', {path: known(row.menu_path)})),
+          h('p.dock-meta', null, msg('Menu path: {path}', {path: menuPath(row.menu_path)})),
           ...(row.place ? [button(msg('Show me'), owned(() => text(status, showCommand(row.place, page) ? '' : msg('Could not locate that control in the Studio.'))), 'dock-show')]
             : [h('p', null, msg('This command has no mapped Studio control.'))])
         ] : [info, source, ...optionDetails(row)]),
-        ...(editor ? [editor.node] : []), status, problem, guidance,
-        h('p', null, msg('Effect: {effect}', {effect: known(row.effect)})),
+        ...(editor ? [editor.node] : []), ...(restore ? [restore] : []), status, problem, guidance,
+        h('p', null, msg('Effect: {effect}', {effect: description(row.effect)})),
         ...(row.note ? [h('p.dock-gap', null, msg(row.note))] : []),
         ...(row.group === 'options' && !address && !adapter ? [h('p', null, msg(readOnlyReason(row)))] : []))
-        shown = {row, info, source, editor, status, problem, guidance}
+        shown = {row, info, source, editor, status, problem, guidance, restore}
       }
       if (row.group === 'commands') return
       const reading = values.read(row)
       const visible = row.id === 'sky.hour' ? clockFieldValue(reading.value) : reading.value
-      text(shown.info, msg('Current: {value}', {value: valueName(visible)}))
+      text(shown.info, msg(reading.source === 'stale' ? 'Last known: {value}' : 'Current: {value}', {value: valueName(visible)}))
       text(shown.source, provenance(reading))
       if (adapter) {
         if (reading.staged) text(shown.info, msg('Staged: {next} · Active: {value} · Takes effect after reload', {
           next: valueName(reading.value), value: valueName(reading.active)
         }))
+        if (reading.overridden) {
+          text(shown.info, msg('Saved: {saved} \u00b7 Shown: {active}', {saved: valueName(reading.value), active: valueName(reading.active)}))
+          text(shown.guidance, msg('Turn off the HUD Labels layer to show the saved name tag setting.'))
+        } else text(shown.guidance, '')
+        shown.restore.hidden = !adapters.canRestore(row)
         const phase = shown.local
         text(shown.status, phase === 'confirmed' ? msg('Confirmed by Studio readback.') : phase === 'pending' || !phase ? '' : failureReason(phase))
         if (phase === 'confirmed') { shown.submitted?.(); shown.submitted = null }
@@ -434,8 +448,12 @@ export function createDock(region, {canvas, connection, storage, windowState, st
       const ready = controls.isConnected() && snapshot?.fresh && isKnown(reading.value)
       const pending = controls.pending(row)
       shown.status.setAttribute('data-phase', state?.phase ?? '')
-      text(shown.status, receiptText(state, reading.value, snapshot?.fresh))
-      text(shown.problem, problem ? problemText(problem) : !ready ? msg('Waiting for an authoritative world readback.')
+      text(shown.status, receiptText(state, reading.value, reading.source === 'world'))
+      const read = controls.readStatus(row)
+      text(shown.problem, problem ? problemText(problem) : read === 'timeout' ? msg('World settings read timed out. Use refresh to try again.')
+        : read === 'unavailable' ? msg('World settings could not be verified. Use refresh to try again.')
+        : !controls.isConnected() ? msg('Connect to read world settings.')
+        : !ready ? msg('Waiting for an authoritative world readback.')
         : pending && !state ? msg('Waiting for another change in this subsystem.') : '')
       text(shown.guidance, ['sky.hour', 'sky.rate'].includes(row.id) ? msg('Changing this switches off PC clock sync.')
         : row.id === 'sky.weather' ? msg('Changing weather restarts its timer. Clearing the weather clears its duration.') : '')
@@ -502,9 +520,9 @@ export function createDock(region, {canvas, connection, storage, windowState, st
   return {get open() { return !!panel }, close, sync, pageChanged, fit(openable) {
     if (fits === openable) return
     fits = openable
-    handle.disabled = !fits
-    handle.title = fits ? '' : String(msg('The stage is too small to open the dock. Enlarge the Studio or hide a panel.'))
-    handle.setAttribute('aria-label', fits ? String(msg('Control dock')) : handle.title)
+    region.classList.toggle('dock-compact', !fits)
+    handle.title = fits ? '' : String(msg('Opens the catalogue over the stage in compact Studio.'))
+    handle.setAttribute('aria-label', fits ? String(msg('Control dock')) : msg('Control dock (covers the stage)'))
   }, enable(on) {
     enabled = on
     if (!on) close(false)

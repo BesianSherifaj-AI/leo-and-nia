@@ -340,7 +340,7 @@ test('a thrown send and an interrupted opening never replay a write', async () =
     let updates = 0
     const session = client.api.openDock(() => updates++)
     const first = packets.find(([_, request]) => request.scope === sim)[1]
-    client.receive('settings.read', {...first, ownerEpoch: 'owner', revision: 0, deadline: 120000, active: {speed: 1}})
+    client.receive('settings.read', {...first, ownerEpoch: 'owner', revision: 0, ownerTick: 10, sampleSeq: 1, deadline: 120000, active: {speed: 1}})
     assert.equal((await session.apply(sim, {speed: 7}, {expectedRevision: 0})).code, 'outcome_unknown')
     const checking = packets.at(-1)[1]
     assert.notEqual(checking.readId, first.readId)
@@ -348,7 +348,28 @@ test('a thrown send and an interrupted opening never replay a write', async () =
     client.attach('owner')
     client.receive('settings.read', {...checking, ownerEpoch: 'owner', revision: 1, active: {speed: 7}})
     assert.equal(updates, 1)
+    const reopening = client.api.openDock(() => updates++)
+    const unresolved = packets.slice(-3).find(([_, request]) => request.scope === sim)[1]
+    assert.equal(unresolved.unresolved[0].opId,checking.unresolved[0].opId)
+    const response = {ownerEpoch:'owner',revision:1,ownerTick:11,sampleSeq:2,deadline:120000,active:{speed:7}}
+    client.receive('settings.read',{...unresolved,...response,ops:[]})
+    assert.equal(updates,1)
+    reopening.refresh(sim)
+    const retry = packets.at(-1)[1]
+    assert.notEqual(retry.readId,unresolved.readId)
+    client.receive('settings.read',{...retry,...response,ops:[{opId:retry.unresolved[0].opId,status:'terminal',
+      ack:{revisionAfter:1,ownerTick:11}}]})
+    assert.equal(updates,2)
     assert.equal(packets.filter(([kind]) => kind === 'settings.apply').length, 1)
+    assert.equal((await reopening.apply(sim,{speed:3},{expectedRevision:1})).code,'outcome_unknown')
+    const recovery=packets.at(-1)[1], opId=recovery.unresolved[0].opId
+    client.receive('settings.read',{...recovery,...response,sampleSeq:3,ops:[{opId,status:'outcome_unknown'}]})
+    assert.equal(updates,2)
+    reopening.refresh(sim)
+    client.receive('settings.read',{...packets.at(-1)[1],...response,sampleSeq:4,ops:[{opId,status:'outcome_unknown',leaseExpired:true}]})
+    assert.equal(updates,3)
+    assert.equal(packets.filter(([kind]) => kind === 'settings.apply').length,2)
+    reopening.close()
     assert.equal(f.timers.size, 0)
     client.dispose()
   })
@@ -394,11 +415,9 @@ test('the regenerated proof matches the offline run and records the adapter prob
   const proof = [
     '# Searchable control dock offline proof', '',
     `${transactions.length} world options applied and restored with ${transactions.length*2} matching authoritative readbacks. ${windowRows.length} Studio adapters changed and restored their original control state, including ${windowRows.filter(row => row.active !== undefined).length} staged option. ${readOnly.length} option records are read-only. ${commands.filter(row => row.place).length} of ${commands.length} commands have a mapped Studio control.`, '',
-    `Independent behavioral verdicts for world options — ${counts.yes} yes, ${counts.partly} partly, ${counts.no} no. The transaction columns come from this run. The final column includes the repeated carry, running and approval probes from the merged game alongside the reviewer's other verdicts.`, '',
-    '| Option | Old | New | Applied tick | Readback | Restored readback | Restore tick | Risk class | Behaviour proven and probe |',
-    '| --- | --- | --- | ---: | --- | --- | ---: | --- | --- |',
-    ...transactions.map(([key, ...values]) => tableRow([format(key), ...values.map(format), option(key).risk,
-      checkerProbes[key][0] + ' — ' + cell(checkerProbes[key][1])])), '',
+    '| Option | Old | New | Applied tick | Readback | Restored readback | Restore tick | Risk class |',
+    '| --- | --- | --- | ---: | --- | --- | ---: | --- |',
+    ...transactions.map(([key, ...values]) => tableRow([format(key), ...values.map(format), option(key).risk])), '',
     'The three composite records `settings.goal`, `settings.motion` and `settings.powers` link to editable members in the world table.', '',
     '## Engine measurements from this run', '',
     `The worker fixture holds the wall clock at ${wall}. The solar probe uses latitude ${e.place.lat}° and longitude ${e.place.lon}°. The transaction table runs while paused, with manual goal progress and non-clear weather for the duration control. PC-clock sync temporarily changes the manual hour, which is restored separately.`, '',
@@ -412,6 +431,10 @@ test('the regenerated proof matches the offline run and records the adapter prob
       `${fixed(e.height)}° → ${fixed(e.noon)}° → ${fixed(e.restoredHeight)}°`]),
     tableRow(['settings.powers.jump', 'Jump energy gate for ' + e.actors.join(' and '),
       `Each actor: allowed at ${e.enabled[0][1]} energy → refused at ${e.disabled[0][1]} → allowed at ${e.restored[0][1]} after restoration.`]), '',
+    '## Historical behavioral evidence', '',
+    `The imported REVIEW-3 notes and subsequent carry, running and approval retests recorded ${counts.yes} yes, ${counts.partly} partly and ${counts.no} no. This table preserves their conclusions; the exact tested revision is unavailable in the imported notes. The proof test does not repeat these historical observations.`, '',
+    '| Option | Historical verdict and probe |', '| --- | --- |',
+    ...transactions.map(([key]) => tableRow([format(key), checkerProbes[key][0] + ' — ' + cell(checkerProbes[key][1])])), '',
     '## Studio adapter probes', '',
     'Studio setters ran against the offline Studio fixture. Device boundaries used stand-ins and the Studio sent zero world commands. Studio changes have no engine tick. The staged row includes the active value from scene startup.', '',
     '| Option | Old | New | Studio readback | Active while staged | Restored readback | Risk class | Behaviour proven and probe |',

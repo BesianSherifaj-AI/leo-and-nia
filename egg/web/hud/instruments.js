@@ -25,11 +25,11 @@ export function instruments(options,owned) {
       const demo = live && room.h?.model?.demo === true && !room.h.model.ready
       // Even a paused worker publishes every 1.5 s. Use receipt time only.
       stale = live && now-received >= 2500 ? Math.floor((now-received)/1000) : 0
-      const signature = [live,paused,demo,frozen,stale].join('/')
+      const signature = [live,Number.isFinite(received),paused,demo,frozen,stale].join('/')
       if (signature === last) return
       last = signature
       const source = live === false ? msg('Offline') : demo ? msg('Demo') :
-        live === true ? msg('Live') : msg('Link not measured')
+        live === true && Number.isFinite(received) ? msg('Live') : msg('Link not measured')
       const status = [source]
       if (paused) status.push(msg('World paused'))
       if (frozen) status.push(msg('Display frozen'))
@@ -37,7 +37,7 @@ export function instruments(options,owned) {
       const value = msg('{state}',{state:status.join(' · ')})
       update(value)
       attribute(clock,'title',value)
-      attribute(clock,'data-state',stale || paused || frozen ? 'wait' : live ? 'live' : 'offline')
+      attribute(clock,'data-state',stale || paused || frozen || live && !Number.isFinite(received) ? 'wait' : live ? 'live' : 'offline')
     }}
 }
 

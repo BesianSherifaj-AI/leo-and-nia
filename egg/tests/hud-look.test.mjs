@@ -190,8 +190,20 @@ test('P5/P6 · one selected name, words for each mark, stale replaces speech, no
   frame(3100);frame()
   assert.match(tag(nia).textContent,/Stale · 3 s/)
   assert.match($('observer-identity').textContent,/Live.*Stale since 3 s/)
+  s.master().click();s.master().click();frame()
+  assert.match($('observer-identity').textContent,/Stale since 3 s/)
+  window.egg.observer.measure(true)
+  frame()
+  assert.equal(window.egg.observer.cost().styleWrites,6)
+  window.egg.observer.measure(false)
   s.walls.add('Nia');frame()
   assert.ok(nia.hidden)
+  assert.ok(!leo.hidden)
+  s.scene.drew=false
+  $('cams').box={left:698,top:397,width:100,height:40}
+  window.egg.observer.sync()
+  frame()
+  assert.ok(leo.hidden,'a dirty layout cannot leave the prior beacon visible without a beauty draw')
   assert.deepEqual(s.sent,[])
 })
 

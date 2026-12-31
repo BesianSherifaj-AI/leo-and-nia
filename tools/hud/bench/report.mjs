@@ -4,7 +4,7 @@ import {pathToFileURL} from 'node:url'
 import {conditions} from './make-shots.mjs'
 
 const root = new URL('../../../',import.meta.url)
-const software = 'measured, software renderer on the processor'
+const software = 'browser samples'
 const fixture = 'measured offline, synthetic fixture'
 const hardware = "not measured: needs the owner's graphics card (his yes)"
 const missing = why => 'unavailable: '+why
@@ -84,13 +84,110 @@ export function collectRuns(data) {
 }
 
 const signatures = {
-  build:r => r.build, viewport:r => [r.page.width,r.page.height,r.page.dpr], processorRuntime:r => r.page.runtime,
+  build:r => r.build, phase:r => r.phase, duration:r => r.duration, warmup:r => r.warmup,
+  renderer:r => r.page.renderer, pacing:r => r.page.frameCap, viewport:r => [r.page.width,r.page.height,r.page.dpr], processorRuntime:r => r.page.runtime,
   quality:r => r.page.quality, residents:r => r.page.agentCount, dataset:r => r.page.dataset,
   camera:r => r.page.camera, firstState:r => r.page.stateStart, measuredState:r => r.page.stateMeasuredStart
 }
+function timing(run) {
+  const draws = run.samples?.draws
+  if (!Array.isArray(draws) || draws.length < 3 || !Number.isFinite(run.duration) || run.duration <= 0 ||
+    !Number.isInteger(run.samples.hiddenSegments) || run.samples.hiddenSegments !== 0 ||
+    draws.some((draw,i) => !Array.isArray(draw) || draw.length !== 2 || !Number.isFinite(draw[0]) ||
+      !Number.isInteger(draw[1]) || draw[1] !== draws[0][1] || (i && draw[0] <= draws[i-1][0]))) return null
+  const span = draws.at(-1)[0]-draws[0][0]
+  if (span > run.duration || span < run.duration*.9) return null
+  const intervals = draws.slice(1).map(([at],i) => at-draws[i][0]).sort((a,b) => a-b)
+  const percentile = q => {
+    const i = q*(intervals.length-1), low = Math.floor(i)
+    return intervals[low]+(intervals[Math.ceil(i)]-intervals[low])*(i-low)
+  }
+  const frameP50Ms = percentile(.5)
+  return {drawCount:draws.length, drawsPerSecond:1000*intervals.length/span, frameP50Ms, frameP95Ms:percentile(.95),
+    longestMs:intervals.at(-1), droppedFrames:intervals.filter(n => n > 2*frameP50Ms).length, hiddenSegments:0}
+}
+
+const maxSample = values => values.reduce((max,n) => Number.isFinite(n) && (max === null || n > max) ? n : max,null)
+function percentile(values, fraction) {
+  const sorted = values.filter(Number.isFinite).slice().sort((a,b) => a-b)
+  if (!sorted.length) return null
+  const at = fraction*(sorted.length-1), lo = Math.floor(at)
+  return sorted[lo]+(sorted[Math.ceil(at)]-sorted[lo])*(at-lo)
+}
+function speedEvidence(tasks, variant) {
+  const ids = variant === 'A' ? ['d'] : ['a','b','c','d','e'], result = {}
+  if (tasks.length !== ids.length || tasks.some((task,i) => task?.id?.split('.')[0] !== ids[i] ||
+      !task.messages || !Object.values(task.messages).every(n => Number.isSafeInteger(n) && n >= 0))) return null
+  const writes = messages => (messages['settings.apply'] ?? 0)+(messages.setting ?? 0)
+  for (const [i,task] of tasks.entries()) {
+    const id = ids[i], speed = ['d','e'].includes(id)
+    const messages = Object.values(task.messages).reduce((sum,n) => sum+n,0)
+    const changes = Array.isArray(task.result) ? task.result : []
+    if (changes.some(change => !change?.messages || !Object.values(change.messages).every(n => Number.isSafeInteger(n) && n >= 0))) return null
+    Object.assign(result,{[id+'TaskMs']:task.ms,[id+'Steps']:task.steps,[id+'FocusLosses']:task.focusLosses,
+      [id+'Messages']:messages,[id+'Writes']:writes(task.messages),[id+'InputFailures']:Number(Boolean(task.error)),
+      [id+'UnexpectedWrites']:speed ? Math.max(0,writes(task.messages)-2) : messages,
+      [id+'WriteCountErrors']:speed ? Math.abs(2-changes.length)+changes.filter(change => writes(change.messages) !== 1).length : null,
+      [id+'ConfirmedChanges']:speed ? changes.filter(change => Number.isFinite(change.requested) && change.readback === change.requested).length : null})
+    if (id === 'd' && variant === 'B' && changes.length === 2) {
+      for (const [key,field] of [['dPreviewWrites','previewWrites'],['dConfirmationPresses','confirmationPresses']]) {
+        result[key] = changes.every(change => Number.isSafeInteger(change[field]) && change[field] >= 0) ?
+          changes.reduce((sum,change) => sum+change[field],0) : null
+      }
+    }
+  }
+  return result
+}
+const measured = new WeakMap()
+function measurement(run) {
+  if (!run) return null
+  if (!measured.has(run)) measured.set(run, readMeasurement(run))
+  return measured.get(run)
+}
+function readMeasurement(run) {
+  if (run.samples?.incomplete) return null
+  if (run.phase === 'timing' && ['S1','S5'].includes(run.scenario)) return timing(run)
+  if (run.phase !== 'evidence') return null
+  const {samples,scenario,variant} = run
+  if (scenario === 'S1' && timing(run) && Array.isArray(samples.camera) && samples.camera.length === samples.draws.length) {
+    const frames = samples.camera.filter(Boolean), result = {cameraFramesUnavailable:samples.camera.length-frames.length}
+    if (!frames.length || frames.some(frame => !Array.isArray(frame.errors) || !Array.isArray(frame.fittedErrors))) return null
+    for (const [prefix,field] of [['anchor','errors'],['fittedAnchor','fittedErrors']]) {
+      const values = frames.flatMap(row => row[field])
+      Object.assign(result,{[prefix+'MaxPx']:maxSample(values),[prefix+'P50Px']:percentile(values,.5),[prefix+'P95Px']:percentile(values,.95)})
+    }
+    for (const [key,field] of Object.entries({wrongLocks:'wrong',offPictureLabels:'outside',wallLabels:'blocked',unknownAnchors:'unknown',malformedLeaders:'malformed'})) {
+      result[key] = variant === 'B' && frames.every(row => Number.isSafeInteger(row[field]) && row[field] >= 0) ?
+        frames.reduce((sum,row) => sum+row[field],0) : null
+    }
+    return {...result,centralCoveredPx2:maxSample(frames.map(s => s.covered)),centralCoveredPercent:maxSample(frames.map(s => s.percent)),
+      headOverlapFrames:frames.filter(s => s.at >= 10000 && s.at < 20000 && s.headsOverlap > 0).length,
+      wallTestFrames:frames.filter(s => s.blockedHeads > 0).length,eyeFrames:frames.filter(s => s.eye === true).length}
+  }
+  if (scenario === 'S5' && Array.isArray(samples?.panelSchedule) && samples.panelSchedule.length) {
+    const result = {panelScheduleErrors:samples.panelSchedule.filter(row => row?.error).length,
+      observerNodes:samples.observerNodes,heapStartBytes:samples.heapStart,heapEndBytes:samples.heapEnd}
+    for (const [name,values] of [['hudFrame',samples.hud?.frame],['hudDraw',samples.hud?.draw]]) if (Array.isArray(values)) {
+      result[name+'P50Ms'] = percentile(values,.5)
+      result[name+'P95Ms'] = percentile(values,.95)
+    }
+    return result
+  }
+  if (scenario === 'S4' && Array.isArray(samples?.tasks) && samples.speedAfter?.verified &&
+    samples.speedAfter.speed === samples.speedBefore?.speed) return speedEvidence(samples.tasks,variant)
+  const still = samples?.readability
+  if (scenario === 'S6' && ['clipped','collisions','palette','worstFive','worstFiveBoxColors'].every(key => Array.isArray(still?.[key]))) {
+    return {clippedTexts:still.clipped.length,studioOverlaps:still.collisions.length,smallestFontPx:still.minFont,
+      worstContrast:still.worstFive[0]?.ratio,worstBoxColorContrast:still.worstFiveBoxColors[0]?.boxRatio,
+      unknownContrasts:still.palette.filter(row => row.ratio === null).length,
+      maxHeadOverlapPx2:maxSample((still.headOverlap ?? []).map(row => row.area))}
+  }
+  return null
+}
+
 function comparability(a,b) {
   if (!a || !b) return 'paired variant missing'
-  if (a.samples?.incomplete || b.samples?.incomplete) return 'incomplete run'
+  if (!measurement(a) || !measurement(b)) return 'incomplete raw samples'
   const unequal = [], unknown = []
   for (const [key,get] of Object.entries(signatures)) {
     const x = get(a), y = get(b)
@@ -102,7 +199,7 @@ function comparability(a,b) {
 
 function verdict({a,b,kind,key,relative,offline,context,problem}) {
   if (!Number.isFinite(b)) return 'defer — missing candidate measurement'
-  if (reject.has(kind) && b > 0 && (!Number.isFinite(a) || b > a)) return 'reject — '+kind+' gate failed'
+  if (reject.has(kind) && b > 0) return 'reject — '+kind+' gate failed'
   if (kind === 'anchor' && b > 2) return 'reject — anchor tolerance exceeded'
   if (kind === 'contrast' && b < 4.5) return 'reject — text contrast below 4.5:1'
   if (kind === 'path' && b === 0) return 'defer — camera phase not demonstrated'
@@ -132,8 +229,9 @@ function reason(record,key,variant,offline) {
 
 function resultRow({scenario,tag,key,definition,ra,rb,kind:source,problem='',summary}) {
   const [label,gate] = definition, offline = source === fixture
-  const a = summary?.a ?? ra?.metrics?.[key], b = summary?.b ?? rb?.metrics?.[key]
-  const delta = summary?.delta ?? (Number.isFinite(a) && Number.isFinite(b) ? b-a : null)
+  const a = summary?.a ?? (offline ? ra?.metrics : measurement(ra))?.[key]
+  const b = summary?.b ?? (offline ? rb?.metrics : measurement(rb))?.[key]
+  const delta = summary?.delta ?? (!problem && Number.isFinite(a) && Number.isFinite(b) ? b-a : null)
   const relative = summary?.relative ?? (delta !== null && a > 0 ? 100*delta/a : null)
   const why = variant => source === hardware ? 'owner-approved hardware run pending' : reason(variant === 'A' ? ra : rb,key,variant,offline)
   return row([scenario+' / '+tag,'HUD off → HUD on',label,number(a) ?? missing(why('A')),number(b) ?? missing(why('B')),
@@ -146,7 +244,7 @@ function resultRow({scenario,tag,key,definition,ra,rb,kind:source,problem='',sum
 function groupedRuns(runs,scenario,condition) {
   const group = new Map()
   for (const run of runs.filter(r => r.scenario === scenario && (r.condition ?? 'desktop') === condition)) {
-    const id = String(run.pair ?? run.run), pair = group.get(id) ?? {id,A:[],B:[]}
+    const id = (run.phase ?? 'unknown')+' '+String(run.pair ?? run.run), pair = group.get(id) ?? {id,A:[],B:[]}
     pair[run.variant].push(run)
     group.set(id,pair)
   }
@@ -164,7 +262,7 @@ export function renderReport(template,runs,offline,issues = []) {
     .split('The worksheet text above defines the acceptance protocol.',1)[0]
   const decision = rest.slice(rest.indexOf('**Decision rule.**'),rest.indexOf('| Option IDs |')).trim()
   const statements = ['The worksheet text above defines the acceptance protocol. The results below are evidence from this checkout.',
-    'The browser run card declares the software renderer on the processor. Check the lead’s launch configuration for SwiftShader, the processor cap and the actual host. Comparisons with missing or unequal input cards are descriptive and cannot support adoption.',
+    'Each browser run card records the reported WebGL renderer and Studio frame pacing. Comparisons with missing or unequal input cards cannot support adoption.',
     'The 200% case uses the requested CSS viewport and DPR. It represents 200% zoom geometry; the picture tool has no browser-zoom step. Each condition has its own rows. Percentage deltas use percentage points.']
   const protocol = header.trimEnd().replace('(skills/leo-nia-spatial-hud/references/review.md)','(../../.day0/brief/skill/references/review.md)')
   const lines = [protocol,'','<!-- benchmark results -->','',...statements.flatMap(s => [s,'']),
@@ -182,9 +280,10 @@ export function renderReport(template,runs,offline,issues = []) {
     for (const [key,definition] of Object.entries(metrics[scenario])) {
       for (const pair of pairs) lines.push(resultRow({scenario,tag:label+' · '+pair.tag,
         key,definition,ra:pair.A,rb:pair.B,problem:pair.problem,kind:software}))
-      const paired = pairs.filter(p => !p.problem && Number.isFinite(p.A?.metrics[key]) && Number.isFinite(p.B?.metrics[key]))
+      const paired = pairs.filter(p => !p.problem).map(p => [measurement(p.A)[key],measurement(p.B)[key]])
+        .filter(pair => pair.every(Number.isFinite))
       if (paired.length < 3) continue
-      const a = paired.map(p => p.A.metrics[key]), b = paired.map(p => p.B.metrics[key]), delta = b.map((v,i) => v-a[i])
+      const a = paired.map(p => p[0]), b = paired.map(p => p[1]), delta = b.map((v,i) => v-a[i])
       const relatives = delta.flatMap((d,i) => a[i] > 0 ? 100*d/a[i] : [])
       lines.push(resultRow({scenario,tag:`${label} · median of ${paired.length} matched pairs`,key,definition,kind:software,
         summary:{a:median(a),b:median(b),delta:median(delta),relative:relatives.length ? median(relatives) : null}}))

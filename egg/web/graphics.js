@@ -93,5 +93,13 @@ export function createGraphics({prefs,save=()=>{},apply=()=>({ok:true})}){
   }
   // One pair for the Graphics place: every switch, the overall step included, by its name.
   const get=name=>view()[name],change=(name,value)=>name==='step'?step(value):set(name,value)
-  return {view,step,set,get,change}
+  function restore(saved){
+    if(!saved)return {ok:false}
+    const before=snapshot()
+    prefs.quality=saved.quality
+    if(saved.has)prefs.graphics=saved.graphics
+    else delete prefs.graphics
+    return update(before)
+  }
+  return {view,step,set,get,change,snapshot,restore} // dock
 }

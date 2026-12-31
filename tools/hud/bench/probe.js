@@ -1,6 +1,35 @@
 (function () {
   'use strict'
-  const renderer = 'measured, software renderer on the processor'
+  function rendererOf(picture) {
+    const gl = picture.gl.getContext()
+    const info = gl.getExtension('WEBGL_debug_renderer_info')
+    return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : null
+  }
+  const worldScope = 'world.sim'
+  const readSpeed = room => room.settings?.read(worldScope)
+  function acknowledgedPaceClick(room, clickPace, value, revision) {
+    const send = room.send
+    let requested = false
+    room.send = (type,key,proposed) => {
+      if (type !== 'setting' || key !== 'speed' || proposed !== value || requested) throw Error('Unexpected pace button action')
+      requested = true
+    }
+    try { clickPace() }
+    finally { room.send = send }
+    if (!requested) throw Error('Pace button did not request the selected speed')
+    return room.settings.apply(worldScope,{speed:value},{expectedRevision:revision})
+  }
+  async function finishSpeed(room, start, uncertain) {
+    let sample = await readSpeed(room)
+    if (sample?.ownerEpoch !== start.ownerEpoch || !Number.isFinite(sample?.active?.speed)) return {verified:false}
+    const speed = sample.active.speed
+    if (uncertain) return {verified:false,speed,uncertain:true}
+    if (speed === start.active.speed) return {verified:true,speed}
+    const ack = await room.settings.apply(worldScope,{speed:start.active.speed},{expectedRevision:sample.revision})
+    sample = await readSpeed(room)
+    return {verified:ack?.ok === true && sample?.ownerEpoch === start.ownerEpoch && sample.revision >= ack.revisionAfter && sample.ownerTick >= ack.appliedTick &&
+      sample.active?.speed === start.active.speed,speed:sample?.active?.speed}
+  }
   const layers = ['labels', 'inspector', 'dock', 'diagnostics']
   const boxSelector = ':scope > :is(#observer-identity,#observer-inspector,#observer-dock,#observer-diagnostics,#observer-options,.observer-edge)'
   const $ = selector => document.querySelector(selector)
@@ -254,7 +283,7 @@
     return {...counts}
   }
 
-  async function controls(variant, room, messages, calls) {
+  async function controls(variant, room, messages, calls, speedState) {
     const tasks = [], worldSpeed = () => room.h?.settings?.speed
     let steps = 0, focusLosses = 0, expectedFocus = null, changes = null
     const focus = event => {
@@ -273,26 +302,27 @@
         messages: countByType(messages.slice(sent)), roomSend: countByType(calls.slice(sentCalls))})
     }
     async function speed(route) {
-      if (worldSpeed() !== 1 || room.s.paused) throw Error('Speed task requires an unpaused isolated world at speed 1')
+      if (speedState.uncertain || (await readSpeed(room))?.active?.speed !== 1 || room.s.paused) throw Error('Speed task requires an unpaused isolated world at speed 1')
       changes = []
       if (route === 'dock') {
         if (!pressed(toggle('dock'))) {
           await options(true, act, press); act(toggle('dock')); await options(false, act, press)
         }
-        act($('.dock-handle'))
+        $('.dock-handle').focus(); act($('.dock-handle'))
         const search = await until(() => visible($('.dock-search')) && $('.dock-results') && $('.dock-search'), 'Dock catalogue unavailable')
         expectedFocus = search
+        act(await until(() => $('[data-dock-refresh]'), 'World settings connection control unavailable'))
+        search.focus()
         if (document.activeElement !== search) focusLosses++
         input(search, 'world.speed'); steps++
         press(search, 'ArrowDown')
         expectedFocus = $('.dock-results')
         if (document.activeElement !== expectedFocus) focusLosses++
-        await until(() => $('.dock-detail h3')?.textContent.trim() === 'World speed' &&
-          $('.dock-editor input[type=number]'), 'world.speed result unavailable (English labels required)')
+        await until(() => $('.dock-editor input[type=number]'), 'world.speed result unavailable (English labels required)')
       }
       for (const value of [3,1]) {
         const from = messages.length
-        let previewWrites = null, confirmationPresses = 0
+        let previewWrites = null, confirmationPresses = 0, ack = null, confirmedSpeed = null
         try { if (route === 'dock') {
           const editor = await until(() => {
             const node = $('.dock-editor input[type=number]')
@@ -300,7 +330,8 @@
           }, 'Speed editor unavailable')
           editor.focus(); expectedFocus = editor
           if (document.activeElement !== editor) focusLosses++
-          const before = $('.dock-detail .dock-status')?.textContent
+          const status = () => $('.dock-detail .dock-status')
+          const before = status()?.getAttribute('data-phase')
           input(editor, String(value)); steps++
           const active = worldSpeed()
           press(editor, 'Enter')
@@ -308,16 +339,25 @@
           previewWrites = messages.slice(from).filter(type => type === 'settings.apply' || type === 'setting').length
           if (!visible(prompt) || !prompt.textContent.includes('Press Apply again to confirm.') ||
               previewWrites || worldSpeed() !== active) throw Error('Speed preview did not wait for separate confirmation')
+          speedState.uncertain = true
           press(editor, 'Enter')
           confirmationPresses++
-          await until(() => $('.dock-detail .dock-status')?.textContent !== before &&
-            /confirmed by world readback/i.test($('.dock-detail .dock-status')?.textContent) &&
+          await until(() => status()?.getAttribute('data-phase') === 'confirmed' && (before !== 'confirmed' || Number(editor.value) === value) &&
             Number(editor.value) === value && worldSpeed() === value, 'Dock confirmation/readback unavailable (English labels required)', 7500)
         } else {
-          act($('#pace button[value="'+value+'"]'))
+          const before = await readSpeed(room)
+          if (before?.ownerEpoch !== speedState.start.ownerEpoch || before.active?.paused !== false) throw Error('Top-bar speed basis unavailable')
+          speedState.uncertain = true
+          ack = await acknowledgedPaceClick(room, () => act($('#pace button[value="'+value+'"]')), value, before.revision)
+          if (!ack?.ok) throw Error('Top-bar speed write was not acknowledged')
           await until(() => worldSpeed() === value && pressed($('#pace button[value="'+value+'"]')), 'Top-bar world readback unavailable')
         }
-        } finally { changes.push({requested:value, readback:worldSpeed(), previewWrites, confirmationPresses,
+        const readback = await readSpeed(room)
+        if (readback?.ownerEpoch !== speedState.start.ownerEpoch || readback?.active?.speed !== value ||
+          (ack && (readback.revision < ack.revisionAfter || readback.ownerTick < ack.appliedTick))) throw Error('Authoritative speed readback unavailable')
+        confirmedSpeed = readback.active.speed
+        speedState.uncertain = false
+        } finally { changes.push({requested:value, readback:confirmedSpeed, previewWrites, confirmationPresses,
           messages:countByType(messages.slice(from))}) }
       }
       expectedFocus = null
@@ -400,18 +440,30 @@
   }
 
   let running = false
-  async function run({scenario, variant, warmup = 10000, window: duration = 30000, run: runId = 1, condition = 'desktop', pair = runId} = {}) {
+  async function run({scenario, variant, warmup = 10000, window: duration = 30000, run: runId = 1, condition = 'desktop', pair = runId, phase = ['S1','S5'].includes(scenario) ? 'timing' : 'evidence',
+    build = null, dataset = null, disposable = false} = {}) {
     if (running) throw Error('Benchmark already running')
     if (!['S1','S4','S5','S6'].includes(scenario) || !['A','B'].includes(variant) ||
+        !['timing','evidence'].includes(phase) || (phase === 'timing' && !['S1','S5'].includes(scenario)) ||
         ![warmup,duration].every(v => Number.isFinite(v) && v >= 0)) throw Error('Invalid benchmark options (windows are in ms)')
     running = true
-    const started = new Date().toISOString(), notes = [renderer], metrics = {}, samples = {draws: [], raf: [], hiddenSegments: 0}
-    const page = {width: innerWidth, height: innerHeight, dpr: devicePixelRatio, renderer}
-    let build = null, cleanup = [], measuring = false, cameraActive = false
+    const started = new Date().toISOString(), notes = [], metrics = {}, samples = {draws: [], raf: [], hiddenSegments: 0}
+    const page = {width: innerWidth, height: innerHeight, dpr: devicePixelRatio}
+    const instrumented = phase === 'evidence', speedState = {start:null,uncertain:false}
+    let cleanup = [], measuring = false, cameraActive = false, speedRoom
     try {
-      await prepare(scenario, variant)
+      await until(() => window.egg?.room.live && master() && !window.egg.scene.picture?.loading, 'Studio did not finish loading')
       const {room, scene, observer} = window.egg, root = $('#observer')
-      build = observer?.version ?? null
+      if (scenario === 'S4') {
+        if (!disposable || room.h.model?.ready !== false || room.h.model?.demo !== true) throw Error('Speed task requires an explicitly disposable demo world')
+        speedRoom = room
+        const start = await readSpeed(room)
+        if (start?.active?.speed !== 1 || start.active.paused !== false) throw Error('Expected authoritative speed 1 and an unpaused world')
+        speedState.start = start
+        samples.speedBefore = {speed:start.active.speed,revision:start.revision}
+      }
+      cleanup.push(observer.saveBenchPreferences())
+      await prepare(scenario, variant)
       const residents = Object.keys(room.s.minds).filter(name => room.s.people[name] && !room.s.people[name].away).sort()
       const stateCard = () => ({time: room.s.time ?? null, sky: room.s.sky ?? null,
         speed: room.h.settings?.speed ?? null, paused: room.s.paused ?? null,
@@ -420,17 +472,14 @@
           return {name, x: p?.x ?? null, y: p?.y ?? null, z: p?.z ?? null}
         })})
       Object.assign(page, {agentCount: residents.length, residents, quality: scene.picture.info().quality ?? null,
-        frameCap: 'native rAF via vizPace(0), subject to Studio and processor limits', runtime: navigator.userAgent,
-        dataset: 'isolated built-in demo, no model (lead configuration)', stateStart: stateCard(),
+        frameCap: window.egg.picturePacing ?? null, renderer:rendererOf(scene.picture), runtime: navigator.userAgent,
+        dataset, stateStart: stateCard(),
         camera: {mode: window.egg.app.view, heading: scene.heading, distance: scene.far},
         machine: null, driver: null, os: navigator.userAgentData?.platform ?? navigator.platform ?? null,
         initialSurfaces: variant === 'A' ? [] : layers.filter(layer => pressed(toggle(layer)))})
       for (const [key,value] of Object.entries(page)) if (value === null) notes.push(`Page ${key} unavailable from Studio.`)
-      if (!build) notes.push('Build unavailable: page did not expose an observer version.')
-      if (typeof window.vizPace === 'function') {
-        cleanup.push(() => window.vizPace(250))
-        window.vizPace(0)
-      } else notes.push('vizPace unavailable; native rAF pacing could not be requested.')
+      if (!build) notes.push('Executable revision unavailable. Supply the build ID from the isolated launcher.')
+      notes.push(instrumented ? 'Instrumented evidence run.' : 'Timing run records successful draw timestamps and visibility segments only.')
       const render = scene.render, send = room.send, raf = window.requestAnimationFrame, messages = [], calls = [], cameras = []
       const pictureScenario = scenario === 'S1' || scenario === 'S6'
       let segment = 0, needsSample = false, eye = null, sampleError, cap = -Infinity
@@ -442,24 +491,24 @@
       if (pictureScenario) {
         const orbit = $('#cams button[value="Orbit"]')
         if (!pressed(orbit)) throw Error('Use a fresh Studio page in Orbit for the camera/readability benchmark')
+        cleanup.push(scene.saveObserverCamera())
         scene.resetCamera()
         cameraActive = scenario === 'S1'
-        cleanup.push(() => scene.resetCamera())
-        notes.push('Fresh Orbit camera reset before and after.'+(cameraActive ? ' The eye phase uses the scene’s full picture and sends no peek packet.' : ''))
+        notes.push('Orbit camera standardized for the probe and restored afterward.'+(cameraActive ? ' The eye phase uses the scene’s full picture and sends no peek packet.' : ''))
         if (!cameraActive) page.camera = {mode:'default Orbit'}
       }
       scene.render = function (state, chosen, dt, onFoot, observe) {
         // The fifth argument records a beauty-pass ticket for projection in both variants.
         const result = render.call(this, state, eye || chosen, dt, onFoot,
-          pictureScenario && !observe ? record => record() : observe)
-        if (result && measuring && !document.hidden && clock() <= cap) {
-          samples.draws.push([clock(), segment])
-          needsSample = true
+          instrumented && pictureScenario && !observe ? record => record() : observe)
+        if (result && measuring && !document.hidden) {
+          const at = clock()
+          if (at <= cap) { samples.draws.push([at, segment]); needsSample = instrumented }
         }
         return result
       }
       cleanup.push(() => { scene.render = render })
-      room.send = function (type, ...args) {
+      if (scenario === 'S4') room.send = function (type, ...args) {
         if (measuring) calls.push(type)
         return send.call(this,type,...args)
       }
@@ -475,7 +524,7 @@
         }
         cleanup.push(() => { WebSocket.prototype.send = wire })
       }
-      window.requestAnimationFrame = function (callback) {
+      if (instrumented && scenario === 'S1') window.requestAnimationFrame = function (callback) {
         return raf.call(this, function (time) {
           try { return callback.call(this, time) }
           finally {
@@ -483,10 +532,12 @@
               if (samples.raf.at(-1) !== time) samples.raf.push(time)
               if (needsSample && scenario === 'S1') {
                 needsSample = false
+                const began = clock()
                 try {
                   const picture = scene.observerPicture()
                   cameras.push(picture ? {at:time-start,...cameraSample(scene,picture,root,residents)} : null)
                 } catch (error) { sampleError ??= error.message; cameras.push(null) }
+                finally { (samples.cameraSamplerMs ??= []).push(clock()-began) }
               }
             }
           }
@@ -506,18 +557,18 @@
       await sleep(warmup)
       page.stateMeasuredStart = stateCard()
       samples.heapStart = heap()
-      if (observer && scenario === 'S5') {
+      if (instrumented && observer && scenario === 'S5') {
         observer.measure(true)
         cleanup.push(() => observer.measure(false))
       }
       start = clock()
       measuring = true
-      if (scenario === 'S4') speedTaskResult = await controls(variant,room,messages,calls)
+      if (scenario === 'S4') speedTaskResult = await controls(variant,room,messages,calls,speedState)
       else if (scenario === 'S6') samples.readability = readable(root,scene,scene.observerPicture(),residents)
       else if (scenario === 'S5') {
         cap = start+duration
         samples.panelSchedule = []
-        await Promise.all([sleep(duration).then(() => observer?.measure(false)),loadSchedule(start,duration,variant,samples)])
+        await Promise.all([sleep(duration).then(() => { if (instrumented) observer?.measure(false) }),loadSchedule(start,duration,variant,samples)])
       } else {
         cap = start+duration
         let phase = '', delta = 0, pathError
@@ -557,7 +608,7 @@
       samples.heapEnd = heap()
       page.stateEnd = stateCard()
       if (scenario === 'S1' || scenario === 'S5') Object.assign(metrics,summedSamples(samples,notes))
-      if (scenario === 'S1') {
+      if (instrumented && scenario === 'S1') {
         const valid = cameras.filter(Boolean), errors = valid.flatMap(s => s.errors), fitted = valid.flatMap(s => s.fittedErrors)
         const count = key => valid.length && variant === 'B' ? valid.reduce((sum,row) => sum+row[key],0) : null
         const max = values => values.length ? values.reduce((a,b) => Math.max(a,b)) : null
@@ -578,11 +629,13 @@
         if (metrics.wallTestFrames === 0) notes.push('No blocked head observed; use a replay with a wall on the camera path for this gate.')
         if (sampleError) notes.push('Camera sampling error: '+sampleError)
       }
-      if (scenario === 'S5') {
+      if (instrumented && scenario === 'S5') {
         samples.hud = observer?.samples() ?? null
+        samples.hudCost = observer?.cost?.() ?? null
+        samples.observerNodes = root.querySelectorAll('*').length
         const frame = percentiles(samples.hud?.frame || []), draw = percentiles(samples.hud?.draw || [])
         Object.assign(metrics,{hudFrameP50Ms: frame.p50, hudFrameP95Ms: frame.p95, hudDrawP50Ms: draw.p50, hudDrawP95Ms: draw.p95,
-          observerNodes: root.querySelectorAll('*').length, retainedListeners: null, heapStartBytes: samples.heapStart, heapEndBytes: samples.heapEnd})
+          observerNodes: samples.observerNodes, retainedListeners: null, heapStartBytes: samples.heapStart, heapEndBytes: samples.heapEnd})
         metrics.panelScheduleErrors = samples.panelSchedule.filter(row => row.error).length
         if (metrics.panelScheduleErrors) notes.push('One or more scheduled layer actions failed. See panelSchedule for timing and errors.')
         if (samples.panelSchedule.some(row => row.limit)) notes.push('Compact load samples have individually opened readings. Simultaneous readings were unavailable.')
@@ -628,10 +681,18 @@
       for (const restore of cleanup.reverse()) {
         try { restore() } catch (error) { notes.push('Restore error: '+error.message) }
       }
+      if (speedState.start) {
+        try { samples.speedAfter = await finishSpeed(speedRoom,speedState.start,speedState.uncertain) }
+        catch (error) { notes.push('Speed reconciliation failed: '+error.message) }
+        if (!samples.speedAfter?.verified) {
+          samples.incomplete = true
+          notes.push('Final speed could not be verified as restored. Discard this disposable world. No uncertain write was repeated.')
+        }
+      }
       running = false
     }
-    return {scenario, variant, run: runId, pair, condition, build, page, started, ended: new Date().toISOString(), metrics, samples, notes}
+    return {scenario, variant, run: runId, pair, condition, phase, duration, warmup, build, page, started, ended: new Date().toISOString(), metrics, samples, notes}
   }
 
-  window.hudBench = {run, prepare, helpers: {percentile, project, overlap, contrast, unionArea, readable}}
+  window.hudBench = {run, prepare, helpers: {percentile, project, overlap, contrast, unionArea, readable, finishSpeed, acknowledgedPaceClick}}
 })()

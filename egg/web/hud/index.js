@@ -74,14 +74,16 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
   const residents = new Map()
   let evidence = createEvidence()
   let ui, master, errorLine, pending, lastSight, cachedLayout, sizes, mutations
-  let watched = new Set(), diagnosticHeight = 24, live
+  let watched = new Set(), diagnosticHeight = 24, live, received
   let selected = null, clean = false, active = false, mounted = false, generation = 0
   let failed = false, layoutDirty = true, gripsMoved = false
-  let measuring = false, since = null, timings // bench
+  let measuring = false, since = null, timings, work // bench
 
   function measure(on) { // bench
     if (on && !measuring) {
       timings = [0, 1].map(() => ({ms: new Float64Array(600), count: 0, next: 0}))
+      work = {pictures:0, headItemVisits:0, candidateMaps:0, candidateVisits:0, meshCandidates:0,
+        raycasts:0, alphaMisses:0, alphaCanvases:0, styleWrites:0}
       since = performance.now()
     }
     measuring = !!on
@@ -110,11 +112,11 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
 
   function drawHook(record) { // bench
     if (!settings.labels) return // bench: keeps the shell's own guard
-    if (measuring) return timed(timings[1], record)
+    if (measuring) return timed(timings[1], record, work)
     return record()
   }
 
-  function reflow() { layoutDirty = true; redraw() }
+  function reflow() { layoutDirty = true; clearLabels(); redraw() }
   function unwatch() {
     sizes?.disconnect()
     mutations?.disconnect()
@@ -143,6 +145,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
           } else if (target.getAttribute(attributeName) !== oldValue) {
             if (attributeName === 'style' && watched.has(target) && stageGrip(target)) {
               gripsMoved = true
+              clearLabels()
               redraw()
             } else if (watched.has(target) || target === document.documentElement) reflow()
           }
@@ -210,7 +213,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
       if (diagnostics.expanded) fold('diagnostics') // look
       reflow()
     }, renderer, owned, disclose) // look
-    const dock = createDock(regions.dock, {canvas, connection, storage, windowState: dockWindow, studio: dockStudio, release: dockRelease, reflow, owned, failed: stop}) // dock
+    const dock = createDock(regions.dock, {canvas, connection, storage, windowState: () => ({...dockWindow?.(), observer: settings}), studio: dockStudio, release: dockRelease, reflow, owned, failed: stop}) // dock
     root.append(regions.labels, identity, edge, regions.inspector, regions.dock, regions.diagnostics, options)
     ui = {status, identity, edge, roster, options, optionsButton, switches, regions, inspector, diagnostics, dock, rosterKey: null} // look
   } // look
@@ -248,7 +251,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     ui?.dock.enable(active && settings.dock) // dock
     if (active) {
       if (!wasActive) {
-        ui.status.receive(performance.now()) // look
+        ui.status.receive(received) // look
         ui.inspector.reset()
         ui.diagnostics.reset()
         watch()
@@ -260,7 +263,11 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
       sync(state())
       if (!settings.labels) for (const row of residents.values()) delete row.detail
     } else {
-      if (wasActive) unwatch()
+      if (wasActive) {
+        unwatch()
+        evidence.suspend()
+        selected = null
+      }
       if (ui) {
         ui.inspector.reset()
         showOptions(false)
@@ -275,15 +282,16 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     if (ui) reflow()
   }
 
-  function link(s = state(), force = false) {
+  function link(s = state(), force = false, packet = false) {
     if (!mounted || failed) return
     const room = connection()
-    if (evidence.boundary(room,s)) {
+    if (evidence.boundary(room,s,packet)) {
+      received = undefined
       selected = null
       for (const row of residents.values()) row.beacon?.remove()
       residents.clear()
       if (ui) {
-        ui.status.receive(active ? performance.now() : undefined) // look
+        ui.status.receive(undefined) // look
         ui.rosterKey = null
         ui.roster.replaceChildren()
         layoutDirty = true
@@ -301,14 +309,16 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
 
   function snapshot(s) {
     if (!mounted || failed) return
-    link(s)
+    link(s,false,true)
+    received = performance.now()
+    if (!active) return
     evidence.snapshot(s)
-    if (active) ui.status.receive(performance.now()) // look
+    ui.status.receive(received) // look
     sync(s)
   }
 
   function host(data) {
-    if (!mounted || failed) return
+    if (!active) return
     const s = state()
     link(s)
     evidence.host(s,data)
@@ -318,13 +328,8 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
   function sync(s = state()) {
     if (!mounted || failed) return
     link(s,true)
+    if (!active) return
     const minds = evidence.minds(s)
-    if (!active) {
-      const name = residents.get(selected)?.name
-      const body = s?.people?.[name]
-      if (selected !== null && (!record(body) || body.away || residentId(minds?.[name]) !== selected)) selected = null
-      return
-    }
     const present = new Set()
     let changed = false
     for (const [name, mind] of Object.entries(minds || {})) {
@@ -494,8 +499,11 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
           .reduce((box,[w,h])=>box || slot(bands,w,h,rtl,true),null) // dock
       if (!dockBox && ui.narrow) dockBox = sheetSlot(slot,stage,bands,sides,panelWidth,rtl) // look
       ui.dock.fit(Boolean(dockBox)) // dock
-      if (!dockBox && ui.dock.open) ui.dock.close(false,true) // dock
-      place(ui.regions.dock, ui.dock.open ? dockBox : slot([bands[1],...sides,bands[0]],106,26,rtl,true)) // dock
+      place(ui.regions.dock, ui.dock.open ? dockBox || stage : slot([bands[1],...sides,bands[0]],106,26,rtl,true)) // dock
+      if (ui.dock.open && !dockBox) { // dock
+        for (const control of [ui.edge,ui.identity,ui.options,ui.regions.inspector,ui.regions.diagnostics]) hide(control,true)
+        return exclusions
+      }
     } // dock
 
     panelSlots({ui,settings,slot,place,stage,bands,sides,panelWidth,rtl,narrow:ui.narrow,diagnosticHeight}) // look
@@ -531,6 +539,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
       beacon.style.transform = `translate3d(${left}px,${top}px,0)`
       lead.style.width = Math.hypot(dx, dy)+'px'
       lead.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`
+      if (measuring) work.styleWrites += 3
     }
   }
 
@@ -556,6 +565,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     const rtl = document.documentElement.dir === 'rtl'
     const changed = pictureRect && ['left','top','width','height'].some(key => pictureRect[key] !== cachedLayout?.pictureRect?.[key])
     if (!cachedLayout || layoutDirty || changed || cachedLayout.rtl !== rtl) {
+      if (lastSight) clearLabels()
       const origin = root.getBoundingClientRect()
       const viewport = bounds(pictureRect ?? canvas.getBoundingClientRect(),origin)
       const measured = measureLayout(viewport,origin)
@@ -626,15 +636,27 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     master?.remove()
     errorLine?.remove()
     errorLine = master = ui = pending = lastSight = null
+    received = undefined
     evidence = createEvidence()
     residents.clear()
     selected = null
     failed = false
   }
 
+  function saveBenchPreferences() { // bench
+    const saved = {...settings}, raw = storage.getItem(storageKey), resident = selected
+    return () => {
+      Object.assign(settings, saved)
+      if (raw === null) storage.removeItem(storageKey)
+      else storage.setItem(storageKey, raw)
+      refreshVisibility()
+      if (resident && active) choose(resident)
+    }
+  }
+
   guard(resume)
   return {sync, snapshot, link, follow, escape, toggle, stop, host,
-    measure, samples, version: 'observer-bench-1', // bench
+    measure, samples, cost: () => work ? {...work} : null, saveBenchPreferences, version: 'observer-bench-2', // bench
     enabled: () => mounted && settings.enabled && !failed,
     dockSync(snapshotOnly) { if (active && ui.dock.open) ui.dock.sync(snapshotOnly) }, // dock
     dockPage() { if (active && ui.dock.open) ui.dock.pageChanged() }, // dock

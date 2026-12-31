@@ -11,6 +11,7 @@ for (let id = 1; id <= 10; id++) test('dock mutation '+id+' is caught by the doc
   const run = spawnSync(process.execPath, [harness], {
     env: {...process.env, DOCK_MUTATION: String(id), NODE_TEST_CONTEXT: ''}, encoding: 'utf8', timeout: 120000
   })
+  if (run.error) throw run.error
   const output = String(run.stdout)+String(run.stderr)
   assert.match(output, new RegExp('Installed dock mutation '+id+' in '), 'the mutation was not installed')
   assert.notEqual(run.status, 0, 'the mutated code passed every dock test')

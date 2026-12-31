@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs'
 import {stepWorldPace} from '../web/pace.js'
 import {createGraphics, pictureTier, resolveGraphics, shadowSteps} from '../web/graphics.js'
 import {languages, msg, setLanguage} from '../web/lang.js'
-import {indexCatalogue, searchCatalogue} from '../web/hud/search.js'
+import {indexCatalogue, searchCatalogue, searchText} from '../web/hud/search.js'
 import {controlProblem, settingsAddress} from '../web/hud/controls.js'
 
 // Run the CLI's read-only check path in this process as well as checking its output.
@@ -66,6 +66,22 @@ for (const [label, id] of [['Speed of everything', 'world.speed'], ['Show the la
 }
 assert.match(search('collision').find(row => row.id === 'physics.collider').effect, /physics\.js.*0\.7.*0\.06.*1\/60/)
 assert.match(search('mass').find(row => row.id === 'physics.objectMass').effect, /weight\.js.*650.*24.*0\.3/)
+assert.ok(catalogueIndex.every(row => Array.isArray(row.aliases)))
+for (const key of ['enabled','labels','inspector','dock','diagnostics']) {
+  const row = search('egg.observer').find(row => row.id === 'observer.'+key)
+  assert.equal(row.group,'options')
+  assert.equal(row.scope,'window')
+}
+for (const suffix of ['report','diagnose','timeline']) {
+  const route = 'blackbox-'+suffix
+  const row = search(route).find(row => row.id === 'http.'+route)
+  assert.equal(row.group,'commands')
+  assert.match(row.route,new RegExp(route))
+  assert.equal(row.menu_path,'Studio > Recorder')
+}
+assert.deepEqual(catalogueIndex.find(row => row.id === 'resident.voice.preview').place,{page:'voices',control:'voice-preview'})
+const syntheticAlias = indexCatalogue({options:[],commands:[],readouts:[{id:'fake',label:'Fallback',aliases:'unknown'}]})
+assert.equal(syntheticAlias[0].search[1],'')
 const edits = catalogueIndex.filter(row => settingsAddress(row) && !controlProblem(row))
 assert.equal(edits.length, 47)
 for (const row of edits) {
@@ -85,7 +101,14 @@ for (const {code} of languages) {
   assert.ok(worldSpeed, code + ': ' + translated)
   assert.equal(worldSpeed.display, translated === 'Time' ? 'World speed' : translated)
   assert.ok(search('World speed', index).some(row => row.id === 'world.speed'), code)
+  for (const row of index) for (const part of row.menu_path?.split(/\s*(?:>|\/)\s*/) ?? []) {
+    for (const token of searchText(msg(part)).split(/\s+/).filter(Boolean))
+      assert.ok(row.search[2].includes(token), code + ' ' + row.id + ' ' + token)
+  }
 }
+await setLanguage('sq', {save:false})
+assert.equal(String(msg('Director')),'Regjia')
+assert.ok(search('Regjia', indexCatalogue(runtime, key => String(msg(key)))).some(row=>row.id === 'animals.name'))
 await setLanguage('en', {save: false})
 
 // These use pure production consumers and synthetic data. No worker or renderer starts.

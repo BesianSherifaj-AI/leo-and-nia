@@ -57,7 +57,11 @@ test('H1 · armed Stage capture precedes Studio bubble and ignores HUD keys', as
   key('KeyF',target);tick(performance.now()+600)
   assert.deepEqual(sent,[])
   key('KeyD');tick(performance.now()+900)
-  key('KeyF');assert.deepEqual(sent.slice(0,2).map(a=>a[1]),['drive','freeze'])
+  s.dispatch('keyup',target,{code:'KeyD'})
+  tick(performance.now()+1200);tick(performance.now()+1500)
+  assert.equal(sent.filter(row => row[1] === 'drive' && (row[2]?.x || row[2]?.z)).length,1)
+  key('KeyF')
+  assert.equal(sent.at(-1)[1], 'freeze')
 })
 
 test('H2 · scroll surfaces take pointer and wheel above an armed world tool', async () => {
@@ -181,8 +185,8 @@ test('M2 · invalid field types and ranges are distinct from compact false and z
   const resident={body:{speaking:'true',held:34,hand:{x:1,y:2,z:'3'}},mind:{mood:{energy:150,focus:0},thinking:{}}}
   for(const key of ['speaking','rightHeld','rightPose','energy','pending'])assert.equal(field(resident,key)?.kind,'invalid',key)
   assert.equal(field(resident,'focus').value,0)
-  assert.equal(field({body:{}},'speaking').value,false)
-  assert.equal(field({body:{}},'rightHeld').value,false)
+  for (const key of ['speaking','rightHeld','leftHeld']) assert.equal(field({body:{}},key).kind,'not-measured')
+  assert.equal(field({body:{held:null}},'rightHeld').value,false)
   assert.equal(field({},'rightHeld').value,null)
 })
 
@@ -195,17 +199,20 @@ test('M3 · reporting distinguishes unusable residents, measured zero and unavai
   assert.match(reading(strip,'reporting'),/not measured/)
 })
 
-test('M4 · enable seeds a current paired owner record with unknown seen age', async () => {
+test('M4 · enabling waits for a new, attributable owner publication', async () => {
   const s=await setup({enabled:false})
   s.room.s.minds=structuredClone(s.room.s.minds)
   s.room.h.minds={Leo:{last:{ok:true}},Nia:{last:{ok:false}}}
   s.owner()
   s.master().click();s.choose('leo');s.frame(300)
   const rail=s.$('observer-inspector')
-  assert.match(reading(rail,'outcome'),/reported success.*age not measured/)
-  assert.doesNotMatch(reading(rail,'outcome'),/seen \d/)
+  assert.match(reading(rail,'outcome'),/identity not matched/)
+  s.room.s.minds=structuredClone(s.room.s.minds)
+  s.room.h.minds={Leo:{residentId:'leo',last:{ok:true}},Nia:{residentId:'nia',last:{ok:false}}}
+  s.owner();s.frame(300)
+  assert.match(reading(rail,'outcome'),/reported success/)
   s.master().click();s.master().click();s.choose('leo');s.frame(300)
-  assert.match(reading(rail,'outcome'),/reported success.*seen age not measured/)
+  assert.match(reading(rail,'outcome'),/identity not matched/)
 })
 
 test('M5 · an empty selection cannot freeze and a new selection samples immediately', async () => {
@@ -284,7 +291,7 @@ test('M8 · every HUD key and control makes zero writes to the shared Egg record
   s.master().click()
   assert.ok(writes.includes('egg.observer'))
   assert.deepEqual(writes.filter(key=>key==='egg'),[])
-  assert.match(source('app.js'),/addEventListener\('keyup',e=>\{\s*if\(observerEvent\(e\)\)return/)
+  assert.match(source('app.js'),/addEventListener\('keyup',releaseKey,true\)/)
 })
 
 test('M10 · last state change is a viewer observation and identical packets leave its age alone', async () => {
@@ -348,4 +355,27 @@ test('L4 · doubled diagnostics labels increase the compact bar height inside it
     assert.ok(parseFloat(strip.style.height)>shortHeight)
     assert.match(source('hud/style.css'),/\.observer-diagnostics-bar button\s*\{[^}]*overflow-wrap:anywhere/)
   }finally{await setLanguage('en',{save:false})}
+})
+
+test('R5-02 ? Studio releases accepted movement and V over the off-state master',async()=>{
+  const s=await loadStudio()
+  s.room.h.inside=true
+  s.key('KeyW')
+  s.dispatch('keyup',s.master(),{code:'KeyW'})
+  s.key('KeyD')
+  assert.deepEqual(s.sent,[['keys',['KeyW']],['keys',[]],['keys',['KeyD']]])
+  s.key('KeyV')
+  s.dispatch('keyup',s.master(),{code:'KeyV'})
+  s.dispatch('keyup',s.master(),{code:'KeyV'})
+  assert.deepEqual(s.micCalls,['start','stop'])
+})
+
+test('R5-06 ? disabled snapshot and host hooks avoid the evidence pipeline',async()=>{
+  const s=await loadStudio(), observed=[]
+  const state=new Proxy(s.room.s,{get(source,key) { observed.push(key);return source[key] }})
+  const owner=new Proxy(s.room.h,{get(source,key) { observed.push(key);return source[key] }})
+  window.egg.observer.snapshot(state)
+  window.egg.observer.host(owner)
+  assert.ok(observed.length > 0 && observed.every(key => key === 'session'))
+  assert.deepEqual(s.sent,[])
 })

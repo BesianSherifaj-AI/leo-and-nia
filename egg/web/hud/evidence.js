@@ -8,14 +8,17 @@ export function createEvidence() {
   let unmatchedMind
   let withheld = {}
 
-  function boundary(room, state) {
+  function boundary(room, state, packet = false) {
     const next = [room,room?.connection,state?.session,room?.h?.session,room?.role,room?.live,room?.h]
-    if (scope?.every((value,i) => value === next[i])) return false
+    if (scope?.every((value,i) => value === next[i])) {
+      if (packet && next[5] === false) opening = true
+      return false
+    }
     const attached = opening && scope?.[5] === false && next[5] === true &&
       scope.every((value,i) => i === 5 || value === next[i])
     const previous = scope
     scope = next
-    opening = false
+    opening = packet && next[5] === false
     if (attached) return false
     if (previous) {
       withheld = {
@@ -134,6 +137,13 @@ export function createEvidence() {
     }}
   }
 
-  return {boundary,snapshot,host,body,minds,resident,matchedOwner,
+  function suspend() {
+    bodies.clear()
+    owners.clear()
+    events.clear()
+    roster = watermark = speed = undefined
+  }
+
+  return {boundary,suspend,snapshot,host,body,minds,resident,matchedOwner,
     get speed() { return allowed() ? speed : undefined }}
 }

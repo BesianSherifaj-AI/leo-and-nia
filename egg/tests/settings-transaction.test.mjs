@@ -425,7 +425,7 @@ test('the ledger binds identity and payload, enforces the deadline at commit and
   assert.equal(s.settings.speed,2)
   assert.equal((await read()).revision,current.revision)
   await r.tick(600000)
-  assert.deepEqual((await read(sim,[lookup])).ops,[{opId:lookup.opId,status:'outcome_unknown'}])
+  assert.deepEqual((await read(sim,[lookup])).ops,[{opId:lookup.opId,status:'outcome_unknown',leaseExpired:true}])
 })
 
 test('an edit committed during an in-flight save is included before the explicit save confirms',async t=>{
@@ -685,11 +685,13 @@ test('idle running and paused boundaries do no settings signature or sky seriali
     const instrumented=(typeof source==='string'?source:Buffer.from(source).toString('utf8'))
       .replace('signature(scope){','signature(scope){globalThis.settingsFixtureCounters.signature++;')
       .replace('return JSON.stringify([rate,sync,weather,until,lights])','globalThis.settingsFixtureCounters.sky++;return JSON.stringify([rate,sync,weather,until,lights])')
-      .replace('transactions.boundary()','globalThis.settingsFixtureCounters.boundary++;transactions.boundary()')
+      .replace('transactions?.boundary()','if(transactions){globalThis.settingsFixtureCounters.boundary++;transactions.boundary()}')
     return {...loaded,source:instrumented}
   }})
   t.after(()=>{hooks.deregister();delete globalThis.settingsFixtureCounters})
   const {r,s,read}=await owner(t)
+  assert.deepEqual(counters,{boundary:0,signature:0,sky:0})
+  await read(sky)
   assert.ok(counters.signature>0&&counters.sky>0,'instrumentation sees actual signing')
   for(const paused of [false,true]){
     if(paused)await r.send('pause',true)

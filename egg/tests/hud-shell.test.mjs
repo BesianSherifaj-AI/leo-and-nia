@@ -498,3 +498,21 @@ test('17 HUD phrases use msg and twice-length strings fit in the RTL layout fixt
     assert.match(source('hud/style.css'),/overflow-wrap:anywhere/)
   }finally{await setLanguage('en',{save:false})}
 })
+
+test('R5-21 ? beauty adapter counts real candidates, raycasts and alpha cache misses',async()=>{
+  await loadStudio()
+  const cam=sceneCamera(), scene=new T.Scene(), map=new T.Texture({width:1,height:1})
+  const wall=mesh(new T.MeshBasicMaterial({map,alphaTest:.5})), head=mesh()
+  head.position.z=-4;wall.position.z=-2
+  scene.add(head,wall);scene.updateMatrixWorld(true)
+  const cost={pictures:0,headItemVisits:0,candidateMaps:0,candidateVisits:0,meshCandidates:0,raycasts:0,alphaMisses:0,alphaCanvases:0}
+  const original=document.createElement
+  document.createElement=tag=>tag==='canvas' ? {getContext:()=>({drawImage(){},getImageData:()=>({data:new Uint8Array([0,0,0,255])})})} : original(tag)
+  try {
+    const view=sceneModule.renderedObserverPicture({items:[item(wall),item(head)],cam,people:{Leo:{root:head,head,size:1}},viewport,cost})
+    assert.ok(view.head('Leo'))
+    assert.ok(view.blocked('Leo',point))
+    assert.ok(view.blocked('Leo',point))
+    assert.deepEqual(cost,{pictures:1,headItemVisits:2,candidateMaps:1,candidateVisits:2,meshCandidates:2,raycasts:2,alphaMisses:1,alphaCanvases:1})
+  } finally { document.createElement=original }
+})

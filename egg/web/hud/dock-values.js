@@ -30,8 +30,9 @@ export function createValueReader(controls, connection, windowState, storage, ad
       if (isKnown(value)) {
         const effective = row.id === 'settings.goal.now' && snapshot.active.goal?.mode === 'builds' &&
           world?.show?.goal?.mode === 'builds' ? world.show.goal.now : undefined
-        return {value, effective, source: !snapshot.fresh ? 'stale' :
-          sameValue(value, address ? settingValue(address, snapshot.sampled) : snapshot.sampled?.wishes) ? 'world' : 'studio', tick: snapshot.ownerTick}
+        const field = address?.member ? address.key+'.'+address.member : address?.key ?? 'wishes'
+        const source = !snapshot.fresh ? 'stale' : snapshot.fields?.has(field) ? 'studio' : 'world'
+        return {value, effective, source, ...(source === 'world' && {tick: snapshot.ownerTick})}
       }
       return {}
     }
@@ -48,6 +49,8 @@ export function createValueReader(controls, connection, windowState, storage, ad
       return isKnown(value) ? {value, source: 'studio'} : {}
     }
     if (row.scope !== 'window' && row.scope !== 'device') return {}
+    const observer = row.id.startsWith('observer.') ? state?.observer?.[row.id.slice(9)] : undefined
+    if (typeof observer === 'boolean') return {value: observer, source: 'window'}
     const prefs = state?.prefs
     const key = prefsKeys[row.id], graphics = row.id.split('.')[1]
     if (prefs && key) {

@@ -141,7 +141,7 @@ export async function loadStudio(initial={}, baseline=false, observerRecord=null
       constructor(callback){this.callback=callback}
     },
     setInterval:noop,setTimeout(fn,ms){timers.set(++i,{fn,ms});return i},clearTimeout:id=>timers.delete(id),
-    fetch:()=>{throw Error('Unexpected fetch')},sessionStorage:{getItem:noop,setItem:noop},localStorage:{getItem:key=>key==='egg'?stored:key==='egg.observer'?observerRecord:null,setItem(key,value){if(key==='egg')stored=value;if(key==='egg.observer')observerRecord=value}}
+    fetch:()=>{throw Error('Unexpected fetch')},sessionStorage:{getItem:noop,setItem:noop},localStorage:{getItem:key=>key==='egg'?stored:key==='egg.observer'?observerRecord:null,setItem(key,value){if(key==='egg')stored=value;if(key==='egg.observer')observerRecord=value},removeItem(key){if(key==='egg.observer')observerRecord=null}}
   })
   for(const [markup,tag,id] of (baseline?original('index.html'):readFileSync(studioHtml,'utf8')).matchAll(/<(\w+)[^>]* id="([^"]+)"[^>]*>/g)){
     const n=el(tag);n.id=id;n.hidden=/\shidden(?=\s|>)/.test(markup)
@@ -162,7 +162,7 @@ export async function loadStudio(initial={}, baseline=false, observerRecord=null
   const footer=el('footer');footer.append($('stopAll'),$('freeAll'))
   $('crew').append($('guide'),$('health'),$('people'),$('meters'),footer)
   const names=['Leo','Nia'],minds=Object.fromEntries(names.map(n=>[n,{residentId:n.toLowerCase(),label:'Walking',tasks:[],book:[],mood:{}}]))
-  const sent=[],sceneCalls=[],reads=[],rays=[]
+  const sent=[],sceneCalls=[],reads=[],rays=[],micCalls=[]
   const current={provider:'manual',ready:false,generation:0,isolated:true}
   function api(path){
     if(path==='status')return current
@@ -197,7 +197,7 @@ export async function loadStudio(initial={}, baseline=false, observerRecord=null
     'picture-entry.js':{people:[]},'recorder.js':{watchViewer:()=>noop},
     'sound.js':{studioLive:noop,studioSource:noop,createSound:()=>({update:noop})},'curtain.js':{uncovered:noop,curtain:()=>new Promise(noop)},
     'mic.js':{bindLiveMic:()=>({connection:noop,destination:noop,sent:noop,pushToTalk:noop,world:noop,
-      talked:noop,halted:noop,escape:()=>false}),createMic:()=>({})},
+      talked:noop,halted:noop,escape:()=>false}),createMic:()=>({start:()=>micCalls.push('start'),stop:()=>micCalls.push('stop')})},
     'phonepanel.js':{studioPhone:(_,__,before)=>{
       const button=el('button');before.before(button)
       return {reviewDraft:()=>false,update:noop}
@@ -237,7 +237,7 @@ export async function loadStudio(initial={}, baseline=false, observerRecord=null
   const roster=()=>hud().querySelector('select'),choose=id=>hud().querySelector('[data-resident="'+id+'"]').click(),layers=()=>hud().querySelector('[aria-controls=observer-options]')
   const clickBody=(name,extra={})=>picked({kind:'resident',name,body:true,point:{x:1,y:1,z:1}},
     {button:0,x:300,y:300,short:true,...extra})
-  return {app,root,$,room,scene,heads,walls,frame,key,reset,writes,stored:()=>JSON.parse(stored),sent,sceneCalls,reads,rays,
+  return {app,root,$,room,scene,heads,walls,frame,key,reset,writes,stored:()=>JSON.parse(stored),sent,micCalls,sceneCalls,reads,rays,
     hud,master,roster,choose,layers,clickBody,hover:sceneOptions.hover,sceneOptions,callbacks,listeners,picked,dispatch,observerStored:()=>observerRecord,
     measure(){return measure={nodes:0,rects:0,sideRects:0}}}
 }

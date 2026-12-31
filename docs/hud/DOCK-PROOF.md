@@ -1,58 +1,56 @@
 # Searchable control dock offline proof
 
-47 world options applied and restored with 94 matching authoritative readbacks. 24 Studio adapters changed and restored their original control state, including 1 staged option. 434 option records are read-only. 57 of 480 commands have a mapped Studio control.
+47 world options applied and restored with 94 matching authoritative readbacks. 24 Studio adapters changed and restored their original control state, including 1 staged option. 439 option records are read-only. 58 of 483 commands have a mapped Studio control.
 
-Independent behavioral verdicts for world options — 25 yes, 22 partly, 0 no. The transaction columns come from this run. The final column includes the repeated carry, running and approval probes from the merged game alongside the reviewer's other verdicts.
-
-| Option | Old | New | Applied tick | Readback | Restored readback | Restore tick | Risk class | Behaviour proven and probe |
-| --- | --- | --- | ---: | --- | --- | ---: | --- | --- |
-| `"settings.approve"` | `false` | `true` | `2` | `true` | `false` | `3` | consequential | yes — life-requests.test.mjs and stage-room.test.mjs · Two weather requests and one ordinary request stayed held after switching off. Allowing snow produced one weather event and a 240 world-second duration. The held arena vote went from zero votes to one after Allow. A Stage wish already in flight produced zero resident calls automatically and two after Play. |
-| `"settings.auto"` | `false` | `true` | `4` | `true` | `false` | `5` | consequential | partly — life.js:1346 — A suitable idle demo resident went from no action to starting a drawing activity with initiative enabled. Existing activity was not cancelled. |
-| `"settings.bodies"` | `"real"` | `"simple"` | `6` | `"simple"` | `"real"` | `7` | consequential | partly — worker.js:415, scene.js:839 — The show packet changed body style from `real` to `simple`. |
-| `"settings.book"` | `2400` | `300` | `8` | `300` | `2400` | `9` | consequential | partly — life.js:2679–2684 — A 500-character oversized notebook changed from no condensation scheduled to a scheduled condensation deadline near 60.02 seconds. Successful condensation replaces pages. |
-| `"settings.bubbles"` | `true` | `false` | `10` | `false` | `true` | `11` | consequential | partly — worker.js:415, scene.js:1039 — The projected speech-bubble switch changed from true to false. |
-| `"settings.captions"` | `true` | `false` | `12` | `false` | `true` | `13` | consequential | partly — worker.js:415, live.js:178 — The projected caption switch changed from true to false. |
-| `"settings.chatty"` | `1` | `0` | `14` | `0` | `1` | `15` | consequential | partly — life.js:453,1312 — A controlled demo reaction changed the resting resident's timing from 0 to 123. Normal model-generated comment frequency was not established. |
-| `"settings.figures"` | `false` | `true` | `16` | `true` | `false` | `17` | consequential | partly — worker.js:415, decor.js:344 — The constellation-line switch changed from false to true in show state. |
-| `"settings.freeEnergy"` | `false` | `true` | `18` | `true` | `false` | `19` | consequential | yes — powers.js:57 — The same jump cost one unit, then zero, then one after restoration. |
-| `"settings.gather"` | `false` | `true` | `20` | `true` | `false` | `21` | consequential | yes — buildturn.js:89 — With an empty bag, the same block operation changed from successful placement to refusal for missing stone. |
-| `"settings.goal.label"` | `"Proof baseline"` | `"Dock proof"` | `22` | `"Dock proof"` | `"Proof baseline"` | `23` | consequential | partly — worker.js:415, live.js:119 — The projected goal label changed from the fixture baseline to `Dock proof`. |
-| `"settings.goal.mode"` | `"manual"` | `"builds"` | `24` | `"builds"` | `"manual"` | `25` | consequential | yes — god.js:56, worker.js:415 — Changing manual to automatic building mode changed effective progress from 1 to 0. |
-| `"settings.goal.now"` | `1` | `0` | `26` | `0` | `1` | `27` | consequential | partly — god.js:56, worker.js:415 — Manual progress changed from 1 to 0. Automatic mode can display the saved manual value in the dock instead of the effective count. |
-| `"settings.goal.target"` | `10` | `1` | `28` | `1` | `10` | `29` | consequential | partly — worker.js:415, live.js:119 — The projected target changed from 10 to 1. |
-| `"settings.heat"` | `1` | `0.3` | `30` | `0.3` | `1` | `31` | consequential | partly — life.js:542, egg/life.py:120–121 — The engine's thinking input changed from 1 to 0.3, with a corresponding downstream temperature multiplier in the Python consumer. |
-| `"settings.hidePlace"` | `true` | `false` | `32` | `false` | `true` | `33` | consequential | yes — mind.js:90, worker.js:114 — Controlled town-name output changed between redacted `home` and visible `Exampleton`. |
-| `"settings.language"` | `""` | `"Dock proof"` | `34` | `"Dock proof"` | `""` | `35` | consequential | partly — life.js:542,552 — The language guidance supplied to the thinking subsystem changed from absent to the requested text. |
-| `"settings.manner"` | `"order"` | `"ask"` | `36` | `"ask"` | `"order"` | `37` | consequential | yes — life.js:2415 — The same request changed its mandatory-order classification from true to false. |
-| `"settings.memory"` | `0` | `100` | `38` | `100` | `0` | `39` | consequential | yes — mind.js:35 — With a 128k context configuration, the computed memory budget changed from 20,188 to 340,000. Smaller configurations were constrained by other limits. |
-| `"settings.motion.cadence"` | `"fixed"` | `"change"` | `40` | `"change"` | `"fixed"` | `41` | consequential | yes — eye-memory.js:189,243, worker.js:285 — Ordinary capture count changed from 5 to 1. The isolated capture path stayed at 6. This matches the catalogue's non-private qualification. |
-| `"settings.motion.marks"` | `"none"` | `"diff"` | `42` | `"diff"` | `"none"` | `43` | consequential | yes — eye-memory.js:126,136 — A synthetic movement sheet gained movement annotations. The measured legend length changed from 15 to 20. |
-| `"settings.motion.mode"` | `"both"` | `"list"` | `44` | `"list"` | `"both"` | `45` | consequential | yes — eye-memory.js:345,442 — Switching from visual evidence to list mode changed the two tested capture counts from 5/6 to 0/0. |
-| `"settings.motion.tiles"` | `6` | `4` | `46` | `4` | `6` | `47` | consequential | yes — eye-memory.js:136 — The generated motion-sheet view count changed from 6 to 4. |
-| `"settings.motion.width"` | `208` | `128` | `48` | `128` | `208` | `49` | consequential | yes — eye-memory.js:126,136 — Generated two-image sheet width changed from 418 to 258 pixels. The owner also accepts widths absent from the dock choices. |
-| `"settings.names"` | `true` | `false` | `50` | `false` | `true` | `51` | consequential | partly — worker.js:415, scene.js:1225 — The projected name-tag switch changed from true to false. |
-| `"settings.poll"` | `0` | `60` | `52` | `60` | `0` | `53` | consequential | yes — life.js:1280 — After 301 simulated seconds, the automatic poll was closed with the setting disabled and open with the configured interval. |
-| `"settings.powers.carry"` | `true` | `false` | `54` | `false` | `true` | `55` | consequential | yes — powers.js and powers.test.mjs · Leo and You both lifted 26 kg with Heavy carrying on and neither lifted it with the power off. Leo’s one-second energy reading was 49.85 on and 50.25 off from 50. A held load was set down safely in both actor tests. |
-| `"settings.powers.fly"` | `true` | `false` | `56` | `false` | `true` | `57` | consequential | yes — open.js:263 — Queued flight produced airborne movement for both actor identities when enabled and no flight when disabled. |
-| `"settings.powers.highJump"` | `true` | `false` | `58` | `false` | `true` | `59` | consequential | yes — engine.js:1248 — Both actors' measured vertical velocities changed from 6.222 to 0 when disabled. |
-| `"settings.powers.jump"` | `true` | `false` | `60` | `false` | `true` | `61` | consequential | yes — engine.js:1248 — Both actors changed from vertical velocity 3.322 to 0. The separate Step in jump command also respected the switch. |
-| `"settings.powers.read"` | `true` | `false` | `62` | `false` | `true` | `63` | consequential | partly — linuxdesktop.js:228, worker.js:262 — The desktop reading handler dispatched one mocked API call when permitted and zero when disabled, for both actor identities. |
-| `"settings.powers.run"` | `true` | `false` | `64` | `false` | `true` | `65` | consequential | yes — worker.js and powers.test.mjs · The same Shift+W input in Step in moved You 0.46 m in 100 ms with Running on and 0.21 m off, the walking distance. |
-| `"settings.powers.search"` | `true` | `false` | `66` | `false` | `true` | `67` | consequential | partly — linuxdesktop.js:228, worker.js:262 — The search handler dispatched one mocked API call when permitted and zero when disabled, for both actor identities. |
-| `"settings.powers.teleport"` | `true` | `false` | `68` | `false` | `true` | `69` | consequential | partly — open.js:240, worker.js:752 — The queued teleport covered 4 m with the power enabled and 0 m disabled for both actors. The separate privileged owner teleport route still moved You. |
-| `"settings.powers.thought"` | `true` | `false` | `70` | `false` | `true` | `71` | consequential | partly — deepthink.js:111 — The longer-thought handler dispatched one mocked request when permitted and zero when disabled for both actor identities. |
-| `"settings.printer"` | `1` | `0.2` | `72` | `0.2` | `1` | `73` | consequential | yes — store.js:72 — Identical printer work produced elapsed progress of 1 versus 0.2 under the alternative setting. |
-| `"settings.thoughts"` | `false` | `true` | `74` | `true` | `false` | `75` | consequential | partly — worker.js:406,540 — Fixture thought text appeared in the private Director projection when enabled and remained absent from the tested public packet. |
-| `"settings.title"` | `"Leo & Nia · Live from the Egg"` | `"Dock proof"` | `76` | `"Dock proof"` | `"Leo & Nia · Live from the Egg"` | `77` | consequential | partly — worker.js:415, live.js:115 — The projected stream heading changed to `Dock proof`. Setting it to `unknown` independently reproduced the lockout. |
-| `"settings.voice"` | `false` | `true` | `78` | `true` | `false` | `79` | consequential | partly — speech.js:44 — Speech dispatch changed from zero to one call using an offline speech stand-in. |
-| `"sky.hour"` | `4` | `12` | `80` | `12` | `4` | `81` | consequential | yes — clock.js:40,46 — Reproduced the supplied 04:00 → 12:00 sun-elevation measurement of −37.52° → 21.85°. An independently initialized date also moved the sun through the expected horizon. |
-| `"sky.lights"` | `"day"` | `"cozy"` | `82` | `"cozy"` | `"day"` | `83` | consequential | partly — decor.js:307 — The state supplied to the lighting consumer changed from `day` to `cozy`. |
-| `"sky.rate"` | `0` | `1` | `84` | `1` | `0` | `85` | consequential | yes — clock.js:40 — Over 60 seconds, clock hour advanced from 4 to 5 with progression enabled and remained at 4 with progression stopped. |
-| `"sky.stay"` | `true` | `false` | `86` | `false` | `true` | `87` | consequential | yes — god.js:72 — Persistent weather expiry changed from approximately 1 billion seconds to 240 seconds. |
-| `"sky.sync"` | `false` | `true` | `88` | `true` | `false` | `89` | consequential | yes — clock.js:39 — An explicitly set hour of 4 switched to the fixture's computer-clock time. |
-| `"sky.weather"` | `"rain"` | `"snow"` | `90` | `"snow"` | `"rain"` | `91` | consequential | partly — god.js:72, decor.js:344 — Rain changed to snow and back. Restoring the weather restarted the countdown. |
-| `"world.paused"` | `true` | `false` | `92` | `false` | `true` | `93` | consequential | yes — worker.js:618,895 — Paused stepping advanced 0 seconds. Resuming advanced 0.02 seconds. Settings transactions continued to complete while paused. |
-| `"world.speed"` | `1` | `0.1` | `94` | `0.1` | `1` | `95` | consequential | yes — pace.js:11, worker.js:897 — Measured 1.00 → 3.00 simulated seconds per real second. The fixture also changed substep work over the observation interval. |
+| Option | Old | New | Applied tick | Readback | Restored readback | Restore tick | Risk class |
+| --- | --- | --- | ---: | --- | --- | ---: | --- |
+| `"settings.approve"` | `false` | `true` | `1` | `true` | `false` | `2` | consequential |
+| `"settings.auto"` | `false` | `true` | `3` | `true` | `false` | `4` | consequential |
+| `"settings.bodies"` | `"real"` | `"simple"` | `5` | `"simple"` | `"real"` | `6` | consequential |
+| `"settings.book"` | `2400` | `300` | `7` | `300` | `2400` | `8` | consequential |
+| `"settings.bubbles"` | `true` | `false` | `9` | `false` | `true` | `10` | consequential |
+| `"settings.captions"` | `true` | `false` | `11` | `false` | `true` | `12` | consequential |
+| `"settings.chatty"` | `1` | `0` | `13` | `0` | `1` | `14` | consequential |
+| `"settings.figures"` | `false` | `true` | `15` | `true` | `false` | `16` | consequential |
+| `"settings.freeEnergy"` | `false` | `true` | `17` | `true` | `false` | `18` | consequential |
+| `"settings.gather"` | `false` | `true` | `19` | `true` | `false` | `20` | consequential |
+| `"settings.goal.label"` | `"Proof baseline"` | `"Dock proof"` | `21` | `"Dock proof"` | `"Proof baseline"` | `22` | consequential |
+| `"settings.goal.mode"` | `"manual"` | `"builds"` | `23` | `"builds"` | `"manual"` | `24` | consequential |
+| `"settings.goal.now"` | `1` | `0` | `25` | `0` | `1` | `26` | consequential |
+| `"settings.goal.target"` | `10` | `1` | `27` | `1` | `10` | `28` | consequential |
+| `"settings.heat"` | `1` | `0.3` | `29` | `0.3` | `1` | `30` | consequential |
+| `"settings.hidePlace"` | `true` | `false` | `31` | `false` | `true` | `32` | consequential |
+| `"settings.language"` | `""` | `"Dock proof"` | `33` | `"Dock proof"` | `""` | `34` | consequential |
+| `"settings.manner"` | `"order"` | `"ask"` | `35` | `"ask"` | `"order"` | `36` | consequential |
+| `"settings.memory"` | `0` | `100` | `37` | `100` | `0` | `38` | consequential |
+| `"settings.motion.cadence"` | `"fixed"` | `"change"` | `39` | `"change"` | `"fixed"` | `40` | consequential |
+| `"settings.motion.marks"` | `"none"` | `"diff"` | `41` | `"diff"` | `"none"` | `42` | consequential |
+| `"settings.motion.mode"` | `"both"` | `"list"` | `43` | `"list"` | `"both"` | `44` | consequential |
+| `"settings.motion.tiles"` | `6` | `4` | `45` | `4` | `6` | `46` | consequential |
+| `"settings.motion.width"` | `208` | `128` | `47` | `128` | `208` | `48` | consequential |
+| `"settings.names"` | `true` | `false` | `49` | `false` | `true` | `50` | consequential |
+| `"settings.poll"` | `0` | `60` | `51` | `60` | `0` | `52` | consequential |
+| `"settings.powers.carry"` | `true` | `false` | `53` | `false` | `true` | `54` | consequential |
+| `"settings.powers.fly"` | `true` | `false` | `55` | `false` | `true` | `56` | consequential |
+| `"settings.powers.highJump"` | `true` | `false` | `57` | `false` | `true` | `58` | consequential |
+| `"settings.powers.jump"` | `true` | `false` | `59` | `false` | `true` | `60` | consequential |
+| `"settings.powers.read"` | `true` | `false` | `61` | `false` | `true` | `62` | consequential |
+| `"settings.powers.run"` | `true` | `false` | `63` | `false` | `true` | `64` | consequential |
+| `"settings.powers.search"` | `true` | `false` | `65` | `false` | `true` | `66` | consequential |
+| `"settings.powers.teleport"` | `true` | `false` | `67` | `false` | `true` | `68` | consequential |
+| `"settings.powers.thought"` | `true` | `false` | `69` | `false` | `true` | `70` | consequential |
+| `"settings.printer"` | `1` | `0.2` | `71` | `0.2` | `1` | `72` | consequential |
+| `"settings.thoughts"` | `false` | `true` | `73` | `true` | `false` | `74` | consequential |
+| `"settings.title"` | `"Leo & Nia · Live from the Egg"` | `"Dock proof"` | `75` | `"Dock proof"` | `"Leo & Nia · Live from the Egg"` | `76` | consequential |
+| `"settings.voice"` | `false` | `true` | `77` | `true` | `false` | `78` | consequential |
+| `"sky.hour"` | `4` | `12` | `79` | `12` | `4` | `80` | consequential |
+| `"sky.lights"` | `"day"` | `"cozy"` | `81` | `"cozy"` | `"day"` | `82` | consequential |
+| `"sky.rate"` | `0` | `1` | `83` | `1` | `0` | `84` | consequential |
+| `"sky.stay"` | `true` | `false` | `85` | `false` | `true` | `86` | consequential |
+| `"sky.sync"` | `false` | `true` | `87` | `true` | `false` | `88` | consequential |
+| `"sky.weather"` | `"rain"` | `"snow"` | `89` | `"snow"` | `"rain"` | `90` | consequential |
+| `"world.paused"` | `true` | `false` | `91` | `false` | `true` | `92` | consequential |
+| `"world.speed"` | `1` | `0.1` | `93` | `0.1` | `1` | `94` | consequential |
 
 The three composite records `settings.goal`, `settings.motion` and `settings.powers` link to editable members in the world table.
 
@@ -67,6 +65,60 @@ The worker fixture holds the wall clock at 2026-12-21T12:00:00Z. The solar probe
 | sky.hour | Solar elevation at 04:00, 12:00 and restored 04:00 | -36.91° → 21.56° → -36.91° |
 | settings.powers.jump | Jump energy gate for Leo and You | Each actor: allowed at 81 energy → refused at 82 → allowed at 81 after restoration. |
 
+## Historical behavioral evidence
+
+The imported REVIEW-3 notes and subsequent carry, running and approval retests recorded 25 yes, 22 partly and 0 no. This table preserves their conclusions; the exact tested revision is unavailable in the imported notes. The proof test does not repeat these historical observations.
+
+| Option | Historical verdict and probe |
+| --- | --- |
+| `"settings.approve"` | yes — life-requests.test.mjs and stage-room.test.mjs · Two weather requests and one ordinary request stayed held after switching off. Allowing snow produced one weather event and a 240 world-second duration. The held arena vote went from zero votes to one after Allow. A Stage wish already in flight produced zero resident calls automatically and two after Play. |
+| `"settings.auto"` | partly — life.js:1346 — A suitable idle demo resident went from no action to starting a drawing activity with initiative enabled. Existing activity was not cancelled. |
+| `"settings.bodies"` | partly — worker.js:415, scene.js:839 — The show packet changed body style from `real` to `simple`. |
+| `"settings.book"` | partly — life.js:2679–2684 — A 500-character oversized notebook changed from no condensation scheduled to a scheduled condensation deadline near 60.02 seconds. Successful condensation replaces pages. |
+| `"settings.bubbles"` | partly — worker.js:415, scene.js:1039 — The projected speech-bubble switch changed from true to false. |
+| `"settings.captions"` | partly — worker.js:415, live.js:178 — The projected caption switch changed from true to false. |
+| `"settings.chatty"` | partly — life.js:453,1312 — A controlled demo reaction changed the resting resident's timing from 0 to 123. Normal model-generated comment frequency was not established. |
+| `"settings.figures"` | partly — worker.js:415, decor.js:344 — The constellation-line switch changed from false to true in show state. |
+| `"settings.freeEnergy"` | yes — powers.js:57 — The same jump cost one unit, then zero, then one after restoration. |
+| `"settings.gather"` | yes — buildturn.js:89 — With an empty bag, the same block operation changed from successful placement to refusal for missing stone. |
+| `"settings.goal.label"` | partly — worker.js:415, live.js:119 — The projected goal label changed from the fixture baseline to `Dock proof`. |
+| `"settings.goal.mode"` | yes — god.js:56, worker.js:415 — Changing manual to automatic building mode changed effective progress from 1 to 0. |
+| `"settings.goal.now"` | partly — god.js:56, worker.js:415 — Manual progress changed from 1 to 0. Automatic mode can display the saved manual value in the dock instead of the effective count. |
+| `"settings.goal.target"` | partly — worker.js:415, live.js:119 — The projected target changed from 10 to 1. |
+| `"settings.heat"` | partly — life.js:542, egg/life.py:120–121 — The engine's thinking input changed from 1 to 0.3, with a corresponding downstream temperature multiplier in the Python consumer. |
+| `"settings.hidePlace"` | yes — mind.js:90, worker.js:114 — Controlled town-name output changed between redacted `home` and visible `Exampleton`. |
+| `"settings.language"` | partly — life.js:542,552 — The language guidance supplied to the thinking subsystem changed from absent to the requested text. |
+| `"settings.manner"` | yes — life.js:2415 — The same request changed its mandatory-order classification from true to false. |
+| `"settings.memory"` | yes — mind.js:35 — With a 128k context configuration, the computed memory budget changed from 20,188 to 340,000. Smaller configurations were constrained by other limits. |
+| `"settings.motion.cadence"` | yes — eye-memory.js:189,243, worker.js:285 — Ordinary capture count changed from 5 to 1. The isolated capture path stayed at 6. This matches the catalogue's non-private qualification. |
+| `"settings.motion.marks"` | yes — eye-memory.js:126,136 — A synthetic movement sheet gained movement annotations. The measured legend length changed from 15 to 20. |
+| `"settings.motion.mode"` | yes — eye-memory.js:345,442 — Switching from visual evidence to list mode changed the two tested capture counts from 5/6 to 0/0. |
+| `"settings.motion.tiles"` | yes — eye-memory.js:136 — The generated motion-sheet view count changed from 6 to 4. |
+| `"settings.motion.width"` | yes — eye-memory.js:126,136 — Generated two-image sheet width changed from 418 to 258 pixels. The owner also accepts widths absent from the dock choices. |
+| `"settings.names"` | partly — worker.js:415, scene.js:1225 — The projected name-tag switch changed from true to false. |
+| `"settings.poll"` | yes — life.js:1280 — After 301 simulated seconds, the automatic poll was closed with the setting disabled and open with the configured interval. |
+| `"settings.powers.carry"` | yes — powers.js and powers.test.mjs · Leo and You both lifted 26 kg with Heavy carrying on and neither lifted it with the power off. Leo’s one-second energy reading was 49.85 on and 50.25 off from 50. A held load was set down safely in both actor tests. |
+| `"settings.powers.fly"` | yes — open.js:263 — Queued flight produced airborne movement for both actor identities when enabled and no flight when disabled. |
+| `"settings.powers.highJump"` | yes — engine.js:1248 — Both actors' measured vertical velocities changed from 6.222 to 0 when disabled. |
+| `"settings.powers.jump"` | yes — engine.js:1248 — Both actors changed from vertical velocity 3.322 to 0. The separate Step in jump command also respected the switch. |
+| `"settings.powers.read"` | partly — linuxdesktop.js:228, worker.js:262 — The desktop reading handler dispatched one mocked API call when permitted and zero when disabled, for both actor identities. |
+| `"settings.powers.run"` | yes — worker.js and powers.test.mjs · The same Shift+W input in Step in moved You 0.46 m in 100 ms with Running on and 0.21 m off, the walking distance. |
+| `"settings.powers.search"` | partly — linuxdesktop.js:228, worker.js:262 — The search handler dispatched one mocked API call when permitted and zero when disabled, for both actor identities. |
+| `"settings.powers.teleport"` | partly — open.js:240, worker.js:752 — The queued teleport covered 4 m with the power enabled and 0 m disabled for both actors. The separate privileged owner teleport route still moved You. |
+| `"settings.powers.thought"` | partly — deepthink.js:111 — The longer-thought handler dispatched one mocked request when permitted and zero when disabled for both actor identities. |
+| `"settings.printer"` | yes — store.js:72 — Identical printer work produced elapsed progress of 1 versus 0.2 under the alternative setting. |
+| `"settings.thoughts"` | partly — worker.js:406,540 — Fixture thought text appeared in the private Director projection when enabled and remained absent from the tested public packet. |
+| `"settings.title"` | partly — worker.js:415, live.js:115 — The projected stream heading changed to `Dock proof`. Setting it to `unknown` independently reproduced the lockout. |
+| `"settings.voice"` | partly — speech.js:44 — Speech dispatch changed from zero to one call using an offline speech stand-in. |
+| `"sky.hour"` | yes — clock.js:40,46 — Reproduced the supplied 04:00 → 12:00 sun-elevation measurement of −37.52° → 21.85°. An independently initialized date also moved the sun through the expected horizon. |
+| `"sky.lights"` | partly — decor.js:307 — The state supplied to the lighting consumer changed from `day` to `cozy`. |
+| `"sky.rate"` | yes — clock.js:40 — Over 60 seconds, clock hour advanced from 4 to 5 with progression enabled and remained at 4 with progression stopped. |
+| `"sky.stay"` | yes — god.js:72 — Persistent weather expiry changed from approximately 1 billion seconds to 240 seconds. |
+| `"sky.sync"` | yes — clock.js:39 — An explicitly set hour of 4 switched to the fixture's computer-clock time. |
+| `"sky.weather"` | partly — god.js:72, decor.js:344 — Rain changed to snow and back. Restoring the weather restarted the countdown. |
+| `"world.paused"` | yes — worker.js:618,895 — Paused stepping advanced 0 seconds. Resuming advanced 0.02 seconds. Settings transactions continued to complete while paused. |
+| `"world.speed"` | yes — pace.js:11, worker.js:897 — Measured 1.00 → 3.00 simulated seconds per real second. The fixture also changed substep work over the observation interval. |
+
 ## Studio adapter probes
 
 Studio setters ran against the offline Studio fixture. Device boundaries used stand-ins and the Studio sent zero world commands. Studio changes have no engine tick. The staged row includes the active value from scene startup.
@@ -78,13 +130,13 @@ Studio setters ran against the offline Studio fixture. Device boundaries used st
 | `"prefs.audio.piano"` | `0.8` | `0.45` | `0.45` | — | `0.8` | view | yes — Original Studio Settings getter |
 | `"prefs.audio.effects"` | `0.7` | `0.45` | `0.45` | — | `0.7` | view | yes — Original Studio Settings getter |
 | `"prefs.audio.music"` | `0` | `0.45` | `0.45` | — | `0` | view | yes — Original Studio Settings getter |
-| `"prefs.quality"` | `"mid"` | `"high"` | `"high"` | — | `"mid"` | view | yes — Original Studio Settings getter |
+| `"prefs.quality"` | `"mid"` | `"high"` | `"high"` | — | `"mid"` | consequential | yes — Original Studio Settings getter |
 | `"prefs.tags"` | `true` | `false` | `false` | — | `true` | view | yes — Original Studio Settings getter |
 | `"prefs.guiRepair"` | `false` | `true` | `true` | — | `false` | view | yes — Original Studio Settings getter |
 | `"prefs.speech"` | `""` | `"de"` | `"de"` | — | `""` | view | yes — Original Studio Settings getter |
 | `"prefs.sayNow"` | `true` | `false` | `false` | — | `true` | consequential | yes — Original Studio Settings getter |
 | `"prefs.liveMicDelay"` | `0` | `3000` | `3000` | — | `0` | consequential | yes — Original Studio Settings getter |
-| `"graphics.step"` | `"medium"` | `"low"` | `"low"` | — | `"medium"` | view | yes — Studio Graphics getter |
+| `"graphics.step"` | `"medium"` | `"low"` | `"low"` | — | `"medium"` | consequential | yes — Studio Graphics getter |
 | `"graphics.detail"` | `1` | `3` | `3` | — | `1` | view | yes — Studio Graphics getter |
 | `"graphics.shadows"` | `"medium"` | `"off"` | `"off"` | — | `"medium"` | view | yes — Studio Graphics getter |
 | `"graphics.effects"` | `"medium"` | `"low"` | `"low"` | — | `"medium"` | view | yes — Studio Graphics getter |
@@ -284,6 +336,11 @@ Studio setters ran against the offline Studio fixture. Device boundaries used st
 | `"music.score.voice.hand"` | world | The catalogue has no write route for this option. |
 | `"music.sound.attack"` | world | Use the original control. It operates through a game command. |
 | `"music.sound.wave"` | world | Use the original control. It operates through a game command. |
+| `"observer.diagnostics"` | window | Use the HUD button and its Layers controls. |
+| `"observer.dock"` | window | Use the HUD button and its Layers controls. |
+| `"observer.enabled"` | window | Use the HUD button and its Layers controls. |
+| `"observer.inspector"` | window | Use the HUD button and its Layers controls. |
+| `"observer.labels"` | window | Use the HUD button and its Layers controls. |
 | `"owner.computer_privacy"` | device | The original control can send a command or call a service. |
 | `"owner.stage_mode"` | stage | Use the original control. It operates through a game command. |
 | `"owner.stage_set"` | stage | Use the original control. It operates through a game command. |

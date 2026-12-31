@@ -154,7 +154,7 @@ function directControls(app,root,who,armed,padState){
     signal=new AbortController()
     const on=(n,k,f)=>n.addEventListener(k,f,{capture:true,signal:signal.signal})
     on(window,'keydown',keydown)
-    on(window,'keyup',e=>{if(app.observerEvent?.(e))return;if(keys.delete(keyCode[e.code]))last=-Infinity})
+    on(window,'keyup',e=>{if(keys.delete(keyCode[e.code]))last=-Infinity})
     on(window,'blur',e=>{if(e.target===window)disable()})
     on(document,'visibilitychange',()=>{if(document.hidden)disable()})
     armed(true);world.parentElement.append(layer)

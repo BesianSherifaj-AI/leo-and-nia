@@ -128,7 +128,8 @@ test('picture lists embed the probe and retain separate ABBA and scale condition
       return JSON.parse(entry.steps[2].eval.match(/\.run\((.*)\)$/)[1])
     })
     for (const scenario of ['S1','S5','S4','S6']) {
-      const runs = parsed.filter(run => run.scenario === scenario)
+      const runs = parsed.filter(run => run.scenario === scenario && run.phase === (['S1','S5'].includes(scenario) ? 'timing' : 'evidence'))
+      if (['S1','S5'].includes(scenario)) assert.equal(parsed.filter(run => run.scenario === scenario && run.phase === 'evidence').length,runs.length)
       assert.equal(runs.map(run => run.variant).join(''),file === 'desktop.json' && ['S1','S5'].includes(scenario) ? 'ABBA' : 'AB')
       for (const run of runs) assert.deepEqual([run.warmup,run.window,run.condition],[10000,30000,file.slice(0,-5)])
     }
@@ -144,22 +145,63 @@ test('report reads result files and reports signed deltas, 10% investigation, re
   t.after(() => { for (const path of paths.reverse()) unlinkSync(path); for (const path of directories.reverse()) rmdirSync(path); rmdirSync(temp) })
   for (const path of ['docs/','docs/hud/','docs/hud/bench/','docs/hud/bench/runs/','docs/hud/bench/offline/']) dir(path)
   save('docs/hud/BENCHMARK.md',readFileSync(new URL('../../docs/hud/BENCHMARK.md',import.meta.url)))
-  const page = {width:1440,height:900,dpr:1,runtime:'fixture',quality:'mid',agentCount:2,dataset:'fixed',camera:{mode:'Orbit'},stateStart:{time:1},stateMeasuredStart:{time:2}}
-  const record = (variant,pair,values) => ({scenario:'S5',variant,condition:'desktop',pair,run:pair,build:'test',page,metrics:values})
+  const page = {width:1440,height:900,dpr:1,runtime:'fixture',renderer:'fixture',frameCap:'native',quality:'mid',agentCount:2,dataset:'fixed',camera:{mode:'Orbit'},stateStart:{time:1},stateMeasuredStart:{time:2}}
+  const record = (variant,pair,values) => ({scenario:'S5',variant,phase:'timing',condition:'desktop',pair,run:pair,build:'test',page,
+    duration:1000,warmup:100,metrics:{frameP95Ms:900},samples:{hiddenSegments:0,
+      draws:Array.from({length:Math.floor(1000/values.frameP95Ms)+1},(_,i) => [i*values.frameP95Ms,0])}})
+  const schedule = variant => ({...record(variant,1,{frameP95Ms:10}),phase:'evidence',
+    samples:{panelSchedule:[{error:'failed'}]},metrics:{panelScheduleErrors:0}})
+  const mismatched = {...record('B',4,{frameP95Ms:20}),page:{...page,renderer:'another'}}
+  const unsampled = {...record('B',5,{frameP95Ms:20}),samples:undefined}
   const relativeInputs = [[10,12],[20,22],[10,11]]
-  save('docs/hud/bench/runs/a.json',JSON.stringify({entries:relativeInputs.map(([a],i) => ({eval:record('A',i+1,{frameP95Ms:a,panelScheduleErrors:0})}))}))
-  save('docs/hud/bench/runs/b.json',JSON.stringify({eval:relativeInputs.map(([,b],i) => record('B',i+1,{frameP95Ms:b,panelScheduleErrors:i===0 ? 1 : 0}))}))
+  save('docs/hud/bench/runs/a.json',JSON.stringify([relativeInputs.map(([a],i) => record('A',i+1,{frameP95Ms:a})),schedule('A'),record('A',4,{frameP95Ms:10}),record('A',5,{frameP95Ms:10})]))
+  save('docs/hud/bench/runs/b.json',JSON.stringify([relativeInputs.map(([,b],i) => record('B',i+1,{frameP95Ms:b})),schedule('B'),mismatched,unsampled]))
   save('docs/hud/bench/offline/s2.json',JSON.stringify({scenario:'S2',evidence:'measured offline, synthetic fixture',metrics:{crossResidentFrames:0},notes:[]}))
   const output = new URL('docs/hud/BENCHMARK.md',base)
-  assert.deepEqual(writeReport(base),{runs:6,offline:1,issues:[]})
+  assert.deepEqual(writeReport(base),{runs:12,offline:1,issues:[]})
   const sheet = readFileSync(output,'utf8')
   writeReport(base)
   assert.equal(readFileSync(output,'utf8'),sheet)
   assert.match(sheet,/Frame interval p95 \(ms\) \| 10 \| 12 \| 2 \| 20% .*investigate — p95 regression above 10%/)
   assert.match(sheet,/Frame interval p95 \(ms\) \| 20 \| 22 \| 2 \| 10% .*recorded/)
   assert.match(sheet,/median of 3 matched pairs.*Frame interval p95 \(ms\) \| 10 \| 12 \| 2 \| 10%/)
+  assert.match(sheet,/pair timing 4.*Frame interval p95.*mismatched renderer/)
+  assert.match(sheet,/pair timing 5.*Frame interval p95.*missing candidate measurement/)
   assert.match(sheet,/Scheduled actions failed.*reject — input gate failed/)
   assert.match(sheet,/unavailable: browser cannot enumerate retained listeners/)
   assert.match(sheet,/Cross-resident frames.*\| 0 .*measured offline, synthetic fixture/)
   assert.match(sheet,/not measured: needs the owner's graphics card \(his yes\)/)
+})
+
+test('R5-18 | speed cleanup reads an uncertain result without retry and verifies a known restoration',async()=>{
+  const {finishSpeed,acknowledgedPaceClick}=sandbox.hudBench.helpers
+  const start={ownerEpoch:'fixture',revision:6,ownerTick:20,active:{speed:1}}
+  const changed={...start,revision:7,ownerTick:21,active:{speed:3}}
+  const writes=[], reads=[changed,changed,{...start,revision:8,ownerTick:22}]
+  const send=()=>assert.fail('legacy speed command must not reach the wire')
+  const room={send,settings:{
+    read:async scope=>{assert.equal(scope,'world.sim'); return reads.shift()},
+    apply:async (...args)=>{writes.push(args); return {ok:true,revisionAfter:8,appliedTick:22}}
+  }}
+  assert.deepEqual(await finishSpeed(room,start,true),{verified:false,speed:3,uncertain:true})
+  assert.deepEqual(writes,[])
+  assert.deepEqual(await finishSpeed(room,start,false),{verified:true,speed:1})
+  assert.deepEqual(writes,[['world.sim',{speed:1},{expectedRevision:7}]])
+  assert.throws(()=>acknowledgedPaceClick(room,()=>room.send('pause',false),3,8),/Unexpected pace button action/)
+  assert.equal(room.send,send)
+  assert.equal((await acknowledgedPaceClick(room,()=>room.send('setting','speed',3),3,8)).ok,true)
+  assert.equal(room.send,send)
+  assert.deepEqual(writes.at(-1),['world.sim',{speed:3},{expectedRevision:8}])
+})
+
+test('R5-17 | benchmark restores the exact saved HUD preference',async()=>{
+  const raw=' { "enabled": false, "labels": false, "dock": true } '
+  const studio=await loadStudio({},false,raw)
+  const restore=window.egg.observer.saveBenchPreferences()
+  studio.master().click()
+  assert.notEqual(localStorage.getItem('egg.observer'),raw)
+  restore()
+  assert.equal(localStorage.getItem('egg.observer'),raw)
+  assert.equal(studio.master().getAttribute('aria-pressed'),'false')
+  assert.deepEqual(window.egg.picturePacing,{fps:60,maxInputSkips:2})
 })

@@ -4,8 +4,9 @@ export const dockStyle = `
   background:var(--observer-panel);border:1px solid var(--observer-line);
   border-inline-start:2px solid var(--hud-signal,var(--observer-accent));
 }
+#observer .observer-dock.dock-compact.is-open{z-index:2;background:#071116}
 #observer .dock-handle{width:100%;height:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#observer .dock-panel{box-sizing:border-box;display:grid;grid-template-rows:auto auto minmax(124px,1fr);height:100%;padding:4px;gap:3px;overflow:auto}
+#observer .dock-panel{box-sizing:border-box;display:grid;grid-template-rows:auto auto auto minmax(124px,1fr);height:100%;padding:4px;gap:3px;overflow:auto}
 #observer .dock-toolbar,#observer .dock-editor{display:flex;min-width:0;gap:4px;align-items:center}
 #observer .dock-toolbar input,#observer .dock-editor input,#observer .dock-editor select{flex:1;min-width:0}
 #observer .dock-panel input:not([type=checkbox]){

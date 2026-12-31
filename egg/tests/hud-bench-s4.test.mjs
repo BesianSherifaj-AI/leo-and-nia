@@ -13,7 +13,7 @@ test('S4 rejected and timed-out speed changes retain world readback and never re
       sub.after(() => { if (previous) globalThis.matchMedia = previous; else delete globalThis.matchMedia })
       const dock = dockFixture(sub,studio)
       studio.master().click(); studio.frame(); studio.reset()
-      dock.open(); await turn(); dock.readings(); studio.frame()
+      dock.open(); await turn(); dock.connect(); dock.readings(); studio.frame()
       assert.ok(dock.panel(), studio.root.querySelector('.observer-error')?.textContent || 'Dock did not open')
       const search = dock.query('world.speed'), results = dock.panel().querySelector('.dock-results')
       gesture(studio,'keydown',search,{key:'ArrowDown'})
@@ -46,19 +46,22 @@ test('S4 rejected and timed-out speed changes retain world readback and never re
       const reads = () => dock.packets.filter(([kind]) => kind === 'settings.read')
       const beforeTimeout = reads().length
       dock.advance(5000)
-      assert.match(detail(),/Not confirmed: the world has 1/)
-      assert.match(detail(),/Current: 1/)
+      assert.match(detail(),/Not confirmed.*Refresh world settings/)
+      assert.match(detail(),/Last known: 1/)
       assert.equal(dock.editor().value,'3')
-      const timedOut = dock.panel().querySelector('.dock-value').textContent
       assert.equal(reads().length,beforeTimeout+1)
       const check = reads().at(-1)[1]
       assert.equal(check.scope,'world.sim')
-      assert.deepEqual(check.unresolved,[])
-      dock.readings(); await turn()
+      assert.equal(check.unresolved[0].opId,dock.writes()[1][1].opId)
+      dock.advance(5000)
+      assert.match(detail(),/World settings read timed out/)
+      dock.connect()
+      dock.readings([{opId:check.unresolved[0].opId,status:'not_seen'}]); await turn()
       assert.match(detail(),/Not confirmed: the world has 1/)
       assert.match(detail(),/Current: 1/)
       assert.equal(dock.editor().value,'3')
       assert.equal(dock.active['world.sim'].speed,1)
+      const timedOut = dock.panel().querySelector('.dock-value').textContent
       const safeStepsAfterApply = dock.writes().length
       gesture(studio,'keydown',dock.editor(),{key:'Escape'})
       assert.equal(dock.panel(),undefined)
@@ -78,4 +81,28 @@ test('S4 rejected and timed-out speed changes retain world readback and never re
     incidentalWrites:sum('incidentalWrites'),readMessages:sum('readMessages'),rejectionReadback:records[0].rejectionReadback,
     timeoutReadback:records[0].timeoutReadback},records,
   ['Both motion preferences used the same real dock and settings-client paths. The DOM stand-in does not render CSS motion. Read-only reconciliation was counted separately.'])
+})
+
+test('R5-03 and R5-10 | a missing initial read and a lost acknowledged readback are recoverable by refresh', async t => {
+  const studio = await loadStudio({observer:{enabled:true,labels:false,inspector:false}})
+  const dock = dockFixture(t,studio)
+  dock.open(); await turn()
+  assert.deepEqual(dock.packets,[])
+  dock.query('world.speed')
+  const detail = () => dock.panel().querySelector('.dock-detail').textContent
+  dock.connect()
+  dock.advance(5000)
+  assert.match(detail(),/World settings read timed out/)
+  assert.doesNotMatch(detail(),/Current: 1/)
+  dock.connect(); dock.readings()
+  dock.submit('3'); dock.press()
+  assert.match(detail(),/Last known: 1/)
+  dock.acknowledge(); await turn()
+  dock.advance(5000)
+  assert.match(detail(),/Last known: 1/)
+  assert.doesNotMatch(detail(),/the world has 1|Current: 1/)
+  dock.active['world.sim'].speed = 3
+  dock.connect(); dock.readings([],1); await turn()
+  assert.match(detail(),/Current: 3/)
+  assert.equal(dock.writes().length,1)
 })

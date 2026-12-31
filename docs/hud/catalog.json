@@ -6322,7 +6322,7 @@
       "confidence": "verified in code",
       "note": "The picture changes here. Any world detail change is staged under 3D world detail for the next reload.",
       "route": "page:graphics",
-      "risk": "view",
+      "risk": "consequential",
       "aliases": [
         "Custom",
         "High",
@@ -6333,7 +6333,8 @@
       "effect": "Applies a bundle of picture, shadow, surface, buffer and startup world detail settings.",
       "storage_keys": [
         "egg.graphics"
-      ]
+      ],
+      "impact": "Changing the preset replaces individual picture settings. The dock can restore the previous bundle."
     },
     {
       "id": "graphics.surfaces",
@@ -8373,6 +8374,231 @@
         "music"
       ],
       "apply_detail": "used on subsequent synth playback"
+    },
+    {
+      "id": "observer.diagnostics",
+      "label": "Diagnostics",
+      "category": "View",
+      "menu_path": "Studio > HUD > Layers",
+      "scope": "window",
+      "type": "toggle",
+      "unit": "unknown",
+      "min": "unknown",
+      "max": "unknown",
+      "step": "unknown",
+      "choices": "unknown",
+      "default": false,
+      "default_source": "unknown",
+      "owner": "unknown",
+      "validator": "unknown",
+      "readers": "unknown",
+      "writer": "unknown",
+      "message": "unknown",
+      "persist": "unknown",
+      "apply": "read-only",
+      "effect_probe": "unknown",
+      "reset": "unknown",
+      "undo": "unknown",
+      "depends_on": "unknown",
+      "conflicts_with": "unknown",
+      "permission": "unknown",
+      "confidence": "unknown",
+      "note": "unknown",
+      "route": "none",
+      "risk": "view",
+      "aliases": [
+        "HUD Diagnostics",
+        "egg.observer"
+      ],
+      "sources": [
+        "egg/web/hud/index.js:defaults",
+        "egg/web/hud/index.js:readSettings",
+        "egg/web/hud/index.js:set"
+      ],
+      "effect": "Shows or hides this layer of the Studio HUD.",
+      "storage_keys": [
+        "egg.observer"
+      ]
+    },
+    {
+      "id": "observer.dock",
+      "label": "Operator dock",
+      "category": "View",
+      "menu_path": "Studio > HUD > Layers",
+      "scope": "window",
+      "type": "toggle",
+      "unit": "unknown",
+      "min": "unknown",
+      "max": "unknown",
+      "step": "unknown",
+      "choices": "unknown",
+      "default": true,
+      "default_source": "unknown",
+      "owner": "unknown",
+      "validator": "unknown",
+      "readers": "unknown",
+      "writer": "unknown",
+      "message": "unknown",
+      "persist": "unknown",
+      "apply": "read-only",
+      "effect_probe": "unknown",
+      "reset": "unknown",
+      "undo": "unknown",
+      "depends_on": "unknown",
+      "conflicts_with": "unknown",
+      "permission": "unknown",
+      "confidence": "unknown",
+      "note": "unknown",
+      "route": "none",
+      "risk": "view",
+      "aliases": [
+        "HUD Operator dock",
+        "egg.observer"
+      ],
+      "sources": [
+        "egg/web/hud/index.js:defaults",
+        "egg/web/hud/index.js:readSettings",
+        "egg/web/hud/index.js:set"
+      ],
+      "effect": "Shows or hides this layer of the Studio HUD.",
+      "storage_keys": [
+        "egg.observer"
+      ]
+    },
+    {
+      "id": "observer.enabled",
+      "label": "HUD",
+      "category": "View",
+      "menu_path": "Studio > HUD",
+      "scope": "window",
+      "type": "toggle",
+      "unit": "unknown",
+      "min": "unknown",
+      "max": "unknown",
+      "step": "unknown",
+      "choices": "unknown",
+      "default": false,
+      "default_source": "unknown",
+      "owner": "unknown",
+      "validator": "unknown",
+      "readers": "unknown",
+      "writer": "unknown",
+      "message": "unknown",
+      "persist": "unknown",
+      "apply": "read-only",
+      "effect_probe": "unknown",
+      "reset": "unknown",
+      "undo": "unknown",
+      "depends_on": "unknown",
+      "conflicts_with": "unknown",
+      "permission": "unknown",
+      "confidence": "unknown",
+      "note": "unknown",
+      "route": "none",
+      "risk": "view",
+      "aliases": [
+        "Observer HUD",
+        "egg.observer"
+      ],
+      "sources": [
+        "egg/web/hud/index.js:defaults",
+        "egg/web/hud/index.js:readSettings",
+        "egg/web/hud/index.js:set"
+      ],
+      "effect": "Shows or hides the Studio HUD.",
+      "storage_keys": [
+        "egg.observer"
+      ]
+    },
+    {
+      "id": "observer.inspector",
+      "label": "Inspector",
+      "category": "View",
+      "menu_path": "Studio > HUD > Layers",
+      "scope": "window",
+      "type": "toggle",
+      "unit": "unknown",
+      "min": "unknown",
+      "max": "unknown",
+      "step": "unknown",
+      "choices": "unknown",
+      "default": true,
+      "default_source": "unknown",
+      "owner": "unknown",
+      "validator": "unknown",
+      "readers": "unknown",
+      "writer": "unknown",
+      "message": "unknown",
+      "persist": "unknown",
+      "apply": "read-only",
+      "effect_probe": "unknown",
+      "reset": "unknown",
+      "undo": "unknown",
+      "depends_on": "unknown",
+      "conflicts_with": "unknown",
+      "permission": "unknown",
+      "confidence": "unknown",
+      "note": "unknown",
+      "route": "none",
+      "risk": "view",
+      "aliases": [
+        "HUD Inspector",
+        "egg.observer"
+      ],
+      "sources": [
+        "egg/web/hud/index.js:defaults",
+        "egg/web/hud/index.js:readSettings",
+        "egg/web/hud/index.js:set"
+      ],
+      "effect": "Shows or hides this layer of the Studio HUD.",
+      "storage_keys": [
+        "egg.observer"
+      ]
+    },
+    {
+      "id": "observer.labels",
+      "label": "Labels",
+      "category": "View",
+      "menu_path": "Studio > HUD > Layers",
+      "scope": "window",
+      "type": "toggle",
+      "unit": "unknown",
+      "min": "unknown",
+      "max": "unknown",
+      "step": "unknown",
+      "choices": "unknown",
+      "default": true,
+      "default_source": "unknown",
+      "owner": "unknown",
+      "validator": "unknown",
+      "readers": "unknown",
+      "writer": "unknown",
+      "message": "unknown",
+      "persist": "unknown",
+      "apply": "read-only",
+      "effect_probe": "unknown",
+      "reset": "unknown",
+      "undo": "unknown",
+      "depends_on": "unknown",
+      "conflicts_with": "unknown",
+      "permission": "unknown",
+      "confidence": "unknown",
+      "note": "unknown",
+      "route": "none",
+      "risk": "view",
+      "aliases": [
+        "HUD Labels",
+        "egg.observer"
+      ],
+      "sources": [
+        "egg/web/hud/index.js:defaults",
+        "egg/web/hud/index.js:readSettings",
+        "egg/web/hud/index.js:set"
+      ],
+      "effect": "Shows or hides this layer of the Studio HUD.",
+      "storage_keys": [
+        "egg.observer"
+      ]
     },
     {
       "id": "owner.computer_privacy",
@@ -11118,7 +11344,7 @@
       "confidence": "verified in code",
       "note": "Startup scene assets use startQuality. Legacy changes preserve an explicit opt-out from automatic lowering.",
       "route": "page:graphics",
-      "risk": "view",
+      "risk": "consequential",
       "aliases": [
         "Best",
         "Good",
@@ -11156,7 +11382,8 @@
           "arguments": "name: low/medium/high",
           "reason": "Overall quality updates multiple rendering preferences and replaces custom settings, and the local UI callback has no role check."
         }
-      }
+      },
+      "impact": "Changing the preset replaces individual picture settings. The dock can restore the previous bundle."
     },
     {
       "id": "prefs.recipient",
@@ -26988,6 +27215,103 @@
       }
     },
     {
+      "id": "http.blackbox-diagnose",
+      "label": "Rule based diagnosis",
+      "category": "Recorder",
+      "trigger": "Studio > Recorder",
+      "message": "unknown",
+      "handler": "egg/server.py:blackbox_diagnose",
+      "arguments": "unknown",
+      "effect": "Reads the last hour of recorder events and evaluates diagnosis rules.",
+      "undo": "unknown",
+      "permission": "owner only",
+      "risk": "none",
+      "confidence": "unknown",
+      "note": "unknown",
+      "aliases": [
+        "blackbox-diagnose"
+      ],
+      "sources": [
+        "egg/server.py:HOST_API",
+        "egg/server.py:do_POST",
+        "egg/web/recorderpanel.js:recorderPanel"
+      ],
+      "scope": "window",
+      "menu_path": "Studio > Recorder",
+      "message_types": [
+        "/api/blackbox-diagnose"
+      ],
+      "studio_labels": [
+        "Refresh"
+      ]
+    },
+    {
+      "id": "http.blackbox-report",
+      "label": "Save report",
+      "category": "Recorder",
+      "trigger": "Studio > Recorder",
+      "message": "unknown",
+      "handler": "egg/server.py:blackbox_report",
+      "arguments": "unknown",
+      "effect": "Writes a report from the last 24 hours of recorder events.",
+      "undo": "unknown",
+      "permission": "owner only",
+      "risk": "consequential",
+      "confidence": "unknown",
+      "note": "unknown",
+      "aliases": [
+        "blackbox-report"
+      ],
+      "sources": [
+        "egg/server.py:HOST_API",
+        "egg/server.py:do_POST",
+        "egg/web/recorderpanel.js:recorderPanel"
+      ],
+      "scope": "window",
+      "menu_path": "Studio > Recorder",
+      "message_types": [
+        "/api/blackbox-report"
+      ],
+      "studio_labels": [
+        "Save report"
+      ],
+      "place": {
+        "page": "recorder",
+        "label": "Save report"
+      }
+    },
+    {
+      "id": "http.blackbox-timeline",
+      "label": "Recorder timeline",
+      "category": "Recorder",
+      "trigger": "Studio > Recorder",
+      "message": "unknown",
+      "handler": "egg/server.py:blackbox_timeline",
+      "arguments": "unknown",
+      "effect": "Reads the last hour of recorder events for the timeline.",
+      "undo": "unknown",
+      "permission": "owner only",
+      "risk": "none",
+      "confidence": "unknown",
+      "note": "unknown",
+      "aliases": [
+        "blackbox-timeline"
+      ],
+      "sources": [
+        "egg/server.py:HOST_API",
+        "egg/server.py:do_POST",
+        "egg/web/recorderpanel.js:recorderPanel"
+      ],
+      "scope": "window",
+      "menu_path": "Studio > Recorder",
+      "message_types": [
+        "/api/blackbox-timeline"
+      ],
+      "studio_labels": [
+        "Refresh"
+      ]
+    },
+    {
       "id": "input.alt_1–9",
       "label": "Alt 1–9",
       "category": "Input",
@@ -31717,7 +32041,7 @@
         "egg/web/voicepanel.js:112"
       ],
       "scope": "resident",
-      "menu_path": "Studio / Private Director > Settings > Sound in this window > Resident voices",
+      "menu_path": "Studio > Voices",
       "message_types": [
         "/api/voice-preview"
       ],
@@ -31731,8 +32055,8 @@
         }
       },
       "place": {
-        "page": "settings",
-        "label": "Hear it"
+        "page": "voices",
+        "control": "voice-preview"
       }
     },
     {
@@ -38455,9 +38779,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:81"
@@ -38492,9 +38817,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:82"
@@ -38529,9 +38855,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:269"
@@ -38566,9 +38893,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:269",
@@ -38604,9 +38932,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:269"
@@ -38641,9 +38970,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:269"
@@ -38678,9 +39008,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:269"
@@ -38715,9 +39046,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:270"
@@ -38752,9 +39084,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:271"
@@ -38789,9 +39122,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:273"
@@ -38826,9 +39160,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:290"
@@ -38863,9 +39198,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:293"
@@ -38900,9 +39236,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:294"
@@ -38937,9 +39274,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:297"
@@ -38974,9 +39312,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:298"
@@ -39011,9 +39350,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:299"
@@ -39048,9 +39388,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:300"
@@ -39085,9 +39426,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:300"
@@ -39122,9 +39464,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:304"
@@ -39159,9 +39502,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:305"
@@ -39196,9 +39540,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:322"
@@ -39233,9 +39578,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:325"
@@ -39270,9 +39616,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:341"
@@ -39307,9 +39654,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:356"
@@ -39344,9 +39692,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:357"
@@ -39381,9 +39730,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:357"
@@ -39418,9 +39768,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:357"
@@ -39455,9 +39806,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:358"
@@ -39492,9 +39844,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:369"
@@ -39529,9 +39882,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:373"
@@ -39566,9 +39920,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:375"
@@ -39603,9 +39958,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:378"
@@ -39640,9 +39996,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:380"
@@ -39677,9 +40034,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:442"
@@ -39714,9 +40072,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:444"
@@ -39751,9 +40110,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:467",
@@ -39789,9 +40149,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:473"
@@ -39826,9 +40187,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:486"
@@ -39863,9 +40225,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:486"
@@ -39900,9 +40263,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:505"
@@ -39937,9 +40301,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:508"
@@ -39974,9 +40339,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:512"
@@ -40011,9 +40377,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:512"
@@ -40048,9 +40415,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:513"
@@ -40085,9 +40453,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:525"
@@ -40122,9 +40491,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:532"
@@ -40159,9 +40529,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:533"
@@ -40196,9 +40567,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:533"
@@ -40233,9 +40605,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:534"
@@ -40270,9 +40643,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:535"
@@ -40307,9 +40681,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:546"
@@ -40344,9 +40719,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:549"
@@ -40381,9 +40757,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:550"
@@ -40418,9 +40795,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:552",
@@ -40456,9 +40834,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:552"
@@ -40493,9 +40872,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:553",
@@ -40531,9 +40911,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:557"
@@ -40568,9 +40949,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:569"
@@ -40605,9 +40987,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:575"
@@ -40642,9 +41025,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:576"
@@ -40679,9 +41063,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:576"
@@ -40716,9 +41101,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:576"
@@ -40753,9 +41139,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:576"
@@ -40790,9 +41177,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:576"
@@ -40827,9 +41215,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:222"
@@ -40864,9 +41253,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:244"
@@ -40901,9 +41291,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:258"
@@ -40938,9 +41329,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:262"
@@ -40975,9 +41367,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:273"
@@ -41012,9 +41405,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:273"
@@ -41049,9 +41443,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:290"
@@ -41086,9 +41481,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:350"
@@ -41123,9 +41519,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:373"
@@ -41160,9 +41557,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:428"
@@ -41197,9 +41595,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:511"
@@ -41234,9 +41633,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:522"
@@ -41271,9 +41671,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:526"
@@ -41308,9 +41709,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:535"
@@ -41345,9 +41747,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:126"
@@ -41382,9 +41785,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:245"
@@ -41419,9 +41823,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:245"
@@ -41456,9 +41861,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:246",
@@ -41494,9 +41900,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:262"
@@ -41531,9 +41938,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:350"
@@ -41568,9 +41976,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:522"
@@ -41605,9 +42014,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:526"
@@ -41642,9 +42052,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:198"
@@ -41679,9 +42090,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:198"
@@ -41716,9 +42128,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:198"
@@ -41753,9 +42166,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:342"
@@ -41790,9 +42204,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:437"
@@ -41827,9 +42242,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:438"
@@ -41864,9 +42280,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:438"
@@ -41901,9 +42318,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:438"
@@ -41938,9 +42356,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:438"
@@ -41975,9 +42394,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:438"
@@ -42012,9 +42432,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:441"
@@ -42049,9 +42470,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:488"
@@ -42086,9 +42508,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:488"
@@ -42123,9 +42546,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:575"
@@ -42160,9 +42584,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:575"
@@ -42197,9 +42622,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/panels.js:575"
@@ -42234,9 +42660,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:241"
@@ -42271,9 +42698,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:281"
@@ -42308,9 +42736,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:288"
@@ -42345,9 +42774,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:316",
@@ -42383,9 +42813,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:316",
@@ -42421,9 +42852,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:490"
@@ -42458,9 +42890,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:513"
@@ -42495,9 +42928,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:248"
@@ -42532,9 +42966,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:280"
@@ -42569,9 +43004,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:281"
@@ -42606,9 +43042,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:282"
@@ -42643,9 +43080,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:315",
@@ -42681,9 +43119,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:315",
@@ -42719,9 +43158,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:517"
@@ -42756,9 +43196,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:540"
@@ -42793,9 +43234,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:644"
@@ -42830,9 +43272,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:306"
@@ -42867,9 +43310,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:308"
@@ -42904,9 +43348,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:315",
@@ -42942,9 +43387,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/app.js:315",
@@ -42980,9 +43426,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/control-app.js:492"
@@ -43017,9 +43464,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/control-app.js:493"
@@ -43054,9 +43502,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/control-app.js:501"
@@ -43091,9 +43540,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/control-app.js:583"
@@ -43128,9 +43578,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/control-app.js:584"
@@ -43165,9 +43616,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/control-app.js:632"
@@ -43202,9 +43654,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/studiopanel.js:103"
@@ -43239,9 +43692,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/studiopanel.js:74"
@@ -43276,9 +43730,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/studiopanel.js:170"
@@ -43313,9 +43768,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/layout.js:105"
@@ -43350,9 +43806,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/layout.js:140"
@@ -43387,9 +43844,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/layout.js:141"
@@ -43424,9 +43882,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/graphicspanel.js:49"
@@ -43461,9 +43920,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:224"
@@ -43498,9 +43958,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:256"
@@ -43535,9 +43996,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:258"
@@ -43572,9 +44034,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:259"
@@ -43609,9 +44072,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:259"
@@ -43646,9 +44110,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:261",
@@ -43684,9 +44149,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:279"
@@ -43721,9 +44187,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:302"
@@ -43758,9 +44225,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:303"
@@ -43795,9 +44263,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:303"
@@ -43832,9 +44301,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:304"
@@ -43869,9 +44339,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:317"
@@ -43906,9 +44377,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:363"
@@ -43943,9 +44415,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:368"
@@ -43980,9 +44453,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:370"
@@ -44017,9 +44491,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:373"
@@ -44054,9 +44529,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:384"
@@ -44091,9 +44567,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:397"
@@ -44128,9 +44605,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:410",
@@ -44166,9 +44644,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:411"
@@ -44203,9 +44682,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:413"
@@ -44240,9 +44720,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:419"
@@ -44277,9 +44758,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:419"
@@ -44314,9 +44796,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:426"
@@ -44351,9 +44834,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:427"
@@ -44388,9 +44872,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:427"
@@ -44425,9 +44910,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:194"
@@ -44462,9 +44948,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:339"
@@ -44499,9 +44986,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:395"
@@ -44536,9 +45024,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:412"
@@ -44573,9 +45062,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:414"
@@ -44610,9 +45100,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:420"
@@ -44647,9 +45138,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/stagepanel.js:230"
@@ -44684,9 +45176,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/animalpanel.js:29"
@@ -44721,9 +45214,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/animalpanel.js:6"
@@ -44758,9 +45252,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:23"
@@ -44795,9 +45290,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:41"
@@ -44832,9 +45328,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:42"
@@ -44869,9 +45366,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:48"
@@ -44906,9 +45404,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:48"
@@ -44943,9 +45442,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:48"
@@ -44980,9 +45480,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:49"
@@ -45017,9 +45518,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:49"
@@ -45054,9 +45556,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:55"
@@ -45091,9 +45594,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:56"
@@ -45128,9 +45632,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:87"
@@ -45165,9 +45670,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:103"
@@ -45202,9 +45708,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:103"
@@ -45239,9 +45746,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:114",
@@ -45277,9 +45785,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:114"
@@ -45314,9 +45823,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:115"
@@ -45351,9 +45861,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:115"
@@ -45388,9 +45899,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:116",
@@ -45426,9 +45938,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:116"
@@ -45463,9 +45976,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:117"
@@ -45500,9 +46014,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:122"
@@ -45537,9 +46052,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:122"
@@ -45574,9 +46090,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:124"
@@ -45611,9 +46128,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:124"
@@ -45648,9 +46166,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:125"
@@ -45685,9 +46204,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:127"
@@ -45722,9 +46242,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:129"
@@ -45759,9 +46280,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:129"
@@ -45796,9 +46318,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:129"
@@ -45833,9 +46356,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:130"
@@ -45870,9 +46394,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:153"
@@ -45907,9 +46432,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:185"
@@ -45944,9 +46470,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/inspectorpanel.js:186"
@@ -45981,9 +46508,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/residentpanel.js:58"
@@ -46018,9 +46546,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/residentpanel.js:147",
@@ -46056,9 +46585,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/residentpanel.js:158"
@@ -46093,9 +46623,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/residentpanel.js:194"
@@ -46130,9 +46661,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/residentpanel.js:52"
@@ -46167,9 +46699,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/residentpanel.js:98"
@@ -46204,9 +46737,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/residentpanel.js:98"
@@ -46214,43 +46748,6 @@
     },
     {
       "id": "studio.literal.211",
-      "label": "Save report",
-      "category": "Studio",
-      "menu_path": "Studio > recorder",
-      "scope": "window",
-      "type": "unknown",
-      "unit": "unknown",
-      "min": "unknown",
-      "max": "unknown",
-      "step": "unknown",
-      "choices": "unknown",
-      "default": "unknown",
-      "default_source": "unknown",
-      "owner": "unknown",
-      "validator": "unknown",
-      "readers": "unknown",
-      "writer": "unknown",
-      "message": "unknown",
-      "persist": "unknown",
-      "apply": "read-only",
-      "effect_probe": "unknown",
-      "reset": "unknown",
-      "undo": "unknown",
-      "depends_on": "unknown",
-      "conflicts_with": "unknown",
-      "permission": "unknown",
-      "confidence": "unknown",
-      "note": "unknown",
-      "route": "unknown",
-      "risk": "none",
-      "kind": "read-only",
-      "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
-      "sources": [
-        "egg/web/recorderpanel.js:49"
-      ]
-    },
-    {
-      "id": "studio.literal.212",
       "label": "{name} · Egg workspace",
       "category": "Studio",
       "menu_path": "Studio > code",
@@ -46278,16 +46775,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/deskpanel.js:139"
       ]
     },
     {
-      "id": "studio.literal.213",
+      "id": "studio.literal.212",
       "label": "Power on",
       "category": "Studio",
       "menu_path": "Studio > code",
@@ -46315,16 +46813,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/deskpanel.js:142"
       ]
     },
     {
-      "id": "studio.literal.214",
+      "id": "studio.literal.213",
       "label": "Previous version",
       "category": "Studio",
       "menu_path": "Studio > code",
@@ -46352,16 +46851,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/deskpanel.js:145"
       ]
     },
     {
-      "id": "studio.literal.215",
+      "id": "studio.literal.214",
       "label": "Action in this app. Enter to send, Shift + Enter for a new line.",
       "category": "Studio",
       "menu_path": "Studio > code",
@@ -46389,16 +46889,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/deskpanel.js:82"
       ]
     },
     {
-      "id": "studio.literal.216",
+      "id": "studio.literal.215",
       "label": "Off",
       "category": "Studio",
       "menu_path": "Studio > code",
@@ -46426,16 +46927,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/deskpanel.js:119"
       ]
     },
     {
-      "id": "studio.literal.217",
+      "id": "studio.literal.216",
       "label": "extra",
       "category": "Studio",
       "menu_path": "Studio > build",
@@ -46463,9 +46965,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/materialpanel.js:161",
@@ -46477,7 +46980,7 @@
       ]
     },
     {
-      "id": "studio.literal.218",
+      "id": "studio.literal.217",
       "label": "base",
       "category": "Studio",
       "menu_path": "Studio > build",
@@ -46505,9 +47008,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/materialpanel.js:183",
@@ -46523,7 +47027,7 @@
       ]
     },
     {
-      "id": "studio.literal.219",
+      "id": "studio.literal.218",
       "label": "pattern",
       "category": "Studio",
       "menu_path": "Studio > build",
@@ -46551,9 +47055,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/materialpanel.js:191",
@@ -46563,7 +47068,7 @@
       ]
     },
     {
-      "id": "studio.literal.220",
+      "id": "studio.literal.219",
       "label": "treat",
       "category": "Studio",
       "menu_path": "Studio > build",
@@ -46591,9 +47096,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/materialpanel.js:196",
@@ -46601,7 +47107,7 @@
       ]
     },
     {
-      "id": "studio.literal.221",
+      "id": "studio.literal.220",
       "label": "other",
       "category": "Studio",
       "menu_path": "Studio > build",
@@ -46629,16 +47135,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/materialpanel.js:196"
       ]
     },
     {
-      "id": "studio.literal.222",
+      "id": "studio.literal.221",
       "label": "amount",
       "category": "Studio",
       "menu_path": "Studio > build",
@@ -46666,16 +47173,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/materialpanel.js:196"
       ]
     },
     {
-      "id": "studio.literal.223",
+      "id": "studio.literal.222",
       "label": "to",
       "category": "Studio",
       "menu_path": "Studio > build",
@@ -46703,9 +47211,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/materialpanel.js:222",
@@ -46713,7 +47222,7 @@
       ]
     },
     {
-      "id": "studio.literal.224",
+      "id": "studio.literal.223",
       "label": "Profile points as pairs",
       "category": "Studio",
       "menu_path": "Studio > bench",
@@ -46741,16 +47250,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/benchpanel.js:96"
       ]
     },
     {
-      "id": "studio.literal.225",
+      "id": "studio.literal.224",
       "label": "Enlarge preview",
       "category": "Studio",
       "menu_path": "Studio > bench",
@@ -46778,16 +47288,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/benchpanel.js:45"
       ]
     },
     {
-      "id": "studio.literal.226",
+      "id": "studio.literal.225",
       "label": "Program text",
       "category": "Studio",
       "menu_path": "Studio > bench",
@@ -46815,16 +47326,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/benchpanel.js:111"
       ]
     },
     {
-      "id": "studio.literal.227",
+      "id": "studio.literal.226",
       "label": "Sheet commands separated by semicolons, or up to six JSON operations",
       "category": "Studio",
       "menu_path": "Studio > bench",
@@ -46852,16 +47364,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/benchpanel.js:112"
       ]
     },
     {
-      "id": "studio.literal.228",
+      "id": "studio.literal.227",
       "label": "Call everybody",
       "category": "Studio",
       "menu_path": "Studio > phone",
@@ -46889,16 +47402,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/phonepanel.js:94"
       ]
     },
     {
-      "id": "studio.literal.229",
+      "id": "studio.literal.228",
       "label": "Add picture",
       "category": "Studio",
       "menu_path": "Studio > phone",
@@ -46926,16 +47440,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/phonepanel.js:96"
       ]
     },
     {
-      "id": "studio.literal.230",
+      "id": "studio.literal.229",
       "label": "Voice note",
       "category": "Studio",
       "menu_path": "Studio > phone",
@@ -46963,16 +47478,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/phonepanel.js:97"
       ]
     },
     {
-      "id": "studio.literal.231",
+      "id": "studio.literal.230",
       "label": "Call and group options",
       "category": "Studio",
       "menu_path": "Studio > phone",
@@ -47000,16 +47516,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/phonepanel.js:99"
       ]
     },
     {
-      "id": "studio.literal.232",
+      "id": "studio.literal.231",
       "label": "Add a smile",
       "category": "Studio",
       "menu_path": "Studio > phone",
@@ -47037,16 +47554,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/phonepanel.js:100"
       ]
     },
     {
-      "id": "studio.literal.233",
+      "id": "studio.literal.232",
       "label": "Remove attachment",
       "category": "Studio",
       "menu_path": "Studio > phone",
@@ -47074,16 +47592,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/phonepanel.js:106"
       ]
     },
     {
-      "id": "studio.literal.234",
+      "id": "studio.literal.233",
       "label": "Open chat",
       "category": "Studio",
       "menu_path": "Studio > phone",
@@ -47111,16 +47630,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/phonepanel.js:124"
       ]
     },
     {
-      "id": "studio.literal.235",
+      "id": "studio.literal.234",
       "label": "Close picture",
       "category": "Studio",
       "menu_path": "Studio > phone",
@@ -47148,16 +47668,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/phonepanel.js:132"
       ]
     },
     {
-      "id": "studio.literal.236",
+      "id": "studio.literal.235",
       "label": "Play voice note",
       "category": "Studio",
       "menu_path": "Studio > phone",
@@ -47185,16 +47706,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/phonepanel.js:144"
       ]
     },
     {
-      "id": "studio.literal.237",
+      "id": "studio.literal.236",
       "label": "Show conversations",
       "category": "Studio",
       "menu_path": "Studio > phone",
@@ -47222,16 +47744,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/phonepanel.js:169"
       ]
     },
     {
-      "id": "studio.literal.238",
+      "id": "studio.literal.237",
       "label": "Choose people",
       "category": "Studio",
       "menu_path": "Studio > phone",
@@ -47259,16 +47782,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/phonepanel.js:206"
       ]
     },
     {
-      "id": "studio.literal.239",
+      "id": "studio.literal.238",
       "label": "Open phone in its own window",
       "category": "Studio",
       "menu_path": "Studio > phone",
@@ -47296,16 +47820,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/phonepanel.js:208"
       ]
     },
     {
-      "id": "studio.literal.240",
+      "id": "studio.literal.239",
       "label": "Phone",
       "category": "Studio",
       "menu_path": "Studio > phone",
@@ -47333,16 +47858,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/phonepanel.js:350"
       ]
     },
     {
-      "id": "studio.literal.241",
+      "id": "studio.literal.240",
       "label": "Close phone",
       "category": "Studio",
       "menu_path": "Studio > phone",
@@ -47370,16 +47896,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/phonepanel.js:353"
       ]
     },
     {
-      "id": "studio.literal.242",
+      "id": "studio.literal.241",
       "label": "M1 13l4 4L16 6M10 15l2 2L23 6",
       "category": "Studio",
       "menu_path": "Studio > phone",
@@ -47407,16 +47934,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/phonepanel.js:15"
       ]
     },
     {
-      "id": "studio.literal.243",
+      "id": "studio.literal.242",
       "label": "Natural colour",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47444,16 +47972,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/wearpanel.js:123"
       ]
     },
     {
-      "id": "studio.literal.244",
+      "id": "studio.literal.243",
       "label": "Apply hair",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47481,16 +48010,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/wearpanel.js:124"
       ]
     },
     {
-      "id": "studio.literal.245",
+      "id": "studio.literal.244",
       "label": "×",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47518,16 +48048,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/wearpanel.js:246"
       ]
     },
     {
-      "id": "studio.literal.246",
+      "id": "studio.literal.245",
       "label": "Sleeves",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47555,16 +48086,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/wearpanel.js:279"
       ]
     },
     {
-      "id": "studio.literal.247",
+      "id": "studio.literal.246",
       "label": "Album print",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47592,16 +48124,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/wearpanel.js:286"
       ]
     },
     {
-      "id": "studio.literal.248",
+      "id": "studio.literal.247",
       "label": "Find a piece",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47629,16 +48162,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/wearpanel.js:171"
       ]
     },
     {
-      "id": "studio.literal.249",
+      "id": "studio.literal.248",
       "label": "{name} · {fabric}",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47666,16 +48200,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/wearpanel.js:211"
       ]
     },
     {
-      "id": "studio.literal.250",
+      "id": "studio.literal.249",
       "label": "Saved print",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47703,16 +48238,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/wearpanel.js:284"
       ]
     },
     {
-      "id": "studio.literal.251",
+      "id": "studio.literal.250",
       "label": "Invite both",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47740,16 +48276,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/arenaPanel.js:24"
       ]
     },
     {
-      "id": "studio.literal.252",
+      "id": "studio.literal.251",
       "label": "New match",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47777,16 +48314,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/arenaPanel.js:25"
       ]
     },
     {
-      "id": "studio.literal.253",
+      "id": "studio.literal.252",
       "label": "Game",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47814,16 +48352,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/arenaPanel.js:25"
       ]
     },
     {
-      "id": "studio.literal.254",
+      "id": "studio.literal.253",
       "label": "First resident",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47851,16 +48390,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/arenaPanel.js:26"
       ]
     },
     {
-      "id": "studio.literal.255",
+      "id": "studio.literal.254",
       "label": "Second resident",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47888,16 +48428,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/arenaPanel.js:26"
       ]
     },
     {
-      "id": "studio.literal.256",
+      "id": "studio.literal.255",
       "label": "Pause",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47925,9 +48466,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/arenaPanel.js:30",
@@ -47935,7 +48477,7 @@
       ]
     },
     {
-      "id": "studio.literal.257",
+      "id": "studio.literal.256",
       "label": "End",
       "category": "Studio",
       "menu_path": "Studio",
@@ -47963,16 +48505,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/arenaPanel.js:35"
       ]
     },
     {
-      "id": "studio.literal.258",
+      "id": "studio.literal.257",
       "label": "Arena camera",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48000,16 +48543,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/arenaPanel.js:39"
       ]
     },
     {
-      "id": "studio.literal.259",
+      "id": "studio.literal.258",
       "label": "Copy stream link",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48037,16 +48581,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/arenaPanel.js:40"
       ]
     },
     {
-      "id": "studio.literal.260",
+      "id": "studio.literal.259",
       "label": "Move in world editor",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48074,16 +48619,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/arenaPanel.js:41"
       ]
     },
     {
-      "id": "studio.literal.261",
+      "id": "studio.literal.260",
       "label": "View and location",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48111,16 +48657,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/arenaPanel.js:96"
       ]
     },
     {
-      "id": "studio.literal.262",
+      "id": "studio.literal.261",
       "label": "Audience",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48148,16 +48695,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/arenaPanel.js:97"
       ]
     },
     {
-      "id": "studio.literal.263",
+      "id": "studio.literal.262",
       "label": "Stop everyone",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48185,9 +48733,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:24",
@@ -48196,7 +48745,7 @@
       ]
     },
     {
-      "id": "studio.literal.264",
+      "id": "studio.literal.263",
       "label": "Toggle residents",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48224,16 +48773,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:26"
       ]
     },
     {
-      "id": "studio.literal.265",
+      "id": "studio.literal.264",
       "label": "Switch layouts or save your own",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48261,16 +48811,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:29"
       ]
     },
     {
-      "id": "studio.literal.266",
+      "id": "studio.literal.265",
       "label": "Lock or open the door of the Egg",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48298,16 +48849,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:31"
       ]
     },
     {
-      "id": "studio.literal.267",
+      "id": "studio.literal.266",
       "label": "Find people, places, tools and actions",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48335,16 +48887,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:32"
       ]
     },
     {
-      "id": "studio.literal.268",
+      "id": "studio.literal.267",
       "label": "The model they think with",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48372,9 +48925,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:33",
@@ -48382,7 +48936,7 @@
       ]
     },
     {
-      "id": "studio.literal.269",
+      "id": "studio.literal.268",
       "label": "Help, tour and shortcuts",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48410,16 +48964,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:35"
       ]
     },
     {
-      "id": "studio.literal.270",
+      "id": "studio.literal.269",
       "label": "Help",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48447,16 +49002,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:35"
       ]
     },
     {
-      "id": "studio.literal.271",
+      "id": "studio.literal.270",
       "label": "Stop everyone now (T)",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48484,16 +49040,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:46"
       ]
     },
     {
-      "id": "studio.literal.272",
+      "id": "studio.literal.271",
       "label": "Everybody goes back to their own plans",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48521,16 +49078,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:46"
       ]
     },
     {
-      "id": "studio.literal.273",
+      "id": "studio.literal.272",
       "label": "Live microphone words",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48558,16 +49116,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:65"
       ]
     },
     {
-      "id": "studio.literal.274",
+      "id": "studio.literal.273",
       "label": "Connect Mind",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48595,9 +49154,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:75",
@@ -48605,7 +49165,7 @@
       ]
     },
     {
-      "id": "studio.literal.275",
+      "id": "studio.literal.274",
       "label": "Message…",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48633,9 +49193,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:80",
@@ -48643,7 +49204,7 @@
       ]
     },
     {
-      "id": "studio.literal.276",
+      "id": "studio.literal.275",
       "label": "Message",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48671,9 +49232,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:80",
@@ -48681,7 +49243,7 @@
       ]
     },
     {
-      "id": "studio.literal.277",
+      "id": "studio.literal.276",
       "label": "Only this resident hears it, and the stream never shows it",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48709,16 +49271,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:82"
       ]
     },
     {
-      "id": "studio.literal.278",
+      "id": "studio.literal.277",
       "label": "Speak instead of typing. Click to start and stop, or hold V",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48746,9 +49309,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:83",
@@ -48756,7 +49320,7 @@
       ]
     },
     {
-      "id": "studio.literal.279",
+      "id": "studio.literal.278",
       "label": "Transcribe while you speak",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48784,9 +49348,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:84",
@@ -48794,7 +49359,7 @@
       ]
     },
     {
-      "id": "studio.literal.280",
+      "id": "studio.literal.279",
       "label": "Time in the world",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48822,9 +49387,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:30",
@@ -48832,7 +49398,7 @@
       ]
     },
     {
-      "id": "studio.literal.281",
+      "id": "studio.literal.280",
       "label": "Connecting…",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48860,9 +49426,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:33",
@@ -48870,7 +49437,7 @@
       ]
     },
     {
-      "id": "studio.literal.282",
+      "id": "studio.literal.281",
       "label": "Graphics memory used on this PC in GB",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48898,9 +49465,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:43",
@@ -48908,7 +49476,7 @@
       ]
     },
     {
-      "id": "studio.literal.283",
+      "id": "studio.literal.282",
       "label": "Memory used by this app in GB",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48936,9 +49504,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:44",
@@ -48946,7 +49515,7 @@
       ]
     },
     {
-      "id": "studio.literal.284",
+      "id": "studio.literal.283",
       "label": "Escape cancels auto-send",
       "category": "Studio",
       "menu_path": "Studio",
@@ -48974,16 +49543,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:68"
       ]
     },
     {
-      "id": "studio.literal.285",
+      "id": "studio.literal.284",
       "label": "How your words count",
       "category": "Studio",
       "menu_path": "Studio",
@@ -49011,9 +49581,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/index.html:77",
@@ -49021,7 +49592,7 @@
       ]
     },
     {
-      "id": "studio.literal.286",
+      "id": "studio.literal.285",
       "label": "Set everyone free",
       "category": "Private Director",
       "menu_path": "Private Director",
@@ -49049,16 +49620,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/control.html:18"
       ]
     },
     {
-      "id": "studio.literal.287",
+      "id": "studio.literal.286",
       "label": "Each recipient hears this alone. Hidden from the stream.",
       "category": "Private Director",
       "menu_path": "Private Director",
@@ -49086,16 +49658,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/control.html:38"
       ]
     },
     {
-      "id": "studio.literal.288",
+      "id": "studio.literal.287",
       "label": "Draft changed. Review it before sending.",
       "category": "Private Director",
       "menu_path": "Private Director",
@@ -49123,16 +49696,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/control.html:37"
       ]
     },
     {
-      "id": "studio.literal.289",
+      "id": "studio.literal.288",
       "label": "Front",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49160,16 +49734,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/worldeditor.js:50"
       ]
     },
     {
-      "id": "studio.literal.290",
+      "id": "studio.literal.289",
       "label": "Select & move",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49197,16 +49772,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/worldeditor.js:51"
       ]
     },
     {
-      "id": "studio.literal.291",
+      "id": "studio.literal.290",
       "label": "Draw wall",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49234,16 +49810,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/worldeditor.js:51"
       ]
     },
     {
-      "id": "studio.literal.292",
+      "id": "studio.literal.291",
       "label": "Measure",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49271,16 +49848,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/worldeditor.js:51"
       ]
     },
     {
-      "id": "studio.literal.293",
+      "id": "studio.literal.292",
       "label": "Hill brush",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49308,16 +49886,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/worldeditor.js:51"
       ]
     },
     {
-      "id": "studio.literal.294",
+      "id": "studio.literal.293",
       "label": "Pond brush",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49345,16 +49924,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/worldeditor.js:51"
       ]
     },
     {
-      "id": "studio.literal.295",
+      "id": "studio.literal.294",
       "label": "50 cm",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49382,16 +49962,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/worldeditor.js:52"
       ]
     },
     {
-      "id": "studio.literal.296",
+      "id": "studio.literal.295",
       "label": "10 cm",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49419,16 +50000,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/worldeditor.js:52"
       ]
     },
     {
-      "id": "studio.literal.297",
+      "id": "studio.literal.296",
       "label": "1 cm",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49456,16 +50038,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/worldeditor.js:52"
       ]
     },
     {
-      "id": "studio.literal.298",
+      "id": "studio.literal.297",
       "label": "Place at the World X and Z below, or select the existing arena",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49493,16 +50076,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/worldeditor.js:57"
       ]
     },
     {
-      "id": "studio.literal.299",
+      "id": "studio.literal.298",
       "label": "Plans & construction",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49530,16 +50114,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/worldeditor.js:60"
       ]
     },
     {
-      "id": "studio.literal.300",
+      "id": "studio.literal.299",
       "label": "Edit plan text",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49567,16 +50152,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/worldeditor.js:65"
       ]
     },
     {
-      "id": "studio.literal.301",
+      "id": "studio.literal.300",
       "label": "Locks & building rights",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49604,16 +50190,17 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/worldeditor.js:69"
       ]
     },
     {
-      "id": "studio.literal.302",
+      "id": "studio.literal.301",
       "label": "Bin · 7 days",
       "category": "Studio",
       "menu_path": "Studio > editor",
@@ -49641,9 +50228,10 @@
       "permission": "unknown",
       "confidence": "unknown",
       "note": "unknown",
-      "route": "unknown",
+      "route": "none",
       "risk": "none",
       "kind": "read-only",
+      "aliases": [],
       "effect": "Find this label on the original interface. Its action depends on the active control and selection.",
       "sources": [
         "egg/web/worldeditor.js:73"
@@ -53393,54 +53981,6 @@
       "scope": "unknown",
       "message_types": [
         "/api/blackbox"
-      ]
-    },
-    {
-      "id": "http.blackbox-diagnose",
-      "label": "Developer diagnostic endpoint returns an issue diagnosis",
-      "category": "Internal",
-      "kind": "internal",
-      "reason": "Developer diagnostic endpoint returns an issue diagnosis.",
-      "aliases": [],
-      "sources": [
-        "egg/server.py:do_POST"
-      ],
-      "effect": "unknown",
-      "scope": "unknown",
-      "message_types": [
-        "/api/blackbox-diagnose"
-      ]
-    },
-    {
-      "id": "http.blackbox-report",
-      "label": "Developer diagnostic endpoint returns a recorder report",
-      "category": "Internal",
-      "kind": "internal",
-      "reason": "Developer diagnostic endpoint returns a recorder report.",
-      "aliases": [],
-      "sources": [
-        "egg/server.py:do_POST"
-      ],
-      "effect": "unknown",
-      "scope": "unknown",
-      "message_types": [
-        "/api/blackbox-report"
-      ]
-    },
-    {
-      "id": "http.blackbox-timeline",
-      "label": "Developer diagnostic endpoint returns recorder events",
-      "category": "Internal",
-      "kind": "internal",
-      "reason": "Developer diagnostic endpoint returns recorder events.",
-      "aliases": [],
-      "sources": [
-        "egg/server.py:do_POST"
-      ],
-      "effect": "unknown",
-      "scope": "unknown",
-      "message_types": [
-        "/api/blackbox-timeline"
       ]
     },
     {

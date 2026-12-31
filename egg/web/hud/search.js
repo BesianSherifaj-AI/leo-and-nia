@@ -11,17 +11,23 @@ export function sameValue(a, b) {
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]))
 }
 
+const words = values => Array.isArray(values) ? values.filter(value => typeof value === 'string') : []
+const pathParts = path => typeof path === 'string' ? path.split(/\s*>\s*/) : []
+export const localizePath = (path, translate) =>
+  pathParts(path).map(part => part.split(/\s*\/\s*/).map(translate).join(' / ')).join(' > ')
+
 export function indexCatalogue(catalogue, translate) {
   return ['options', 'commands', 'readouts'].flatMap(group => catalogue[group].map(record => {
     const row = {...record}
-    const studio = row.studio_labels ?? [], aliases = [...row.aliases ?? [], ...studio]
-    const path = row.menu_path?.split(/\s*>\s*/) ?? []
+    const aliases = [...words(row.aliases), ...words(row.studio_labels)]
+    const path = pathParts(row.menu_path)
+    const parts = path.flatMap(part => part.split(/\s*\/\s*/))
     const fields = values => values.filter(isKnown).flatMap(value => [value, translate?.(value) ?? value]).map(searchText)
     const key = row.translation_key ?? row.label
     const translated = translate?.(key)
     row.display = translated && translated !== key ? translated : row.label
     return {...row, group, search: [fields([row.label, row.display, row.translation_key]).join('\n'),
-      fields(aliases).join(' '), fields([row.id, row.category, row.menu_path, ...path, row.effect, row.unit]).join(' ')]}
+      fields(aliases).join(' '), fields([row.id, row.category, row.menu_path, ...path, ...parts, ...parts.flatMap(part => part.split(/\s+/)), row.effect, row.unit]).join(' ')]}
   }))
 }
 

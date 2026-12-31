@@ -15,13 +15,13 @@ const fits=request=>{
 // This adapter is idle until a private page reads or subscribes to a scope.
 // Operation results and authoritative snapshots are independent streams.
 export function createSettingsClient(transmit,authorized){
-  const scopes=new Map(),unresolved=new Map()
+  const scopes=new Map(),unresolved=new Map(),dockPending=new Map()
   let clientId,epoch,resumeToken,online=false
   const dockSessions=new Set()
 
   // Each opening owns its grants and in-flight operation. A press sends at most
   // one packet, even when the socket throws after accepting it.
-  function openDock(listen){
+  function openDock(listen,{status=()=>{}}={}){
     const states=new Map()
     let closed=false
     const send=packet=>{try{return transmit(packet)}catch{return false}}
@@ -29,14 +29,19 @@ export function createSettingsClient(transmit,authorized){
       if(closed||!online||!authorized())return
       let state=states.get(scope)
       if(!state)states.set(scope,state={})
-      clearTimeout(state.readTimer)
+      if(state.readId||state.op)return
       clientId??=crypto.randomUUID()
       const readId=state.readId=crypto.randomUUID()
-      state.readTimer=setTimeout(()=>{delete state.readId},timeout)
-      if(!send(['settings.read',{readId,clientId,scope,unresolved:[],...(resumeToken&&{resumeToken})}])){
+      const fail=code=>{
         clearTimeout(state.readTimer)
         delete state.readId
+        status(scope,code)
       }
+      const admitted=dockPending.get(scope)
+      const unresolved=admitted&&!admitted.ack?[admitted.request]:[]
+      state.readTimer=setTimeout(()=>fail('timeout'),timeout)
+      status(scope,'reading')
+      if(!send(['settings.read',{readId,clientId,scope,unresolved,...(resumeToken&&{resumeToken})}]))fail('unavailable')
     }
     function settle(state,result){
       const op=state.op
@@ -48,7 +53,7 @@ export function createSettingsClient(transmit,authorized){
     function apply(scope,patch,{expectedRevision}){
       const state=states.get(scope),base=state?.base
       const refused=code=>Promise.resolve(local(code,scope,patch))
-      if(closed||!online||!authorized()||!base||state.readId||state.op)return refused('unavailable')
+      if(closed||!online||!authorized()||!base||state.stale||state.readId||state.op||dockPending.has(scope))return refused('unavailable')
       if(base.ownerEpoch!==epoch||base.revision!==expectedRevision)return refused('stale_revision')
       if(validateSettingsPatch(scope,patch))return refused('invalid_value')
       const request=envelope(scope,patch,expectedRevision,crypto.randomUUID(),base.deadline)
@@ -58,10 +63,13 @@ export function createSettingsClient(transmit,authorized){
         return refused('expired')
       }
       return new Promise(resolve=>{
+        const {opId,ownerEpoch,deadline}=request
+        dockPending.set(scope,{request:{opId,ownerEpoch,deadline},base})
         const uncertain=()=>{
           settle(state,local('outcome_unknown',scope,patch))
           read(scope)
         }
+        state.stale=true
         state.op={id:request.opId,resolve,patch,timer:setTimeout(uncertain,timeout)}
         if(!send(['settings.apply',request]))uncertain()
       })
@@ -72,18 +80,35 @@ export function createSettingsClient(transmit,authorized){
       if(kind==='settings.read'&&state.readId&&state.readId===data.readId){
         delete state.readId
         clearTimeout(state.readTimer)
+        const admitted=dockPending.get(data.scope)
+        const check=admitted&&!admitted.ack&&data.ops?.find(op=>op.opId===admitted.request.opId)
+        const ack=admitted?.ack??(check?.status==='terminal'?check.ack:null), before=state.base??admitted?.base
+        const settled=ack||check?.status==='not_seen'||check?.status==='outcome_unknown'&&check.leaseExpired===true
+        if(!settingsObject(data.active)||![data.sampleSeq,data.revision,data.ownerTick].every(Number.isSafeInteger)||
+          admitted&&!settled ||
+          before && (data.sampleSeq<=before.sampleSeq||data.revision<before.revision||data.ownerTick<before.ownerTick) ||
+          ack && (data.revision<ack.revisionAfter||data.ownerTick<(ack.appliedTick??ack.ownerTick))){
+          status(data.scope,'unavailable')
+          return true
+        }
         state.base=data
+        state.stale=false
+        dockPending.delete(data.scope)
         state.grantUntil=performance.now()+lease-timeout
+        status(data.scope,null)
         listen(data.scope,data)
         return true
       }
       if(kind==='settings.ack'&&state.op&&state.op.id===data.opId){
+        dockPending.get(data.scope).ack=data
         settle(state,data)
         read(data.scope)
         return true
       }
     }
-    const session={apply,receive,close(){
+    const session={apply,receive,refresh(scope){
+      for(const key of scope?[scope]:worldScopes)if(worldScopes.includes(key))read(key)
+    },close(){
       closed=true
       dockSessions.delete(session)
       for(const [scope,state] of states){
@@ -276,6 +301,7 @@ export function createSettingsClient(transmit,authorized){
   }
   function attach(ownerEpoch){
     detach()
+    if(epoch!==ownerEpoch)dockPending.clear()
     epoch=ownerEpoch
     online=typeof epoch==='string'&&authorized()
     for(const s of scopes.values()){
@@ -290,6 +316,7 @@ export function createSettingsClient(transmit,authorized){
     for(const s of scopes.values())failDrafts(s,'unavailable')
     for(const op of unresolved.values())op.resolve(local('outcome_unknown',op.scope,op.patch))
     unresolved.clear()
+    dockPending.clear()
     scopes.clear()
   }
   function onChange(scope,listen){

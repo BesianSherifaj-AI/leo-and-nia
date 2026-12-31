@@ -93,7 +93,8 @@ export function createSettingsTransactions({epoch,now,sample,signature,prepare,a
           }
         }
       }
-      ops.push({opId:op.opId,status,...(ack&&{ack})})
+      const leaseExpired=status==='outcome_unknown'&&op.ownerEpoch===epoch&&Number.isSafeInteger(op.deadline)&&op.deadline<at
+      ops.push({opId:op.opId,status,...(ack&&{ack}),...(leaseExpired&&{leaseExpired})})
     }
     let deadline=Math.ceil(at)+lease
     const key=grantKey(owner,r.scope,deadline)

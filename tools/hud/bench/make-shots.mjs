@@ -13,12 +13,12 @@ export const conditions = {
 
 export function shotLists(source = probe()) {
   return Object.fromEntries(Object.entries(conditions).map(([condition,{viewport,scale}]) => {
-    const list = ['S1','S5','S4','S6'].flatMap(scenario => {
+    const list = ['S1','S5','S4','S6'].flatMap(scenario => (['S1','S5'].includes(scenario) ? ['timing','evidence'] : ['evidence']).flatMap(phase => {
       const repeat = condition === 'desktop' && ['S1','S5'].includes(scenario)
       return (repeat ? ['A','B','B','A'] : ['A','B']).map((variant,index) => {
         const run = index+1, pair = Math.floor(index/2)+1
-        const args = {scenario,variant,run,pair,condition,warmup:10000,window:30000}
-        const name = `observer-bench-1-${condition}-${scenario}-${variant}-${run}`
+        const args = {scenario,variant,run,pair,condition,phase,warmup:10000,window:30000}
+        const name = `observer-bench-1-${condition}-${scenario}-${phase}-${variant}-${run}`
         return {name,page:'studio',live:true,viewport,scale,prefs:{quality:'mid'},steps:[
           {wait_for:'.observer-master'},
           {eval:source+'\nreturn null'},
@@ -26,7 +26,7 @@ export function shotLists(source = probe()) {
           {shot:name}
         ]}
       })
-    })
+    }))
     return [condition+'.json',list]
   }))
 }
