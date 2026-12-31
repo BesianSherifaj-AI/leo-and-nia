@@ -188,7 +188,8 @@ for(const kind of ['detailed','standard'])for(const who of ['leo','nia'])test(`$
     await t.test('hair and scalp take the same live swatch',()=>{
       const selected='#b77542',rgb=new Color(selected).toArray()
       assert.ok(canShow(title(who),{hair:selected}).ok)
-      assert.ok(!canShow(title(who),{style:'spiky'}).ok)
+      assert.ok(canShow(title(who),{style:'spiky'}).ok)
+      assert.ok(!canShow(title(who),{style:'mohawk'}).ok)
       const fibers=compile(hair[0].material)
       const tint=()=>preview?shader.uniforms.lnHairDye.value.toArray():shader.uniforms.scalpRoot.value.toArray()
       const original=tint()

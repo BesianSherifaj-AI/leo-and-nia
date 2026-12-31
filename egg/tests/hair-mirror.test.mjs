@@ -139,15 +139,17 @@ for(const who of ['Leo','Nia'])test(who+' can restore natural hair at the mirror
   }
 })
 
-for(const who of ['Leo','Nia'])test(who+' saves fixed-hair choices and gets the actual result at the mirror',()=>{
+for(const who of ['Leo','Nia'])test(who+' saves new cuts and gets the actual result at the mirror',()=>{
   const s=createWorld(),p=s.people[who]
   Object.assign(p,stations.wardrobe?.[0]??stations.chest[0])
-  for(const choice of [{style:'bald'},{style:'spiky'},{roots:'platinum'}]){
+  // The strands of another cut can carry a root tint. The own hair of the body cannot.
+  for(const choice of [{style:'bald'},{style:'spiky'},{roots:'platinum'},{style:looks[who].style}]){
     enqueue(s,who,compile(s,who,{do:'wear',...choice}).ops)
     for(let i=0;i<107;i++)tick(s,.05)
     assert.match(s.minds[who].result.result,/saved/)
-    assert.match(s.minds[who].result.result,/Your own hair keeps its shape\. Only the dye colour shows\./)
-    assert.doesNotMatch(s.minds[who].result.result,/No scalp hair/)
+    const own=choice.style===looks[who].style,text=s.minds[who].result.result
+    assert.equal(/Your own hair keeps its shape\. Only the dye colour shows\./.test(text),own)
+    assert.equal(/No scalp hair/.test(text),choice.style==='bald')
     if(choice.style)assert.equal(s.cast[who].look.style,choice.style)
     if(choice.roots)assert.equal(s.cast[who].look.roots,hairColours.platinum)
   }

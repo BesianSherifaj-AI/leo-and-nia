@@ -56,7 +56,7 @@ for(const [style,target,body] of [['bob','part','woman'],['spiky','bob','man']])
   assert(choose({style},3,true,'Jo').ok)
   assert.equal(s.cast.Jo.look.body,body)
 }
-assert.match(choose({style:'bald'},3).text,/Your own hair keeps its shape/)
+assert.match(choose({style:'bald'},3).text,/No scalp hair is visible/)
 assert.equal(s.cast.Nia.look.body,undefined)
 assert(!choose({hair:'natural'},5,true,'Jo').ok)
 s.cast.Jo.look.headwear=''

@@ -1226,7 +1226,7 @@ export async function loadHuman(who,look={},options={}){
     wear,
     reuseIdle(value){reuse=value&&detail==='far'},
     settle,stand:rig?(p,info)=>{settle.before(info);return stance(p,info)}:null,
-    update(dt,p,info){reuse=false;if(rig)settle.pass(dt,info?.s);seated=p?.sitProgress||0;muscles.update(dt,p,info?.s);portrait?.update?.(info);groom?.update?.(dt,p,info);wear.update(dt,p)},
+    update(dt,p,info){reuse=false;if(rig)settle.pass(dt,info?.s);seated=p?.sitProgress||0;muscles.update(dt,p,info?.s);portrait?.update?.(info);groom?.update?.(dt,p,info);wear.update(dt,p,info)},
     setDetail(level){
       // The head and hair have their own middle level, even where the body has none.
       if(level===asked)return
