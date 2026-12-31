@@ -161,6 +161,12 @@ class Voice:
                 (self.clips.get(keys[-1], (None, None))[1] or {}).get("next") == key
                 for root, keys in self.groups.items() if keys and root in self.pending)
 
+    def look(self, key, wait=5):
+        """Clip, timeline and whether it is still to come, all from one moment."""
+        key = str(key)
+        with self.ready:
+            return *self._get(key, wait), self.waiting(key)
+
     def _get(self, key, wait):
         with self.ready:
             self.ready.wait_for(lambda: key in self.clips or not self.waiting(key), wait)
@@ -185,7 +191,11 @@ class Voice:
             self.bytes += len(data or b"")
             self.clips[key] = (data, timeline)
             while len(self.groups) > max(1, self.keep) or self.bytes > 24_000_000 and len(self.groups) > 1:
-                self._discard(next(iter(self.groups)))
+                # A line that is still being spoken keeps its parts, or its next part could not be found.
+                old = next((r for r in self.groups if r != root and r not in self.pending), None)
+                if old is None:
+                    break
+                self._discard(old)
             self.ready.notify_all()
             return True
 

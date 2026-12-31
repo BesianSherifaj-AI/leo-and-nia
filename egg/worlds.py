@@ -94,7 +94,8 @@ def main_window(settings, world, wait=20):
 
 
 def check(state):
-    if not isinstance(state, dict) or state.get("version") != 1 or not all(k in state for k in ("people", "items", "minds", "session", "chat")):
+    if not isinstance(state, dict) or state.get("version") != 1 or any(
+            not isinstance(state.get(k), kind) for k, kind in (("people", dict), ("items", dict), ("minds", dict), ("session", (str, int)), ("chat", list))):
         raise ValueError("Invalid snapshot")
 
 
@@ -223,7 +224,7 @@ def verify(folder, earlier=None, hashed=()):
                     raise WorldError(label.capitalize() + " are missing.")
     except WorldError:
         raise
-    except (OSError, ValueError, TypeError, AttributeError, KeyError, RecursionError, archive.VaultError) as exc:
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError, archive.VaultError) as exc:
         msg = str(exc).lower()
         reason = "The save file is cut off or damaged."
         if "creation" in msg or "vault" in msg:

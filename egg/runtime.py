@@ -2,6 +2,7 @@
 
 Host windows may control the room. Stream windows only receive the public feed, which
 never contains private chats, guidance, settings or held requests."""
+from collections import deque
 import json
 import os
 from pathlib import Path
@@ -27,6 +28,7 @@ CHROME = next((p for p in (Path(os.environ.get(k, "")) / "Google/Chrome/Applicat
 # How long one step of the world may take before the engine counts as stuck. A full graphics card
 # or a busy disk can hold it for many seconds, and a restart would only repeat that work.
 PATIENCE = 90
+RECEIPT_SECONDS = 60
 SETTINGS_SCOPES = ("world.sim", "world.sky", "world.settings")
 SETTINGS_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 SETTINGS_RESUME_SECONDS = 12 * 60
@@ -116,16 +118,37 @@ class Window:
 
     def __init__(self, conn, host, feed="S", attach=None):
         self.conn, self.host, self.feed = conn, host, feed
-        self.receipts = set()
+        self.receipts, self.asked = set(), deque()
         self.chat_history = None
         self.editor_client = secrets.token_hex(16) if host and feed == "D" else None
         self.settings_route = None
         self.box = queue.Queue(maxsize=800)
         self.attach, self.lock, self.behind = attach, threading.Lock(), False
+        self.ended = False
         threading.Thread(target=self._pump, daemon=True).start()
+
+    def expect(self, receipt):
+        """Await one delivery receipt. The page itself gives up after 15 s, so older ones are dropped."""
+        now = time.monotonic()
+        while self.asked and now - self.asked[0][0] > RECEIPT_SECONDS:
+            self.receipts.discard(self.asked.popleft()[1])
+        self.receipts.add(receipt)
+        self.asked.append((now, receipt))
+
+    def end(self):
+        """Stop the outbox thread, also when the box is full or others still write to it."""
+        with self.lock:
+            self.ended = True
+            while True:
+                try: return self.box.put_nowait(None)
+                except queue.Full: pass
+                try: self.box.get_nowait()  # The line is closed, so nobody misses the oldest packet.
+                except queue.Empty: pass
 
     def put(self, packet):
         with self.lock:
+            if self.ended:
+                return
             if self.behind:
                 if packet.startswith('{"full":') and not packet.startswith('{"full":true'):
                     return
@@ -342,6 +365,8 @@ class Runtime:
         finally:
             with self.lock:
                 self.worker = None
+                for window in self.windows:
+                    window.receipts.clear()  # Only the lost engine could have confirmed these.
                 for turn in active.values():
                     turn.cancel()
             why = line_text("the engine", conn, time.monotonic() - opened)
@@ -418,7 +443,7 @@ class Runtime:
         me.settings_token = None
         with self.lock:
             if self.closed.is_set() or len(self.windows) > 12:
-                me.box.put(None)  # Ends the outbox thread of the refused window.
+                me.end()  # Ends the outbox thread of the refused window.
                 return
             self.windows.add(me)
             worker = self.worker
@@ -493,7 +518,7 @@ class Runtime:
                 with self.lock:
                     worker = self.worker
                     if worker and isinstance(receipt, str):
-                        me.receipts.add(receipt)
+                        me.expect(receipt)
                 if worker:
                     try:
                         worker.send(packet)
@@ -511,7 +536,7 @@ class Runtime:
                 else:
                     me.put('{"error":"Not connected right now."}')
         finally:
-            me.box.put(None) if not me.box.full() else None
+            me.end()
             with self.lock:
                 self.windows.discard(me)
                 if me.settings_token:

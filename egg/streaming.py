@@ -150,6 +150,8 @@ def read(response, draft, deadline):
         try:
             event = json.loads(data)
         except ValueError:
+            if data.startswith(b"{"):  # A piece of the answer is lost. The rest must not pass as complete.
+                raise RuntimeError("Local model stream was damaged.") from None
             continue
         if not isinstance(event, dict):
             continue
@@ -157,7 +159,9 @@ def read(response, draft, deadline):
             raise RuntimeError("Local model stream failed.")
         usage = event.get("usage") or usage
         for choice in event.get("choices") or []:
-            delta = choice.get("delta") or {}
+            delta = (choice.get("delta") or {}) if isinstance(choice, dict) else None
+            if not isinstance(delta, dict):
+                raise RuntimeError("Local model stream was damaged.")
             if delta.get("reasoning_content"):
                 thoughts.append(delta["reasoning_content"])
             if chunk := delta.get("content"):
