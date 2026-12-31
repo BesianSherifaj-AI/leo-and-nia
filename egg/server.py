@@ -1,4 +1,4 @@
-"""Leo & Nia: the Egg. A private local server for one shared simulation.
+"""AI World, the home of Leo and Nia. A private local server for one shared simulation.
 
     python egg/server.py                  start the show and open the studio
     python egg/server.py --legacy-mind   use the original model installation and loading controls
@@ -630,7 +630,7 @@ def open_window(url, folder):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Leo & Nia, live in the Egg.")
+    parser = argparse.ArgumentParser(description="AI World: Leo and Nia, live in the Egg.")
     parser.add_argument("--port", type=int, default=18960)
     parser.add_argument("--data", default=str(ROOT / "data"), help="folder for the save and backups")
     parser.add_argument("--settings", default=None, help="lasting folder for window settings, never for a world")
@@ -726,7 +726,7 @@ def _serve(args, data, settings, session, reopen):
     room.runtime.start()
     room.guard.start()
     print(f"  {room.computers.desks.label()}", flush=True)
-    print("Leo & Nia are awake.\n\n  Studio (for you)      opens in its own window\n  Stream view (for OBS) " + room.live_url +
+    print("AI World is running. Leo and Nia are awake.\n\n  Studio (for you)      opens in its own window\n  Stream view (for OBS) " + room.live_url +
           f"\n\n  Budget: {args.vram:g} GB total GPU memory, {args.ram:g} GB app memory. Everything stays on this PC.\n  You can close the studio while the show runs. Start again to reopen it.\n  Press Ctrl+C here to save and stop.\n", flush=True)
     window = None if args.no_window else open_window(room.studio_url, windows)
 

@@ -243,7 +243,7 @@ const room=connect(viewer,{
     if(v==='live'){clearMessage(notice);text(notice,'')}
     else localize(notice,v==='denied'?msg('Copy the stream link again from the studio.'):msg('Back in a moment…'))
   },
-  closed(){$('wait').className='';localize($('waitText'),msg('The Egg is sleeping. See you soon.'))}
+  closed(){$('wait').className='';localize($('waitText'),msg('AI World is sleeping. See you soon.'))}
 })
 const stopPageRecorder=watchViewer(room,'stream')
 addEventListener('pagehide',stopPageRecorder,{once:true})

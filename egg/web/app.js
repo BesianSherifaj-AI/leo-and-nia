@@ -181,6 +181,7 @@ function show(id,reveal=true){
   for(const b of $('tabs').querySelectorAll('button[role=tab]')){
     const selected=String(b.value===id||b.value==='more'&&(panels.nested.includes(id)||panels.extra.some(t=>t[0]===id)))
     if(b.getAttribute('aria-selected')!==selected)b.setAttribute('aria-selected',selected)
+    if(selected==='true')root.setAttribute('aria-labelledby',b.id)
   }
   if(root.dataset.id!==id)root.dataset.id=id
   if(room.live)panels.open(id,root)
@@ -214,7 +215,7 @@ $('quit').onclick=()=>{
 // ---------- Residents ----------
 $('join').onclick=()=>app.join()
 $('stopAll').onclick=()=>{$('command')?.cancelPending();if(room.send('stop','everyone'))toast(msg('Stopped: {names}',{names:Object.keys(room.s?.minds||{}).join(', ')}))};$('freeAll').onclick=()=>room.send('free','everyone')
-const handPaceItems=n=>['auto',1,5,10,20].map(v=>[v==='auto'?'Hand pace: Auto':'Hand pace: '+v+'×',()=>room.send('resident','edit',n,{pace:v})])
+const handPaceItems=n=>['auto',1,5,10,20].map(v=>[msg('Hand pace: {value}',{value:v==='auto'?msg('Auto'):v+'×'}),()=>room.send('resident','edit',n,{pace:v})])
 const rows=new Map()
 function crew(){
   const names=Object.keys(room.s.minds||{}),h_=room.h.minds||{}
@@ -267,9 +268,9 @@ function syncRecipients(){
 }
 function joinBox(){
   const name=h('input',{maxLength:16,placeholder:msg('Leave empty for a surprise')}),persona=h('textarea',{rows:3,maxLength:400,placeholder:msg('You are curious and a bit clumsy. You love machines.')}),many=h('input',{type:'number',min:1,max:28,value:1}),where=h('select',null,h('option',{value:''},msg('By the door')),h('option',{value:'view'},msg('Where I am looking')))
-  const go=h('form',{method:'dialog'},h('h2',null,msg('Who moves in?')),h('div.two',null,field(msg('Name'),name),field(msg('How many'),many)),field(msg('Personality'),persona,msg('Empty means one of the ready characters. Looks and voice can be changed afterwards.')),field(msg('Where'),where),h('div.row',null,h('span.grow'),button(msg('Cancel'),()=>$('join-box').close(),'quiet'),h('button.main',null,msg('Add'))))
+  const go=h('form',{method:'dialog'},h('h2',{id:'join-title'},msg('Who moves in?')),h('div.two',null,field(msg('Name'),name),field(msg('How many'),many)),field(msg('Personality'),persona,msg('Empty means one of the ready characters. Looks and voice can be changed afterwards.')),field(msg('Where'),where),h('div.row',null,h('span.grow'),button(msg('Cancel'),()=>$('join-box').close(),'quiet'),h('button.main',null,msg('Add'))))
   go.onsubmit=e=>{e.preventDefault();room.send('resident','add',{name:name.value.trim()||undefined,persona:persona.value.trim()||undefined,count:Number(many.value)||1,at:where.value?{x:scene.focus.x,z:scene.focus.z}:undefined});$('join-box').close()}
-  $('join-box').replaceChildren(go);$('join-box').showModal();name.focus()
+  $('join-box').setAttribute('aria-labelledby','join-title');$('join-box').replaceChildren(go);$('join-box').showModal();name.focus()
 }
 
 // ---------- The door ----------
@@ -553,21 +554,29 @@ function planned(hit,exact){
   return {...f,x:snap(q[0]),y:q[1]-lo[1],z:snap(q[2])}
 }
 function menuFor(hit){
-  if(hit.kind==='form'){const f=hit.form;return [cap(f.shape)+(f.by?' by '+(f.by==='You'?'you':f.by):''),[['Take away',()=>room.send('form','drop',hit.id)],['Build with this one',()=>{for(const k of ['shape','w','h','d','turn','tilt','roll','color','mat'])app.form[k]=f[k];show('build');app.arm({kind:'form'})}],...groundMenu(hit)[1].slice(0,2)]]}
+  if(hit.kind==='form'){const f=hit.form;return [cap(f.shape)+(f.by?' by '+(f.by==='You'?'you':f.by):''),[[msg('Take away'),()=>room.send('form','drop',hit.id)],[msg('Build with this one'),()=>{for(const k of ['shape','w','h','d','turn','tilt','roll','color','mat'])app.form[k]=f[k];show('build');app.arm({kind:'form'})}],...groundMenu(hit)[1].slice(0,2)]]}
   if(hit.kind==='resident')return residentMenu(hit.name)
-  if(hit.kind==='thing'){const t=room.s.things.find(q=>q.id===hit.id);return [t?.name||'Gadget',[['Switch on or use',()=>room.send('thing','use',hit.id)],['Pick up',()=>app.carry({kind:'thing',id:hit.id})],[t?.keep?'Do not keep it':'Always keep it',()=>room.send('thing','keep',hit.id,!t?.keep)],...(app.who&&!t?.big?[['Give it to '+app.who,()=>room.send('resident','give',app.who,hit.id)]]:[]),['Remove',()=>room.send('thing','drop',hit.id)]]]}
-  if(hit.kind==='item')return [nameOf(hit.id),[['Pick up',()=>app.carry({kind:'item',id:hit.id})],...(app.who?[['Give it to '+app.who,()=>room.send('resident','give',app.who,hit.id)]]:[]),['Put it back in its place',()=>room.send('item',hit.id,'home')]]]
-  if(hit.kind==='board')return [boardSpots.find(b=>b.id===hit.id)?.name||'Board',[['Open',()=>{panels.make.boards.pick(hit.id);show('boards')}],['Keep the drawing in the album',()=>room.send('board','keep',hit.id)],['Wipe',()=>room.send('board','wipe',hit.id)]]]
+  if(hit.kind==='thing'){const t=room.s.things.find(q=>q.id===hit.id);return [t?.name||msg('Gadget'),[[msg('Use'),()=>room.send('thing','use',hit.id)],[msg('Pick up'),()=>app.carry({kind:'thing',id:hit.id})],[t?.keep?msg('Do not keep'):msg('Always keep'),()=>room.send('thing','keep',hit.id,!t?.keep)],...(app.who&&!t?.big?[[msg('Give it to {name}',{name:app.who}),()=>room.send('resident','give',app.who,hit.id)]]:[]),[msg('Remove'),()=>room.send('thing','drop',hit.id)]]]}
+  if(hit.kind==='item')return [nameOf(hit.id),[[msg('Pick up'),()=>app.carry({kind:'item',id:hit.id})],...(app.who?[[msg('Give it to {name}',{name:app.who}),()=>room.send('resident','give',app.who,hit.id)]]:[]),[msg('Put back'),()=>room.send('item',hit.id,'home')]]]
+  if(hit.kind==='board')return [boardSpots.find(b=>b.id===hit.id)?.name||msg('Board'),[[msg('Open'),()=>{panels.make.boards.pick(hit.id);show('boards')}],[msg('Keep the drawing in the album'),()=>room.send('board','keep',hit.id)],[msg('Wipe'),()=>room.send('board','wipe',hit.id)]]]
   if(hit.kind==='block'){
     const c=room.s.blocks?.[hit.cell.join()];if(!c)return groundMenu(hit)
     const tune=(d,v)=>()=>room.send('block','tune',hit.cell,null,d,v),range={repeater:[1,4],clock:[1,100],note:[0,24],motor:[1,20]}[c[0]],step=c[0]==='clock'?2:1,now=c[3]||{repeater:1,clock:5,note:12,motor:5}[c[0]]
-    return [cap(blockLabel(c[0])),[...(kinds[c[0]].use?[['Use',()=>room.send('block','press',hit.cell)]]:[]),...(range?[['More ('+now+')',tune(null,Math.min(range[1],now+step))],['Less',tune(null,Math.max(range[0],now-step))]]:[]),...(kinds[c[0]].dir?[['Turn',tune((c[1]+1)%6,null)]]:[]),['Build with this one',()=>{app.brush.block=c[0];app.brush.data=c[3]||0;show('build');app.arm({kind:'build'})}],['Take away',()=>room.send('block','dig',hit.cell)],...groundMenu(hit)[1].slice(0,4)]]
+    return [cap(blockLabel(c[0])),[...(kinds[c[0]].use?[[msg('Use'),()=>room.send('block','press',hit.cell)]]:[]),...(range?[[[msg('More'),' ('+now+')'],tune(null,Math.min(range[1],now+step))],[msg('Less'),tune(null,Math.max(range[0],now-step))]]:[]),...(kinds[c[0]].dir?[[msg('Turn'),tune((c[1]+1)%6,null)]]:[]),[msg('Build with this one'),()=>{app.brush.block=c[0];app.brush.data=c[3]||0;show('build');app.arm({kind:'build'})}],[msg('Take away'),()=>room.send('block','dig',hit.cell)],...groundMenu(hit)[1].slice(0,4)]]
   }
   return groundMenu(hit)
 }
+let menuFrom=null
+// Escape and a chosen entry give the keyboard back to the button that opened the menu.
+function closeMenu(){
+  const m=$('menu');if(m.hidden)return
+  const inside=m.contains(document.activeElement);m.hidden=true
+  if(inside&&menuFrom?.isConnected)menuFrom.focus({preventScroll:true})
+}
 function menu(x,y,title,items){
   document.exitPointerLock?.()
-  const m=$('menu');m.replaceChildren(h('b',null,title),...items.map(([label,run])=>button(label,()=>{m.hidden=true;run()},'',{role:'menuitem'})));m.hidden=false
+  const m=$('menu');if(!m.contains(document.activeElement))menuFrom=document.activeElement?.tagName==='BUTTON'?document.activeElement:null
+  localize(m,title,'aria-label');m.replaceChildren(h('b',null,title),...items.map(([label,run])=>button(label,()=>{closeMenu();run()},'',{role:'menuitem'})));m.hidden=false
   m.style.left=Math.max(6,Math.min(innerWidth-m.offsetWidth-6,x))+'px';m.style.top=Math.max(6,Math.min(innerHeight-m.offsetHeight-6,y))+'px';m.children[1]?.focus({preventScroll:true})
 }
 addEventListener('pointerdown',e=>{if(!$('menu').contains(e.target))$('menu').hidden=true},true)
@@ -620,7 +629,7 @@ addEventListener('keydown',e=>{
   // V also records while the line to the world is down: the words then wait on the screen instead of being lost.
   const always=e.code==='KeyV'||e.code==='KeyT'
   if(e.defaultPrevented||document.querySelector(always?'dialog:modal':'dialog[open]')||e.target.shadowRoot||!room||!always&&!room.live)return
-  if(e.key==='Escape'){if(line.hasHeld()){line.dismissHeld();e.preventDefault();return}if(!$('menu').hidden){$('menu').hidden=true;return}if(document.body.classList.contains('clean'))return clean(false);if(typing(e))return e.target.blur();if(app.brush.corner){app.brush.corner=null;return hint()}return app.arm({kind:'select'})}
+  if(e.key==='Escape'){if(line.hasHeld()){line.dismissHeld();e.preventDefault();return}if(!$('menu').hidden)return closeMenu();if(document.body.classList.contains('clean'))return clean(false);if(typing(e))return e.target.blur();if(app.brush.corner){app.brush.corner=null;return hint()}return app.arm({kind:'select'})}
   const textFocus=e.target.tagName==='TEXTAREA'||e.target.tagName==='SELECT'||(e.target.tagName==='INPUT'&&!['checkbox','radio','range'].includes(e.target.type))||e.target.isContentEditable
   if(e.code==='KeyT'&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!textFocus){e.preventDefault();return $('stopAll').click()}
   if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&e.code==='KeyV'){
@@ -890,7 +899,7 @@ room=connect(key,{
     line.showLive(prefs.liveMic)
     if(room)room.speech=prefs.speech
     $('cover').className=v==='live'?'off':''
-    text($('coverText'),v==='denied'?msg('This window belongs to an earlier session. Close it and start the Egg again.'):v==='live'?'':why||msg('Reconnecting…'))
+    text($('coverText'),v==='denied'?msg('This window belongs to an earlier session. Close it and start AI World again.'):v==='live'?'':why||msg('Reconnecting…'))
     if(v==='live'){if(current)panels?.visible(layout.visible('side'));poll()}
     else panels?.visible(false)
   },
@@ -956,7 +965,7 @@ for(const {id,group,groupLabel,shortcut} of rail){
   }
   const item=panels.list.find(([panel])=>panel===id),[,label,pic]=item
   const title=msg('Open {panel}',{panel:msg(label)})+(shortcut?' · '+shortcut:'')
-  const b=button('',()=>current===id&&prefs.side?shut(true):show(id),'',{value:id,role:'tab',title,'aria-keyshortcuts':shortcut||undefined});b.append(glyph(pic),localize(document.createTextNode(''),msg(label)));section.append(b)
+  const b=button('',()=>current===id&&prefs.side?shut(true):show(id),'',{value:id,id:'tab-'+id,role:'tab','aria-controls':'panel',title,'aria-keyshortcuts':shortcut||undefined});b.append(glyph(pic),localize(document.createTextNode(''),msg(label)));section.append(b)
 }
 // The style sheet shares the window height among the buttons, so the rail fits without scrolling.
 $('tabs').style.setProperty('--rail-buttons',rail.length)

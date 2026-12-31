@@ -2,7 +2,7 @@
 r"""
 :batch
 setlocal EnableExtensions DisableDelayedExpansion
-title Leo and Nia
+title AI World
 cd /d "%~dp0" || exit /b 1
 set "PY="
 if exist ".venv\Scripts\python.exe" set "PY=.venv\Scripts\python.exe"

@@ -27,7 +27,7 @@ const eyes=n=>({hud:{n,clock:'12:45',date:plant,hear:plant,hears:plant,heard:pla
 const open=(t,o={})=>openPage(t,{state:world(),host:secrets(),...o})
 const hits={Leo:{kind:'resident',name:'Leo',point:at},thing:{kind:'thing',id:'t1',point:at},kept:{kind:'thing',id:'t2',point:at},item:{kind:'item',id:'cup',point:at},form:{kind:'form',id:'f1',form:world().forms[0],point:at},board:{kind:'board',id:'wall',point:at},material:{kind:'material',id:'oak',point:at},ground:{kind:'ground',point:at,next:[6,0,8]},sky:{kind:'scenery',point:at}}
 for(const k of Object.keys(blocks))hits[blocks[k][0]]={kind:'block',cell:k.split(',').map(Number),next:[...k.split(',').slice(0,1).map(Number),1,0],point:at}
-const words=['The Egg','Pause','Stop everyone','Set everyone free']
+const words=['AI World','Pause','Stop everyone','Set everyone free']
 // A Director window on the same line, with the real link code.
 function director(page,on={}){const got=[];void navigator.locks.request('egg-control',{},()=>new Promise(()=>{}));const link=createLink('director',{known:()=>true,on:{state:d=>got.push(['state',d]),open:d=>got.push(['open',d]),talk:d=>got.push(['talk',d.on]),brush:d=>got.push(['brush',d]),...on}});return {link,got,opens:()=>got.filter(g=>g[0]==='open').map(g=>g[1])}}
 async function onFoot(page,on=true){await page.world({people:{...world().people,You:{x:2,y:0,z:2,yaw:0,pitch:0,away:!on}}});await page.host({inside:on});await page.wait(200);if(on){await page.canvas.requestPointerLock();await flush()}}
@@ -84,12 +84,12 @@ test('automatic speech clears the real header height, or zero when the buttons a
   page.key('KeyH');assert.equal(speechTop(),60)
 })
 
-test('the title is always exactly The Egg',async t=>{
+test('the title is always exactly AI World',async t=>{
   t.after(()=>setLanguage('en',{save:false}))
-  const page=await open(t),same=()=>{assert.equal(page.document.title,'The Egg');assert.equal(page.document.titleWrites,0)}
+  const page=await open(t),same=()=>{assert.equal(page.document.title,'AI World');assert.equal(page.document.titleWrites,0)}
   same();assert.equal(await setLanguage('de',{save:false}),true);await page.wait(400);assert.ok(page.visible().includes('Alle anhalten'),'German is on');same()
   await page.give({closed:true});same();await setLanguage('en',{save:false})
-  assert.match(read('screen.html'),/<title>The Egg<\/title>/)
+  assert.match(read('screen.html'),/<title>AI World<\/title>/)
 })
 
 const codes=[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(c=>'Key'+c).concat([...'0123456789'].map(c=>'Digit'+c),Array.from({length:12},(_,i)=>'F'+(i+1)),['Space','Enter','Escape','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ControlLeft','AltLeft','Minus','Equal','BracketLeft','BracketRight','Slash','Comma','Period','Semicolon','Quote','Backquote','Backslash','PageUp','PageDown','Home','End','Insert','Delete','Backspace'])
@@ -269,7 +269,7 @@ test('a lost line clears save intent before the next failed click',async t=>{
 
 test('a lost line and an old session say only their fixed sentence, and nothing is sent meanwhile',async t=>{
   const page=await open(t);page.log.status=403;page.socket().onclose();await flush();assert.equal(page.$('coverText').textContent,'Reconnecting…');assert.ok(!page.$('cover').hidden)
-  assert.deepEqual(page.commands(()=>{page.$('stopAll').click();page.key('Space')}),[]);await page.wait(1000);assert.equal(page.$('coverText').textContent,'This window belongs to an earlier session. Close it and start the Egg again.');assert.ok(!page.visible().includes(plant))
+  assert.deepEqual(page.commands(()=>{page.$('stopAll').click();page.key('Space')}),[]);await page.wait(1000);assert.equal(page.$('coverText').textContent,'This window belongs to an earlier session. Close it and start AI World again.');assert.ok(!page.visible().includes(plant))
 })
 
 test('a trouble answer is kept off the reconnect cover and every page output',async t=>{

@@ -223,9 +223,9 @@ function composer(c,app,draft,command){
   const redraw=()=>{
     text(count,draft.steps.length+' / 24');save.disabled=tryAll.disabled=!draft.steps.length
     list.replaceChildren(...draft.steps.map((q,i)=>h('li',null,h('div',null,(i+1)+'. '+label(q)),
-      i>0?small('up',()=>{draft.steps.splice(i-1,0,...draft.steps.splice(i,1));redraw()},'Earlier'):null,
-      i+1<draft.steps.length?small('down',()=>{draft.steps.splice(i+1,0,...draft.steps.splice(i,1));redraw()},'Later'):null,
-      small('close',()=>{draft.steps.splice(i,1);redraw()},'Remove step'))))
+      i>0?small('up',()=>{draft.steps.splice(i-1,0,...draft.steps.splice(i,1));redraw()},msg('Earlier')):null,
+      i+1<draft.steps.length?small('down',()=>{draft.steps.splice(i+1,0,...draft.steps.splice(i,1));redraw()},msg('Later')):null,
+      small('close',()=>{draft.steps.splice(i,1);redraw()},msg('Remove')))))
     list.hidden=!draft.steps.length
   }
   const add=()=>{

@@ -254,7 +254,7 @@ function menu(x,y,title,rows){
 }
 const under=b=>{const r=b.getBoundingClientRect();return [r.left,r.bottom+8]}
 function eggMenu(){
-  menu(...under($('left')),msg('The Egg'),[
+  menu(...under($('left')),msg('AI World'),[
     [msg('Save now'),()=>gate.send('save')],
     [msg('Save and close'),()=>{if(gate.send('quit')){quitting=true;cover(msg('Saving…'))}}],
     h('hr'),languagePicker(),h('hr'),
@@ -389,7 +389,7 @@ function speaker(on){soundOn=on;if(on)sound.start();applyVolumes();refresh()}
 // ---------- Bars ----------
 const word=m=>h('span.word',null,m)
 $('left').append(
-  button([h('img',{src:'/icon.svg',alt:''}),word(msg('The Egg'))],eggMenu,'',{id:'egg',title:msg('The Egg')}),
+  button([h('img',{src:'/icon.svg',alt:''}),word(msg('AI World'))],eggMenu,'',{id:'egg',title:msg('AI World')}),
   button([icon('pause'),word(msg('Pause'))],()=>gate.send('pause',!gate.s.paused),'',{id:'pause',title:msg('Pause or resume time (Space)')}),
   ...[[1,msg('Normal time')],[3,msg('Three times as fast')],[10,msg('Ten times as fast')]].map(([n,title])=>button(n+'×',()=>{if(gate.s.paused)gate.send('pause',false);gate.send('setting','speed',n)},'pace',{value:n,title})),
   h('span',{id:'clock'}))
@@ -615,7 +615,7 @@ async function start(){
     word(w){
       if(over)return
       if(w!=='live')quitting=false
-      cover(w==='live'?null:w==='denied'?msg('This window belongs to an earlier session. Close it and start the Egg again.'):msg('Reconnecting…'))
+      cover(w==='live'?null:w==='denied'?msg('This window belongs to an earlier session. Close it and start AI World again.'):msg('Reconnecting…'))
     },
     failed:()=>popup(msg('That did not work. See Director.')),
     notSaved:()=>popup(msg('The world is not saved. See Director.')),
