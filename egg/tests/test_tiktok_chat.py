@@ -111,6 +111,24 @@ class DeskTest(unittest.TestCase):
         self.now += 70
         self.assertEqual(desk.extras(), [])
 
+    def test_a_vote_waits_half_a_minute_for_a_silent_game(self):
+        answers = []
+        desk = self.extras()
+        desk.post = lambda payload: self.posted.append(payload) or answers.pop(0)
+        desk.comment("Ana", "1", "a")
+        desk.comment("Bo", "2", "b")
+        answers += [False, True]
+        desk.extras()
+        self.assertEqual((sorted(desk.votes), desk.counts["votes"], desk.counts["failed"]), (["a", "b"], 0, 0))
+        desk.comment("Ana", "3", "a")  # A newer vote replaces the one that waits.
+        desk.extras()
+        self.assertEqual(sorted(r["text"] for r in self.posted[-1]["messages"]), ["2", "3"])
+        self.assertEqual((desk.votes, desk.counts["votes"]), ({}, 2))
+        desk.comment("Cy", "1", "c")
+        self.now += 31
+        self.assertEqual(desk.extras(), [])  # Too old: it would land in another vote.
+        self.assertEqual((desk.votes, desk.counts["failed"], len(self.posted)), ({}, 1, 2))
+
     def test_options_switch_off_and_a_silent_game_counts_as_failed(self):
         desk = self.extras(ok=False, thanks=False)
         self.assertEqual(desk.thank("Ana", "gift", "Rose"), "off")

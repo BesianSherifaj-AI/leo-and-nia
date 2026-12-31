@@ -158,7 +158,7 @@ class Desk:
             vote = VOTE.fullmatch(text)
             if vote:  # The game ignores it while no vote is open.
                 if len(self.votes) < 2000 or key in self.votes:
-                    self.votes[key] = vote[1]
+                    self.votes[key] = (vote[1], now)
                 return "vote"
             if not text.startswith("!"):
                 if self.options["chat"] and 2 <= len(text) <= 120 and any(c.isalpha() for c in text) and allowed(text):
@@ -229,12 +229,17 @@ class Desk:
     def extras(self):
         """Hand over waiting votes, one thank-you and now and then some plain chat. Called about once a second."""
         with self.lock:
-            now, out = self.clock(), []
+            now, out, voted = self.clock(), [], []
             if self.votes:
-                rows = [{"user": key.split(":", 1)[-1], "text": choice, "userId": key} for key, choice in list(self.votes.items())[:100]]
-                for row in rows:
-                    del self.votes[row["userId"]]
-                out.append(("votes", {"messages": rows}, len(rows)))
+                voted = list(self.votes.items())[:100]
+                for key, _ in voted:
+                    del self.votes[key]
+                old = sum(now - at >= 30 for _, (_, at) in voted)  # Too late for the vote it was meant for.
+                self.counts["failed"] += old
+                voted = [(key, vote) for key, vote in voted if now - vote[1] < 30]
+                rows = [{"user": key.split(":", 1)[-1], "text": choice, "userId": key} for key, (choice, _) in voted]
+                if rows:
+                    out.append(("votes", {"messages": rows}, len(rows)))
             if self.gifts and now - self.last_thanks >= self.thank_gap:
                 row = min(self.gifts, key=lambda r: r["kind"] == "follow")  # Gifts and subscriptions first.
                 self.gifts.remove(row)
@@ -253,6 +258,10 @@ class Desk:
         for name, payload, count in out:
             ok = self.post(payload)  # Outside the lock: the game may be slow.
             with self.lock:
+                if name == "votes" and not ok:  # Tried again for half a minute. A newer vote of the same viewer wins.
+                    for key, vote in voted:
+                        self.votes.setdefault(key, vote)
+                    continue
                 self.counts[name if ok else "failed"] += count
         return [name for name, _, _ in out]
 
