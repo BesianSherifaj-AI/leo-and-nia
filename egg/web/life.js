@@ -5,6 +5,7 @@ import {createDeepThoughts,sentence as thoughtSentence} from './deepthink.js'
 import {spend,refund,restoreFocus,powerFacts,refusal} from './powers.js'
 import {dropArms,keptOrder} from './heldarms.js'
 import {createQuick} from './quickturn.js'
+import {createEcho,dictated} from './echo.js'
 // Free time. Asks each resident what they want to do, and then asks again for every
 // stroke, block, phrase, throw and word. The answers become small steps for the
 // engine. The scripted demo with its built-in library runs only when the host picks
@@ -95,6 +96,13 @@ export function activityRequest(text){
 }
 // Direct host selections and residents' choices use only explicit fields. The
 // demo may use its library to fill in details when nobody is thinking.
+// Where the picture of this finished drawing is kept. An older picture with the same title is
+// another picture, and “Leo” did not draw what “Leonie” drew.
+export function keptPicture(s,n,a){
+  const id=s.drawingOrders?.[a.sharedOrder]?.piece||a.picture
+  const find=list=>id&&list?.find(g=>g.id===id&&String(g.by??'').split(' & ').includes(n))
+  return {album:!!find(s.album),gallery:!!find(s.gallery)}
+}
 export function goalFor(kind,idea='',extra={}){
   return {kind,idea:String(idea),...extra,data:{...extra.data}}
 }
@@ -458,6 +466,30 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     changed()
   }
   function noteSleepWords(n,text){if(sleepWords(text))saidSleep[n]=s.time}
+  // Somebody who has just said a line does not say it again a moment later. They hear that it
+  // was left out and choose what comes next. Words the host puts in a mouth are always said.
+  const echo=createEcho()
+  function repeats(n,text,by,to){
+    if(by.again||demo()||!text)return false
+    const {order,plan,words}=by.echo||{}
+    if(words&&dictated(words,text))return false
+    const before=echo.again(n,text,s.time,(.9+text.length*.062)*pace(s),{to,order,plan})
+    if(before===null)return false
+    live(s,n,'You said nearly the same a moment ago: “'+before.slice(0,120)+'”. It was not said a second time.')
+    changed()
+    return true
+  }
+  // The order that a line of this work belongs to, and the plan it comes from.
+  function echoOf(n,a,plan){
+    const row=a&&s.minds[n].tasks.find(q=>q.id===root(a).row&&q.must)
+    return row?{order:row.id,plan:plan||undefined,words:row.instruction||row.text}:undefined
+  }
+  // Their own words that are still waiting for their turn or are being said right now.
+  function unsaid(n){
+    if((s.lines2||[]).some(row=>row.who===n&&row.text))return true
+    for(let row=s.caption;row;row=row.other)if(row.who===n&&s.time<=row.until)return true
+    return false
+  }
   function tell(n,text,ask,by={}){
     if(by.id!==undefined){
       const id=n+'#'+by.id
@@ -467,6 +499,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     }
     text=discreet(s,plain_(text))
     if(!s.people[n])return
+    if(repeats(n,text,by,by.to))return false
     if(!demo())noteSleepWords(n,text)
     if(!text&&by.tone?.some?.(t=>t.sound)&&s.settings.voice!==false){caption(n,'',ask,by);return}
     if(!text){if(!demo())show(n,by,null);return}
@@ -982,7 +1015,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         opening=words
         const room=kind==='line'&&roomFor(s,n)
         if(room)part={id:room.id,part:++s.serial}
-        tell(n,words,t.viewer,{talk:part,express:packet.express,tone:packet.tone,unknown:packet.unknown})
+        tell(n,words,t.viewer,{talk:part,express:packet.express,tone:packet.tone,unknown:packet.unknown,again:true})
       }
       began=monotonic()
       try{
@@ -1231,7 +1264,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
           if(Array.isArray(r.tone))r.tone=r.tone.map(offset)
         }
       }
-      deliver(n,channel,words,r,t.viewer)
+      // An answer to somebody who has just spoken is always given, also when it is the same as before.
+      const given=!work&&['hear','reply','answer'].includes(kind)
+      deliver(n,channel,words,{...r,again:given,echo:echoOf(n,work)},t.viewer)
       if(aside){
         const row=s.chat.at(-1)
         if(row?.channel==='Room'&&row.from===n&&row.text===r.say)
@@ -1812,6 +1847,17 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(s.plot?.asking===n)delete s.plot.asking
     a.pending=false
     const reason=error?'Decision failed: '+(kind==='void'?'the model gave no usable answer':why):why==='decline'?'Declined':'Stopped for now'
+    // A turn left open inside an activity that an order started ends that activity only. The order
+    // goes on: its owner reads what happened and says what comes next, or that it is over. After
+    // the third time the order itself rests.
+    if(row&&top.must&&!row.block&&!row.sharedOrder&&!a.with&&!a.priorityDecision&&a!==top&&m.doing===a&&(top.openTurns=(top.openTurns||0)+1)<3){
+      const label=catalog[a.kind].label.toLowerCase()+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')
+      a.why=label+' ended without a result: '+(error?'the decision failed ('+(kind==='void'?'the model gave no usable answer':String(why).replace(/[.\s]+$/,''))+')':why==='decline'?'you declined to go on with it':'you gave no decision for it')
+      a.left=true
+      finishDoing(s,n,false)
+      live(s,n,a.why[0].toUpperCase()+a.why.slice(1)+'. “'+row.text.slice(0,80)+'” is still open.',420,!!row.secret)
+      hold[n]=s.time+.2;changed();return true
+    }
     if(row?.block){delete a.priorityDecision;pauseBlocked(n,row)}
     else if(row&&top.must&&!a.with){
       suspend(n,false,!!a.priorityDecision);row.manual=true;row.result=reason
@@ -1894,8 +1940,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function remembered(n,a,ok){
     if(['rest','talk'].includes(a.kind))return
     const what=(named[a.kind]||catalog[a.kind].label)+(a.title||a.idea?' “'+String(a.title||a.idea).slice(0,120)+'”':'')
-    const mine=g=>g.title===(a.title||a.idea)&&g.by?.includes(n),hung=a.kind==='draw'&&s.gallery?.some(mine)
-    const drawFeedback=hung||a.kind==='draw'&&s.album?.some(mine)?'The finished picture is in the album'+(hung?' and the gallery':'')+'. It stays on the board until a new separate picture starts there.':''
+    const kept=a.kind==='draw'&&keptPicture(s,n,a)
+    const drawFeedback=kept.album||kept.gallery?'The finished picture is in the album'+(kept.gallery?' and the gallery':'')+'. It stays on the board until a new separate picture starts there.':''
     const how=a.kind==='draw'?[a.told,drawFeedback,!a.told&&a.ops?.length?drawnParts(a.ops):''].filter(Boolean).join(' '):a.told||(['task','site','computer','stargaze'].includes(a.kind)?(a.log||[]).slice(-4).map(l=>l.replace(/^- /,'').split('\n')[0]).join('; '):'')
     if(a.secret)return live(s,n,ok?'You closed private task '+what+'.'+(how?' '+how:''):'Private task '+what+' did not finish.'+(a.why?' '+a.why:''),420,true)
     live(s,n,ok?(['task','computer'].includes(a.kind)?'You closed: ':'You finished: ')+what+'.'+(how?' '+how:''):'It did not work: '+what+'. '+(a.why||''),520)
@@ -2091,6 +2137,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       const late=!demo()&&m.tasks.find(q=>q.soon&&ripe(q)&&can(n,q)&&
         (ownerRow(q)?root(m.doing).sourceKind!=='owner':!root(m.doing).must&&!ownerOutstanding(n)))
       if(late){suspend(n);perform(n,late);continue}
+      endOpenRest(n)
       if(demo()&&!m.doing.ask&&!m.doing.host&&!m.doing.guest){
         const row=upcoming(n)
         if(row&&(row.own||row.weight>0&&catalog[m.doing.kind].light)){finishDoing(s,n);continue}
@@ -2106,6 +2153,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         m.doing.jobs=[];m.doing.fin=true;m.doing.then=null
       }
       const a=m.doing,job=a.jobs?.[0],guard=job&&guards.get(job)
+      // One mouth says one line at a time. The next spoken step, and the next question about what
+      // to do, wait until the words of this work have been said. Hands and feet do not wait.
+      if(a.voicing!==undefined){
+        if(!unsaid(n)||s.time>=a.voicing)delete a.voicing
+        else if(!a.job&&a.sent===undefined&&(!job||['say','ask'].includes(job.do)&&!job.timing))continue
+      }
       // A plain wake is physically complete. Do not let a contradictory
       // model step (or the rest of that plan) put this resident back to sleep.
       if(job?.do==='start'&&['sleep','nap'].includes(job.activity)&&!a.job&&a.sent===undefined&&
@@ -2218,13 +2271,23 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         else if(demo())again(n,a,true)
         changed();continue
       }
-      const secret=!!root(m.doing).secret
+      const secret=!!root(m.doing).secret,plan=guard?.started||(activeOrder?.quick?activeOrder:undefined)
+      let muted=false
+      const unspoken=()=>{muted=true;a.log?.push('- You said nearly the same a moment ago, so that line was not said a second time.')}
       if(r.ask){
         if(secret){m.error='Cannot send a private instruction to a peer.';m.doing.log?.push('- '+m.error)}
-        else{tell(n,r.ask,null,r.show);if(s.minds[r.who])s.minds[r.who].asks.push({from:n,text:r.ask,at:s.time})}
-      }else if(r.tell||r.show)deliver(n,secret?n:'Room',r.tell,r.show)
+        else if(tell(n,r.ask,null,{...r.show,to:r.who,echo:echoOf(n,a,plan)})===false)unspoken()
+        else{
+          if(!demo())a.voicing=s.time+45+(.9+r.ask.length*.062)*pace(s)
+          if(s.minds[r.who])s.minds[r.who].asks.push({from:n,text:r.ask,at:s.time})
+        }
+      }else if(r.tell||r.show){
+        if(deliver(n,secret?n:'Room',r.tell,{...r.show,echo:echoOf(n,a,plan)})===false)unspoken()
+        // Saying a line takes time. The cap only keeps a lost voice from holding the work for ever.
+        else if(r.tell&&!secret&&!demo())a.voicing=s.time+45+(.9+r.tell.length*.062)*pace(s)
+      }
       if(r.write)remember(n,r.write,secret)
-      if(r.tell&&job?.do==='say'||r.write)clearBlock(activeOrder)
+      if(r.tell&&job?.do==='say'&&!muted||r.write)clearBlock(activeOrder)
       if(r.begin){nest(n,{...r.begin,screen:job?.screen});hold[n]=s.time+.1;changed();continue}
       if(r.say&&demo())tell(n,canned(n,r.say,{title:m.doing.title||m.doing.idea||'it'}))
       else if(r.say&&moments[r.say])live(s,n,moments[r.say]({title:m.doing.title||'it',peer:peerOf(s,n)}))
@@ -2525,6 +2588,18 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // not made for two, a companion is only somebody nearby and nothing depends on them.
   const shared=new Set(['draw','site','football','build','music'])
   // Places for one person. Naming somebody here never sends them there as well.
+  // A rest without an end inside an order. It lasts as long as nothing else is asked for: a newer
+  // order ends it at once, an older one that was interrupted after five minutes, and half an hour
+  // is the longest. Then the resident is asked again and may well rest on.
+  function endOpenRest(n){
+    const m=s.minds[n],a=m.doing
+    if(a?.kind!=='rest'||!a.openEnd||a.since===undefined||a.stay===false)return
+    const long=s.time-a.since,mine=m.tasks.find(q=>q.id===root(a).row)
+    const other=m.tasks.find(q=>q!==mine&&q.must&&ripe(q)&&runnable(q)&&can(n,q)&&(long>=300||(q.given||0)>(mine?.given||0)))
+    if(!other&&long<1800)return
+    a.stay=false;renewWorkSession(a)
+    a.over=other?'You were awake the whole time. This rest had no end, and another order waits.':'You were awake for half an hour. This rest had no end, so you are asked again.'
+  }
   // One activity as a step of a bigger task. The task goes on when it is over.
   function nest(n,r){
     const {kind,idea}=r,m=s.minds[n],parent=m.doing,must=!!root(parent).must
@@ -2534,6 +2609,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!group&&clash(n,kind,idea))return back('Somebody is using that place')
     let data
     try{data=selection(n,kind,r)}catch(e){return back(e.message)}
+    if(must&&kind==='rest'&&!data.seconds)data.openEnd=true
     const goal=goalFor(kind,idea,{...orderSource(root(parent)),host:must,secret:parent.secret,data:{...data,must}})
     if(data.with&&goal.secret)return back('A private instruction cannot be sent to another person.')
     if(catalog[kind].duo){if(!data.with)return back('A partner was not selected.');return pair(n,goal)}
@@ -3312,7 +3388,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     hold.poll=s.time;hold.ask=0;changed()
   }
   function forget(n){
-    quick.forget(n)
+    quick.forget(n);echo.forget(n)
     together.reset(n)
     deepThoughts.cancel(n);thoughtNotices.delete(n)
     epoch[n]=(epoch[n]||0)+1;cancelVoice(n);cancelBrain?.(n)
@@ -3366,7 +3442,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     return true
   }
   function clearEyes(n){if(sampleEyes)memory.clear(n)}
-  return {step,reset:resetLife,modelLost,pause,hasOrders:()=>!!s.timedOrders?.length||crew().some(n=>s.minds[n].orders.some(q=>q.must)||s.minds[n].pending.some(hostOrder)),clearEyes,request,drop,keepHeld,approve,vote,openPoll,thank,cancel,direct,tell,facts,
+  return {step,reset:resetLife,modelLost,pause,hasOrders:()=>!!s.timedOrders?.length||crew().some(n=>s.minds[n].orders.some(q=>q.must)||s.minds[n].pending.some(hostOrder)),clearEyes,request,drop,keepHeld,approve,vote,openPoll,thank,cancel,direct,tell:(n,text,ask,by)=>tell(n,text,ask,{...by,again:true}),facts,
     thinking:n=>thinking[n]&&!thinking[n].queued?thinking[n].key||(s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null):s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null,
     modelState:n=>thinking[n]?.sent||deepThoughts.state(n)==='thinking'?'thinking':thinking[n]||deepThoughts.state(n)==='waiting'?'waiting':'idle',
     nextMindOrder,

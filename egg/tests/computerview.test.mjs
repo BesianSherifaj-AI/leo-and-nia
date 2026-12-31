@@ -82,16 +82,17 @@ URL.revokeObjectURL=url=>urls.delete(url)
 globalThis.confirm=()=>{confirmations++;return allowed}
 
 const calls=[],commands=[],opened=[],machines={leo:{state:'on',hidden:false,n:1,fresh:false,internet:true,filter:true,user:'leo'},nia:{state:'on',hidden:false,n:2,user:'nia'}}
-let installed=true,stalled,rejectPicture=false
+let installed=true,stalled,rejectPicture=false,off
+const setupFacts=()=>off?{installed:false,setup:null,why:off}:{installed,setup:'wsl setup'}
 const json=value=>({ok:true,json:async()=>value})
 globalThis.fetch=async (url,options)=>{
   assert.equal(options.headers['X-Room-Key'],'host-test')
   const data=options.body&&JSON.parse(options.body)
   calls.push({url,data})
   if(url.endsWith('.jpg?n=1')||url.endsWith('.jpg?n=2'))return {ok:!rejectPicture,blob:async()=>new Blob(['dummy'])}
-  if(url.includes('.json?fps='))return json({installed,setup:'wsl setup',...machines[url.split('/').at(-1).split('.')[0]]})
+  if(url.includes('.json?fps='))return json({...setupFacts(),...machines[url.split('/').at(-1).split('.')[0]]})
   const m=machines[data.pc]
-  if(data.op==='hello')return json({ok:true,installed,setup:'wsl setup',startWithEgg:false,pcs:machines,maxFileBytes:64})
+  if(data.op==='hello')return json({ok:true,...setupFacts(),startWithEgg:false,pcs:machines,maxFileBytes:64})
   if(data.op==='stats')return json({ok:true,cpu:5,memory:{used:16,limit:32},disk:{used:256}})
   if(data.op==='context')return stalled?stalled:json({ok:true,password:'test-password'})
   if(data.op==='files')return json({ok:true,files:data.path==='/drive'?[{name:'work',dir:true}]:[{name:'a.txt',size:3},...Array.from({length:100},(_,i)=>({name:`b${i}.txt`,size:4}))]})
@@ -218,5 +219,10 @@ assert.equal(observer.targets.length,0)
 installed=false;panel.setOpen(true);await drain()
 assert.ok(panel.root.textContent.includes('Linux is not installed.'))
 assert.ok(panel.root.textContent.includes('wsl setup'))
+panel.setOpen(false)
+// An Egg with another data folder has no Linux computers: the panel says so and offers no setup command.
+off='This data folder has no Linux computers of its own, so they are off in this Egg.';panel.setOpen(true);await drain()
+assert.ok(panel.root.textContent.includes(off))
+assert.ok(!panel.root.textContent.includes('wsl setup'))
 panel.setOpen(false)
 console.log('Computers studio · input ordering, visibility, privacy, setup, controls, files and terminal pass')

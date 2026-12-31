@@ -1068,6 +1068,7 @@
   "Leave arena camera": "Arena kamerasından çık",
   "Left hand": "Sol el",
   "Linux is not installed. Run the setup command to install both computers.": "Linux kurulu değil. İki bilgisayara da kurmak için kurulum komutunu çalıştırın.",
+  "This data folder has no Linux computers of its own, so they are off in this Egg.": "Bu veri klasörünün kendi Linux bilgisayarları yok, bu yüzden bu Egg’de kapalılar.",
   "Live microphone": "Canlı mikrofon",
   "Live microphone auto-send": "Canlı mikrofonu otomatik gönder",
   "Live shell unavailable": "Canlı komut kabuğu kullanılamıyor",

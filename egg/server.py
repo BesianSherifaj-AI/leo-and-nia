@@ -704,6 +704,7 @@ def _serve(args, data, settings, session, reopen):
     threading.Thread(target=room.serve_forever, daemon=True).start()
     room.runtime.start()
     room.guard.start()
+    print("  " + room.computers.desks.label(), flush=True)
     print("Leo & Nia are awake.\n\n  Studio (for you)      opens in its own window\n  Stream view (for OBS) " + room.live_url +
           f"\n\n  Budget: {args.vram:g} GB total GPU memory, {args.ram:g} GB app memory. Everything stays on this PC.\n  You can close the studio while the show runs. Start again to reopen it.\n  Press Ctrl+C here to save and stop.\n", flush=True)
     window = None if args.no_window else open_window(room.studio_url, windows)

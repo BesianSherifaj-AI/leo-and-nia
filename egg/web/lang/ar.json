@@ -1072,6 +1072,7 @@
   "Leave arena camera": "مغادرة كاميرا الساحة",
   "Left hand": "اليد اليسرى",
   "Linux is not installed. Run the setup command to install both computers.": "Linux غير مثبت. شغّل أمر الإعداد لتثبيت الكمبيوترين.",
+  "This data folder has no Linux computers of its own, so they are off in this Egg.": "لا يحتوي مجلد البيانات هذا على كمبيوترات Linux خاصة به، لذلك فهي متوقفة في هذا الـ Egg.",
   "Live microphone": "الميكروفون المباشر",
   "Live microphone auto-send": "الإرسال التلقائي للميكروفون المباشر",
   "Live shell unavailable": "الصدفة المباشرة غير متاحة",

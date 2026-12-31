@@ -1068,6 +1068,7 @@
   "Leave arena camera": "Dilni nga pamja e arenës",
   "Left hand": "Dora e majtë",
   "Linux is not installed. Run the setup command to install both computers.": "Linux nuk është instaluar. Ekzekutoni komandën e konfigurimit për ta instaluar në të dy kompjuterët.",
+  "This data folder has no Linux computers of its own, so they are off in this Egg.": "Kjo dosje e të dhënave nuk ka kompjuterë Linux të vetët, prandaj ata janë të fikur në këtë Egg.",
   "Live microphone": "Mikrofon i drejtpërdrejtë",
   "Live microphone auto-send": "Dërgim automatik nga mikrofoni i drejtpërdrejtë",
   "Live shell unavailable": "Terminali i drejtpërdrejtë nuk disponohet",

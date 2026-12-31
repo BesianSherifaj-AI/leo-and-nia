@@ -1067,6 +1067,7 @@
   "Leave arena camera": "Keluar dari kamera arena",
   "Left hand": "Tangan kiri",
   "Linux is not installed. Run the setup command to install both computers.": "Linux belum terpasang. Jalankan perintah penyiapan untuk memasang kedua komputer.",
+  "This data folder has no Linux computers of its own, so they are off in this Egg.": "Folder data ini tidak punya komputer Linux sendiri, jadi komputer itu nonaktif di Egg ini.",
   "Live microphone": "Mikrofon langsung",
   "Live microphone auto-send": "Kirim otomatis mikrofon langsung",
   "Live shell unavailable": "Shell interaktif tidak tersedia",

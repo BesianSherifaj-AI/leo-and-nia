@@ -1067,6 +1067,7 @@
   "Leave arena camera": "退出赛场视角",
   "Left hand": "左手",
   "Linux is not installed. Run the setup command to install both computers.": "尚未安装 Linux。请运行安装命令，为两台电脑安装 Linux。",
+  "This data folder has no Linux computers of its own, so they are off in this Egg.": "此数据文件夹没有自己的 Linux 电脑，因此它们在这个 Egg 中处于关闭状态。",
   "Live microphone": "实时麦克风",
   "Live microphone auto-send": "实时麦克风自动发送",
   "Live shell unavailable": "实时 Shell 不可用",

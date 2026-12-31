@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,tick} from '../web/engine.js'
-import {createLife,goalFor} from '../web/life.js'
+import {createLife,goalFor,keptPicture} from '../web/life.js'
 import {drawings} from '../web/library.js'
 import {strokes} from '../web/drawing.js'
 import {strokeOps,place,views,phrase} from '../web/own.js'
@@ -87,6 +87,36 @@ test('they draw their own strokes, look again and give the picture their own nam
   assert.deepEqual([...new Set(p.lines.map(l=>l[4]))],['#d84b3c','#24323d'])
   assert.equal(turns.length,2);assert.equal(turns[0].image,undefined);assert.ok(turns[1].image&&/head: red, brush 9/.test(turns[1].done[0]))
   assert.match(s.minds.Nia.story.join('\n'),/finished picture is in the album and the gallery\. It stays on the board until a new separate picture starts there/)
+})
+test('only the drawing that was just finished counts as kept, and only for the one who drew it',async()=>{
+  const old={id:7,title:'Round Friend',by:'Nia',lines:[]},fresh={id:13,title:'Round Friend',by:'Nia',lines:[]}
+  const none={album:false,gallery:false},world={album:[old,fresh],gallery:[old]}
+  assert.deepEqual(keptPicture(world,'Nia',{title:'Round Friend'}),none,'a drawing that was never finished is not kept')
+  assert.deepEqual(keptPicture(world,'Nia',{title:'Round Friend',picture:13}),{album:true,gallery:false},'an older picture with the same title is another picture')
+  world.gallery.push(fresh)
+  assert.deepEqual(keptPicture(world,'Nia',{picture:13}),{album:true,gallery:true})
+  // Names are compared whole: Leo did not draw what Leonie drew.
+  const by=(who,n)=>keptPicture({album:[{id:15,by:who}],gallery:[]},n,{picture:15}).album
+  assert.equal(by('Leonie','Leo'),false);assert.equal(by('Leonie','Leonie'),true)
+  assert.equal(by('Leo & Nia','Leo'),true);assert.equal(by('Leo & Nia','Nia'),true);assert.equal(by('Leo & Nia','Ni'),false)
+  // A shared order knows its one picture, whoever finished it.
+  assert.equal(keptPicture({album:[{id:15,by:'Leo & Nia'}],gallery:[],drawingOrders:{4:{piece:15}}},'Leo',{sharedOrder:4}).album,true)
+})
+test('a drawing on the tablet is not told as hung because an older one of that name hangs',async()=>{
+  const strokes=[{part:'head',color:'#d84b3c',name:'red',brush:9,hand:'round',points:[[20,20],[80,80]]}]
+  for(const [data,secret] of [[{pick:'tablet'},false],[{},false],[{},true]]){
+    const m=mind({stroke:()=>({see:'Done.',strokes,then:'finished',title:'Round Friend',say:''})})
+    const {s,life,run}=rig({brain:m.brain});s.settings.auto=false
+    const title=secret?'Untitled':'Round Friend',old={id:++s.serial,slot:0,title,by:'Nia',ask:null,at:0,series:'',lines:[]}
+    s.gallery.push(old);s.album.push({...old})
+    life.direct('Nia',goalFor('draw','a face',{host:true,secret,data}));await run(80)
+    const told=s.minds.Nia.story.join('\n')
+    if(data.pick){
+      assert.equal(s.gallery.length,1);assert.match(told,/finished picture is in the album\. /);assert.doesNotMatch(told,/album and the gallery/)
+    }else{
+      assert.equal(s.gallery.length,2);assert.equal(s.gallery[1].title,title);assert.match(told,/album and the gallery/)
+    }
+  }
 })
 test('every hand movement stays on the part of the board an arm can reach',()=>{
   for(const hand of ['line','curve','round','box','fill round','fill box','dots'])for(const points of [[[0,0],[100,100]],[[50,50]],[[10,50],[90,50]],[[0,0],[0,100],[100,0],[100,100],[0,0]],[[-20,900],[50,-4]]])for(const brush of [1,10]){

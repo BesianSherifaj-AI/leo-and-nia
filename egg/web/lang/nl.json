@@ -1068,6 +1068,7 @@
   "Leave arena camera": "Arenacamera verlaten",
   "Left hand": "Linkerhand",
   "Linux is not installed. Run the setup command to install both computers.": "Linux is niet geïnstalleerd. Voer de installatieopdracht uit om beide computers te installeren.",
+  "This data folder has no Linux computers of its own, so they are off in this Egg.": "Deze gegevensmap heeft geen eigen Linux-computers, dus ze staan uit in deze Egg.",
   "Live microphone": "Live microfoon",
   "Live microphone auto-send": "Live microfoon automatisch verzenden",
   "Live shell unavailable": "Live shell niet beschikbaar",

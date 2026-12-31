@@ -1067,6 +1067,7 @@
   "Leave arena camera": "경기장 카메라 나가기",
   "Left hand": "왼손",
   "Linux is not installed. Run the setup command to install both computers.": "Linux가 설치되어 있지 않습니다. 설치 명령을 실행해 두 컴퓨터에 Linux를 설치하세요.",
+  "This data folder has no Linux computers of its own, so they are off in this Egg.": "이 데이터 폴더에는 자체 Linux 컴퓨터가 없으므로 이 Egg에서는 꺼져 있습니다.",
   "Live microphone": "실시간 마이크",
   "Live microphone auto-send": "실시간 마이크 자동 전송",
   "Live shell unavailable": "실시간 셸을 사용할 수 없음",
