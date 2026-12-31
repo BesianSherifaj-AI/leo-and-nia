@@ -67,6 +67,8 @@ function project(rule,v){
   }
   return out
 }
+// The fixed activity name as a viewer may read it, or undefined for anything else.
+export const publicActivity=label=>typeof label==='string'?project(schema.scene.minds['*'].label,label):undefined
 export function publicView(kind,packet){
   if(!['A','S','P','H','preferences','signal'].includes(kind)||!packet||typeof packet!=='object'||Array.isArray(packet))return null
   const out=project(schema[kind],packet)

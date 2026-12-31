@@ -50,7 +50,7 @@ compares both expanded lists and checks mixed packets through the Python relay.
 
 | Area | Restored data |
 |---|---|
-| Labels and cloth | Fixed `engine.label` values, catalog `minds.*.label icon`, `clothPanel.broken` alongside `rev pos`. |
+| Labels and cloth | Fixed `engine.label` values, catalog `minds.*.label icon` (with “Listening to the stream”). The worker replaces task words, “Listening to you”, “Busy for you” and “Waiting for” a person with the fixed name of the activity, `clothPanel.broken` alongside `rev pos`. |
 | Residents and appearance | `brace recline pointing flying edgeTilt lastTransfer posture pedals joints knees elbows lean fall teleportEffect goals`, face expression weights, pulls, skin, gaze, head and breath, action timing, pose, drawing, game and telescope parameters. Cast body, numeric face shape, makeup, garment colours, patterns, sleeve, print and strokes. |
 | Sky, garden and animals | `sky.light planets[].mag scope.ra dec fov`, growth and watering, animal trust, standard learned commands, food availability and wildlife events. |
 | Games and live show | Game scores and last cell, soccer teams and lost count, arena league rows, votes, cheers, match clock, players, score, cue, ball, route, rebounds, grid and gear. Poll option kind, public thanks and fixed garden/game event text. |

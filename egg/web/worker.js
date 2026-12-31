@@ -1,5 +1,5 @@
 import {mindDetails} from './mind-details.js'
-import {publicView} from './public-view.js'
+import {publicActivity,publicView} from './public-view.js'
 import {flightRows,refreshPrinterWindows} from './deskglance.js'
 import {phoneBridge} from './phonebridge.js'
 import {production,receiveParts} from './studiowire.js'
@@ -385,6 +385,12 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       show:{title:s.settings.title,goal:{...s.settings.goal,now:s.settings.goal.mode==='builds'?built:s.settings.goal.now},voice:s.settings.voice!==false,names:s.settings.names,bodies:s.settings.bodies,bubbles:s.settings.bubbles,captions:s.settings.captions!==false,figures:!!s.settings.figures},
       engine:{ready:model.ready,label:isolated?(model.ready?(model.provider==='local'?'Local':'Vast'):'Manual'):model.ready?model.label+' · '+model.device:model.demo?'Scripted demo, no AI':'Their minds are asleep'},paused}
   }
+  // Task words, private listening and the name of an awaited person stay in Director.
+  // A viewer reads the fixed name of the activity instead.
+  function publicLabel({label,doing}){
+    const heard=label==='Listening to the stream'
+    return doing?.kind==='task'&&!heard?catalog.task.label:publicActivity(label)??catalog[doing?.kind]?.label??'Free'
+  }
   // Names and distances of whatever a resident can see from where they stand.
   function nearOf(n){
     const p=s.people[n],near=[]
@@ -506,7 +512,10 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     // A legacy model label can include a local filename or device description.
     const engine=snap.engine
     if(engine?.ready&&!isolated)snap.engine={ready:true,label:'Connected'}
+    const minds=snap.minds
+    if(minds)snap.minds=Object.fromEntries(Object.entries(minds).map(([n,m])=>[n,{...m,label:publicLabel(m)}]))
     post('A',out)
+    if(minds)snap.minds=minds
     if(engine)snap.engine=engine
     // Keep the original studio's detailed panels and private phone glass.
     const privateScene={}

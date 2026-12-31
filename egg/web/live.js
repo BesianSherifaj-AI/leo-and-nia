@@ -141,7 +141,7 @@ function slow(s){
     if(p.root.hidden)return
     const shared=crew.length>1
     text(p.name,shared?crew.join(' & '):n)
-    text(p.label,m.thinking&&!d?msg('Thinking'):m.label==='Free'?msg('Free time'):(d?.kind==='draw'?drawingText(m.label):activityText(m.label))||d?.kind||msg('Free time'))
+    text(p.label,m.thinking&&!d?msg('Thinking'):m.label==='Free'?msg('Free time'):(d?.kind==='draw'?drawingText(m.label):activityText(m.label))||(d?activityText('Busy'):msg('Free time')))
     text(p.title,d?.ask?msg('{activity} for {request}',{activity:building?s.plot.name:d?.title||'',request:d.ask}):(building?s.plot.name:d?.title||'')||'')
     // What they think of their own work, in their own words.
     const speaker=shared?crew.find(n=>n===director.subject)||crew[0]:n,voice=s.minds[speaker]

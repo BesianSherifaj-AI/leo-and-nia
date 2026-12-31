@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {publicView} from '../web/public-view.js'
+import {publicActivity,publicView} from '../web/public-view.js'
+import {catalog} from '../web/agenda.js'
+import {readFileSync} from 'node:fs'
 import {connect} from '../web/remote.js'
 import {realWorker} from './screen-rig.mjs'
 import {personSnapshot} from '../web/snapshot.js'
@@ -126,6 +128,35 @@ test('paused Director gets a single complete update per heartbeat, Stage only ge
   assert.ok(read('D').every(p=>p.privateScene.minds.Leo.feeling==='private feeling'&&p.host.settings))
   assert.ok(!r.packets.some(p=>'ASPH'.includes(p[0])&&p.includes('private ')))
 }))
+
+// A paused world with the given state, and what the last public and Director packets say.
+const heard=(t,change,check)=>realWorker(t,async r=>{
+  await r.input('pause',true)
+  await change(r)
+  await r.input('attach')
+  await r.tick(120)
+  const last=(k,has)=>r.packets.filter(p=>p[0]===k).map(p=>JSON.parse(p.slice(1))).findLast(has)
+  await check(last('A',p=>p.snap?.minds).snap,last('D',p=>p.privateScene?.minds).privateScene,r)
+})
+
+test('viewers read a fixed activity name, never the words of a task or a raw kind',t=>heard(t,({s})=>{
+  s.minds.Leo.doing={kind:'task',idea:'Orchid778 under the stairs',at:1}
+  s.minds.Nia.doing={kind:'draw',drawPhase:'Waiting for Leo',at:1}
+  s.people.Nia.held='pen1'
+},(a,d)=>{
+  assert.equal(a.minds.Leo.label,'Busy')
+  assert.equal(a.minds.Nia.label,'Drawing')
+  assert.ok(!JSON.stringify(a.minds).includes('Orchid778'))
+  assert.equal(d.minds.Leo.label,'Orchid778 under the stairs')
+  assert.equal(d.minds.Nia.label,'Waiting for Leo')
+}))
+
+test('every catalog activity has a public name and the stream page never prints the kind',()=>{
+  for(const {label} of Object.values(catalog))assert.equal(publicActivity(label),label)
+  assert.equal(publicActivity('Listening to the stream'),'Listening to the stream')
+  for(const hidden of ['Listening to you','Busy for you','Waiting for Leo','water the tulips',undefined])assert.equal(publicActivity(hidden),undefined)
+  assert.doesNotMatch(readFileSync(new URL('../web/live.js',import.meta.url),'utf8'),/\|\|d\?\.kind/)
+})
 
 test('Director applies both halves before callback and keeps intervening scene deltas',async t=>{
   let socket,observed
