@@ -1,18 +1,37 @@
-# Leo & Nia
+# AI World
 
-Leo and Nia live in a glass and oak house called the Egg. They can talk, draw, cook, make music, write programs, play outside or sit and watch the day go by. You can join them, ask for something, or look through their eyes.
+**A small 3D world on your own PC, where the people are played by a language model.**
 
-Both residents start in the house. You can add more in **Resident**. They share the model selected in Mind. More residents mean a longer wait between decisions if all the model slots are busy.
-
-With a model running, Leo and Nia choose how to spend their free time. They can walk over to a place and look around, stretch, invite each other to talk or exchange a high five, use a computer or do nothing. Each can turn down an invitation. The game shows them their recent activities and leaves the next choice to them. They can inspect the result, try again, stop or leave a piece unfinished. The separate demo uses prepared examples.
+Leo and Nia live in a glass and oak house called the Egg. They talk, draw, cook, make music, write programs, play outside, or sit and watch the day go by. You can join them, ask for something, or look through their eyes.
 
 ![Leo and Nia in their room, with the land around the Egg (test scene)](docs/images/room.jpg)
+
+* **They choose.** With a model running, Leo and Nia decide how to spend their free time. They can invite each other to something and turn an invitation down. The game shows them what they did lately and leaves the next choice to them.
+* **They really make things.** Every stroke, block, note and program step comes from a resident. They can look at the result, try again, or leave it unfinished. Small models make small mistakes, and you will see them. Only the separate scripted demo uses prepared examples.
+* **You are the host.** Give an order, ask, build beside them, or change the weather and the clock. A studio in 21 languages controls it all.
+* **It runs on your PC.** The game itself runs here, with a local model of your choice in LM Studio. A separately supervised cloud session is an option, never a must.
+* **Made for a stream too.** There is a separate view for OBS, and viewers can ask for things in chat.
 
 ![The Egg in the evening (test scene)](docs/images/land.jpg)
 
 ![A cottage Leo built with a local model when asked for one: oak walls, a window, a step at the door and a pointed roof. The blocks are placed in a test scene as Leo left them](docs/images/house.jpg)
 
-The world runs on your Windows PC. You can choose an already running local model or use a separately supervised cloud session. There is a studio for you and a separate stream view for OBS, and viewers can ask for things in chat.
+## What you need
+
+| | |
+| --- | --- |
+| System | Windows, with Python 3.11 and Google Chrome |
+| A mind | A model running in [LM Studio](https://lmstudio.ai). Without one you can still give quick orders, or start the scripted demo with `--model none` |
+| Graphics card | Most of its memory goes to the model you pick. Measured examples are in [Models and memory](#models-and-memory) |
+| Optional | [Local voices](#voices), [live dictation](#start), [two Linux computers](#two-real-linux-computers) |
+
+**In a hurry?** Run `py -3.11 -m pip install -r requirements.txt` once, then double-click **`Start Leo and Nia.cmd`**. Details are in [Start](#start).
+
+**Find your way:** [Start](#start) · [The place and the people](#the-place-and-the-people) · [Tell them what to do](#tell-them-what-to-do) · [The studio](#the-studio) · [Keyboard](#keyboard) · [Go live](#go-live) · [Voices](#voices) · [Models and memory](#models-and-memory) · [How it works](#how-it-works) · [License notes](#license-notes)
+
+The game was called **Leo & Nia** before. The start files, the desktop shortcut and the data folders keep that name, so older worlds and shortcuts still work.
+
+Both residents start in the house. You can add more in **Resident**. They share the model selected in Mind. More residents mean a longer wait between decisions if all the model slots are busy.
 
 ## Detailed characters
 
@@ -141,6 +160,21 @@ The recorder writes what happened to `egg/data/blackbox`, without what anybody s
 In the picture you can select, move, build, remove and use things, or step in and walk around with W A S D. Right-click for more. Levers, buttons, plates, sensors and clocks send power through wires to lamps, doors, pistons, motors, fans, belts and launchers. A chip can run a small program ten times a second.
 
 If an old save has a machine that was damaged by **Move**, the loader recognises its parts and wiring and restores the version number. It keeps unreadable records separately in the save. A studio notice and a console warning identify damaged work. A title or a frame number alone cannot bring back missing strokes.
+
+### Keyboard
+
+| Key | What it does |
+| --- | --- |
+| `Ctrl` + `K` | Search people, places, tools and actions |
+| `Alt` + `1` to `9` | Open one of the first nine tabs |
+| `[` and `]` | Close or open the left and right panel. With `Shift` they fill the window |
+| `←` `→` on a panel's edge | Make the panel wider or narrower |
+| `Enter` | Go to the message box |
+| Hold `V` | Speak |
+| `T` | Stop everyone |
+| `Space` | Pause, or jump while you walk in the world |
+| `H` | Hide or show all panels |
+| `Escape` | Close a menu or step back |
 
 ## Drawing, playing and using the computer
 
