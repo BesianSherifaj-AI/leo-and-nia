@@ -56,7 +56,7 @@ export function createEvidence() {
     peopleRef = people
     for (const [name, entry] of bodies) {
       const row = people?.[name], id = residentId(row)
-      if (!record(row) || row.away || id && id !== entry.id) bodies.delete(name)
+      if (!record(row) || id && id !== entry.id) bodies.delete(name)
     }
     if (!newRoster) return
     mindRef = incoming
@@ -64,7 +64,7 @@ export function createEvidence() {
     bodies.clear()
     if (canPair) for (const [name,id] of nextRoster) {
       const row = people[name]
-      if (id && record(row) && !row.away && (!Object.hasOwn(row,'residentId') || residentId(row) === id)) {
+      if (id && record(row) && (!Object.hasOwn(row,'residentId') || residentId(row) === id)) {
         bodies.set(name,{id,row})
       }
     }
@@ -111,7 +111,7 @@ export function createEvidence() {
 
   function body(state,name,id) {
     const raw = state?.people?.[name]
-    if (!allowed() || !record(raw) || raw.away || state.people === withheld.people) return null
+    if (!allowed() || !record(raw) || state.people === withheld.people) return null
     if (Object.hasOwn(raw,'residentId')) return residentId(raw) === id ? raw : null
     const entry = bodies.get(name)
     return entry?.id === id ? entry.row : null
@@ -130,7 +130,7 @@ export function createEvidence() {
     const history = available.filter(e => Object.hasOwn(e,'residentId') ? residentId(e) === id : events.get(e.id) === id)
       .slice(-3).reverse()
     const event = history[0]
-    return {body:ownBody,mind,owner,event,history,scope:{
+    return {body:ownBody,mind,name,owner,event,history,scope:{
       body: !state.people || !!ownBody,
       owner: !room?.h?.minds || !!owner,
       event: !available.length || !!event

@@ -67,8 +67,10 @@ export function disclosures(owned) {
       attribute(badge,'aria-expanded',false)
       if (active === close) active = null
     }
-    return {badge,detail,evidence,close,mark(kind,age) {
-      attribute(badge,'data-kind',kind)
+    return {badge,detail,evidence,close,mark(kind,age,stale) {
+      const old = stale && ['observed','declared','derived'].includes(kind)
+      attribute(badge,'data-kind',old ? 'stale' : kind)
+      if (old) { word(msg('Stale · {age} s',{age:stale})); return }
       const label = badgeWord(kind)
       word(Number.isFinite(age) ? msg('{label} · {seconds} s',{label,seconds:Math.floor(age/100)/10}) : label)
     }}

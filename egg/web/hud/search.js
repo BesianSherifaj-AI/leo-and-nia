@@ -27,12 +27,11 @@ export function indexCatalogue(catalogue, translate) {
     const translated = translate?.(key)
     row.display = translated && translated !== key ? translated : row.label
     return {...row, group, search: [fields([row.label, row.display, row.translation_key]).join('\n'),
-      fields(aliases).join(' '), fields([row.id, row.category, row.menu_path, ...path, ...parts, ...parts.flatMap(part => part.split(/\s+/)), row.effect, row.unit]).join(' ')]}
+      fields(aliases).join(' '), fields([row.id, row.category, row.menu_path, ...path, ...parts, ...parts.flatMap(part => part.split(/\s+/)), row.effect, row.unit, row.apply, row.note, row.scope, row.permission]).join(' ')]}
   }))
 }
 
-export function searchCatalogue(records, query, filters = {}, current = () => undefined) {
-  const terms = [...new Set(searchText(query).trim().split(/\s+/).filter(Boolean))]
+function searchTerms(records, terms, filters, current) {
   const hits = []
   for (const row of records) {
     if (['category', 'scope', 'apply', 'risk'].some(key => filters[key] && filters[key] !== row[key])) continue
@@ -49,6 +48,45 @@ export function searchCatalogue(records, query, filters = {}, current = () => un
   }
   return hits.sort((a, b) => b.exact-a.exact || b.labelHits-a.labelHits || b.aliasHits-a.aliasHits ||
     a.row.search[0].localeCompare(b.row.search[0]) || a.row.id.localeCompare(b.row.id)).map(hit => hit.row)
+}
+
+const tokens = value => value.match(/[\p{L}\p{N}]+/gu) ?? []
+const vocabularies = new WeakMap()
+
+function oneEdit(word, candidate) {
+  if (Math.abs(word.length-candidate.length) > 1 || word === candidate) return false
+  if (word.length > candidate.length) return oneEdit(candidate, word)
+  let i = 0
+  while (i < word.length && word[i] === candidate[i]) i++
+  if (word.length < candidate.length) return word.slice(i) === candidate.slice(i+1)
+  return word.slice(i+1) === candidate.slice(i+1) ||
+    word[i] === candidate[i+1] && word[i+1] === candidate[i] && word.slice(i+2) === candidate.slice(i+2)
+}
+
+export function searchWithCorrection(records, query, filters = {}, current = () => undefined) {
+  const terms = [...new Set(searchText(query).trim().split(/\s+/).filter(Boolean))]
+  const hits = searchTerms(records, terms, filters, current)
+  if (hits.length || !terms.some(term => term.length >= 4)) return {hits}
+  const unknown = terms.filter(term => !records.some(row => row.search.some(field => field.includes(term))))
+  if (!unknown.length || unknown.some(term => term.length < 4)) return {hits}
+  let vocabulary = vocabularies.get(records)
+  if (!vocabulary) {
+    vocabulary = [...new Set(records.flatMap(row => tokens(row.search.join(' '))))].sort()
+    vocabularies.set(records, vocabulary)
+  }
+  const alternatives = new Map(unknown.map(term => [term, vocabulary.filter(word => oneEdit(term, word))]))
+  for (const [term, candidates] of alternatives) {
+    for (const word of candidates) {
+      const corrected = terms.map(t => t === term ? word : t)
+      const revised = searchTerms(records, corrected, filters, current)
+      if (revised.length) return {hits: revised, correction: corrected.join(' ')}
+    }
+  }
+  return {hits}
+}
+
+export function searchCatalogue(records, query, filters, current) {
+  return searchWithCorrection(records, query, filters, current).hits
 }
 
 export const resultRowHeight = 40

@@ -196,6 +196,27 @@ class WindowFeeds(unittest.TestCase):
         self.assertEqual(relay.pending, [])
         window.put.assert_called_once_with('{"error":"Not connected right now."}')
 
+    def test_live_settings_takeover_and_expired_resume(self):
+        relay = runtime.Runtime.__new__(runtime.Runtime)
+        relay.settings_sessions = {}
+        def window():
+            return SimpleNamespace(settings_token=None, settings_route=None, put=Mock())
+
+        first, second, third = window(), window(), window()
+        original = relay.settings_connection(first, None)
+        token = first.settings_token
+        first.settings_route = ('worker', 'displaced-reply-route')
+        self.assertEqual(relay.settings_connection(second, token), original)
+        self.assertIsNone(first.settings_route)
+        self.assertIsNone(first.settings_token)
+        self.assertNotEqual(relay.settings_connection(first, token), original)
+        self.assertNotEqual(first.settings_token, token)
+        self.assertEqual(relay.settings_connection(second, token), original)
+        relay.settings_sessions[token] = (original, None, 10)
+        with patch.object(runtime.time, 'monotonic', return_value=10):
+            self.assertNotEqual(relay.settings_connection(third, token), original)
+        self.assertNotIn(token, relay.settings_sessions)
+
     def test_only_relay_classified_owners_get_stamps_and_resume_requires_issued_token(self):
         relay = runtime.Runtime.__new__(runtime.Runtime)
         relay.worker_key, relay.worker = "worker", Mock()

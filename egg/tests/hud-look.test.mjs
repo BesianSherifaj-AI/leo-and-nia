@@ -10,6 +10,21 @@ import {setLanguage} from '../web/lang.js'
 const css = readFileSync(new URL('../web/hud/style.css',import.meta.url),'utf8')
 const prefs = {observer:{enabled:true,diagnostics:true,dock:false}}
 const box = (left,top,width,height) => ({left,top,width,height})
+
+test('a picture shorter than a sheet shows disabled telemetry controls with a visible reason',async()=>{
+  const s=await loadStudio(prefs)
+  s.$('world').box = s.$('observer').box = box(100,70,460,78)
+  s.$('cams').box = box(0,100,10,10)
+  s.frame()
+  for (const [id,selector] of [['observer-inspector','.observer-rail-handle'],['observer-diagnostics','.observer-diagnostics-handle']]) {
+    const region=s.$(id), button=region.querySelector(selector)
+    assert.equal(region.hidden,false,id)
+    assert.equal(button.disabled,true,id)
+    assert.equal(button.textContent,'No room to open',id)
+    button.click()
+    assert.equal(button.getAttribute('aria-expanded'),'false',id)
+  }
+})
 function geometry(s,w,h) {
   const {$} = s
   const x=w===1440?216:0, y=w===1440?89:70, width=w-x, height=h-y-108
@@ -28,7 +43,7 @@ function geometry(s,w,h) {
   function check(id) {
     const el=$(id)
     assert.ok(!el.hidden,id+' hidden at '+w)
-    const [left,top,b,h]=['left','top','width','height'].map(k=>parseFloat(el.style[k]))
+    const [left,top,b,h]=['left','top','width','height'].map(k=>parseFloat(el.style[k === 'height' && el.style.height === 'auto' ? 'maxHeight' : k]))
     assert.ok(left>=0&&top>=0&&b>=24&&h>=24&&left+b<=world.width&&top+h<=world.height,id)
     for(const c of controls) assert.ok(x+left+b<=c.left||x+left>=c.left+c.width||y+top+h<=c.top||y+top>=c.top+c.height,
       JSON.stringify({id,w,rect:box(x+left,y+top,b,h),c}))
@@ -65,7 +80,8 @@ for(const [w,h] of [[1440,900],[1024,700],[820,650],[390,844],[720,450]]) {
     const edge=hud().querySelector('.observer-edge'),inspect=$(rail).querySelector('button')
     const diagnose=$(strip).querySelector('button')
     check(rail);check(strip)
-    if(w<=820){
+    const compact=!edge.hidden
+    if(compact){
       assert.ok(!edge.hidden)
       inspect.focus();inspect.click();frame()
       assert.equal(inspect.getAttribute('aria-expanded'),'true')
@@ -87,7 +103,7 @@ for(const [w,h] of [[1440,900],[1024,700],[820,650],[390,844],[720,450]]) {
     check('observer-identity')
     s.layers().focus();s.layers().click();frame()
     check('observer-options')
-    if(w<=820)assert.equal($('observer-identity').hidden,true)
+    if(compact)assert.equal($('observer-identity').hidden,true)
     const legend=$('observer-options').querySelector('[aria-controls=observer-legend]')
     legend.focus();legend.click()
     assert.equal($('observer-legend').hidden,false)
@@ -95,7 +111,7 @@ for(const [w,h] of [[1440,900],[1024,700],[820,650],[390,844],[720,450]]) {
     assert.equal(document.activeElement,s.layers())
     assert.ok($('observer-options').hidden)
     check('observer-identity')
-    if(w<=820){
+    if(!edge.hidden){
       key('Escape',s.layers());frame()
       assert.equal(document.activeElement,edge)
       assert.ok($('observer-identity').hidden)
@@ -103,9 +119,10 @@ for(const [w,h] of [[1440,900],[1024,700],[820,650],[390,844],[720,450]]) {
     check('observer-dock')
     globalThis.fetch=()=>new Promise(()=>{})
     $('observer-dock').querySelector('.dock-handle').click();frame()
-    check('observer-dock')
+    if(w===720) assert.ok($('observer-dock-panel').parentElement.classList.contains('is-open'))
+    else check('observer-dock')
     assert.ok($('observer-dock-panel'),'room for the dock')
-    if(w<=820){
+    if(!edge.hidden){
       assert.ok($('observer-identity').hidden)
       inspect.click();frame()
       assert.ok(!$('observer-dock-panel'))
@@ -136,7 +153,7 @@ test('P4 · plain words, single source disclosure, latest three attributable eve
   assert.deepEqual(history.querySelectorAll('.observer-value').map(n=>n.textContent),
     ['113.02 world s · Build recorded','112.02 world s · Score recorded','111.02 world s · Garden work recorded'])
   assert.match(rail.textContent,/reach · ball · left/)
-  assert.match(rail.textContent,/no lid, brow, jaw or lip channels/)
+  assert.match(rail.textContent,/This body draws head turn and gaze/)
   assert.match(rail.textContent,/Studio does not receive the eye frame/)
   for(const kind of ['observed','declared','derived','invalid','not-measured']){
     const word=kind.replace('-',' ')
@@ -163,7 +180,7 @@ test('P4 · plain words, single source disclosure, latest three attributable eve
   assert.equal(s.hud().querySelectorAll('.observer-source').filter(n=>!n.hidden).length,1)
   s.room.s.people.Leo.speaking=false
   frame(300);frame(2000)
-  assert.match($('observer-field-speaking').previousElementSibling.textContent,/observed · 2 s/)
+  assert.match($('observer-field-speaking').previousElementSibling.textContent,/Stale · 2 s/)
   assert.deepEqual(s.sent,[])
   assert.ok(!s.sceneCalls.some(([op])=>['capture','focusEyes','prepareEyes'].includes(op)))
 })
@@ -194,7 +211,7 @@ test('P5/P6 · one selected name, words for each mark, stale replaces speech, no
   assert.match($('observer-identity').textContent,/Stale since 3 s/)
   window.egg.observer.measure(true)
   frame()
-  assert.equal(window.egg.observer.cost().styleWrites,6)
+  assert.equal(window.egg.observer.cost().styleWrites,0)
   window.egg.observer.measure(false)
   s.walls.add('Nia');frame()
   assert.ok(nia.hidden)
@@ -220,8 +237,8 @@ test('P5 · face, hand and target bounds divert labels, even a far tick clears i
   assert.ok(placed()[0].left<84)
 })
 
-test('P1 · shared palette, numeric instruments, reduced motion and a passive picture layer',()=>{
-  for(const token of ['ink:#edf7fb','muted:#acc0cd','line:#516775','glass:rgb(7 15 22 / .94)',
+test('P1 · CSS lint for palette, numeric instruments, reduced motion and the passive layer',()=>{
+  for(const token of ['ink:#edf7fb','muted:#acc0cd','line:#728794','glass:rgb(7 15 22 / .94)',
     'signal:#62e7f5','ok:#6fe4af','wait:#ffcb73','fault:#ff8291'])assert.ok(css.includes('--'+token))
   assert.match(css,/Bahnschrift,"DIN Alternate","Segoe UI",system-ui,sans-serif/)
   assert.match(css,/"Cascadia Mono",Consolas,monospace/)
@@ -267,19 +284,57 @@ test('P2 · 232 px rail retains whole doubled strings, values and source paths i
   }finally{await setLanguage('en',{save:false})}
 })
 
-test('Opt-in strip reports measured intervals, coverage, link and tick only when supplied',async()=>{
+test('Opt-in strip reports viewer picture intervals, including a slow draw, without a world tick',async()=>{
   const s=await loadStudio(prefs),{room,$,frame}=s
   publish(s)
   const trace=$('observer-diagnostics').querySelector('.observer-trace')
   frame(100);frame(100)
-  assert.match(trace.textContent,/pictures\/s.*Last 100 ms.*Live.*2 \/ 2 reporting.*Tick · not measured/)
+  assert.match(trace.textContent,/pictures\/s.*Time between viewer pictures · 100 ms.*Live.*2 \/ 2 reporting/)
   assert.equal(trace.querySelector('.observer-lamp').getAttribute('data-link'),'live')
   assert.match(trace.querySelector('path').getAttribute('d'),/^M/)
-  room.s.ownerTick=920
+  frame(37481.8)
+  assert.match(trace.textContent,/Time between viewer pictures · 37,481.8 ms/)
+  assert.doesNotMatch(trace.textContent,/Tick|0 pictures\/s/)
   room.s.paused=true
   $('observer-inspector-readings').querySelector('button').click()
   frame(125)
-  assert.match(trace.textContent,/Tick 920/)
   assert.match($('observer-identity').textContent,/World paused.*Display frozen/)
+  assert.deepEqual(s.sent,[])
+})
+
+test('1440 × 900 with both Studio panels uses an edge rail and content-height Layers',async()=>{
+  const s=await loadStudio({observer:{...prefs.observer,dock:true}})
+  const {$,frame}=s
+  $('world').box=s.hud().box=box(226,89,834,708)
+  $('cams').box=box(440,102,304,42)
+  frame();publish(s)
+  const rail=$('observer-inspector').style
+  assert.ok(parseFloat(rail.height)>400)
+  assert.ok(parseFloat(rail.left)>=834*.825)
+  assert.ok(parseFloat(rail.left)+parseFloat(rail.width)<=834)
+  s.layers().focus();s.layers().click();frame()
+  assert.equal(document.activeElement,$('observer-options').querySelector('[aria-controls=observer-labels]'))
+  assert.equal($('observer-options').style.height,'auto')
+})
+
+test('no packet, sleep and away survive switching on, selection and stale data',async()=>{
+  const s=await loadStudio({observer:{enabled:false,dock:false}})
+  const {$,frame,room,callbacks}=s
+  s.master().click();frame()
+  assert.match($('observer-identity').textContent,/No packet seen yet/)
+  s.master().click()
+  room.s.engine={ready:false}
+  room.s.people.Leo={...room.s.people.Leo,residentId:'leo',asleep:true,face:{blink:true}}
+  room.s.people.Nia={...room.s.people.Nia,residentId:'nia',away:true}
+  room.s.events=[{who:'Leo',residentId:'leo',kind:'cook',at:12}]
+  callbacks.snapshot(room.s)
+  frame(3100);s.master().click();frame();s.choose('leo');frame()
+  assert.match($('observer-identity').textContent,/No mind connected.*Stale since 3 s/)
+  assert.match($('observer-inspector').textContent,/Stale since 3 s.*cook recorded/)
+  assert.match($('observer-field-state').parentElement.textContent,/Asleep.*Stale · 3 s/)
+  assert.match($('observer-field-face').parentElement.textContent,/Blink cue enabled/)
+  assert.match($('observer-identity').querySelector('[data-resident=nia]').textContent,/Away/i)
+  s.choose('nia');frame(250)
+  assert.match($('observer-field-state').parentElement.textContent,/Away/)
   assert.deepEqual(s.sent,[])
 })

@@ -48,20 +48,26 @@ async function armStage(s) {
   return tick
 }
 
-test('H1 · armed Stage capture precedes Studio bubble and ignores HUD keys', async () => {
+test('H1 · armed Stage ignores HUD movement and honors release, freeze and stop', async () => {
   const s=await setup()
   const tick=await armStage(s)
   const {$,sent,key}=s
   const target=$('observer-inspector-readings')
   key('KeyD',target);tick(performance.now()+300)
-  key('KeyF',target);tick(performance.now()+600)
   assert.deepEqual(sent,[])
   key('KeyD');tick(performance.now()+900)
   s.dispatch('keyup',target,{code:'KeyD'})
   tick(performance.now()+1200);tick(performance.now()+1500)
   assert.equal(sent.filter(row => row[1] === 'drive' && (row[2]?.x || row[2]?.z)).length,1)
-  key('KeyF')
+  key('KeyF',target)
   assert.equal(sent.at(-1)[1], 'freeze')
+  key('KeyD');tick(performance.now()+1800)
+  const before=sent.length
+  key('Escape',target);tick(performance.now()+2100)
+  assert.equal(sent[before]?.[1], 'drive')
+  assert.deepEqual(sent[before][2],{who:'Leo',x:0,z:0,turn:0})
+  key('KeyD');tick(performance.now()+2400)
+  assert.equal(sent.length,before+1)
 })
 
 test('H2 · scroll surfaces take pointer and wheel above an armed world tool', async () => {
@@ -310,7 +316,8 @@ test('L1 · operation code is labelled current operation', async () => {
   assert.match(reading(rail,'motion'),/wait/)
 })
 
-test('L2 · geometry pass counters cannot borrow a viewer draw timestamp', async () => {
+test('L2 · viewer pass counters exclude destination renders and carry no invented timestamp', async () => {
+  assert.match(source('picture.js'), /if\(!dest\)renderStats=\{\.\.\.gl\.info\.render\}/)
   const s=await setup()
   s.scene.picture.info=()=>({quality:'high',render:{calls:13,triangles:21}})
   s.expand();s.frame(300)
@@ -378,4 +385,16 @@ test('R5-06 ? disabled snapshot and host hooks avoid the evidence pipeline',asyn
   window.egg.observer.host(owner)
   assert.ok(observed.length > 0 && observed.every(key => key === 'session'))
   assert.deepEqual(s.sent,[])
+})
+
+test('Stop, talk and pause remain available from HUD focus',async()=>{
+  const s=await setup(), reading=s.$('observer-inspector-readings'), button=s.$('observer-inspector').querySelector('button')
+  s.key('KeyT',button)
+  s.key('KeyT',s.master())
+  assert.equal(s.sent.filter(([op,who])=>op==='stop'&&who==='everyone').length,2)
+  s.key('KeyV',button)
+  s.dispatch('keyup',reading,{code:'KeyV'})
+  assert.deepEqual(s.micCalls,['start','stop'])
+  s.key('Space',button);assert.ok(!s.sent.some(([op])=>op==='pause'))
+  s.key('Space',reading);assert.deepEqual(s.sent.at(-1),['pause',true])
 })

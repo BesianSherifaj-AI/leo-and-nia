@@ -112,6 +112,16 @@ export function residentSignals({body, mind, owner, event, history, scope = {}} 
   const privateRow = (id,label,type,path,read) =>
     add(id,label,type,o+path,() => absent(owner) ? null : record(owner) ? read(owner) : invalid,scope.owner !== false)
 
+  bodyRow('state',msg('State'),'state','.{away,asleep}',p => {
+    const {away,asleep} = p
+    if ([away,asleep].some(v => v !== undefined && typeof v !== 'boolean')) return invalid
+    return away ? 'away' : asleep ? 'asleep' : 'present'
+  })
+  bodyRow('face',msg('Engine face state'),'face','.{face,blink}',p => {
+    if (p.face === undefined && p.blink === undefined) return null
+    if (p.face !== undefined && !record(p.face) || p.blink !== undefined && typeof p.blink !== 'boolean') return invalid
+    return {blink:p.blink ?? p.face?.blink ?? null, lids:record(p.face?.lids), gaze:record(p.face?.gaze)}
+  })
   bodyRow('position',msg('World position'),'point','.{x,y,z}',p =>
     point(p) ?? (['x','y','z'].some(k => Object.hasOwn(p,k)) ? invalid : null))
   bodyRow('speaking',msg('Speaking flag'),'boolean','.speaking',p =>
@@ -179,14 +189,14 @@ export function residentSignals({body, mind, owner, event, history, scope = {}} 
     const entry = i ? history?.[i] : event
     if (absent(entry) || secret(entry)) return null
     const at = worldAt(entry.at)
-    if (!Object.hasOwn(outcomeEvents,entry.kind) || at === invalid) return invalid
+    if (!knownEvent(entry.kind) || at === invalid) return invalid
     return {event: entry.kind, at}
   },i > 0 || scope.event !== false)
   return signals
 }
 
-export const eventLabel = kind => outcomeEvents[kind]()
-export const knownEvent = kind => Object.hasOwn(outcomeEvents,kind)
+export const eventLabel = kind => Object.hasOwn(outcomeEvents,kind) ? outcomeEvents[kind]() : msg('{kind} recorded',{kind})
+export const knownEvent = code
 
 // A processing marker may be a long thought, not a request.
 export function pendingRequest(owner) {

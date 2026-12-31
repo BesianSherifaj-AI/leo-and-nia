@@ -94,7 +94,7 @@ test('opt-in HUD timing reads the clock only while measuring and returns two cop
   const run = elapsed => { frame(0,false,false,true,17);draw(() => { tick+=elapsed }) }
   run(0)
   assert.equal(calls,0)
-  assert.deepEqual(observer.samples(),{frame:[],draw:[],since:null})
+  assert.deepEqual(observer.samples(),{frame:[],draw:[],frameTotal:0,drawTotal:0,since:null})
   observer.measure(true)
   for (let i = 0; i < 605; i++) run(i)
   observer.measure(false)
@@ -104,6 +104,7 @@ test('opt-in HUD timing reads the clock only while measuring and returns two cop
   assert.equal(before,1+4*605)
   const measured = observer.samples()
   assert.equal(measured.since,1)
+  assert.deepEqual([measured.frameTotal,measured.drawTotal],[605,605])
   assert.deepEqual(measured.frame,Array(600).fill(1))
   assert.equal(measured.draw.length,600)
   assert.deepEqual([measured.draw[0],measured.draw.at(-1)],[6,605])
@@ -119,6 +120,7 @@ test('picture lists embed the probe and retain separate ABBA and scale condition
   const lists = JSON.parse(JSON.stringify(shotLists()))
   for (const [file,viewport,scale] of [['desktop.json',[1440,900],1],['narrow.json',[390,844],1],
     ['dpr2.json',[1440,900],2],['zoom200.json',[720,450],2]]) {
+    assert.deepEqual(JSON.parse(readFileSync(new URL('../../docs/hud/bench/shots/'+file,import.meta.url),'utf8')),lists[file])
     const parsed = lists[file].map(entry => {
       assert.equal(entry.page,'studio'); assert.equal(entry.live,true)
       assert.deepEqual(entry.viewport,viewport); assert.equal(entry.scale,scale)
@@ -130,7 +132,7 @@ test('picture lists embed the probe and retain separate ABBA and scale condition
     for (const scenario of ['S1','S5','S4','S6']) {
       const runs = parsed.filter(run => run.scenario === scenario && run.phase === (['S1','S5'].includes(scenario) ? 'timing' : 'evidence'))
       if (['S1','S5'].includes(scenario)) assert.equal(parsed.filter(run => run.scenario === scenario && run.phase === 'evidence').length,runs.length)
-      assert.equal(runs.map(run => run.variant).join(''),file === 'desktop.json' && ['S1','S5'].includes(scenario) ? 'ABBA' : 'AB')
+      assert.equal(runs.map(run => run.variant).join(''),file === 'desktop.json' && ['S1','S5'].includes(scenario) ? 'ABBAAB' : 'AB')
       for (const run of runs) assert.deepEqual([run.warmup,run.window,run.condition],[10000,30000,file.slice(0,-5)])
     }
   }
@@ -145,32 +147,50 @@ test('report reads result files and reports signed deltas, 10% investigation, re
   t.after(() => { for (const path of paths.reverse()) unlinkSync(path); for (const path of directories.reverse()) rmdirSync(path); rmdirSync(temp) })
   for (const path of ['docs/','docs/hud/','docs/hud/bench/','docs/hud/bench/runs/','docs/hud/bench/offline/']) dir(path)
   save('docs/hud/BENCHMARK.md',readFileSync(new URL('../../docs/hud/BENCHMARK.md',import.meta.url)))
-  const page = {width:1440,height:900,dpr:1,runtime:'fixture',renderer:'fixture',frameCap:'native',quality:'mid',agentCount:2,dataset:'fixed',camera:{mode:'Orbit'},stateStart:{time:1},stateMeasuredStart:{time:2}}
-  const record = (variant,pair,values) => ({scenario:'S5',variant,phase:'timing',condition:'desktop',pair,run:pair,build:'test',page,
+  const state = {paused:false,speed:1,hour:12,weather:'clear',lights:'day',residents:[{name:'Leo',x:0,y:0,z:0}]}
+  const page = {width:1440,height:900,dpr:1,runtime:'fixture',renderer:'fixture',frameCap:'native',quality:'mid',agentCount:2,dataset:'fixed',camera:{mode:'Orbit'},stateStart:state,stateMeasuredStart:state}
+  const record = (variant,pair,values) => ({scenario:'S5',variant,phase:'timing',condition:'desktop',pair,run:pair,build:'test',page:{...page,initialSurfaces:variant==='B'?['labels']:[]},
     duration:1000,warmup:100,metrics:{frameP95Ms:900},samples:{hiddenSegments:0,
+      labelWork:{placements:variant==='B'?10:0,raycasts:0},
       draws:Array.from({length:Math.floor(1000/values.frameP95Ms)+1},(_,i) => [i*values.frameP95Ms,0])}})
   const schedule = variant => ({...record(variant,1,{frameP95Ms:10}),phase:'evidence',
-    samples:{panelSchedule:[{error:'failed'}]},metrics:{panelScheduleErrors:0}})
-  const mismatched = {...record('B',4,{frameP95Ms:20}),page:{...page,renderer:'another'}}
+    samples:{labelWork:{placements:1,raycasts:0},panelSchedule:[{error:'failed'}]},metrics:{panelScheduleErrors:0}})
+  const mismatched = {...record('B',4,{frameP95Ms:20}),page:{...page,renderer:'another',initialSurfaces:['labels']}}
   const unsampled = {...record('B',5,{frameP95Ms:20}),samples:undefined}
+  const short = {...record('B',6,{frameP95Ms:20})}
+  short.samples.draws.length=3
+  const wrongState = record('B',7,{frameP95Ms:10})
+  wrongState.page.stateMeasuredStart={...state,residents:[{name:'Leo',x:1,y:0,z:0}]}
+  const unused = record('B',8,{frameP95Ms:10})
+  unused.samples.labelWork.placements=0
+  const hardware = (variant,offset) => {
+    const run = record(variant,9+offset,{frameP95Ms:variant==='A'?16:17})
+    run.page.renderer='GPU fixture'
+    return run
+  }
   const relativeInputs = [[10,12],[20,22],[10,11]]
-  save('docs/hud/bench/runs/a.json',JSON.stringify([relativeInputs.map(([a],i) => record('A',i+1,{frameP95Ms:a})),schedule('A'),record('A',4,{frameP95Ms:10}),record('A',5,{frameP95Ms:10})]))
-  save('docs/hud/bench/runs/b.json',JSON.stringify([relativeInputs.map(([,b],i) => record('B',i+1,{frameP95Ms:b})),schedule('B'),mismatched,unsampled]))
+  save('docs/hud/bench/runs/a.json',JSON.stringify([relativeInputs.map(([a],i) => record('A',i+1,{frameP95Ms:a})),schedule('A'),record('A',4,{frameP95Ms:10}),record('A',5,{frameP95Ms:10}),...([6,7,8].map(pair=>record('A',pair,{frameP95Ms:10})))]))
+  save('docs/hud/bench/runs/b.json',JSON.stringify([relativeInputs.map(([,b],i) => record('B',i+1,{frameP95Ms:b})),schedule('B'),mismatched,unsampled,short,wrongState,unused]))
+  save('docs/hud/bench/runs/hardware.json',JSON.stringify(['A','B'].flatMap(v => [0,1,2].map(i => hardware(v,i)))))
   save('docs/hud/bench/offline/s2.json',JSON.stringify({scenario:'S2',evidence:'measured offline, synthetic fixture',metrics:{crossResidentFrames:0},notes:[]}))
   const output = new URL('docs/hud/BENCHMARK.md',base)
-  assert.deepEqual(writeReport(base),{runs:12,offline:1,issues:[]})
+  assert.deepEqual(writeReport(base),{runs:24,offline:1,issues:[]})
   const sheet = readFileSync(output,'utf8')
   writeReport(base)
   assert.equal(readFileSync(output,'utf8'),sheet)
   assert.match(sheet,/Frame interval p95 \(ms\) \| 10 \| 12 \| 2 \| 20% .*investigate — p95 regression above 10%/)
   assert.match(sheet,/Frame interval p95 \(ms\) \| 20 \| 22 \| 2 \| 10% .*recorded/)
-  assert.match(sheet,/median of 3 matched pairs.*Frame interval p95 \(ms\) \| 10 \| 12 \| 2 \| 10%/)
+  assert.match(sheet,/median of 3 matched pairs.*Frame interval p95 \(ms\) \| 10 \| 12 \| 2 \| 10% .*Matched WebGL renderer: fixture/)
+  assert.match(sheet,/median of 3 matched pairs.*Frame interval p95 \(ms\) \| 16 \| 17 \| 1 \| 6.25% .*Matched WebGL renderer: GPU fixture/)
+  assert.doesNotMatch(sheet,/median of 6 matched pairs/)
   assert.match(sheet,/pair timing 4.*Frame interval p95.*mismatched renderer/)
-  assert.match(sheet,/pair timing 5.*Frame interval p95.*missing candidate measurement/)
+  for (const pair of [5,6,8])
+    assert.match(sheet,new RegExp('pair timing '+pair+'.*Frame interval p95.*incomplete raw samples'))
+  assert.match(sheet,/pair timing 7.*Frame interval p95.*mismatched stateMeasuredStart/)
   assert.match(sheet,/Scheduled actions failed.*reject — input gate failed/)
   assert.match(sheet,/unavailable: browser cannot enumerate retained listeners/)
   assert.match(sheet,/Cross-resident frames.*\| 0 .*measured offline, synthetic fixture/)
-  assert.match(sheet,/not measured: needs the owner's graphics card \(his yes\)/)
+  assert.match(sheet,/not measured · defer — both runs missing/)
 })
 
 test('R5-18 | speed cleanup reads an uncertain result without retry and verifies a known restoration',async()=>{

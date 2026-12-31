@@ -57,6 +57,13 @@ class BlackboxTests(unittest.TestCase):
         self.assertNotIn("ABCD", raw)
         self.assertNotIn("short", raw)
 
+    def test_settings_apply_keeps_scope_tick_and_keys_only(self):
+        self.recorder.add([{"event": "host", "operation": "settings.apply",
+                            "field": {"scope": "world.settings", "keys": ["auto", "powers", "private words", "token"],
+                                      "tick": 45, "patch": {"auto": False}}}])
+        row = next(self.recorder._read(next(self.recorder.folder.glob("*.jsonl"))))
+        self.assertEqual(row["field"], {"scope": "world.settings", "keys": ["auto", "powers", "[redacted]"], "tick": 45})
+
     def test_retention_bounds_existing_old_files(self):
         old_max = blackbox.MAX_BYTES
         try:

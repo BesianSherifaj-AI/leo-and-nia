@@ -663,14 +663,13 @@ const shortcutText=e=>e.target.isContentEditable||e.target.matches('textarea,sel
   e.target.tagName==='INPUT'&&!['radio','checkbox','range','color','button','submit','reset'].includes(e.target.type)
 const typing=e=>/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)&&!['range','checkbox','color'].includes(e.target.type)
 addEventListener('keydown',e=>{
-  const hudEvent=observerEvent(e)
+  const hudEvent=!!e.target.closest?.('#observer')
   if(hudEvent&&!e.defaultPrevented&&e.key==='Escape'){e.preventDefault();observe('escape',true);return}
   if((e.code==='KeyY'||e.code==='KeyH'&&observe('enabled'))&&!e.defaultPrevented&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.repeat&&
      !shortcutText(e)&&!e.target.shadowRoot&&!document.querySelector('dialog[open]')){
     if(e.code==='KeyH')return clean(!document.body.classList.contains('clean'))
     if(e.code==='KeyY'&&!e.shiftKey&&!document.pointerLockElement&&observe('toggle')){e.preventDefault();return}
   }
-  if(hudEvent)return
   if(!e.defaultPrevented&&e.key==='Escape'&&liveMic.escape()){$('spoken-live').value='';e.preventDefault();return}
   // The offer of voices stands beside the game and does not close it, so V and T still work then.
   // V also records while the line to the world is down: the words then wait on the screen instead of being lost.
@@ -707,6 +706,12 @@ addEventListener('keydown',e=>{
     }
   }
   if(typing(e)||e.target.matches('input,select,textarea,[contenteditable]'))return
+  if(hudEvent){
+    if(e.code==='Space'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.repeat&&e.target.tagName!=='BUTTON'){
+      e.preventDefault();return room.send('pause',!room.s.paused)
+    }
+    return
+  }
   if(e.target.closest('#tabs,#menu')&&['ArrowUp','ArrowDown','Home','End'].includes(e.key)){
     e.preventDefault()
     const a=[...e.target.parentNode.querySelectorAll('button')],i=a.indexOf(e.target)

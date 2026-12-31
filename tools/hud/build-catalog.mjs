@@ -3,6 +3,7 @@ import {existsSync, readFileSync, readdirSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {stepPreference} from '../../egg/web/step-camera.js'
+import {faceMuscles} from '../../egg/web/facemuscle.js'
 import {adapterIds} from '../../egg/web/hud/adapters.js'
 
 
@@ -29,7 +30,14 @@ const impacts = {
 }
 const impactById = new Map(Object.entries(impacts).flatMap(([ids, impact]) => ids.split(' ').map(id => [id, impact])))
 const patch = {
-  'world.speed': {label: 'World speed', translation_key: 'Time', studio_labels: ['Time', 'Speed of everything', 'Speed of time', 'Normal time', 'Three times as fast', 'Ten times as fast']},
+  'physics.gravity': {label: 'Gravity', unit: 'm/s²'},
+  'board.speed': {unit: '×'},
+  'brush.data': {unit: null},
+  'block.design.bouncy': {label: 'Bounciness'},
+  'block.design.seeThrough': {label: 'See-through block'},
+  'plan.argument.deltaX': {label: 'ΔX'},
+  'plan.argument.deltaZ': {label: 'ΔZ'},
+  'world.speed': {label: 'World speed', translation_key: 'World speed', studio_labels: ['Time', 'Speed of everything', 'Speed of time', 'Normal time', 'Three times as fast', 'Ten times as fast']},
   'world.paused': {studio_labels: ['Pause or resume time (Space)']},
   'sky.hour': {max_exclusive: true},
   'settings.poll': {type: 'number', min: 0, max: 60, step: 1, unit: 'minutes (0 turns polls off)', choices: null},
@@ -85,6 +93,37 @@ export function decorateOption(row, route) {
 }
 
 export const extraRecords = [
+  ...Object.entries(faceMuscles).map(([key, muscle]) => ({
+    id: 'resident.face.test.'+key, kind: 'option', label: muscle.plain, aliases: [key], category: 'Face',
+    menu_path: 'Studio > Resident > Face', scope: 'window', type: 'number', min: 0, max: 100, step: 1,
+    unit: '%', default: 0, permission: 'owner only', route: 'none', apply: 'read-only', risk: 'view',
+    effect: 'Previews this muscle on a supported body in this window.',
+    sources: ['egg/web/residentpanel.js:118', 'egg/web/facemuscle.js:9']
+  })),
+  ...[
+    ['frame-face', 'Frame face', 'Studio > Resident > Face', 'egg/web/residentpanel.js:147', 'view', 'Frames the selected face in the Studio camera.'],
+    ['frame-body', 'Frame body', 'Studio > Resident > Joints', 'egg/web/residentpanel.js:147', 'view', 'Frames the selected body in the Studio camera.'],
+    ['journal-start', 'Start journal', 'Studio > Return > Journal', 'egg/web/return.js:152', 'view', 'Enables the local journal.'],
+    ['journal-erase', 'Erase & stop', 'Studio > Return > Journal', 'egg/web/return.js:159', 'consequential', 'Erases the local journal and switches it off.'],
+    ['journal-mark', 'Mark now', 'Studio > Return > Journal', 'egg/web/return.js:248', 'view', 'Adds a moment to the local journal.'],
+    ['journal-export', 'Export JSON', 'Studio > Return > Journal', 'egg/web/return.js:250', 'view', 'Downloads the local journal as JSON.'],
+    ['unfollow', 'Unfollow', 'Studio > Return', 'egg/web/return.js:320', 'view', 'Clears the followed subject in this window.'],
+    ['bench-back', 'Back to draft', 'Studio > Bench', 'egg/web/benchpanel.js:108', 'consequential', 'Returns the bench design to a draft.'],
+    ['bench-replace', 'Replace selected part', 'Studio > Bench', 'egg/web/benchpanel.js:114', 'consequential', 'Requests replacement of the selected part.'],
+    ['take-tray', 'Take tray to chest', 'Studio > Blocks', 'egg/web/blockstudio.js:51', 'consequential', 'Moves the printer tray contents to the chest.'],
+    ['spoken-retry', 'Send again', 'Studio > Talk', 'egg/web/spokenline.js:63', 'consequential', 'Retries the previously submitted spoken words.'],
+    ['handshake', 'Shake hands', 'Game > Resident menu', 'egg/web/screen-app.js:276', 'consequential', 'Offers the selected resident a handshake in Step in.'],
+    ['high-five', 'High five', 'Game > Resident menu', 'egg/web/screen-app.js:276', 'consequential', 'Offers the selected resident a high five in Step in.']
+  ].map(([id, label, menu_path, source, risk, effect]) => ({
+    id: 'original.'+id, kind: 'command', label, menu_path, category: menu_path.split(' > ')[1],
+    scope: ['bench-back', 'bench-replace', 'take-tray', 'spoken-retry', 'handshake', 'high-five'].includes(id) ? 'world' : 'window',
+    permission: /^(handshake|high-five)$/.test(id) ? 'Game controls' : 'owner only',
+    route: 'none', risk, effect, sources: [source]
+  })),
+  {id: 'original.computer-controls', kind: 'option', label: 'Computer controls', scope: 'window',
+    category: 'Computer', type: 'choice', menu_path: 'Studio > Computer', permission: 'owner only',
+    route: 'none', apply: 'read-only', risk: 'view', effect: 'Chooses the computer shown by these controls.',
+    sources: ['egg/web/computerview.js:93']},
   ...Object.entries({enabled: ['HUD', false], labels: ['Labels', true], inspector: ['Inspector', true],
     dock: ['Operator dock', true], diagnostics: ['Diagnostics', false]}).map(([key, [label, value]]) => ({
     id: 'observer.'+key, kind: 'option', label, scope: 'window', category: 'View', type: 'toggle',
@@ -209,28 +248,6 @@ export function studioLabels(root) {
 
 const normalized = value => value.toLowerCase().trim()
 export function reconcileStudioLabels(catalogue, audit) {
-  const groups = [catalogue.options, catalogue.commands, catalogue.readouts]
-  const labels = new Map()
-  for (const row of groups.flat()) {
-    for (const label of [row.label, ...row.aliases ?? [], ...row.studio_labels ?? []]) {
-      const key = normalized(label)
-      if (!labels.has(key)) labels.set(key, [])
-      labels.get(key).push(row)
-    }
-  }
-  const added = new Map()
-  for (const site of audit.sites) {
-    const key = normalized(site.label)
-    if (!labels.has(key) && !added.has(key)) {
-      const page = site.alternate ? 'Private Director' : 'Studio'
-      added.set(key, {id: 'studio.literal.' + (added.size+1), label: site.label, category: page,
-        kind: 'read-only', aliases: [], route: 'none', menu_path: site.page ? page + ' > ' + site.page : page,
-        scope: 'window', risk: 'none', apply: 'read-only', effect: 'Find this label on the original interface. Its action depends on the active control and selection.',
-        sources: []})
-    }
-    const extra = added.get(key)
-    if (extra && !extra.sources.includes(site.at)) extra.sources.push(site.at)
-  }
   const top = {'cmd.quit': 'quit', 'cmd.stop': 'toolbarStop', 'cmd.free': 'freeAll', 'studio.find': 'find'}
   // The World editor is mounted under its own ShadowRoot. These are the IDs of its real buttons.
   const editor = {alignX: 'ax', alignZ: 'az', append: 'append', apply: 'apply', arena: 'arena', check: 'check',
@@ -261,8 +278,7 @@ export function reconcileStudioLabels(catalogue, audit) {
     if (row.id === 'broadcast.replay') { row.place = {page: 'stream', label}; continue }
     if (audit.actionCount.get(actionKey(page, label)) === 1) row.place = {page, label}
   }
-  catalogue.readouts.push(...added.values())
-  return {sites: audit.sites.length, labels: new Set(audit.sites.map(site => normalized(site.label))).size, supplements: added.size}
+  return {sites: audit.sites.length, labels: new Set(audit.sites.map(site => normalized(site.label))).size}
 }
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
@@ -481,7 +497,7 @@ for (const row of [...collected.values()].sort((a, b) => compare(a.id, b.id))) {
             : messageRoute ? 'command:' + messageRoute : pageOwner ? 'page:' + pageOwner : 'none')
   const effect = row.effect ?? unknown
   const aliasesForRow = sorted((row.aliases ?? []).filter(alias => alias !== row.id))
-  const metadata = group === 'options' ? decorateOption(row, route) : {}
+  const metadata = group === 'options' ? decorateOption(row, route) : {...patch[row.id]}
   const risk = riskFor({...row, ...metadata}, group, route)
   const common = {...row, kind, aliases: aliasesForRow, scope, effect, risk, route,
     sources: sorted([...(row.sources ?? []), ...(row.at ? [row.at] : [])]),
@@ -843,7 +859,7 @@ function report() {
       ...(missing.length ? missing.map(item => '  - Missing `' + item + '`') : ['  - Missing entries: none.'])
     ]),
     '- **Studio control labels** — ' + labelAudit.labels + ' labels at ' + labelAudit.sites +
-      ' sites, with ' + labelAudit.supplements + ' additional read-only records.', '',
+      ' source sites inspected.', '',
     '## Source places', '', ...Object.entries(placeBuckets).map(([kind, count]) => '- ' + kind + ' — ' + count),
     '- Total — ' + Object.values(placeBuckets).reduce((sum, count) => sum + count, 0), '',
     '## Catalogue totals', '', ...order.map(group => '- ' + group + ' — ' + catalog[group].length),
@@ -885,7 +901,7 @@ for (const [path, output] of Object.entries(outputs)) {
 export const result = {checks, counts: Object.fromEntries(order.map(group => [group, catalog[group].length])),
   settingKeys, failures: sorted(failures)}
 for (const check of checks) console.log(check.name + ': covered ' + check.covered + ' of ' + check.total)
-console.log('Studio control labels: ' + labelAudit.labels + ' at ' + labelAudit.sites + ' sites, ' + labelAudit.supplements + ' additional read-only records')
+console.log('Studio control labels: ' + labelAudit.labels + ' at ' + labelAudit.sites + ' source sites inspected')
 if (process.argv.includes('--json')) console.log(JSON.stringify(result))
 if (failures.length) {
   for (const failure of sorted(failures)) console.error(failure)

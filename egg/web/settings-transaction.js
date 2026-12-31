@@ -7,7 +7,7 @@ export const settingsPacketLimit=12000
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v)
 const lease=120000,history=600000,capacity=4096,queueLimit=64
 
-export function createSettingsTransactions({epoch,now,sample,signature,prepare,available,reply}){
+export function createSettingsTransactions({epoch,now,sample,signature,prepare,available,reply,applied}){
   const scopes=new Map(worldScopes.map(scope=>[scope,{revision:0,signature:signature(scope)}]))
   const ledger=new Map(),grants=new Map(),queue=[]
   let tick=0,seq=0,sweepAt=0,admissionBlockedUntil=-1
@@ -145,6 +145,7 @@ export function createSettingsTransactions({epoch,now,sample,signature,prepare,a
       }
       row.ack=receipt(r,code,revision,effective,appliedTick)
       delete row.request
+      if(code==='applied')try{applied?.(r.scope,candidate.keys,tick)}catch{}
       send(row.route,'settings.ack',row.ack)
     }
   }

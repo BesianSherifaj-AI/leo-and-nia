@@ -162,8 +162,9 @@ function directControls(app,root,who,armed,padState){
     world.focus({preventScroll:true});sample(performance.now())
   }
   function keydown(e){
-    if(app.observerEvent?.(e))return
-    if(!armed()||!enabled()||typing(e.target)||e.ctrlKey||e.metaKey||e.altKey)return
+    const safety=e.code==='KeyF'||e.code==='Escape'
+    const hud=app.observerEvent?.(e)
+    if(!armed()||!enabled()||e.ctrlKey||e.metaKey||e.altKey||(!safety&&hud)||typing(e.target))return
     const act=keyCode[e.code]
     if(!act&&e.code!=='KeyF'&&e.code!=='Escape')return
     e.preventDefault();e.stopImmediatePropagation()

@@ -345,6 +345,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
         editVersion++;touch()
       }}
     },
+    applied(scope,keys,tick){recorder.host('settings.apply',{scope,keys,tick})},
     reply(route,packet){
       if(socket.readyState===1)try{socket.send('X'+JSON.stringify([route,packet]))}catch{}
     }

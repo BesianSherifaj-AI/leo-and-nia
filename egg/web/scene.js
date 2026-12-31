@@ -193,7 +193,7 @@ function coversAt(material,hit,cost){
   const opacity=material.opacity*map*alpha
   return opacity>=material.alphaTest&&(!(material.transparent||material.alphaHash)||opacity>=.999)
 }
-export function sceneOcclusion(scene,cam,ray,aim,items,cost){
+export function sceneOcclusion(scene,cam,ray,aim,items,cost,labelWork){
   const hits=[],matrix=cam.matrixWorld.elements
   let candidates
   return (name,{nx,ny,depth})=>{
@@ -231,6 +231,7 @@ export function sceneOcclusion(scene,cam,ray,aim,items,cost){
         if(owner===name)continue
         hits.length=0
         if(cost)cost.raycasts++
+        if(labelWork)labelWork.raycasts++
         if(sphere){
           const original=mesh.boundingSphere
           try{mesh.boundingSphere=sphere;mesh.raycast(ray,hits)}
@@ -246,7 +247,7 @@ export function sceneOcclusion(scene,cam,ray,aim,items,cost){
   }
 }
 
-export function renderedObserverPicture({items,cam,people,bodies,eye,viewport,current,cost}){
+export function renderedObserverPicture({items,cam,people,bodies,eye,viewport,current,cost,labelWork}){
   const heads=new Map()
   const roots=new Map()
   if(cost)cost.pictures++
@@ -271,7 +272,7 @@ export function renderedObserverPicture({items,cam,people,bodies,eye,viewport,cu
   }
   const ray=new T.Raycaster(),aim=new T.Vector2()
   return {eye,viewport,current,view:cam.matrixWorldInverse.elements.slice(),projection:cam.projectionMatrix.elements.slice(),
-    head:name=>heads.get(name)||null,blocked:sceneOcclusion(null,cam,ray,(x,y)=>ray.setFromCamera(aim.set(x,y),cam),items,cost)}
+    head:name=>heads.get(name)||null,blocked:sceneOcclusion(null,cam,ray,(x,y)=>ray.setFromCamera(aim.set(x,y),cam),items,cost,labelWork)}
 }
 
 export function createScene(...args){
@@ -1557,7 +1558,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
         w===canvas.clientWidth&&h===canvas.clientHeight&&canvas.width===ticket.width&&canvas.height===ticket.height&&
         state.lines===prevLines&&state.paint===prevPaint&&key===signature(state,chosen)
     });
-    const presented=observe&&((renderList,rectangle)=>observe(cost=>{
+    const presented=observe&&((renderList,rectangle)=>observe((cost,labelWork)=>{
       const eye=chosen!=='Live'&&chosen!=='Top'&&!(chosen==='Scope'&&state.scope)&&
         state.people[who]&&!state.people[who].away?who:null;
       const viewport=rectangle();
@@ -1565,7 +1566,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
         Object.entries(rectangle()).every(([key,value])=>viewport[key]===value);
       const list=renderList();
       observed=renderedObserverPicture({items:[...list.opaque,...list.transmissive,...list.transparent],
-        cam:lastCam,people,bodies,eye,viewport,current,cost});
+        cam:lastCam,people,bodies,eye,viewport,current,cost,labelWork});
     }));
     const drawn=relief.during(displayedOwner,lastCam,displayedVariant,()=>
       probe?.draw(lastCam,state,chosen,eyeYaw,eyePitch,eyeZoom,ticket)||

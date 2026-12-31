@@ -1,6 +1,7 @@
 import {button, h, text} from '../ui.js'
-import {msg} from '../lang.js'
-import {ageSince, eventLabel, residentSignals} from './signals.js'
+import {localize, msg} from '../lang.js'
+import {fixedFace, lifelike} from '../bodies.js'
+import {ageSince, eventLabel, residentId, residentSignals} from './signals.js'
 import {attribute, disclosures, changeClock, missing, seenLabel, short, textField, unmeasuredAge} from './readings.js'
 
 const triple = ([x,y,z]) => msg('X {x} · Y {y} · Z {z} m', {x,y,z})
@@ -19,6 +20,15 @@ function signalValue({value, type, kind, id, object, side}) {
       msg('{time} world s · {event}',{time:value.at,event:eventLabel(value.event)})
     case 'outcome': return value ? msg('Last operation reported success') : msg('Last operation reported failure')
     case 'held': return value === false ? msg('Nothing held') : msg('{item}', {item:value})
+    case 'state': return value === 'away' ? msg('Away') : value === 'asleep' ? msg('Asleep') : msg('Present')
+    case 'face': {
+      const channels = []
+      if (value.blink === true) channels.push(msg('Blink cue enabled'))
+      if (value.blink === false) channels.push(msg('Blink cue disabled'))
+      if (value.lids) channels.push(msg('Lid pose published'))
+      if (value.gaze) channels.push(msg('Gaze target published'))
+      return channels.length ? msg('{channels}',{channels:channels.join(' · ')}) : msg('Face state published')
+    }
     case 'boolean': return value ? msg('Yes') : msg('No')
     case 'score': return msg('{value} / 100', {value})
     case 'code': {
@@ -28,9 +38,13 @@ function signalValue({value, type, kind, id, object, side}) {
       return msg('{operation} · {detail}',{operation,detail:[object,hand].filter(Boolean).join(' · ')})
     }
     case 'point': return triple(value)
-    case 'pose': return value.target ? msg('Target {target} · Achieved {actual}', {
-      target:triple(value.target), actual:triple(value.actual)
-    }) : triple(value.actual)
+    case 'pose': {
+      if (!value.target) return triple(value.actual)
+      const delta = value.actual.map((n,i) => n-value.target[i])
+      return msg('Target {target} · Achieved {actual} · Error {error} mm · Z difference {depth} mm', {
+        target:triple(value.target),actual:triple(value.actual),error:short(Math.hypot(...delta)*1000),depth:short(delta[2]*1000)
+      })
+    }
     case 'joints': return msg('{angles}', {angles:value.map(([joint,angle]) =>
       String(msg('{joint} {angle}°', {joint,angle}))).join(' · ')})
     default: return msg('invalid reading')
@@ -70,11 +84,12 @@ function makeRow(group, id, withMeter, disclose) {
 function verdict({kind,id,type}) {
   if (kind !== 'observed') return kind
   if (id === 'pending') return 'derived'
-  if (type === 'task' || type === 'outcome' || ['recent','doing'].includes(id)) return 'declared'
+  if (id === 'state') return 'derived'
+  if (type === 'face' || type === 'task' || type === 'outcome' || ['recent','doing'].includes(id)) return 'declared'
   return 'observed'
 }
 
-function poseChart(chart) {
+function poseChart(chart, caption) {
   const make = tag => document.createElementNS('http://www.w3.org/2000/svg', tag)
   const svg = make('svg'), achieved = make('path'), targets = make('path')
   svg.setAttribute('viewBox', '0 0 176 72')
@@ -94,7 +109,9 @@ function poseChart(chart) {
     const all = [...actual.values(), ...points.flatMap(({value}) => value.target ? [value.target] : [])]
     const left = Math.min(...all.map(p => p[0])), right = Math.max(...all.map(p => p[0]))
     const low = Math.min(...all.map(p => p[1])), high = Math.max(...all.map(p => p[1]))
-    const scale = Math.min(160/(right-left || 1), 56/(high-low || 1))
+    const scale = Math.min(160/Math.max(.01,right-left),56/Math.max(.01,high-low))
+    caption(msg('World X/Y projection · {width} cm wide · circles achieved · diamonds targets · dashed left, solid right',
+      {width:short(17600/scale)}))
     const xy = ([x,y]) => [Math.round(88+(x-(left+right)/2)*scale), Math.round(36-(y-(low+high)/2)*scale)]
     let limbs = '', goals = '', leftLinks = ''
     for (const side of ['left','right']) {
@@ -127,14 +144,18 @@ export function createInspector(region, redraw, owned = action => action, disclo
   const updateInfo = textField(info), updateLink = textField(link)
   const groups = [h('ul.observer-events'),h('ul'),h('ul'),h('ul'),h('ul.observer-history')]
   const fields = new Map(), changes = changeClock()
-  const pose = h('div.observer-pose', {hidden: true}, h('small', null,
-    msg('World X/Y projection · metres · circles achieved · diamonds targets · dashed left, solid right')))
-  const updatePose = poseChart(pose)
+  const caption = h('small'), pose = h('div.observer-pose',{hidden:true},caption)
+  const updatePose = poseChart(pose,textField(caption))
+  const faceNote = h('p'), updateFace = textField(faceNote)
+  const handleLine = h('span.observer-inspector-status',{role:'status'}), updateHandleLine = textField(handleLine)
+  handleLine.hidden = true
+  let stale = 0
   const frozenNote = h('p.observer-evidence', null, msg('Display readings are frozen.'))
   const empty = h('p', null, msg('Select a resident to inspect.'))
   let selected, selectedName, frozen = false, ready = false, narrow = false, open = false, next = -Infinity
   let lastPose
   const toggle = button(msg('I'), owned(() => {
+    if (toggle.disabled) return
     if (open) return close()
     open = true
     visibility()
@@ -153,11 +174,11 @@ export function createInspector(region, redraw, owned = action => action, disclo
     h('section', null, h('h3', null, msg('Events')), groups[4], groups[0],
       h('h4', null, msg('Current activity')), groups[1]),
     h('section', null, h('h3', null, msg('Body')), pose,
-      h('h4', null, msg('Face')), h('p', null, msg('Detailed Leo and Nia have no lid, brow, jaw or lip channels.')),
+      h('h4', null, msg('Face')), faceNote,
       groups[2], h('h4', null, msg('Energy and mood')), groups[3]))
   const scroll = h('div.observer-telemetry', {id: 'observer-inspector-readings', tabindex: '0',
     'aria-label': msg('Inspector readings')}, header, link, info, freeze, empty, readout)
-  region.append(toggle, scroll)
+  region.append(toggle, handleLine, scroll)
 
   function setFrozen(on) {
     frozen = on
@@ -187,6 +208,10 @@ export function createInspector(region, redraw, owned = action => action, disclo
   function layout(compact, allowOpen = true) {
     narrow = compact
     if (!narrow || !allowOpen) open = false
+    if (Boolean(toggle.disabled) === allowOpen) {
+      toggle.disabled = !allowOpen
+      localize(toggle,allowOpen ? msg('I') : msg('No room to open'))
+    }
     visibility()
   }
 
@@ -199,7 +224,9 @@ export function createInspector(region, redraw, owned = action => action, disclo
     readout.hidden = true
     info.hidden = true
     updateInfo(msg(''))
-    for (const {label,value,evidence,meter,close} of fields.values()) {
+    for (const field of fields.values()) {
+      const {label,value,evidence,meter,close} = field
+      field.lastMark = null
       close()
       label(msg(''))
       value(msg(''))
@@ -221,7 +248,7 @@ export function createInspector(region, redraw, owned = action => action, disclo
     empty.hidden = !!id
   }
 
-  function draw(now, resident, worldTime) {
+  function draw(now, resident, worldTime, state = {}) {
     if (!selected || scroll.hidden || now < next) return
     next = now + 250
     const signals = residentSignals(resident)
@@ -234,7 +261,12 @@ export function createInspector(region, redraw, owned = action => action, disclo
     if (info.hidden) info.hidden = false
     const bodyEvidence = resident.body ? msg('observed body snapshot') :
       resident.scope.body === false ? msg('Body identity not matched') : msg('body not measured')
-    updateInfo(msg('{kind} · {age}', {kind:bodyEvidence,age:seenLabel(ages[0])}))
+    updateInfo(resident.body && !residentId(resident.body) ?
+      msg('{kind} · body readings follow the roster packet · {age}',{kind:bodyEvidence,age:seenLabel(ages[0])}) :
+      msg('{kind} · {age}',{kind:bodyEvidence,age:seenLabel(ages[0])}))
+    updateFace(!lifelike(state) ? msg('Simple body draws head turn, gaze and lids. The engine face state also covers channels this body cannot draw.') :
+      fixedFace(state,resident.name ?? selectedName) ? msg('This body draws head turn and gaze. The engine declares lid, brow, jaw and lip state, which this body cannot draw.') :
+        msg('This body draws head turn, gaze and face shapes. The face row reports engine state.'))
     for (const [i,signal] of signals.entries()) {
       const {id,label,type,value,kind,source} = signal
       const group = type === 'event' ? 4 : ['request','motion','outcome'].includes(id) ? 0 :
@@ -247,7 +279,8 @@ export function createInspector(region, redraw, owned = action => action, disclo
       field.label(label)
       try {
         field.value(signalValue(signal))
-        field.mark(verdict(signal),ages[i])
+        field.lastMark = [verdict(signal),ages[i]]
+        field.mark(...field.lastMark,stale)
         const result = type === 'outcome' && typeof value === 'boolean' ? (value ? 'ok' : 'fault') :
           type === 'task' && value && !['done','said','failed','stopped'].includes(value.status) ? 'open' : ''
         attribute(field.node,'data-result',result)
@@ -273,7 +306,19 @@ export function createInspector(region, redraw, owned = action => action, disclo
   select(null)
   visibility()
   return {handle:toggle, layout, select, draw, close, reset, due: now => !scroll.hidden && now >= next,
-    link(live) { updateLink(live === true ? msg('Live') : live === false ? msg('Offline') : missing()) },
+    link(live) { if (live !== true) updateLink(live === false ? msg('Offline') : missing()) },
+    feed(status) {
+      if (status.value) updateLink(status.value)
+      const age = status.stale || 0
+      if (stale === age) return
+      stale = age
+      const label = stale ? msg('Stale since {age} s',{age:stale}) : msg('Inspector')
+      localize(toggle,label,'title')
+      localize(toggle,label,'aria-label')
+      updateHandleLine(stale ? msg('Stale · {age} s',{age:stale}) : msg(''))
+      handleLine.hidden = !stale
+      for (const field of fields.values()) if (field.lastMark) field.mark(...field.lastMark,stale)
+    },
     get frozen() { return frozen },
     get expanded() { return narrow && open }}
 }

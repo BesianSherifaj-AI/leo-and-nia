@@ -1,11 +1,11 @@
 import {button, h, text} from '../ui.js'
-import {getLanguage, msg} from '../lang.js'
+import {getLanguage, localize, msg} from '../lang.js'
 import {adapterReason, createPageAdapters} from './adapters.js'
 import {showCommand} from './dock-places.js'
 import {clockFieldValue, controlProblem, createDockControls, settingsAddress} from './controls.js'
 import {createValueReader} from './dock-values.js'
 import {dockStyle} from './dock-style.js'
-import {indexCatalogue, isKnown, localizePath, resultRowHeight, resultWindow, sameValue, searchCatalogue} from './search.js'
+import {indexCatalogue, isKnown, localizePath, resultRowHeight, resultWindow, sameValue, searchWithCorrection} from './search.js'
 
 const catalogue = new URL('./catalog.json', import.meta.url)
 const data = value => msg('{value}', {value})
@@ -212,6 +212,7 @@ export function createDock(region, {canvas, connection, storage, windowState, st
   })
   Object.assign(handle.style, {width: '100%', height: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'})
   const keydown = owned(event => {
+    if (event.target?.tagName === 'BUTTON' && ['KeyT','KeyV'].includes(event.code)) return
     stopEvent(event)
     if (event.repeat && event.target?.tagName === 'BUTTON' && ['Enter', ' '].includes(event.key)) event.preventDefault()
     if (event.key === 'Escape' && !event.isComposing) {
@@ -272,7 +273,7 @@ export function createDock(region, {canvas, connection, storage, windowState, st
     const abort = new AbortController()
     const search = h('input.dock-search', {type: 'search', placeholder: msg('Search options and commands'),
       'aria-label': msg('Search options and commands'), autocomplete: 'off'})
-    const done = button(msg('Close'), owned(() => { close(); handle.focus() }), '', {'aria-label': msg('Close control dock')})
+    const done = button(msg('Close'), owned(() => { close(); canvas.focus({preventScroll: true}) }), '', {'aria-label': msg('Close control dock')})
     const notice = h('p.dock-status', {role: 'status'}, msg('Loading the settings catalogue…'))
     const root = h('div.dock-panel', {id: 'observer-dock-panel'}, h('div.dock-toolbar', null, search, done), notice)
     const focusSearch = document.activeElement === handle
@@ -419,7 +420,7 @@ export function createDock(region, {canvas, connection, storage, windowState, st
         ] : [info, source, ...optionDetails(row)]),
         ...(editor ? [editor.node] : []), ...(restore ? [restore] : []), status, problem, guidance,
         h('p', null, msg('Effect: {effect}', {effect: description(row.effect)})),
-        ...(row.note ? [h('p.dock-gap', null, msg(row.note))] : []),
+        ...(row.note ? [h('p.dock-meta', null, msg(row.note))] : []),
         ...(row.group === 'options' && !address && !adapter ? [h('p', null, msg(readOnlyReason(row)))] : []))
         shown = {row, info, source, editor, status, problem, guidance, restore}
       }
@@ -478,12 +479,13 @@ export function createDock(region, {canvas, connection, storage, windowState, st
 
     function filter(reset) {
       const selection = Object.fromEntries(Object.entries(filters).map(([key, field]) => [key, field.value]))
-      const next = searchCatalogue(index, search.value, {...selection, changed: changedOnly.checked}, row => values.read(row).value)
+      const {hits: next, correction} = searchWithCorrection(index, search.value, {...selection, changed: changedOnly.checked}, row => values.read(row).value)
       if (reset || next.length !== view.length || next.some((row, position) => row !== view[position])) {
         view = next
         if (reset) list.scrollTop = 0
         spacer.style.height = view.length*resultRowHeight+'px'
-        text(count, msg({one: '{count} result', other: '{count} results'}, {count: view.length}))
+        text(count, correction ? msg('Showing results for {query}', {query: correction}) :
+          msg({one: '{count} result', other: '{count} results'}, {count: view.length}))
       }
       if (reset || !view.some(row => row.id === selected)) selected = view[0]?.id
       drawList()
@@ -521,8 +523,8 @@ export function createDock(region, {canvas, connection, storage, windowState, st
     if (fits === openable) return
     fits = openable
     region.classList.toggle('dock-compact', !fits)
-    handle.title = fits ? '' : String(msg('Opens the catalogue over the stage in compact Studio.'))
-    handle.setAttribute('aria-label', fits ? String(msg('Control dock')) : msg('Control dock (covers the stage)'))
+    localize(handle,fits ? msg('') : msg('Opens the catalogue over the stage in compact Studio.'),'title')
+    localize(handle,fits ? msg('Control dock') : msg('Control dock (covers the stage)'),'aria-label')
   }, enable(on) {
     enabled = on
     if (!on) close(false)

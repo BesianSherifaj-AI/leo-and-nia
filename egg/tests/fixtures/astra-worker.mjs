@@ -41,11 +41,12 @@ export function tick(...args){window.fixtureEngineTicks++;return real(...args)}`
     record.state=JSON.parse(JSON.stringify(createWorld()))
     delete record.state.arenaSite
   }
-  let socket,frame,now=0
+  let socket,frame,flushRecorder,now=0
+  const blackbox=[]
   const globals={
     window:{fixtureActiveTicks:0,fixtureEngineTicks:0},document:{getElementById:()=>new EventTarget(),createElement:()=>({})},
     performance:{now:()=>now},
-    setInterval(fn,ms){if(ms===15)frame=fn;return 1},clearInterval(){},
+    setInterval(fn,ms){if(ms===15)frame=fn;else if(ms===500)flushRecorder=fn;return 1},clearInterval(){},
     setTimeout(){return 1},clearTimeout(){},
     WebSocket:class{
       readyState=1
@@ -54,6 +55,7 @@ export function tick(...args){window.fixtureEngineTicks++;return real(...args)}`
     },
     async fetch(path,options){
       requests.push(path)
+      if(path==='/api/blackbox')blackbox.push(...JSON.parse(options.body).rows)
       if(path==='/api/save'){
         saves.push(JSON.parse(options.body))
         if(saveReply)return saveReply(saves.at(-1),saves.length)
@@ -103,7 +105,11 @@ export function tick(...args){window.fixtureEngineTicks++;return real(...args)}`
     await new Promise(setImmediate)
   }
   const questions=()=>packets.filter(p=>p.startsWith('T')).map(p=>JSON.parse(p.slice(1)))
-  return {boot,restart,send,tick,questions,packets,requests,saves,connected:()=>!!socket,
+  return {boot,restart,send,tick,questions,packets,requests,saves,blackbox,async flushRecorder(){
+      const fetch=globalThis.fetch
+      try{globalThis.fetch=globals.fetch;await flushRecorder()}
+      finally{globalThis.fetch=fetch}
+    },connected:()=>!!socket,
     now:()=>now,activeTicks:()=>window.fixtureActiveTicks,engineTicks:()=>window.fixtureEngineTicks,
     beat:()=>window.beat(-1),owner:()=>window.egg}
 }

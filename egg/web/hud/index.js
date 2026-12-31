@@ -11,7 +11,6 @@ import {createDock} from './dock.js' // dock
 
 const layers = {labels: msg('Labels'), inspector: msg('Inspector'), dock: msg('Operator dock'), diagnostics: msg('Diagnostics')} // look
 const defaults = {enabled: false, labels: true, inspector: true, dock: true, diagnostics: false}
-const rayBudgetMs = 34
 
 function bounds(node, origin) {
   const {left, top, width, height} = node
@@ -36,7 +35,6 @@ function hide(node, hidden) {
 }
 
 const storageKey = 'egg.observer'
-const retryLimit = 3
 
 function readSettings(storage) {
   const settings = {...defaults}
@@ -73,16 +71,17 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
   const settings = readSettings(storage)
   const residents = new Map()
   let evidence = createEvidence()
-  let ui, master, errorLine, pending, lastSight, cachedLayout, sizes, mutations
+  let ui, master, errorLine, lastSight, cachedLayout, sizes, mutations
   let watched = new Set(), diagnosticHeight = 24, live, received
   let selected = null, clean = false, active = false, mounted = false, generation = 0
   let failed = false, layoutDirty = true, gripsMoved = false
+  const labelWork = {placements:0, raycasts:0} // bench
   let measuring = false, since = null, timings, work // bench
 
   function measure(on) { // bench
     if (on && !measuring) {
-      timings = [0, 1].map(() => ({ms: new Float64Array(600), count: 0, next: 0}))
-      work = {pictures:0, headItemVisits:0, candidateMaps:0, candidateVisits:0, meshCandidates:0,
+      timings = [0, 1].map(() => ({ms: new Float64Array(600), count: 0, next: 0, total: 0}))
+      work = {placements:0, pictures:0, headItemVisits:0, candidateMaps:0, candidateVisits:0, meshCandidates:0,
         raycasts:0, alphaMisses:0, alphaCanvases:0, styleWrites:0}
       since = performance.now()
     }
@@ -95,6 +94,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     finally {
       ring.ms[ring.next] = performance.now()-start
       ring.next = (ring.next+1)%ring.ms.length
+      ring.total++
       ring.count = Math.min(ring.count+1, ring.ms.length)
     }
   }
@@ -102,7 +102,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
   function samples() { // bench
     const copy = ring => ring ? Array.from({length: ring.count}, (_, i) =>
       ring.ms[(ring.next+ring.ms.length-ring.count+i)%ring.ms.length]) : []
-    return {frame: copy(timings?.[0]), draw: copy(timings?.[1]), since}
+    return {frame: copy(timings?.[0]), draw: copy(timings?.[1]), frameTotal: timings?.[0].total ?? 0, drawTotal: timings?.[1].total ?? 0, since}
   }
 
   function frameHook(now, drawn, idle, covered, elapsed) { // bench
@@ -112,8 +112,8 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
 
   function drawHook(record) { // bench
     if (!settings.labels) return // bench: keeps the shell's own guard
-    if (measuring) return timed(timings[1], record, work)
-    return record()
+    if (measuring) return timed(timings[1], record, work, labelWork)
+    return record(null, labelWork)
   }
 
   function reflow() { layoutDirty = true; clearLabels(); redraw() }
@@ -162,7 +162,6 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     failed = true
     active = false
     ui?.dock.enable(false) // dock
-    pending = null
     unwatch()
     setFrame(null, null)
     root.hidden = true
@@ -230,7 +229,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
   function showOptions(on) {
     if (on) fold('layers') // look
     ui.options.hidden = !on
-    if (on && ui.narrow && document.activeElement === ui.optionsButton) ui.switches.labels.focus() // look
+    if (on && document.activeElement === ui.optionsButton) ui.switches.labels.focus() // look
     ui.optionsButton.setAttribute('aria-expanded', String(on))
     reflow()
   }
@@ -276,7 +275,6 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     }
     if (!active || !settings.diagnostics) ui?.diagnostics.enable(false)
     if (!active || !settings.labels) {
-      pending = null
       clearLabels()
     }
     if (ui) reflow()
@@ -335,15 +333,17 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     for (const [name, mind] of Object.entries(minds || {})) {
       const body = s.people?.[name]
       const id = residentId(mind)
-      if (!record(body) || body.away || !id) continue
+      if (!record(body) || !id) continue
       present.add(id)
       const previous = residents.get(id)
-      const speaking = evidence.body(s,name,id)?.speaking === true // look
+      const observed = evidence.body(s,name,id)
+      const away = observed?.away === true, asleep = observed?.asleep === true
+      const speaking = observed?.speaking === true // look
       const pending = settings.labels && pendingRequest(evidence.matchedOwner(connection(),name,id)) // look
       const row = previous || {}
-      if (row.name !== name || row.speaking !== speaking || row.pending !== pending) { // look
+      if (row.name !== name || row.speaking !== speaking || row.pending !== pending || row.away !== away || row.asleep !== asleep) { // look
         changed = true
-        Object.assign(row, {name, speaking, pending}) // look
+        Object.assign(row, {name, speaking, pending, away, asleep}) // look
         residents.set(id, row)
       }
     }
@@ -353,12 +353,13 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
       changed = true
     }
     if (!present.has(selected)) selected = null
-    const names = [[null, null], ...[...present].map(id => [id, residents.get(id).name])]
+    const names = [[null, null], ...[...present].map(id => [id, residents.get(id).name, residents.get(id).away])]
     const rosterKey = JSON.stringify(names)
     if (ui.rosterKey !== rosterKey) {
-      ui.buttons = new Map(names.map(([id, name]) => [id, button(
-        name ? msg('{name}', {name}) : msg('Nobody'), owned(() => choose(id)), '',
-        {'data-resident': id ?? '', title: name ? msg('{name}', {name}) : msg('Nobody')})]))
+      ui.buttons = new Map(names.map(([id, name, away]) => {
+        const label = away ? msg('{name} · away',{name}) : name ? msg('{name}',{name}) : msg('Nobody')
+        return [id, button(label,owned(() => choose(id)),'',{'data-resident':id ?? '',title:label})]
+      }))
       ui.roster.replaceChildren(...ui.buttons.values())
       ui.rosterKey = rosterKey
       layoutDirty = true
@@ -472,34 +473,39 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     }
 
     const identityWidth = Math.max(328, Math.min(448, 208 + ui.buttons.size*60)) // look
-    ui.narrow = width <= 860 || height <= 405 // look
+    ui.narrow = width < 700 || height <= 405 // look
     if (ui.narrow && ui.dock.open && (ui.open || ui.inspector.expanded || ui.diagnostics.expanded || !ui.options.hidden)) fold('dock') // look
     const inline = !ui.narrow && slot(bands,identityWidth,32) // look
-    const edgeBox = inline ? null : slot([...sides,...bands],30,26)
+    const edgeBox = inline ? null : slot([...sides,...bands,stage],30,26)
     place(ui.edge,edgeBox)
     const panelWidth = Math.min(232, Math.floor(middle.left-stage.left))
     let identity = inline
     if (!identity && ui.open && edgeBox) {
       identity = sheetSlot(slot,stage,bands,sides,panelWidth,rtl) || // look
-        slot(bands,Math.min(identityWidth,stage.right-stage.left),32) || // look
-        slot(sides,panelWidth,58,rtl,false,true)
-      if (!identity) ui.open = false
+        slot(sides,panelWidth,74,rtl,false,true) || slot(bands,Math.min(288,width-10),44,rtl,false,true) ||
+        sheetSlot(slot,stage,bands,sides,panelWidth,rtl,true)
     }
     ui.identity.classList.toggle('compact',Boolean(identity && !inline)) // look
     ui.edge.setAttribute('aria-expanded',String(Boolean(edgeBox && identity)))
     place(ui.identity,identity)
     if (ui.optionsButton.getAttribute('aria-expanded') === 'true') {
       if (ui.narrow && identity) { exclusions.pop(); hide(ui.identity,true) } // look
-      const optionBox = identity && (ui.narrow ? identity : sheetSlot(slot,stage,bands,sides,panelWidth,rtl)) // look
+      const optionBox = ui.narrow && identity || sheetSlot(slot,stage,bands,sides,panelWidth,rtl,true) // look
       place(ui.options,optionBox)
+      if (optionBox) {
+        ui.options.style.maxHeight = ui.options.style.height
+        ui.options.style.height = 'auto'
+      }
     }
     if (settings.dock) { // dock
-      let dockBox = panelWidth >= 125 && slot(sides,panelWidth,190,rtl,false,true) || // dock
+      let dockBox = panelWidth >= 200 && slot(sides,panelWidth,190,rtl,false,true) || // dock
         [116,88,64].flatMap(h=>[660,420,300,232,176].map(w=>[w,h])) // dock
           .reduce((box,[w,h])=>box || slot(bands,w,h,rtl,true),null) // dock
-      if (!dockBox && ui.narrow) dockBox = sheetSlot(slot,stage,bands,sides,panelWidth,rtl) // look
+      if (!dockBox && panelWidth >= 200) dockBox = sheetSlot(slot,stage,bands,sides,panelWidth,rtl)
+      if (height >= 420) dockBox ||= slot([stage],Math.min(420,width-10),88,rtl,true,true) // look
       ui.dock.fit(Boolean(dockBox)) // dock
-      place(ui.regions.dock, ui.dock.open ? dockBox || stage : slot([bands[1],...sides,bands[0]],106,26,rtl,true)) // dock
+      place(ui.regions.dock, ui.dock.open ? dockBox || stage : slot([bands[1],...sides,bands[0]],106,26,rtl,true) ||
+        slot([...sides,...bands],54,26,rtl,true) || slot([stage],54,26,rtl,true)) // dock
       if (ui.dock.open && !dockBox) { // dock
         for (const control of [ui.edge,ui.identity,ui.options,ui.regions.inspector,ui.regions.diagnostics]) hide(control,true)
         return exclusions
@@ -519,7 +525,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     const tags = [], anchors = []
     for (const [id, row] of residents) {
       const {name} = row // look
-      const head = name !== observed.eye && observed.head(name)
+      const head = !row.away && name !== observed.eye && observed.head(name)
       const point = head && projectHead(head, observed.view, observed.projection, viewport)
       protect(anchors,point,evidence.body(state(),name,id),observed,viewport) // look
       if (!point || observed.blocked(name, point)) {
@@ -530,16 +536,19 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
       tags.push({id, ...point, ...tagSize(row,ui.regions.labels,id === selected,ui.status.stale)}) // look
     }
     const placements = placeLabels(tags,selected,viewport,exclusions,anchors) // look
+    if (placements.length) { labelWork.placements++; if (measuring) work.placements++ }
     const placed = new Set(placements.map(({id}) => id))
-    for (const {id} of tags) if (!placed.has(id)) residents.get(id).beacon.hidden = true
+    for (const {id} of tags) if (!placed.has(id)) hide(residents.get(id).beacon,true)
     for (const {id, left, top, right, bottom, x, y} of placements) {
       const {beacon, lead} = residents.get(id)
       hide(beacon,false) // look
       const dx = x - (left+right)/2, dy = y - bottom
-      beacon.style.transform = `translate3d(${left}px,${top}px,0)`
-      lead.style.width = Math.hypot(dx, dy)+'px'
-      lead.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`
-      if (measuring) work.styleWrites += 3
+      const styles = [[beacon,'transform',`translate3d(${left}px,${top}px,0)`],
+        [lead,'width',Math.hypot(dx,dy)+'px'],[lead,'transform',`rotate(${Math.atan2(dy,dx)}rad)`]]
+      for (const [node,key,value] of styles) if (node.style[key] !== value) {
+        node.style[key] = value
+        if (measuring) work.styleWrites++
+      }
     }
   }
 
@@ -557,7 +566,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     } else if (settings.diagnostics) ui.diagnostics.enable(false)
     if (inspector && !ui.regions.inspector.hidden && ui.inspector.due(now)) {
       const resident = evidence.resident(s,room,residents.get(selected)?.name,selected)
-      if (resident) ui.inspector.draw(now,resident,s.time)
+      if (resident) ui.inspector.draw(now,resident,s.time,s)
     }
   }
 
@@ -574,27 +583,20 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     return cachedLayout
   }
 
-  function frame(now, drawn, idle, covered, elapsed) {
+  function frame(now, drawn, idle, covered) {
     link()
     ui.status.sample(now,connection(),settings.inspector && ui.inspector.frozen) // look
+    if (settings.inspector) ui.inspector.feed(ui.status)
     if (!drawn && lastSight?.current && !lastSight.current()) clearLabels()
-    let laidOut = false
-    if (settings.labels && (drawn || pending || covered)) {
-      if (drawn || covered) pending = drawn && !covered ? {tries: 0} : null
-      if (pending) {
-        const observed = picture()
-        if (!observed) pending = null
-        else if (Math.max(elapsed, performance.now()-now) <= rayBudgetMs || idle && ++pending.tries >= retryLimit) {
-          const {viewport,exclusions} = geometry(observed.viewport)
-          draw(observed, viewport, exclusions)
-          lastSight = observed
-          laidOut = true
-          pending = null
-        } else if (!idle) pending = null
-      }
-      if (!laidOut) clearLabels()
+    const observed = settings.labels && drawn && !covered && picture()
+    if (observed) {
+      const {viewport,exclusions} = geometry(observed.viewport)
+      draw(observed,viewport,exclusions)
+      lastSight = observed
+    } else {
+      if (drawn || covered) clearLabels()
+      geometry()
     }
-    if (!laidOut) geometry()
     if (settings.inspector || settings.diagnostics) sample(now, drawn, idle || covered)
   }
 
@@ -635,7 +637,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     root.replaceChildren()
     master?.remove()
     errorLine?.remove()
-    errorLine = master = ui = pending = lastSight = null
+    errorLine = master = ui = lastSight = null
     received = undefined
     evidence = createEvidence()
     residents.clear()
@@ -656,7 +658,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
 
   guard(resume)
   return {sync, snapshot, link, follow, escape, toggle, stop, host,
-    measure, samples, cost: () => work ? {...work} : null, saveBenchPreferences, version: 'observer-bench-2', // bench
+    measure, samples, cost: () => work ? {...work} : null, labelWork: () => ({...labelWork}), saveBenchPreferences, version: 'observer-bench-2', // bench
     enabled: () => mounted && settings.enabled && !failed,
     dockSync(snapshotOnly) { if (active && ui.dock.open) ui.dock.sync(snapshotOnly) }, // dock
     dockPage() { if (active && ui.dock.open) ui.dock.pageChanged() }, // dock

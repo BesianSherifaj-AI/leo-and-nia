@@ -27,10 +27,14 @@ test('S4 rejected and timed-out speed changes retain world readback and never re
       assert.deepEqual(studio.sent,[])
       assert.equal(dock.editor().value,'1')
       const detail = () => dock.panel().querySelector('.dock-detail').textContent
+      let applyPresses=0, confirmationPresses=0, previewWrites=0
       const confirm = count => {
+        applyPresses++
         dock.submit('3',reducedMotion)
         assert.match(detail(),/Press Apply again to confirm/)
+        previewWrites+=dock.writes().length-count
         assert.equal(dock.writes().length,count)
+        applyPresses++;confirmationPresses++
         dock.press(reducedMotion)
         assert.equal(dock.writes().length,count+1)
       }
@@ -69,7 +73,7 @@ test('S4 rejected and timed-out speed changes retain world readback and never re
       dock.advance(15000); await turn()
       assert.deepEqual(studio.sent,[])
       assert.equal(dock.writes().length,2)
-      records.push({reducedMotion,applyPresses:4,confirmationPresses:2,previewWrites:0,applyMessages:dock.writes().length,
+      records.push({reducedMotion,applyPresses,confirmationPresses,previewWrites,applyMessages:dock.writes().length,
         retries:dock.writes().length-2,incidentalWrites:safeStepsAfterApply-2+studio.sent.length,
         rejectionReadback:Number(rejected === 'Current: 1'),timeoutReadback:Number(timedOut === 'Current: 1'),readMessages:dock.packets.filter(p => p[0]==='settings.read').length})
     })

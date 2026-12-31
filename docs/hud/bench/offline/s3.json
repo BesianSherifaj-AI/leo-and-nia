@@ -9,11 +9,15 @@
     "faceGaps": 1,
     "missingParents": 1,
     "leaks": 0,
+    "studioOperatorLeaks": 0,
+    "studioPackets": 4,
     "byteMismatches": 0,
     "comparedPairs": 84
   },
   "baseline": {
-    "leaks": 0
+    "leaks": 0,
+    "studioOperatorLeaks": 0,
+    "studioPackets": 0
   },
   "samples": {
     "steps": [
@@ -88,6 +92,6 @@
   },
   "notes": [
     "Refusal is visible only as the supported failed request state. Face weights and parent links are unavailable in Studio.",
-    "Raw worker wire and synthetic eye bytes were compared. The fixture stands in for the actual renderer, model and transport."
+    "Studio settings packets were checked separately for selection and search markers. The byte comparison checks worker determinism with a synthetic renderer, model and transport."
   ]
 }

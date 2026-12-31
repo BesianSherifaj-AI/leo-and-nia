@@ -84,11 +84,11 @@ test('2 observer storage migrates once, validates fields and leaves shared write
   assert.deepEqual(JSON.parse(t.observerStored()),{enabled:true,labels:false,inspector:true,dock:true,diagnostics:false})
 })
 
-test('3 a slow new picture hides old sight; paused sight retries and remains bounded',async()=>{
+test('3 slow draws place labels with current occlusion, even while paused',async()=>{
   const s=await loadStudio(on)
   s.frame();assert.equal(tags(s).length,2)
   s.walls.add('Leo');s.reset();s.frame(50)
-  assert.equal(tags(s).length,0);assert.deepEqual(s.rays,[])
+  assert.equal(tags(s).length,1);assert.deepEqual(s.rays,['Leo','Nia'])
   s.frame();assert.equal(tags(s).length,1)
   let current=true
   const read=s.scene.observerPicture.bind(s.scene)
@@ -98,7 +98,7 @@ test('3 a slow new picture hides old sight; paused sight retries and remains bou
   s.frame();assert.equal(tags(s).length,0)
   const p=await loadStudio(on)
   p.room.s.paused=true;p.reset();p.frame(65)
-  assert.equal(tags(p).length,0)
+  assert.equal(tags(p).length,2)
   for(let i=0;i<10;i++)p.frame(50)
   assert.equal(tags(p).length,2)
   assert.deepEqual(p.rays,['Leo','Nia'])

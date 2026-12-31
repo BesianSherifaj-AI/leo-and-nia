@@ -304,7 +304,7 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
             gl.render(scene,camera)
             if(presented&&!dest)presented(()=>gl.renderLists.get(scene,0),displayRect)
           })}finally{main=false;grow=1}
-          renderStats={...gl.info.render}
+          if(!dest)renderStats={...gl.info.render}
         })
         post.finish(input,camera,q,exposure,dest,timer.run,light.focusDistance(camera,q),n>1?{w,h}:null)
       })

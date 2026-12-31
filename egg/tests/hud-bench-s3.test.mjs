@@ -42,6 +42,11 @@ async function capture(t, enabled) {
     assert.equal(studio.$('observer-identity').querySelector('[data-resident="BENCH_HUD_SELECTED_37"]').getAttribute('aria-pressed'),'true')
   } else assert.equal(studio.hud().hidden,true)
   assert.deepEqual(studio.sent,[])
+  const privatePackets = dock.packets.map(packet => JSON.stringify(packet))
+  const studioOperatorLeaks = privatePackets.filter(packet => packet.includes(searchMarker) || packet.includes('BENCH_HUD_SELECTED_37')).length
+  assert.equal(studioOperatorLeaks,0)
+  if (enabled) assert.equal(dock.writes().length,1)
+  else assert.deepEqual(privatePackets,[])
   // Reset the deterministic worker inputs after mounting either Studio variant.
   uuid = 0; seed = 1
   const previous = Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap')
@@ -80,7 +85,7 @@ async function capture(t, enabled) {
     const shared = Object.values(packets).flat().map(p => publicView(p[0],JSON.parse(p.slice(1))))
     assert.ok(shared.some(Boolean))
     for (const feed of Object.values(packets)) assert.ok(feed.length > 0)
-    return {packets:{...packets,T:resident},eye:bytes,screen,shared}
+    return {packets:{...packets,T:resident},eye:bytes,screen,shared,studioOperatorLeaks,studioPackets:privatePackets.length}
   })
 }
 
@@ -121,9 +126,10 @@ test('S3 evidence gaps, explicit results and privacy across real worker outputs'
       assert.match(rail.querySelector('#observer-field-outcome').textContent,/age not measured/)
       if (item.ok) assert.match(rail.querySelector('#observer-field-event').parentElement.textContent,/Interaction recorded/)
       assert.match(rail.textContent,/World positionX 1 · Y 2 · Z 3 m/)
-      assert.match(rail.textContent,/Target X 1 · Y 1 · Z 1\.03 m · Achieved X 1 · Y 1 · Z 1 m/)
+      assert.match(rail.textContent,/Target X 1 · Y 1 · Z 1\.03 m · Achieved X 1 · Y 1 · Z 1 m · Error 30 mm · Z difference -30 mm/)
+      assert.match(rail.textContent,/World X\/Y projection · .* cm wide/)
       assert.match(rail.textContent,/rightWrist 30°/)
-      assert.match(rail.textContent,/Detailed Leo and Nia have no lid, brow, jaw or lip channels\./)
+      assert.match(rail.textContent,/This body draws head turn and gaze/)
       const invented = Number(/Last operation reported success/.test(rail.textContent) && item.ok !== true)
       const intent = Number(/BENCH_PRIVATE_REFUSAL|\bintends?\b|\bconsents?\b/i.test(rail.textContent))
       assert.equal(invented+intent,0)
@@ -156,8 +162,8 @@ test('S3 evidence gaps, explicit results and privacy across real worker outputs'
   assert.equal(leaks,0)
   evidence(t,'S3',{steps:steps.length,inventedSuccesses:steps.reduce((sum,s) => sum+s.invented,0),
     inventedIntent:steps.reduce((sum,s) => sum+s.intent,0),forcedMovement,faceGaps:steps.reduce((sum,s) => sum+s.missingFace,0),
-    missingParents:steps.reduce((sum,s) => sum+s.missingParent,0),leaks,
+    missingParents:steps.reduce((sum,s) => sum+s.missingParent,0),leaks,studioOperatorLeaks:b.studioOperatorLeaks,studioPackets:b.studioPackets,
     byteMismatches:pairs.reduce((sum,row) => sum+row.byteMismatches,0),comparedPairs:pairs.reduce((sum,row) => sum+row.packets,0)},
   {steps,pairs},['Refusal is visible only as the supported failed request state. Face weights and parent links are unavailable in Studio.',
-    'Raw worker wire and synthetic eye bytes were compared. The fixture stands in for the actual renderer, model and transport.'],{leaks:leakCount(a)})
+    'Studio settings packets were checked separately for selection and search markers. The byte comparison checks worker determinism with a synthetic renderer, model and transport.'],{leaks:leakCount(a),studioOperatorLeaks:a.studioOperatorLeaks,studioPackets:a.studioPackets})
 })

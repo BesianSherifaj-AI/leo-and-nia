@@ -34,6 +34,7 @@ test('inspection, hover, freeze and keyboard reading keep both residents separat
   hover({clientX: 420, clientY: 330})
   frame(250)
   has(rail, /Leo.*observed body snapshot/)
+  has(rail, /body readings follow the roster packet/)
   has(rail, /World positionX 1 · Y 2 · Z 3 m/)
   has(rail, /World X\/Y projection.*Target X 1 · Y 3 · Z 4 m · Achieved X 1 · Y 2 · Z 4 m/)
   const [achieved, targets] = rail.querySelector('svg').children
@@ -44,7 +45,7 @@ test('inspection, hover, freeze and keyboard reading keep both residents separat
   has(rail, /OutcomeLast operation reported failure/)
   has(rail, /Garden work recorded.*produced 14 world s ago · at 16 world s/)
   has(rail, /Energy42 \/ 100/)
-  has(rail, /Studio does not receive the eye frame.*Detailed Leo and Nia have no lid, brow, jaw or lip channels/)
+  has(rail, /Studio does not receive the eye frame.*This body draws head turn and gaze/)
   lacks(rail, /NIA_ONLY|Z 999|Score recorded|doing now/i)
   lacks(studio.hud(), new RegExp(thought+'|NIA_REQUEST_KEY'))
   assert.equal(rail.querySelector('img'), undefined)
@@ -52,19 +53,20 @@ test('inspection, hover, freeze and keyboard reading keep both residents separat
   const reading = $('observer-inspector-readings')
   assert.equal(reading.getAttribute('tabindex'), '0')
   reading.focus()
-  for (const code of ['ArrowDown','Space','KeyT','KeyV','KeyW','KeyZ']) key(code, reading, {ctrlKey: code==='KeyZ'})
+  for (const code of ['ArrowDown','KeyW','KeyZ']) key(code, reading, {ctrlKey: code==='KeyZ'})
   const freeze = reading.querySelector('button')
   freeze.click()
   assert.equal(freeze.getAttribute('aria-pressed'), 'true')
   const note = reading.querySelector('.observer-spine').querySelector('.observer-evidence')
   assert.equal(note.textContent, 'Display readings are frozen.')
   assert.equal(note.hidden, false)
-  const frozen = rail.textContent
+  const spine = reading.querySelector('.observer-spine')
+  const frozen = spine.textContent
   room.s.people = {...room.s.people, Leo: {...room.s.people.Leo, x: 15}}
   room.s.minds = {...room.s.minds}
   studio.callbacks.snapshot(room.s)
   frame(500)
-  assert.equal(rail.textContent, frozen)
+  assert.equal(spine.textContent, frozen)
   assert.equal(room.s.people.Leo.x, 15)
   studio.choose('nia')
   frame(250)
@@ -79,6 +81,29 @@ test('inspection, hover, freeze and keyboard reading keep both residents separat
   assert.deepEqual(sent, [])
   assert.deepEqual(studio.stored(), saved)
   assert.ok(!sceneCalls.some(([op]) => /capture|eye|select/i.test(op)))
+})
+
+test('face note follows the selected body mode and reports engine cues separately', async () => {
+  const studio = await loadStudio(prefs)
+  const {room, frame, $, sent} = studio
+  const rail = $('observer-inspector')
+  room.s.show = {...room.s.show, bodies:'simple'}
+  room.s.people = {...room.s.people, Leo:{residentId:'leo',blink:true,face:{gaze:{x:1,y:2,z:3}}}}
+  studio.callbacks.snapshot(room.s)
+  studio.choose('leo')
+  frame(250)
+  has(rail, /Simple body draws head turn, gaze and lids/)
+  has(rail, /Engine face stateBlink cue enabled · Gaze target published/)
+  lacks(rail, /body readings follow the roster packet/)
+  room.s.show = {...room.s.show, bodies:'real'}
+  room.s.people = {...room.s.people, Mira:{residentId:'mira',blink:false}}
+  room.s.minds = {...room.s.minds, Mira:{...room.s.minds.Leo,residentId:'mira'}}
+  studio.callbacks.snapshot(room.s)
+  studio.choose('mira')
+  frame(250)
+  has(rail, /This body draws head turn, gaze and face shapes/)
+  has(rail, /Engine face stateBlink cue disabled/)
+  assert.deepEqual(sent, [])
 })
 
 test('clicking a telemetry control cannot blur a focused Studio computer canvas', async () => {

@@ -123,6 +123,15 @@ async function fixture(t, run, {stepProbe = false} = {}) {
   })
 }
 
+test('only a committed settings edit reaches the host recorder at the acknowledged tick', t => fixture(t, async ({r,open,commit}) => {
+  await open()
+  const ack = await commit(option('world.speed'),3)
+  await r.send('setting','speed',3)
+  await r.flushRecorder()
+  const settings = r.blackbox.filter(row => row.operation === 'settings.apply')
+  assert.deepEqual(settings.map(row => row.field),[{scope:sim,keys:['speed'],tick:ack.appliedTick}])
+}))
+
 function different(row, old) {
   if (row.id === 'sky.hour') return 12
   if (row.id === 'sky.rate') return 1
@@ -437,10 +446,10 @@ test('the regenerated proof matches the offline run and records the adapter prob
     ...transactions.map(([key]) => tableRow([format(key), checkerProbes[key][0] + ' — ' + cell(checkerProbes[key][1])])), '',
     '## Studio adapter probes', '',
     'Studio setters ran against the offline Studio fixture. Device boundaries used stand-ins and the Studio sent zero world commands. Studio changes have no engine tick. The staged row includes the active value from scene startup.', '',
-    '| Option | Old | New | Studio readback | Active while staged | Restored readback | Risk class | Behaviour proven and probe |',
+    '| Option | Old | New | Studio readback | Active while staged | Restored readback | Risk class | Offline Studio probe |',
     '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ...windowRows.map(row => tableRow([format(row.id), format(row.actual), format(row.next), format(row.readback),
-      format(row.active), format(row.restored), row.risk, 'yes — ' + row.probe])), '',
+      format(row.active), format(row.restored), row.risk, row.probe])), '',
     '## Read-only options', '',
     '| Option | Scope | Reason |', '| --- | --- | --- |',
     ...readOnly.map(row => tableRow([format(row.id), cell(row.scope), cell(readOnlyReason(row) ?? row.note ?? row.effect)])), ''

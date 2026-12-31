@@ -16,25 +16,28 @@ export function instruments(options,owned) {
     attribute(key,'aria-expanded',!legend.hidden)
   }),'',{'aria-controls':legend.id,'aria-expanded':'false'})
   options.append(key,legend)
-  let received, stale, last
+  let received, stale, last, value
   return {clock,
     receive(now) { received = now },
     get stale() { return stale },
+    get value() { return value },
     sample(now,room,frozen) {
       const live = room?.live, paused = room?.s?.paused === true
       const demo = live && room.h?.model?.demo === true && !room.h.model.ready
+      const noMind = live && (room.s?.engine?.ready ?? room.h?.model?.ready) === false
       // Even a paused worker publishes every 1.5 s. Use receipt time only.
       stale = live && now-received >= 2500 ? Math.floor((now-received)/1000) : 0
-      const signature = [live,Number.isFinite(received),paused,demo,frozen,stale].join('/')
+      const signature = [document.documentElement.lang,live,Number.isFinite(received),paused,demo,noMind,frozen,stale].join('/')
       if (signature === last) return
       last = signature
-      const source = live === false ? msg('Offline') : demo ? msg('Demo') :
-        live === true && Number.isFinite(received) ? msg('Live') : msg('Link not measured')
+      const source = live === false ? msg('Offline') : live !== true ? msg('Link not measured') :
+        !Number.isFinite(received) ? msg('No packet seen yet') : demo ? msg('Demo') : msg('Live')
       const status = [source]
+      if (noMind) status.push(msg('No mind connected'))
       if (paused) status.push(msg('World paused'))
       if (frozen) status.push(msg('Display frozen'))
       if (stale) status.push(msg('Stale since {age} s',{age:stale}))
-      const value = msg('{state}',{state:status.join(' · ')})
+      value = msg('{state}',{state:status.join(' · ')})
       update(value)
       attribute(clock,'title',value)
       attribute(clock,'data-state',stale || paused || frozen || live && !Number.isFinite(received) ? 'wait' : live ? 'live' : 'offline')
@@ -44,7 +47,11 @@ export function instruments(options,owned) {
 // Work in picture coordinates, including a letterboxed or inset camera.
 export function panelSlots({ui,settings,slot,place,stage,bands,sides,panelWidth,rtl,narrow,diagnosticHeight}) {
   const right = [...sides].reverse()
-  const handle = end => slot(end ? [...right,...bands] : [...sides,...bands],26,26,end ? !rtl : rtl)
+  const handle = (end,openable) => {
+    const zones = end ? [...right,...bands] : [...sides,...bands]
+    return openable ? slot(zones,26,26,end ? !rtl : rtl) || slot([stage],26,26,end ? !rtl : rtl) :
+      slot([...zones,stage],104,26,end ? !rtl : rtl)
+  }
   if (settings.inspector) {
     const rail = () => {
       const full = slot(right,panelWidth,80,!rtl,false,true)
@@ -57,33 +64,38 @@ export function panelSlots({ui,settings,slot,place,stage,bands,sides,panelWidth,
       }
       return full
     }
-    const box = narrow ? ui.inspector.expanded && sheetSlot(slot,stage,bands,right,panelWidth,!rtl) : rail()
-    ui.inspector.layout(narrow,Boolean(box))
-    place(ui.regions.inspector,box || narrow && handle(true))
+    const regular = !narrow && rail()
+    const sheet = !regular && sheetSlot(slot,stage,bands,right,panelWidth,!rtl,true)
+    ui.inspector.layout(!regular,Boolean(regular || sheet))
+    place(ui.regions.inspector,regular || ui.inspector.expanded && sheet || handle(true,Boolean(sheet)))
   }
   if (settings.diagnostics) {
-    const open = ui.diagnostics.expanded
-    const wide = open ? sheetSlot(slot,stage,bands,sides,panelWidth,rtl) :
-      !narrow && slot(bands,252,diagnosticHeight,rtl)
-    if (!wide && open) ui.diagnostics.close()
-    ui.diagnostics.compact(!wide || narrow)
-    place(ui.regions.diagnostics,wide || handle(false))
+    const bar = !narrow && slot(bands,252,diagnosticHeight,rtl)
+    const sheet = sheetSlot(slot,stage,bands,sides,panelWidth,rtl,true)
+    if (!sheet) ui.diagnostics.close(false)
+    const wide = ui.diagnostics.expanded ? sheet : bar
+    ui.diagnostics.compact(!wide || narrow,Boolean(sheet))
+    place(ui.regions.diagnostics,wide || handle(false,Boolean(sheet)))
   }
 }
 
-export function sheetSlot(slot,stage,bands,sides,w,end) {
+export function sheetSlot(slot,stage,bands,sides,w,end,allowMiddle = false) {
   const width = stage.right-stage.left
-  if (w >= 150) {
+  if (w >= 112) {
     const rail = slot(sides,w,178,end,false,true)
     if (rail) return rail
   }
   const height = Math.floor(bands[0].bottom-stage.top)
-  for (const minimum of [90,74,56]) {
+  for (const minimum of [90,80]) {
     if (height < minimum) continue
     for (const size of [450,288,204]) {
       const sheet = slot(bands,Math.min(size,width),minimum,end,false,true)
       if (sheet) return sheet
     }
   }
-  return w >= 96 && slot(sides,w,104,end,false,true)
+  if (allowMiddle) for (const size of [450,288,204,152]) {
+    const sheet = slot([stage],Math.min(size,width),80,end,false,true)
+    if (sheet) return sheet
+  }
+  return null
 }

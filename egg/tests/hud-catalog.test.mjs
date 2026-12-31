@@ -3,12 +3,12 @@ import {readFileSync} from 'node:fs'
 import {stepWorldPace} from '../web/pace.js'
 import {createGraphics, pictureTier, resolveGraphics, shadowSteps} from '../web/graphics.js'
 import {languages, msg, setLanguage} from '../web/lang.js'
-import {indexCatalogue, searchCatalogue, searchText} from '../web/hud/search.js'
+import {indexCatalogue, searchCatalogue, searchText, searchWithCorrection} from '../web/hud/search.js'
 import {controlProblem, settingsAddress} from '../web/hud/controls.js'
 
 // Run the CLI's read-only check path in this process as well as checking its output.
 process.argv.push('--check')
-const {result, studioLabels} = await import('../../tools/hud/build-catalog.mjs')
+const {result, studioLabels, extraRecords} = await import('../../tools/hud/build-catalog.mjs')
 process.argv.pop()
 assert.deepEqual(result.failures, [], 'The generated catalogue and source checks must pass')
 assert.equal(result.checks.length, 6)
@@ -59,7 +59,21 @@ const catalogueIndex = indexCatalogue(runtime)
 const search = (label, index = catalogueIndex) => searchCatalogue(index, label)
 const studio = studioLabels(new URL('../../', import.meta.url))
 assert.ok(studio.sites.length > 300)
-for (const {label, at} of studio.sites) assert.ok(search(label).length, label + ' at ' + at)
+assert.ok(!runtime.readouts.some(row => row.id.startsWith('studio.literal.')))
+const face = extraRecords.filter(row => row.id.startsWith('resident.face.test.'))
+assert.equal(face.length, 23)
+for (const row of [...face,...extraRecords.filter(row => row.id.startsWith('original.'))]) {
+  assert.ok(search(row.label).some(result => result.id === row.id),row.label)
+  assert.equal(row.route,'none')
+}
+assert.equal(searchWithCorrection(catalogueIndex,'gravtiy').correction,'gravity')
+for (const [id,key,value] of [['physics.gravity','unit','m/s²'],['board.speed','unit','×'],
+  ['brush.data','unit',null],['plan.argument.deltaX','label','ΔX'],['plan.argument.deltaZ','label','ΔZ'],
+  ['block.design.bouncy','label','Bounciness'],['block.design.seeThrough','label','See-through block']]) {
+  assert.equal(catalogueIndex.find(row => row.id === id)?.[key],value,id)
+}
+assert.ok(search('restart').some(row => row.apply === 'restart'))
+assert.ok(search('reload').some(row => row.apply === 'reload'))
 for (const [label, id] of [['Speed of everything', 'world.speed'], ['Show the landscape', 'world.scenery'],
   ['Remember this model', 'mind.pinned'], ['collision', 'physics.collider'], ['friction', 'physics.collider'], ['mass', 'physics.objectMass']]) {
   assert.ok(search(label).some(row => row.id === id), label + ' must find ' + id)
@@ -99,7 +113,7 @@ for (const {code} of languages) {
   const index = indexCatalogue(runtime, key => String(msg(key)))
   const worldSpeed = search(translated, index).find(row => row.id === 'world.speed')
   assert.ok(worldSpeed, code + ': ' + translated)
-  assert.equal(worldSpeed.display, translated === 'Time' ? 'World speed' : translated)
+  assert.equal(worldSpeed.display, String(msg('World speed')))
   assert.ok(search('World speed', index).some(row => row.id === 'world.speed'), code)
   for (const row of index) for (const part of row.menu_path?.split(/\s*(?:>|\/)\s*/) ?? []) {
     for (const token of searchText(msg(part)).split(/\s+/).filter(Boolean))

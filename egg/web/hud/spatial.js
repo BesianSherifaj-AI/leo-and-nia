@@ -103,8 +103,8 @@ function beacon(row,layer) {
 
 export function tagSize(row,layer,chosen,stale) {
   if (!row.beacon) beacon(row,layer)
-  const {name,detail,speaking,pending} = row
-  const state = detail !== 'state' ? '' : stale ? 'stale' : speaking ? 'speaking' : pending ? 'pending' : ''
+  const {name,detail,speaking,pending,asleep} = row
+  const state = detail === 'tick' ? '' : stale ? 'stale' : asleep ? 'asleep' : detail !== 'state' ? '' : speaking ? 'speaking' : pending ? 'pending' : ''
   const signature = [document.documentElement.lang,name,detail,chosen,state,state === 'stale' ? String(stale).length : 0].join('/')
   if (state === 'stale' && row.age !== stale) row.setState(msg('Stale · {age} s',{age:stale}))
   row.age = state === 'stale' ? stale : null
@@ -113,7 +113,7 @@ export function tagSize(row,layer,chosen,stale) {
     row.setName(msg('{name}',{name}))
     row.nameNode.hidden = detail === 'tick'
     if (state !== 'stale') row.setState(state === 'speaking' ?
-      msg('Speaking') : state === 'pending' ? msg('Request pending') : msg(''))
+      msg('Speaking') : state === 'asleep' ? msg('Asleep') : state === 'pending' ? msg('Request pending') : msg(''))
     row.stateNode.hidden = !state
     attribute(row.tag,'data-mark',state)
     row.beacon.classList.toggle('chosen',chosen)

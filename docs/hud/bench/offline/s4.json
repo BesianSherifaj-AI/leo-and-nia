@@ -8,7 +8,7 @@
     "applyMessages": 4,
     "retries": 0,
     "incidentalWrites": 0,
-    "readMessages": 10,
+    "readMessages": 16,
     "rejectionReadback": 1,
     "timeoutReadback": 1
   },
@@ -24,7 +24,7 @@
       "incidentalWrites": 0,
       "rejectionReadback": 1,
       "timeoutReadback": 1,
-      "readMessages": 5
+      "readMessages": 8
     },
     {
       "reducedMotion": true,
@@ -36,7 +36,7 @@
       "incidentalWrites": 0,
       "rejectionReadback": 1,
       "timeoutReadback": 1,
-      "readMessages": 5
+      "readMessages": 8
     }
   ],
   "notes": [

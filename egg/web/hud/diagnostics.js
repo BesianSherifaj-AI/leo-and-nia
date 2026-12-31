@@ -11,13 +11,14 @@ const qualityLabels = {low:() => msg('low'),medium:() => msg('medium'),high:() =
 
 export function createDiagnostics(region, redraw, renderer, owned = action => action, disclose = disclosures(owned)) {
   const rate = h('small.observer-rate')
-  const lamp = h('small.observer-lamp'), coverage = h('small'), interval = h('small'), tick = h('small')
+  const lamp = h('small.observer-lamp'), coverage = h('small'), interval = h('small')
   const updateLamp = textField(lamp), updateCoverage = textField(coverage)
-  const updateInterval = textField(interval), updateTick = textField(tick)
+  const updateInterval = textField(interval)
   const updateRate = textField(rate)
   let open = false, active = false, narrow = false, next = -Infinity, lastDraw = null
   const samples = [], changes = changeClock()
   const toggle = button(msg('Diagnostics'), owned(() => {
+    if (toggle.disabled) return
     if (open) return close()
     open = true
     visibility()
@@ -50,7 +51,7 @@ export function createDiagnostics(region, redraw, renderer, owned = action => ac
   }
   track('M2,14A14,12 0 0,1 30,14')
   const progress = track('M2,14A14,12 0 0,1 30,14')
-  const strip = h('div.observer-trace',null,rate,svg,interval,lamp,h('span.observer-coverage',null,arc,coverage),tick)
+  const strip = h('div.observer-trace',null,rate,svg,interval,lamp,h('span.observer-coverage',null,arc,coverage))
   const bar = h('div.observer-diagnostics-bar', null, toggle, strip)
   region.append(bar, readings)
 
@@ -119,7 +120,6 @@ export function createDiagnostics(region, redraw, renderer, owned = action => ac
     updateCoverage(missing())
     attribute(arc,'data-measured',false)
     updateInterval(missing())
-    updateTick(missing())
     updateSummary(msg('Frame intervals · not measured'))
     path.setAttribute('d','')
     for (const [id,field] of fields) if (id !== 'link') {
@@ -130,11 +130,12 @@ export function createDiagnostics(region, redraw, renderer, owned = action => ac
     }
   }
 
-  function compact(on) {
-    if (narrow === on) return
+  function compact(on, allowOpen = true) {
+    if (narrow === on && Boolean(toggle.disabled) !== allowOpen) return
     narrow = on
+    toggle.disabled = !allowOpen
     trace()
-    updateToggle(on ? msg('D') : msg('Diagnostics'))
+    updateToggle(!allowOpen ? msg('No room to open') : on ? msg('D') : msg('Diagnostics'))
   }
 
   function enable(on) {
@@ -163,13 +164,13 @@ export function createDiagnostics(region, redraw, renderer, owned = action => ac
     next = now + 100
 
     const count = samples.length, total = samples.reduce((sum, [,ms]) => sum+ms, 0)
-    const fps = count ? short(1000*count/total) : null
+    const fps = count ? Math.round(100000*count/total)/100 : null
     const draws = n => msg('{fps} draws/s', {fps:n})
     const end = samples.at(-1)?.[0], age = ageSince(now,end)
     const produced = () => age === null ? unmeasuredAge() : msg('produced {age} s ago', {age:short(age/1000)})
     try {
       updateRate(fps === null ? msg('Pictures/s · not measured') : msg('{fps} pictures/s',{fps}))
-      updateInterval(count ? msg('Last {ms} ms',{ms:short(samples.at(-1)[1])}) : msg('Interval · not measured'))
+      updateInterval(count ? msg('Time between viewer pictures · {ms} ms',{ms:short(samples.at(-1)[1])}) : msg('Interval · not measured'))
       const detail = String(msg('{age} · {source}',{age:produced(),source:traceSource}))
       if (rate.getAttribute('title') !== detail) rate.setAttribute('title',detail)
     }
@@ -188,10 +189,6 @@ export function createDiagnostics(region, redraw, renderer, owned = action => ac
     if (measured) attribute(progress,'stroke-dasharray',100*reporting.reporting/reporting.total+' 100')
     updateCoverage(reporting === null ? msg('Residents · not measured') : reporting === invalid ?
       msg('Residents · invalid') : msg('{reporting} / {total} reporting',reporting))
-    // No settings read or subscription. The regular feed can omit this counter.
-    const worldTick = checked(state?.ownerTick,counter)
-    updateTick(worldTick === null ? msg('Tick · not measured') :
-      worldTick === invalid ? msg('Tick · invalid') : msg('Tick {value}',{value:worldTick}))
     try {
       if (count) {
         const last = samples.at(-1)[1], peak = Math.max(...samples.map(([,ms]) => ms))
@@ -241,8 +238,6 @@ export function createDiagnostics(region, redraw, renderer, owned = action => ac
     })
     row('reporting',msg('Residents reporting / total'),() => reporting,
       msg('attributed room.s.people[n] / resident IDs in room.s.minds'),now,n => msg('{reporting} / {total}',n))
-    row('tick',msg('Last world tick'),() => worldTick,'room.s.ownerTick',now,
-      n => msg('{value}',{value:n}))
   }
 
   visibility()

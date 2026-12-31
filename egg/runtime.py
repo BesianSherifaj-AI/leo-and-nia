@@ -391,11 +391,15 @@ class Runtime:
         for token, (_, active, expiry) in list(self.settings_sessions.items()):
             if active is None and expiry <= now:
                 del self.settings_sessions[token]
-        session = self.settings_sessions.get(resume) if settings_id(resume) else None
+        displaced = getattr(window, "settings_displaced", None)
+        window.settings_displaced = None
+        session = self.settings_sessions.get(resume) if settings_id(resume) and resume != displaced else None
         if session:
             owner, active, _ = session
             if active is not None:
                 active.settings_route = None
+                active.settings_token = None
+                active.settings_displaced = resume
             token = resume
         else:
             token, owner = str(uuid4()), str(uuid4())

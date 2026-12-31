@@ -465,7 +465,8 @@
       cleanup.push(observer.saveBenchPreferences())
       await prepare(scenario, variant)
       const residents = Object.keys(room.s.minds).filter(name => room.s.people[name] && !room.s.people[name].away).sort()
-      const stateCard = () => ({time: room.s.time ?? null, sky: room.s.sky ?? null,
+      const stateCard = () => ({
+        hour: room.s.sky?.hour ?? null, weather: room.s.sky?.weather ?? null, lights: room.s.sky?.lights ?? null,
         speed: room.h.settings?.speed ?? null, paused: room.s.paused ?? null,
         residents: residents.map(name => {
           const p = room.s.people[name]
@@ -561,6 +562,7 @@
         observer.measure(true)
         cleanup.push(() => observer.measure(false))
       }
+      const labelStart = observer?.labelWork?.()
       start = clock()
       measuring = true
       if (scenario === 'S4') speedTaskResult = await controls(variant,room,messages,calls,speedState)
@@ -605,6 +607,12 @@
         if (pathError) throw pathError
       }
       measuring = false
+      const labelEnd = observer?.labelWork?.()
+      if (labelStart && labelEnd) {
+        samples.labelWork = Object.fromEntries(Object.keys(labelEnd).map(key => [key,labelEnd[key]-labelStart[key]]))
+        if (variant === 'B' && ['S1','S5'].includes(scenario) && !samples.labelWork.placements)
+          notes.push('Label workload unavailable: no viewer pictures placed labels.')
+      }
       samples.heapEnd = heap()
       page.stateEnd = stateCard()
       if (scenario === 'S1' || scenario === 'S5') Object.assign(metrics,summedSamples(samples,notes))
@@ -633,7 +641,8 @@
         samples.hud = observer?.samples() ?? null
         samples.hudCost = observer?.cost?.() ?? null
         samples.observerNodes = root.querySelectorAll('*').length
-        const frame = percentiles(samples.hud?.frame || []), draw = percentiles(samples.hud?.draw || [])
+        const complete = key => samples.hud?.[key]?.length === samples.hud?.[key+'Total'] ? samples.hud[key] ?? [] : []
+        const frame = percentiles(complete('frame')), draw = percentiles(complete('draw'))
         Object.assign(metrics,{hudFrameP50Ms: frame.p50, hudFrameP95Ms: frame.p95, hudDrawP50Ms: draw.p50, hudDrawP95Ms: draw.p95,
           observerNodes: samples.observerNodes, retainedListeners: null, heapStartBytes: samples.heapStart, heapEndBytes: samples.heapEnd})
         metrics.panelScheduleErrors = samples.panelSchedule.filter(row => row.error).length
@@ -641,7 +650,7 @@
         if (samples.panelSchedule.some(row => row.limit)) notes.push('Compact load samples have individually opened readings. Simultaneous readings were unavailable.')
         if (frame.p95 === null || draw.p95 === null) notes.push('HUD hook times unavailable for hooks that did not run. The hidden HUD has no frame hooks.')
         if (samples.heapStart === null || samples.heapEnd === null) notes.push('JavaScript heap unavailable: Chromium memory counters were not exposed.')
-        notes.push('Retained listeners unavailable: page APIs cannot enumerate listeners. Hook times are separate 600-sample histories in main-thread milliseconds.')
+        notes.push('Retained listeners unavailable: page APIs cannot enumerate listeners. Hook times use complete histories of up to 600 calls per hook. A truncated history has no percentile.')
       }
       if (scenario === 'S4') {
         samples.tasks = speedTaskResult

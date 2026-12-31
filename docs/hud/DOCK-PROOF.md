@@ -1,6 +1,6 @@
 # Searchable control dock offline proof
 
-47 world options applied and restored with 94 matching authoritative readbacks. 24 Studio adapters changed and restored their original control state, including 1 staged option. 439 option records are read-only. 58 of 483 commands have a mapped Studio control.
+47 world options applied and restored with 94 matching authoritative readbacks. 24 Studio adapters changed and restored their original control state, including 1 staged option. 463 option records are read-only. 58 of 496 commands have a mapped Studio control.
 
 | Option | Old | New | Applied tick | Readback | Restored readback | Restore tick | Risk class |
 | --- | --- | --- | ---: | --- | --- | ---: | --- |
@@ -123,32 +123,32 @@ The imported REVIEW-3 notes and subsequent carry, running and approval retests r
 
 Studio setters ran against the offline Studio fixture. Device boundaries used stand-ins and the Studio sent zero world commands. Studio changes have no engine tick. The staged row includes the active value from scene startup.
 
-| Option | Old | New | Studio readback | Active while staged | Restored readback | Risk class | Behaviour proven and probe |
+| Option | Old | New | Studio readback | Active while staged | Restored readback | Risk class | Offline Studio probe |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `"prefs.audio.master"` | `0.9` | `0.45` | `0.45` | — | `0.9` | view | yes — Original Studio Settings getter |
-| `"prefs.audio.voice"` | `1` | `0.45` | `0.45` | — | `1` | view | yes — Original Studio Settings getter |
-| `"prefs.audio.piano"` | `0.8` | `0.45` | `0.45` | — | `0.8` | view | yes — Original Studio Settings getter |
-| `"prefs.audio.effects"` | `0.7` | `0.45` | `0.45` | — | `0.7` | view | yes — Original Studio Settings getter |
-| `"prefs.audio.music"` | `0` | `0.45` | `0.45` | — | `0` | view | yes — Original Studio Settings getter |
-| `"prefs.quality"` | `"mid"` | `"high"` | `"high"` | — | `"mid"` | consequential | yes — Original Studio Settings getter |
-| `"prefs.tags"` | `true` | `false` | `false` | — | `true` | view | yes — Original Studio Settings getter |
-| `"prefs.guiRepair"` | `false` | `true` | `true` | — | `false` | view | yes — Original Studio Settings getter |
-| `"prefs.speech"` | `""` | `"de"` | `"de"` | — | `""` | view | yes — Original Studio Settings getter |
-| `"prefs.sayNow"` | `true` | `false` | `false` | — | `true` | consequential | yes — Original Studio Settings getter |
-| `"prefs.liveMicDelay"` | `0` | `3000` | `3000` | — | `0` | consequential | yes — Original Studio Settings getter |
-| `"graphics.step"` | `"medium"` | `"low"` | `"low"` | — | `"medium"` | consequential | yes — Studio Graphics getter |
-| `"graphics.detail"` | `1` | `3` | `3` | — | `1` | view | yes — Studio Graphics getter |
-| `"graphics.shadows"` | `"medium"` | `"off"` | `"off"` | — | `"medium"` | view | yes — Studio Graphics getter |
-| `"graphics.effects"` | `"medium"` | `"low"` | `"low"` | — | `"medium"` | view | yes — Studio Graphics getter |
-| `"graphics.surfaces"` | `"medium"` | `"low"` | `"low"` | — | `"medium"` | view | yes — Studio Graphics getter |
-| `"graphics.size"` | `"medium"` | `"low"` | `"low"` | — | `"medium"` | view | yes — Studio Graphics getter |
-| `"graphics.world"` | `"full"` | `"simple"` | `"simple"` | `"full"` | `"full"` | view | yes — Studio Graphics getter |
-| `"graphics.auto"` | `false` | `true` | `true` | — | `false` | view | yes — Studio Graphics getter |
-| `"prefs.crewState"` | `"normal"` | `"closed"` | `"closed"` | — | `"normal"` | view | yes — Studio Layout state |
-| `"prefs.sideState"` | `"normal"` | `"closed"` | `"closed"` | — | `"normal"` | view | yes — Studio Layout state |
-| `"prefs.clean"` | `false` | `true` | `true` | — | `false` | view | yes — Studio hide-panels state |
-| `"interface.language"` | `"en"` | `"de"` | `"de"` | — | `"en"` | view | yes — Studio language dictionary |
-| `"studio.sound"` | `false` | `true` | `true` | — | `false` | view | yes — Top-bar sound switch |
+| `"prefs.audio.master"` | `0.9` | `0.45` | `0.45` | — | `0.9` | view | Original Studio Settings getter |
+| `"prefs.audio.voice"` | `1` | `0.45` | `0.45` | — | `1` | view | Original Studio Settings getter |
+| `"prefs.audio.piano"` | `0.8` | `0.45` | `0.45` | — | `0.8` | view | Original Studio Settings getter |
+| `"prefs.audio.effects"` | `0.7` | `0.45` | `0.45` | — | `0.7` | view | Original Studio Settings getter |
+| `"prefs.audio.music"` | `0` | `0.45` | `0.45` | — | `0` | view | Original Studio Settings getter |
+| `"prefs.quality"` | `"mid"` | `"high"` | `"high"` | — | `"mid"` | consequential | Original Studio Settings getter |
+| `"prefs.tags"` | `true` | `false` | `false` | — | `true` | view | Original Studio Settings getter |
+| `"prefs.guiRepair"` | `false` | `true` | `true` | — | `false` | view | Original Studio Settings getter |
+| `"prefs.speech"` | `""` | `"de"` | `"de"` | — | `""` | view | Original Studio Settings getter |
+| `"prefs.sayNow"` | `true` | `false` | `false` | — | `true` | consequential | Original Studio Settings getter |
+| `"prefs.liveMicDelay"` | `0` | `3000` | `3000` | — | `0` | consequential | Original Studio Settings getter |
+| `"graphics.step"` | `"medium"` | `"low"` | `"low"` | — | `"medium"` | consequential | Studio Graphics getter |
+| `"graphics.detail"` | `1` | `3` | `3` | — | `1` | view | Studio Graphics getter |
+| `"graphics.shadows"` | `"medium"` | `"off"` | `"off"` | — | `"medium"` | view | Studio Graphics getter |
+| `"graphics.effects"` | `"medium"` | `"low"` | `"low"` | — | `"medium"` | view | Studio Graphics getter |
+| `"graphics.surfaces"` | `"medium"` | `"low"` | `"low"` | — | `"medium"` | view | Studio Graphics getter |
+| `"graphics.size"` | `"medium"` | `"low"` | `"low"` | — | `"medium"` | view | Studio Graphics getter |
+| `"graphics.world"` | `"full"` | `"simple"` | `"simple"` | `"full"` | `"full"` | view | Studio Graphics getter |
+| `"graphics.auto"` | `false` | `true` | `true` | — | `false` | view | Studio Graphics getter |
+| `"prefs.crewState"` | `"normal"` | `"closed"` | `"closed"` | — | `"normal"` | view | Studio Layout state |
+| `"prefs.sideState"` | `"normal"` | `"closed"` | `"closed"` | — | `"normal"` | view | Studio Layout state |
+| `"prefs.clean"` | `false` | `true` | `true` | — | `false` | view | Studio hide-panels state |
+| `"interface.language"` | `"en"` | `"de"` | `"de"` | — | `"en"` | view | Studio language dictionary |
+| `"studio.sound"` | `false` | `true` | `true` | — | `false` | view | Top-bar sound switch |
 
 ## Read-only options
 
@@ -341,6 +341,7 @@ Studio setters ran against the offline Studio fixture. Device boundaries used st
 | `"observer.enabled"` | window | Use the HUD button and its Layers controls. |
 | `"observer.inspector"` | window | Use the HUD button and its Layers controls. |
 | `"observer.labels"` | window | Use the HUD button and its Layers controls. |
+| `"original.computer-controls"` | window | This control has no standalone Studio setter that the dock can call safely. |
 | `"owner.computer_privacy"` | device | The original control can send a command or call a service. |
 | `"owner.stage_mode"` | stage | Use the original control. It operates through a game command. |
 | `"owner.stage_set"` | stage | Use the original control. It operates through a game command. |
@@ -439,6 +440,29 @@ Studio setters ran against the offline Studio fixture. Device boundaries used st
 | `"printer.source"` | window | This control has no standalone Studio setter that the dock can call safely. |
 | `"production.screen"` | world | Use the original control. It operates through a game command. |
 | `"production.theme"` | world | Use the original control. It operates through a game command. |
+| `"resident.face.test.corrugator"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.depressorAnguliOris"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.depressorLabii"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.frontalisInner"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.frontalisOuter"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.levatorLabii"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.levatorPalpebrae"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.masseter"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.mentalis"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.nasalis"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.orbicularisOculiLid"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.orbicularisOculiRing"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.orbicularisOrisPress"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.orbicularisOrisPucker"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.orbicularisOrisTighten"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.platysma"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.procerus"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.risorius"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.swallow"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.temporalis"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.tongue"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.zygomaticusMajor"` | window | This control has no standalone Studio setter that the dock can call safely. |
+| `"resident.face.test.zygomaticusMinor"` | window | This control has no standalone Studio setter that the dock can call safely. |
 | `"resident.feeling"` | resident | This resident option has no owner settings route. |
 | `"resident.food"` | resident | This resident option has no owner settings route. |
 | `"resident.goal"` | resident | This resident option has no owner settings route. |
