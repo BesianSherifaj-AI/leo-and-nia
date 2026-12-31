@@ -2,8 +2,11 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {loadStudio} from './fixtures/hud-studio.mjs'
+import {dockFixture, gesture, turn} from './fixtures/hud-bench.mjs'
 
+import {dockStyle} from '../web/hud/dock-style.js'
 import {badgeWord} from '../web/hud/readings.js'
+import {resultRowHeight} from '../web/hud/search.js'
 import {placeLabels,protect} from '../web/hud/spatial.js'
 import {setLanguage} from '../web/lang.js'
 
@@ -39,13 +42,14 @@ function geometry(s,w,h) {
   }
   const controls=[add($('dock'),'newScreen','',box(w-108,h-207,96,36)),
     add(document.body,'','layout-edge side',box(w-33,Math.round(h/2)-62,30,125)),
-    $('cams').box,box(x+width*.175,y+height*.175,width*.65,height*.65)]
-  function check(id) {
+    $('cams').box]
+  const middle=box(x+width*.175,y+height*.175,width*.65,height*.65)
+  function check(id, wideDock = false) {
     const el=$(id)
     assert.ok(!el.hidden,id+' hidden at '+w)
     const [left,top,b,h]=['left','top','width','height'].map(k=>parseFloat(el.style[k === 'height' && el.style.height === 'auto' ? 'maxHeight' : k]))
     assert.ok(left>=0&&top>=0&&b>=24&&h>=24&&left+b<=world.width&&top+h<=world.height,id)
-    for(const c of controls) assert.ok(x+left+b<=c.left||x+left>=c.left+c.width||y+top+h<=c.top||y+top>=c.top+c.height,
+    for(const c of wideDock ? controls : [...controls,middle]) assert.ok(x+left+b<=c.left||x+left>=c.left+c.width||y+top+h<=c.top||y+top>=c.top+c.height,
       JSON.stringify({id,w,rect:box(x+left,y+top,b,h),c}))
     return box(left,top,b,h)
   }
@@ -72,7 +76,7 @@ test('P3 · late New screen and a fading fixed grip at the screenshot coordinate
 })
 
 for(const [w,h] of [[1440,900],[1024,700],[820,650],[390,844],[720,450]]) {
-  test('P3 · sheets and handles clear Studio controls and middle 65% at '+w+' × '+h,async()=>{
+  test('P3 · sheets and handles clear Studio controls at '+w+' × '+h,async()=>{
     const s=await loadStudio({observer:{...prefs.observer,dock:true}}),check=geometry(s,w,h)
     const {$,frame,hud,key}=s
     frame()
@@ -120,7 +124,10 @@ for(const [w,h] of [[1440,900],[1024,700],[820,650],[390,844],[720,450]]) {
     globalThis.fetch=()=>new Promise(()=>{})
     $('observer-dock').querySelector('.dock-handle').click();frame()
     if(w===720) assert.ok($('observer-dock-panel').parentElement.classList.contains('is-open'))
-    else check('observer-dock')
+    else {
+      const wide=w>=1000, dock=check('observer-dock',wide)
+      if(wide) assert.ok(dock.width>=360)
+    }
     assert.ok($('observer-dock-panel'),'room for the dock')
     if(!edge.hidden){
       assert.ok($('observer-identity').hidden)
@@ -130,6 +137,55 @@ for(const [w,h] of [[1440,900],[1024,700],[820,650],[390,844],[720,450]]) {
     }
   })
 }
+
+test('LOOK-4 · a selected resident and open dock at 1440 × 900',async t=>{
+  const s=await loadStudio({observer:{...prefs.observer,dock:true}}),check=geometry(s,1440,900)
+  publish(s)
+  const closedRail=check('observer-inspector')
+  const fixture=dockFixture(t,s)
+  fixture.open();await turn();s.frame()
+  const dock=check('observer-dock',true),rail=check('observer-inspector')
+  const width=s.$('world').box.width
+  t.diagnostic(JSON.stringify({world:s.$('world').box,dock,rail,closedRail}))
+  assert.ok(dock.width>=360&&dock.height>=520,JSON.stringify(dock))
+  assert.ok(rail.left+rail.width<=width/4&&dock.left>=width/2)
+  assert.ok(dock.left-(rail.left+rail.width)>=width/2)
+  assert.equal(s.$('observer-inspector').querySelector('.observer-telemetry-title').textContent,'Leo')
+
+  // The stand-in does not lay out CSS. Use conservative fixture budgets
+  // for the three header rows and the editor, including wrapped controls.
+  assert.match(dockStyle,/@container \(min-width:360px\)\{\s*#observer \.dock-body\{grid-template-columns:[^;]+;grid-template-rows:minmax\(0,1fr\)/)
+  const bodyHeight=dock.height-4-8-9-32-75-40
+  assert.ok(dock.width-4>=360&&bodyHeight-2>=5*resultRowHeight)
+  const list=fixture.panel().querySelector('.dock-results')
+  list.clientHeight=bodyHeight-2
+  list.onscroll()
+  assert.ok(list.querySelectorAll('.dock-result').length>=5)
+
+  fixture.connect();fixture.readings();fixture.query('world.speed')
+  const detail=fixture.panel().querySelector('.dock-detail')
+  const [title,current,editor,status,metadata]=detail.children
+  const apply=editor.querySelector('[data-dock-apply]')
+  assert.equal(title.tagName,'H3')
+  assert.ok(current.matches('.dock-value')&&metadata.matches('.dock-meta'))
+  assert.ok(apply&&!apply.disabled)
+  assert.equal(fixture.editor().value,'1')
+  fixture.editor().value='3';fixture.editor().oninput();apply.click()
+  const arm=editor.querySelector('.dock-arm')
+  assert.ok(!arm.hidden&&arm.textContent.length>0)
+  apply.click();fixture.acknowledge();await turn()
+  fixture.active['world.sim'].speed=3
+  fixture.connect();fixture.readings([],1);await turn()
+  assert.equal(status.getAttribute('data-phase'),'confirmed')
+  assert.equal(detail.scrollTop,0)
+  const applyBottom=2+2*24+4+2*32+4
+  const statusBottom=applyBottom+2*72
+  assert.ok(statusBottom<=bodyHeight)
+
+  gesture(s,'keydown',apply,{key:'Escape',code:'Escape'});s.frame()
+  assert.deepEqual(check('observer-inspector'),closedRail)
+  t.diagnostic(JSON.stringify({bodyHeight,applyBottom,statusBottom}))
+})
 
 function publish(s){
   const {room,callbacks}=s

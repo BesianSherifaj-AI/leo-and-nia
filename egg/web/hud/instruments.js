@@ -45,7 +45,7 @@ export function instruments(options,owned) {
 }
 
 // Work in picture coordinates, including a letterboxed or inset camera.
-export function panelSlots({ui,settings,slot,place,stage,bands,sides,panelWidth,rtl,narrow,diagnosticHeight}) {
+export function panelSlots({ui,settings,slot,place,stage,bands,sides,panelWidth,inspectorWidth,rtl,narrow,diagnosticHeight,dockSide}) {
   const right = [...sides].reverse()
   const handle = (end,openable) => {
     const zones = end ? [...right,...bands] : [...sides,...bands]
@@ -53,21 +53,26 @@ export function panelSlots({ui,settings,slot,place,stage,bands,sides,panelWidth,
       slot([...zones,stage],104,26,end ? !rtl : rtl)
   }
   if (settings.inspector) {
+    const inspectEnd = dockSide !== 1
+    const zones = dockSide === undefined ? right : [sides[1-dockSide]]
+    const end = inspectEnd ? !rtl : rtl
     const rail = () => {
-      const full = slot(right,panelWidth,80,!rtl,false,true)
+      const full = slot(zones,inspectorWidth,80,end,false,true)
       if (!full || full.bottom-full.top >= 360) return full
       // Keep the spine running beside the panel grip if the marginal
       // loss of width buys a useful stretch of uninterrupted height.
-      for (let w=panelWidth-8;w>=168;w-=8) {
-        const inset = slot(right,w,full.bottom-full.top+121,!rtl,false,true)
+      for (let w=inspectorWidth-8;w>=168;w-=8) {
+        const inset = slot(zones,w,full.bottom-full.top+121,end,false,true)
         if (inset && inset.bottom-inset.top > full.bottom-full.top+120) return inset
       }
       return full
     }
     const regular = !narrow && rail()
-    const sheet = !regular && sheetSlot(slot,stage,bands,right,panelWidth,!rtl,true)
+    const sheet = !regular && (dockSide === undefined ? sheetSlot(slot,stage,bands,right,panelWidth,!rtl,true) :
+      slot(zones,inspectorWidth,178,end,false,true))
     ui.inspector.layout(!regular,Boolean(regular || sheet))
-    place(ui.regions.inspector,regular || ui.inspector.expanded && sheet || handle(true,Boolean(sheet)))
+    place(ui.regions.inspector,regular || ui.inspector.expanded && sheet || (dockSide === undefined ?
+      handle(true,Boolean(sheet)) : slot(zones,sheet ? 26 : 104,26,end)))
   }
   if (settings.diagnostics) {
     const bar = !narrow && slot(bands,252,diagnosticHeight,rtl)

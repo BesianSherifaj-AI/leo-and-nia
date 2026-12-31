@@ -139,7 +139,7 @@ function editorFor(row, submit, owned) {
       if (row.type === 'choice' && input.value === '') return
       commit(row.type === 'choice' ? row.choices[Number(input.value)] :
         row.type === 'number' ? input.value === '' ? NaN : Number(input.value) : input.value)
-    }), 'dock-apply')
+    }), 'dock-apply', {'data-dock-apply': ''})
     input.onkeydown = owned(event => {
       if (event.key === 'Enter' && !event.isComposing) {
         event.preventDefault()
@@ -410,15 +410,16 @@ export function createDock(region, {canvas, connection, storage, windowState, st
           changed()
         }), '', {'data-dock-restore-graphics': ''})
         if (restore) restore.hidden = true
-        detail.replaceChildren(h('h3', null, row.display), ...(row.display !== row.label ? [h('p.dock-meta', null, row.label)] : []), h('p.dock-meta', null,
+        detail.replaceChildren(h('h3', null, row.display), ...(editor ? [info, editor.node, status] : []),
+          ...(row.display !== row.label ? [h('p.dock-meta', null, row.label)] : []), h('p.dock-meta', null,
           msg('{category} · {scope} · Risk: {risk}', {category: description(row.category), scope: scopeName(row.scope), risk: riskName(row.risk)})),
         ...(row.group === 'commands' ? [
           h('p', null, msg(row.impact ?? ({none: 'Opens or shows information.', view: 'Changes what you see.', reversible: 'Changes a setting you can set back.', destructive: 'Can discard or remove existing state.'})[row.risk] ?? 'Can change the running world or its state.')),
           h('p.dock-meta', null, msg('Menu path: {path}', {path: menuPath(row.menu_path)})),
           ...(row.place ? [button(msg('Show me'), owned(() => text(status, showCommand(row.place, page) ? '' : msg('Could not locate that control in the Studio.'))), 'dock-show')]
             : [h('p', null, msg('This command has no mapped Studio control.'))])
-        ] : [info, source, ...optionDetails(row)]),
-        ...(editor ? [editor.node] : []), ...(restore ? [restore] : []), status, problem, guidance,
+        ] : [...(editor ? [] : [info]), source, ...optionDetails(row)]),
+        ...(restore ? [restore] : []), ...(editor ? [] : [status]), problem, guidance,
         h('p', null, msg('Effect: {effect}', {effect: description(row.effect)})),
         ...(row.note ? [h('p.dock-meta', null, msg(row.note))] : []),
         ...(row.group === 'options' && !address && !adapter ? [h('p', null, msg(readOnlyReason(row)))] : []))

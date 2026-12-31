@@ -449,6 +449,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
     })
 
     function slot(zones, w, h, end = rtl, foot = false, stretch = false) {
+      let tallest = null
       for (const zone of zones) {
         const xs = [zone.left, zone.right-w, ...exclusions.flatMap(b=>[b.left-w-gap, b.right+gap])]
         const ys = [zone.top, zone.bottom-h, ...exclusions.flatMap(b=>[b.top-h-gap, b.bottom+gap])]
@@ -460,10 +461,12 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
               exclusions.some(other=>intersects(other,box))) continue
           if (stretch) box.bottom = Math.min(zone.bottom,...exclusions.filter(b=>
             b.left<box.right && b.right>box.left && b.top>=box.bottom).map(b=>b.top-gap))
-          return box
+          if (stretch !== 'tallest') return box
+          box.bottom = Math.max(box.bottom,y+h)
+          if (!tallest || box.bottom-y > tallest.bottom-tallest.top) tallest = box
         }
       }
-      return null
+      return tallest
     }
     const place = (node, box) => {
       hide(node, !box)
@@ -497,8 +500,26 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
         ui.options.style.height = 'auto'
       }
     }
+    let dockSide, inspectorWidth = panelWidth
     if (settings.dock) { // dock
-      let dockBox = panelWidth >= 200 && slot(sides,panelWidth,190,rtl,false,true) || // dock
+      let wideDock
+      if (ui.dock.open && width >= 1000) {
+        const dockWidth = 364, edgeWidth = dockWidth+40
+        const wideSides = [{...stage,right:stage.left+edgeWidth}, {...stage,left:stage.right-edgeWidth}]
+        if (rtl) wideSides.reverse()
+        const dockHeight = box => box ? box.bottom-box.top : 0
+        wideDock = slot([wideSides[1]],dockWidth,88,!rtl,false,'tallest')
+        dockSide = 1
+        if (dockHeight(wideDock) < 520) {
+          const start = slot([wideSides[0]],dockWidth,88,rtl,false,'tallest')
+          if (dockHeight(start) > dockHeight(wideDock)) { wideDock = start; dockSide = 0 }
+        }
+        if (wideDock) {
+          const oppositeSpace = (dockSide === 1) !== rtl ? wideDock.left-stage.left : stage.right-wideDock.right
+          inspectorWidth = Math.min(panelWidth,Math.max(168,Math.floor(oppositeSpace-width/2)))
+        } else dockSide = undefined
+      }
+      let dockBox = wideDock || panelWidth >= 200 && slot(sides,panelWidth,190,rtl,false,true) || // dock
         [116,88,64].flatMap(h=>[660,420,300,232,176].map(w=>[w,h])) // dock
           .reduce((box,[w,h])=>box || slot(bands,w,h,rtl,true),null) // dock
       if (!dockBox && panelWidth >= 200) dockBox = sheetSlot(slot,stage,bands,sides,panelWidth,rtl)
@@ -512,7 +533,7 @@ export function createObserver({root, canvas, before, controls, controlRoots = [
       }
     } // dock
 
-    panelSlots({ui,settings,slot,place,stage,bands,sides,panelWidth,rtl,narrow:ui.narrow,diagnosticHeight}) // look
+    panelSlots({ui,settings,slot,place,stage,bands,sides,panelWidth,inspectorWidth,rtl,narrow:ui.narrow,diagnosticHeight,dockSide}) // look
     return exclusions
   }
 

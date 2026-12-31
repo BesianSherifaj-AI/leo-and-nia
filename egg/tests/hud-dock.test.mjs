@@ -180,9 +180,9 @@ test('the fixture draws only the visible results, gives the dock an excluded edg
   const left = root.left+parseFloat(region.style.left), top = root.top+parseFloat(region.style.top)
   const width = parseFloat(region.style.width), height = parseFloat(region.style.height)
   const right = left+width, bottom = top+height
-  assert.ok(width > 0 && height > 0)
-  assert.ok(right <= picture.left+picture.width*.175 || left >= picture.left+picture.width*.825 ||
-    bottom <= picture.top+picture.height*.175 || top >= picture.top+picture.height*.825)
+  assert.ok(width >= 360 && height >= 520)
+  const middle = picture.left+picture.width/2
+  assert.ok(right <= middle || left >= middle)
   for (const node of ['top', 'cams', 'tools', 'command'].map(s.$)) {
     const b = node.box
     assert.ok(right <= b.left || left >= b.left+b.width || bottom <= b.top || top >= b.top+b.height, node.id)
