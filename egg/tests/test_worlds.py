@@ -636,6 +636,7 @@ class MainReopenTest(unittest.TestCase):
                 self.runtime = type("Worker", (), {"start": lambda _self: None})()
                 self.guard = type("Worker", (), {"start": lambda _self: None})()
                 self.studio_url = "http://127.0.0.1/studio"
+                self.computers = type("Computers", (), {"desks": type("Desks", (), {"label": lambda _self: "Linux computers: off."})()})()
                 self.live_url = "http://127.0.0.1/live"
                 self._remembered = False
                 self.shutdown = lambda: None
