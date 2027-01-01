@@ -62,7 +62,7 @@ export function initAnimals(s){
   if(!s.wildlife||typeof s.wildlife!=='object'){
     if(s.practiceRoom){s.wildlife={version:1,enabled:false,list:[],food:[],feed:[],safe:[],relocated:0,events:[],nextEvent:0,heard:[],eggs:0,rev:0};return s.wildlife}
     const day=dayOf(s),list=[]
-    starts.forEach(([kind,name,x,z],i)=>{const id=kind==='hen'?'hen'+(i+1):kind==='cock'?'cock':kind==='dog'?'dog':kind==='cat'?'cat':kind==='bird'?'bird'+(i-6):'fish'+(i-16);const a=cleanAnimal(id,kind,name,x,z,i*.7);a.laidDay=kind==='hen'?day:-1;if(kind==='dog')a.trust.You=1.25;list.push(a)})
+    starts.forEach(([kind,name,x,z],i)=>{const id=kind==='hen'?'hen'+(i+1):kind==='cock'?'cock':kind==='dog'?'dog':kind==='cat'?'cat':kind==='bird'?'bird'+(i-6):'fish'+(i-16);const a=cleanAnimal(id,kind,name,x,z,i*.7);a.laidDay=kind==='hen'?day:-1;if(kind==='dog'){a.trust.You=1.25;a.handled={}}list.push(a)})
     const food=foodStarts.map(([kind,x,z],i)=>({id:'wild'+(i+1),kind,x,y:kind==='butterfly'?.45:0,z,home:{x,z},available:true,regrowAt:0}))
     s.wildlife={version:1,enabled:true,list,food,feed:[],safe:[],relocated:0,events:[],nextEvent:0,heard:[],eggs:0,updated:s.time||0,rev:0}
   }
@@ -185,7 +185,7 @@ export function animalCommand(s,by,command={}){
     else{
       const stock=['grain','seed','crumb','fishfood'].includes(food)?(s.pantry?.corn?'corn':s.pantry?.grain?'grain':''):s.pantry?.[food]>0?food:''
       if(!stock)return {ok:false,text:'There is no '+food+' available in the kitchen.'}
-      const slot=dropFeed(s,target,food,word);if(!slot)return {ok:false,text:'The 16 food places are full; an animal must eat one before another is set down.'}
+      const slot=dropFeed(s,target,food,word);if(slot)slot.for=target.id;if(!slot)return {ok:false,text:'The 16 food places are full; an animal must eat one before another is set down.'}
       s.pantry[stock]--
       return {ok:true,text:'Placed 1 '+food+' at '+target.name+'; kitchen '+stock+' '+s.pantry[stock]+' remains.'}
     }
@@ -350,35 +350,45 @@ function openWay(s,a,b){
   }
   return true
 }
-// What flies or is fetched was thrown for somebody. Milo keeps in mind that it is no food, until it is gone.
-function noteThrown(s,a){
-  const toys=(a.toys||[]).filter(id=>s.items?.[id]&&!s.items[id].hidden)
-  for(const id of foodFor.dog){
-    const b=s.items?.[id]
-    if(b&&!b.hidden&&!toys.includes(id)&&(a.fetching===id||a.carrying===id||Math.hypot(b.vx||0,b.vz||0)>.8))toys.push(id)
+// Milo keeps two things in mind about food. What flies or is fetched was thrown for somebody: no food, until it is gone.
+// And when it was last in a hand or moved, so that what somebody put down stays theirs for LAIN seconds.
+const LAIN=600
+function noteFood(s,a){
+  const toys=(Array.isArray(a.toys)?a.toys:[]).filter(id=>s.items?.[id]&&!s.items[id].hidden)
+  // A save from before this was kept does not say who put its food down, so all of it counts as just put down.
+  const was=a.handled&&typeof a.handled==='object'?a.handled:null,handled={},inHand=new Set(Object.values(s.people||{}).flatMap(p=>[p.held,p.heldLeft,p.belt,p.pocket]))
+  for(const id of [...foodFor.dog,...s.wildlife.feed.filter(f=>f.available).map(f=>f.id)]){
+    const b=s.items?.[id];if(!b||b.hidden)continue
+    if(foodFor.dog.includes(id)&&!toys.includes(id)&&(a.fetching===id||a.carrying===id||Math.hypot(b.vx||0,b.vz||0)>.8))toys.push(id)
+    const q=was?.[id],known=[q?.x,q?.z].every(Number.isFinite),moved=known&&Math.hypot(b.x-q.x,b.z-q.z)>.05
+    handled[id]={x:b.x,z:b.z,at:!was&&!/^wildfood/.test(id)||inHand.has(id)||moved?s.time:known&&Number.isFinite(q.at)?q.at:null}
   }
-  if(toys.length)a.toys=toys;else delete a.toys
+  a.handled=handled;if(toys.length)a.toys=toys;else delete a.toys
 }
-// Somebody stands at it, walks to it, has it in the next motions, or has an order about it that is not over.
-const FEET=1.2,over=new Set(['done','failed','stopped','noted'])
-function claimed(s,id,b,laid){
-  const atIt=p=>p&&Math.hypot(p.x-b.x,p.z-b.z)<FEET,name=new RegExp('\\b'+id+'s?\\b','i')
+// Somebody is near, walks to it, has it in the next motions, put it down not long ago, or has an order about it that is not over.
+const FEET=1.2,NEAR=2.5,over=new Set(['done','failed','stopped','noted'])
+function claimed(s,a,id,b,laid){
+  const at=a.handled?.[id]?.at,within=(p,m)=>p&&Math.hypot(p.x-b.x,p.z-b.z)<m,name=new RegExp('\\b(?:'+id+'s?|food|fruits?|snacks?|(?:some|any)thing to eat)\\b','i')
+  if(Number.isFinite(at)&&Math.abs(s.time-at)<LAIN)return true
   for(const [n,p] of Object.entries(s.people||{})){
     if(p.away)continue
-    if(!laid&&atIt(p)||[p.action,...p.queue||[]].some(q=>q&&(Object.values(q).includes(id)||atIt(q.to))))return true
-    const m=s.minds?.[n],rows=(m?.tasks||[]).filter(q=>!over.has(q.status))
+    if(!laid&&within(p,Number.isFinite(at)?NEAR:FEET)||[p.action,...p.queue||[]].some(q=>q&&(Object.values(q).includes(id)||within(q.to,FEET))))return true
+    const m=s.minds?.[n],rows=(Array.isArray(m?.tasks)?m.tasks:[]).filter(q=>q&&!over.has(q.status))
     if(rows.some(q=>name.test(q.text||'')))return true
     for(let w of [m?.doing,...rows.map(q=>q.state)])for(;w;w=w.under)if(name.test(JSON.stringify([w.idea,w.jobs,w.due,w.timed])))return true
   }
   return false
 }
+// He reaches what lies on bare ground, not on a board, a table, a block or a roof.
+const REACH=.3
+const onGround=(s,b)=>(b.y||0)<=REACH&&![.02,.1,.2].some(y=>y<(b.y||0)&&solidAt(s,b.x,y,b.z))
 // The nearest food a dog can have: nobody has a claim on it, and there is a straight way and room to stand before it.
 function dogFood(s,a,range,laidOnly=false){
-  const held=new Set(Object.values(s.people||{}).flatMap(p=>[p.held,p.heldLeft,p.belt,p.pocket])),laid=s.wildlife.feed.filter(f=>f.available&&foodFor.dog.includes(f.kind)).map(f=>f.id)
+  const held=new Set(Object.values(s.people||{}).flatMap(p=>[p.held,p.heldLeft,p.belt,p.pocket])),laid=s.wildlife.feed.filter(f=>f.available&&foodFor.dog.includes(f.kind)&&(!f.for||f.for===a.id)).map(f=>f.id)
   let best=null
   for(const id of laidOnly?laid:[...foodFor.dog,...laid]){
     const b=s.items?.[id],d=b&&!b.hidden&&!held.has(id)&&!a.toys?.includes(id)?dist(a,b):Infinity;if(d>range||best&&d>=best.d)continue
-    if(claimed(s,id,b,laid.includes(id)))continue
+    if(!onGround(s,b)||claimed(s,a,id,b,laid.includes(id)))continue
     const k=Math.min(1,.25/(d||1)),to=d<.37?{x:a.x,z:a.z}:{x:b.x+(a.x-b.x)*k,z:b.z+(a.z-b.z)*k}
     if((d<.37||posClear(s,to.x,to.z,null,a.id))&&openWay(s,a,b))best={id,d,to}
   }
@@ -495,6 +505,7 @@ function dogDay(s,a,night){
   }
   a.mode=a.spell
   if(a.spell==='rest')return null
+  if(a.spot&&![a.spot.x,a.spot.z,a.spot.by].every(Number.isFinite))a.spot=null
   const play=a.spell==='play',toy=play&&nearestItem(s,a,playItems,4)?.[1]
   // At a place he stops for a moment; at play only for a breath.
   if(a.spot&&a.spot.stay===undefined&&(dist(a,a.spot)<.3||s.time>=a.spot.by))a.spot.stay=s.time+(play?.5+chance():2+chance()*5)
@@ -588,15 +599,15 @@ function updateAnimal(s,a,dt,day,wish){
     target=wish?.to&&!night&&!a.bite?followWish(a,wish,night):fowlStep(s,a,night)
   }else if(a.kind==='dog'){
     const call=a.calling,p=s.people?.[call?.by],own=free(s,a),thrown=(a.cue==='fetch'||trusted(a))&&movingItem(s,a)
-    noteThrown(s,a);const meal=!thrown&&(own?dogMeal(s,a):dogTreat(s,a))
+    noteFood(s,a);const meal=!thrown&&(own?dogMeal(s,a):dogTreat(s,a))
     if(call&&p&&!p.away&&s.time-call.at<CALLED&&a.trust?.[call.by]>=1&&a.cue!=='fetch'&&!a.fetching&&!a.carrying){a.mode=a.cue==='down'?'down':a.cue==='sit'?'sit':a.cue==='stay'?'stay':a.cue==='paw'?'paw':a.cue==='speak'?'speak':'follow';if(a.cue!=='stay')target={x:p.x-Math.sin(p.yaw)*1.1,z:p.z+Math.cos(p.yaw)*1.1};if(['paw','speak'].includes(a.cue)){a.lastAction=a.cue;a.lastActionAt=s.time}}
     else if(a.fetching){const b=s.items[a.fetching];if(!b){a.fetching=null;a.carrying=null}else if(dist(a,b)<.42){a.carrying=a.fetching;a.fetching=null;b.x=a.x;b.y=.12;b.z=a.z;b.vx=b.vy=b.vz=0;a.mode='fetch-return';const handler=s.people[a.calling?.by]||s.people.You;target=handler?{x:handler.x,z:handler.z}:null}else{a.mode='fetch';target=b}}
     else if(a.cue==='drop'&&a.carrying){const b=s.items[a.carrying];if(b){b.x=a.x+.35*Math.sin(a.yaw);b.y=.12;b.z=a.z+.35*Math.cos(a.yaw);b.vx=b.vy=b.vz=0}a.mode='drop';a.carrying=null;a.fetching=null;a.cue='';a.lastAction='dropped';a.lastActionAt=s.time;event(s,'soft',a)}
-    else if(a.carrying){const b=s.items[a.carrying],handler=s.people[a.calling?.by]||s.people.You;if(b){b.x=a.x;b.y=.12;b.z=a.z;b.vx=b.vy=b.vz=0}if(handler&&dist(a,handler)<1.1){a.mode='drop';if(b){b.x=a.x+.5*Math.sin(a.yaw);b.z=a.z+.5*Math.cos(a.yaw)}a.carrying=null;a.fetching=null;if(!comeWords.has(key(a.cue)))a.cue='';else if(a.calling)a.calling.kept=s.time;a.lastAction='fetching';a.lastActionAt=s.time;event(s,'bark',a)}else{a.mode='fetch-return';target=handler}}
+    else if(a.carrying){const b=s.items[a.carrying],handler=s.people[a.calling?.by]||s.people.You;if(b){b.x=a.x;b.y=.12;b.z=a.z;b.vx=b.vy=b.vz=0}if(handler&&dist(a,handler)<1.1){a.mode='drop';if(b){b.x=a.x+.5*Math.sin(a.yaw);b.z=a.z+.5*Math.cos(a.yaw)}a.carrying=null;a.fetching=null;if(a.cue==='fetch')a.cue='';else if(comeWords.has(key(a.cue))&&a.calling?.by)a.calling.kept=s.time;a.lastAction='fetching';a.lastActionAt=s.time;event(s,'bark',a)}else{a.mode='fetch-return';target=handler}}
     else if(a.cue==='down'||a.cue==='sit'||a.cue==='stay'){a.mode=a.cue;target=null}
     else if(wish?.to&&!thrown)target=followWish(a,wish,night)
     else if(meal){a.mode='sniff';target=meal.to}
-    else if(thrown){a.fetching=thrown[0];a.mode='fetch';target=thrown[1];const handler=trustedHandler(s,a);if(handler)a.calling={by:handler[0],at:s.time,word:'fetch',from:{x:handler[1].x,z:handler[1].z}}}
+    else if(thrown){if(a.cue!=='fetch'&&!comeWords.has(key(a.cue)))a.cue='';a.fetching=thrown[0];a.mode='fetch';target=thrown[1];const handler=trustedHandler(s,a);if(handler)a.calling={by:handler[0],at:s.time,word:'fetch',from:{x:handler[1].x,z:handler[1].z}}}
     else if(own){roams=true;target=dogDay(s,a,night)}
     else if(['walk','drink','sniff','play'].includes(a.mode))a.mode='rest'
     if(!roams)delete a.spell

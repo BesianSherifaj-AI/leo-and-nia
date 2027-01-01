@@ -179,3 +179,55 @@ test('a resident on the way to pet him finds him waiting, and his play goes on l
   s.people.Nia.queue.push({op:'wait',seconds:99},{op:'animal',animal:dog.id,action:'pet'});run(s,.5);const at=[dog.x,dog.z]
   run(s,60,()=>assert.equal(dog.mode,'rest'));assert.deepEqual([dog.x,dog.z],at);s.people.Nia.queue=[];n=0;while(dog.mode!=='play'&&n++<200)run(s,.5);assert.equal(dog.mode,'play')
 })
+
+// ---------- Food that was put down, food out of reach, a word during a fetch, a damaged save ----------
+// The fruit in Leo's hand, and what he does with it, in the whole engine.
+function setDown(ops,host,from={x:10,z:9}){
+  const {s,dog,you}=milo(),leo=s.people.Leo;s.people.Nia.away=true;Object.assign(leo,{...from,y:0,yaw:0});Object.assign(you,host);E.snapPose(s,'Leo')
+  put(s,'orange',from.x,from.z,{y:.9});leo.held='orange';for(let i=0;i<20;i++)E.tick(s,.05)
+  s.minds.Leo.tasks.push({id:1,status:'done',text:'Leo, put the orange down here for me'});E.enqueue(s,'Leo',ops)
+  for(let i=0;i<400&&(leo.action||leo.queue.length);i++){E.tick(s,.05);assert.ok(!eaten(s,'orange'),'on the way')}assert.equal(leo.held,null);return {s,dog,you,leo}
+}
+test('what was set down stays claimed after the order is done; only after ten untouched minutes with nobody near it is his',()=>{
+  for(const host of [{x:11,z:10.5},{away:true}]){
+    const {s,dog,you,leo}=setDown([{op:'drop'},{op:'go',to:{x:14,z:12}}],host),o=s.items.orange;assert.ok(o.y<.3)
+    run(s,500,t=>assert.ok(!eaten(s,'orange'),'after '+t+' s'));const t=E.upgrade(json(s));run(t,60);assert.ok(!eaten(t,'orange'),'nor after a save')
+    you.away=false;Object.assign(you,{x:o.x+2,z:o.z});leo.away=true;run(s,200,()=>assert.ok(!eaten(s,'orange'),'somebody is near'))
+    dog.hunger=60;you.x+=8;run(s,30);assert.ok(eaten(s,'orange'))
+  }
+})
+test('touching it again starts the ten minutes anew, and food in a save from before is not taken for free',()=>{
+  const {s}=setDown([{op:'drop'},{op:'go',to:{x:14,z:12}}],{away:true});const safe=()=>assert.ok(!eaten(s,'orange'));run(s,400,safe);s.items.orange.x+=.2;run(s,400,safe)
+  const old=json(world());put(old,'orange',11,6);old.time=5000;old.wildlife.updated=5000;const dog=old.wildlife.list.find(a=>a.kind==='dog');delete dog.handled;old.wildlife.list=[dog];dog.hunger=60;for(const p of Object.values(old.people))p.away=true
+  const t=E.upgrade(old);run(t,590,()=>assert.ok(!eaten(t,'orange')));run(t,40);assert.ok(eaten(t,'orange'))
+})
+test('an order about some fruit or a snack counts for the food that lies there',()=>{
+  for(const text of ['Nia, bring me some fruit','Nia, fetch me a snack','Nia, find something to eat']){const {s,you}=milo();you.away=true;Object.assign(s.people.Nia,{x:16,z:12,y:0});put(s,'egg',12,6);s.minds.Nia.tasks.push({id:1,status:'waiting',text});run(s,30);assert.ok(!eaten(s,'egg'),text)}
+})
+test('food set down for the cat is not for Milo',()=>{
+  const {s,dog,you}=milo();const q=world(),cat=q.wildlife.list.find(a=>a.kind==='cat');s.wildlife.list.push(Object.assign(cat,{x:11,z:6,hunger:0}));you.x=11;you.z=7;s.pantry.egg=1
+  assert.ok(animalCommand(s,'You',{action:'feed',animal:cat.id,food:'egg'}).ok);you.away=true;run(s,20);assert.equal(s.wildlife.feed[0].available,true);assert.ok(dog.hunger>59)
+})
+test('he reaches only what lies on the ground: not a low board, a plate on a table, a block or a roof',()=>{
+  for(const [y,h] of [[.06,.1],[.25,.5],[.72,.05],[2.4,.1]]){
+    const a=milo();a.you.away=true;for(const n of ['Leo','Nia'])a.s.people[n].away=true
+    a.s.forms=[{id:'f1',shape:'box',x:11,y,z:6,w:1,h,d:1,turn:0,tilt:0,roll:0,color:'blue'}];a.s.formRev=1;a.s.heavy=1;const s=E.upgrade(json(a.s));put(s,'orange',11,6,{y:y+h/2+.06})
+    for(let i=0;i<600;i++)E.tick(s,.05);assert.ok(!eaten(s,'orange'),'at '+s.items.orange.y.toFixed(2))
+  }
+  for(const y of [.35,.4,2]){const {s,you}=milo();you.away=true;put(s,'egg',11,6,{y});run(s,30);assert.ok(!eaten(s,'egg'),'at '+y)}
+})
+test('sit, down or another word said during a fetch applies once he has brought the thing',()=>{
+  for(const first of ['fetch','paw',''])for(const word of ['sit','down','paw','come'])for(const late of [false,true]){
+    const {s,dog,you}=milo(10);if(first)say(s,dog,first);if(first==='paw')run(s,12);put(s,'ball',14,6,{vx:1.2});run(s,.5);assert.equal(dog.fetching,'ball');s.items.ball.vx=0
+    if(late)while(!dog.carrying)run(s,.5);else run(s,.5)
+    say(s,dog,word);while(dog.fetching||dog.carrying)run(s,.5);assert.ok(Math.hypot(s.items.ball.x-you.x,s.items.ball.z-you.z)<2);run(s,12)
+    const at=[dog.x,dog.z],mode=word==='come'?'follow':word;assert.ok(Math.hypot(dog.x-you.x,dog.z-you.z)<1.8);run(s,50,()=>assert.equal(dog.mode,mode,first+' '+word));assert.deepEqual([dog.x,dog.z],at)
+    if(word==='sit'||word==='down'){run(s,600);assert.equal(dog.mode,word)}
+  }
+})
+test('a damaged save never stops the animals',()=>{
+  const ways=[d=>d.toys='ball',d=>d.toys=[null,5],d=>d.handled='x',d=>d.handled={orange:'y',egg:null},d=>{d.spell='walk';d.until=50;d.spot='x'},d=>{d.spell='play';d.until=50;d.spot={}},d=>{d.spell=5;d.until='x'},
+    d=>{d.cue='come';d.calling='You'},d=>{d.calling=5},d=>{d.cue='come';d.calling={by:'You',at:'x',kept:{}}},d=>d.cue=5,d=>d.bout='x',(d,s)=>s.minds.Leo.tasks=[null,5,{status:'active',text:5,state:'abc'}],(d,s)=>s.minds.Leo.doing={jobs:5,under:7},(d,s)=>s.wildlife.feed=[{id:'wildfood1',available:true}]]
+  for(const way of ways){const a=milo();put(a.s,'orange',12,6);way(a.dog,a.s);const s=json(a.s),dog=s.wildlife.list[0]
+    assert.doesNotThrow(()=>{run(s,30);put(s,'ball',dog.x+2,dog.z,{vx:2});run(s,1);s.items.ball.vx=0;s.people.You.x=dog.x+1;s.people.You.z=dog.z;animalCommand(s,'You',{action:'pet',animal:dog.id});run(s,300)},String(way));assert.ok(Number.isFinite(dog.x)&&Number.isFinite(dog.hunger))}
+})
