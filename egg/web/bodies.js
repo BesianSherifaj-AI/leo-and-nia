@@ -54,12 +54,10 @@ import {loadHuman} from './human.js'
 import {createMotion} from './motion.js'
 import {createSoft} from './soft.js'
 import {createFace} from './face.js'
-import {looks} from './cast.js'
+import {looks,bodyOf,usesIntegratedRig,residentLook} from './cast.js'
 import {unsupportedLook,statureOf,statureRange} from './integrated-rig.js'
 
-const women=new Set(['bun','long','bob','curly'])
-export const bodyOf=(name,look)=>look.body==='man'?'leo':look.body==='woman'?'nia':name==='Leo'?'leo':name==='Nia'?'nia':women.has(look.style)?'nia':'leo'
-const usesIntegratedRig=(name,look)=>name.toLowerCase()===bodyOf(name,look)
+export {bodyOf,residentLook}
 export const lifelike=s=>!s.practiceRoom&&(s.show?.bodies??s.settings?.bodies??'real')!=='simple'
 // The approved integrated rigs have fixed facial geometry. The detailed Studio body moves its face.
 const moving=new Map()
@@ -83,21 +81,6 @@ export function bodyPose(p,k){
   }
   return {...p,size:k,crouch:(p.crouch||0)-rise/k,hand:to(p.hand,'right'),left:to(p.left,'left'),
     elbows:p.elbows&&{left:to(p.elbows.left,'left'),right:to(p.elbows.right,'right')}}
-}
-// Resolve appearance locally so old saves and joining viewers agree. Leave
-// named sliders from the host intact and give additional residents a seed.
-export function residentLook(name,look){
-  if(name==='Leo'||name==='Nia')return look
-  let seed=17
-  for(const ch of name)seed=Math.imul(seed^ch.codePointAt(0),16777619)
-  const face=Array.from({length:12},()=>{
-    seed=Math.imul(seed,1664525)+1013904223|0
-    return (seed>>>0)/4294967296
-  })
-  // A body is an instance property. Name-based defaults survive reconnects
-  // and never overwrite a choice made in the studio.
-  const build=look.build??(face[2]*1.62-.64)
-  return {...look,face:look.face??face,build}
 }
 export function residentSize(who,look,size=1){
   const height=who==='leo'?1.80:1.68

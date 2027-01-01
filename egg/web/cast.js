@@ -11,6 +11,25 @@ export const looks={
   Nia:{skin:'#dea18c',hair:'#30212b',shirt:'#d9503e',pants:'#435771',style:'long',size:1,tag:'#d94c2d'},
   You:{skin:'#bf8058',hair:'#372b27',shirt:'#4965a3',pants:'#89684b',style:'short',size:1,tag:'#4e6db6'}
 }
+// The worker's hand targets and the viewer's mesh must use the same body, including older looks without a body choice.
+const women=new Set(['bun','long','bob','curly'])
+export const bodyOf=(name,look={})=>look.body==='man'?'leo':look.body==='woman'?'nia':name==='Leo'?'leo':name==='Nia'?'nia':women.has(look.style)?'nia':'leo'
+export const usesIntegratedRig=(name,look)=>name.toLowerCase()===bodyOf(name,look)
+// Resolve appearance locally so old saves and joining viewers agree. Leave
+// named sliders from the host intact and give additional residents a seed.
+export function residentLook(name,look){
+  if(name==='Leo'||name==='Nia')return look
+  let seed=17
+  for(const ch of name)seed=Math.imul(seed^ch.codePointAt(0),16777619)
+  const face=Array.from({length:12},()=>{
+    seed=Math.imul(seed,1664525)+1013904223|0
+    return (seed>>>0)/4294967296
+  })
+  // A body is an instance property. Name-based defaults survive reconnects
+  // and never overwrite a choice made in the studio.
+  const build=look.build??(face[2]*1.62-.64)
+  return {...look,face:look.face??face,build}
+}
 const personas={
   Leo:'You are calm, dry and curious. You like how things are made, and you notice small details.',
   Nia:'You are warm, quick and playful. You love colour and company, and you say what you feel.'

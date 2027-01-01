@@ -5,6 +5,7 @@ import {restPalm} from '../hands.js'
 import {shoulderRest} from '../contact.js'
 import {solidAt} from '../grid.js'
 import {land,landmarks,roomSolids} from '../places.js'
+import {bodyOf,usesIntegratedRig,residentLook,looks} from '../cast.js'
 
 const clamp=x=>Math.max(0,Math.min(1,x))
 const smooth=x=>{x=clamp(x);return x*x*(3-2*x)}
@@ -209,29 +210,63 @@ export const clasp={
   height:.981,
   man:{back:.028,off:.016,up:.005,pitch:.343,tilt:.198,roll:-.323,index:.599,middle:.714,ring:.343,pinky:.016,thumb:.697,spread:.08},
   woman:{back:.034,off:.021,up:.014,pitch:.608,tilt:.098,roll:-.046,index:.75,middle:.652,ring:.599,pinky:.702,thumb:.154,spread:.4},
+  // The host and guests have different palm marks and finger binds. Each wraps around the hand it meets.
+  guest:{
+    man:{back:.0253,off:.0248,up:.0041,pitch:.713,tilt:.319,roll:.428,index:.604,middle:.542,ring:.494,pinky:.325,thumb:.225,spread:.291},
+    woman:{back:.0326,off:.0197,up:.0018,pitch:.723,tilt:.282,roll:.539,index:.579,middle:.5,ring:.421,pinky:.345,thumb:.286,spread:.531}
+  },
+  withLeo:{
+    man:{back:.0374,off:.0231,up:.0067,pitch:.776,tilt:.278,roll:.334,index:.48,middle:.451,ring:.469,pinky:.364,thumb:.065,spread:.209},
+    woman:{back:.0375,off:.0204,up:.0081,pitch:.592,tilt:.394,roll:.566,index:.803,middle:.428,ring:.459,pinky:.302,thumb:.242,spread:.336}
+  },
+  withNia:{
+    man:{back:.0389,off:.0154,up:.0008,pitch:.325,tilt:.491,roll:.082,index:.446,middle:.517,ring:.643,pinky:.692,thumb:.03,spread:.204},
+    woman:{back:.0376,off:.0192,up:-.0055,pitch:.212,tilt:.47,roll:.325,index:.626,middle:.464,ring:.95,pinky:.775,thumb:.279,spread:.863}
+  },
   apart:{aside:.042,behind:.12,above:-.048,pitch:.4,tilt:.05,open:.15}
 }
-function handshake(s,p,q,n,k,t,dt,x,z){
+function claspHand(s,name){
+  const look=s.cast?.[name]?.look||looks[name]||looks.You
+  const small=bodyOf(name,look)==='nia',rig=usesIntegratedRig(name,look)
+  const stature=small?1.68:1.80,metres=Number(look.height)||stature*(look.size||1)
+  const size=Math.min(1.95,Math.max(1.55,metres))/stature
+  // body_build moves the skin relative to the palm mark, even when the skeleton is the same size.
+  const shape=rig?0:Math.max(-.66,Math.min(1,Number(residentLook(name,look).build)||0))
+  return {small,rig,shape,size}
+}
+function handshake(s,p,q,n,k,t,dt,x,z,d){
   const release=smooth((t-1.76)/.34)
   const stroke=.03*Math.sin(11*t)*Math.sin(Math.PI*clamp((t-.5)/1.2))**2
   const mid={x:(p.x+q.x)*.5,y:(p.y+q.y)*.5+clasp.height+stroke,z:(p.z+q.z)*.5}
   // Each hand comes along its own reach, a little to its own side, and the fingers begin to close while the palms
   // still have some centimetres to go: closed palms leave open fingers no room to wrap. The way out runs backwards.
   const meet=smooth((t-.3)/.28)*(1-smooth((t-1.62)/.24)),wrap=smooth((t-.44)/.16)*(1-smooth((t-1.62)/.16))
-  for(const [u,sign,name] of [[p,1,n],[q,-1,k]]){
-    const {small,size}=build(s,name,true),c=small?clasp.woman:clasp.man,fx=x*sign,fz=z*sign,nx=fz,nz=-fx,h=u.motor.right
+  const a=claspHand(s,n),b=claspHand(s,k)
+  // Leo approaches below Nia. Keep that path with a guest regardless of alphabetical order.
+  const reverse=a.rig&&a.small||b.rig&&!b.small
+  for(const [u,sign,own,other] of [[p,1,a,b],[q,-1,b,a]]){
+    const {small,size,rig,shape}=own
+    const grip=rig?clasp:!other.rig?clasp.guest:other.small?clasp.withNia:clasp.withLeo
+    const c=small?grip.woman:grip.man
+    const fx=x*sign,fz=z*sign,nx=fz,nz=-fx,h=u.motor.right,lane=reverse?-sign:sign
     const load=smooth(t/.43)*(1-release)
-    u.motor.lean+=load*((sign>0?.115:.09)-stroke*.61)
+    // On the older arms keep the elbow tucked and take up the extra reach in the lean.
+    // Otherwise the wrist hits its stop during the downward stroke and tips the palm into its partner.
+    u.motor.lean+=load*((lane>0?.115:.09)-stroke*.61+(rig?0:.8*(d-.86)))
     u.motor.turn-=load*(.105+stroke*.83)
-    const w=clasp.apart,away=1-meet,pitch=c.pitch+w.pitch*away,tilt=c.tilt+w.tilt*away
-    const cp=Math.cos(pitch),sp=Math.sin(pitch),off=c.off*size+w.aside*away,back=c.back*size+w.behind*away
-    const goal={x:mid.x-fx*back-nx*off,y:mid.y+c.up*size+sign*w.above*away,z:mid.z-fz*back-nz*off}
+    const w=clasp.apart,away=1-meet,pitch=c.pitch+w.pitch*away,tilt=c.tilt+.09*shape+w.tilt*away
+    // Against Nia's steeper grip a broader hand needs clearance sideways instead of higher up.
+    const wide=grip===clasp.withNia&&shape>0
+    const off=(c.off-((small?.012:.014)-(wide?.002:0))*shape)*size+w.aside*away
+    const back=(c.back-(wide?.003:.002)*shape)*size+w.behind*away
+    const cp=Math.cos(pitch),sp=Math.sin(pitch),up=(c.up+(wide?0:.004*shape))*size
+    const goal={x:mid.x-fx*back-nx*off,y:mid.y+up+lane*w.above*away,z:mid.z-fz*back-nz*off}
     const normal={x:nx+fx*(cp*tilt+sp*c.roll),y:-sp*tilt+cp*c.roll,z:nz+fz*(cp*tilt+sp*c.roll)}
     h.gripAxis={x:fx*cp,y:-sp,z:fz*cp,weight:smooth(t/.3)*(1-release)}
     const rest=trunk(u,-.07,.24,.075)
-    const error=reach(u,'right',mix(goal,rest,release),normal,dt,-fz,fx,.55,1,.10)
-    for(const digit in h.curl)h.curl[digit]=w.open+wrap*(c[digit]-w.open)
-    h.spread=c.spread
+    const error=reach(u,'right',mix(goal,rest,release),normal,dt,-fz,fx,rig?.55:-.15,1,.10)
+    for(const digit in h.curl)h.curl[digit]=w.open+wrap*(clamp(c[digit]+.08*shape)-w.open)
+    h.spread=clamp(c.spread-.03*shape)
     u.action.gripContact=meet===1&&wrap===1&&release===0&&error<=.004
   }
 }
@@ -280,7 +315,7 @@ export function resolvePartners(s,dt){
       shoulder(q,p,n.toLowerCase(),own,other,t,dt,-x,-z,sides[1],theirs)
       continue
     }
-    if(kind==='handshake'){handshake(s,p,q,n,k,t,dt,x,z);continue}
+    if(kind==='handshake'){handshake(s,p,q,n,k,t,dt,x,z,d);continue}
     const high=kind==='high five'
     if(!high&&kind!=='hold hands')continue
     const nx=high?x:z,nz=high?z:-x

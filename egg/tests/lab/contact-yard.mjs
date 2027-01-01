@@ -1,22 +1,30 @@
-// Yardstick: the figures the game really draws (models/rig), posed by the real engine and the real arm solver,
+// Yardstick: the figures the game really draws, posed by the real engine and the real arm solver,
 // and the reaching hand measured against the other resident's posed skin and clothes. No browser, no graphics card.
 import {readFile} from 'node:fs/promises'
+import {loadFitted} from '../fitted-scene.mjs'
 const E=new URL('../../web/',import.meta.url).href
-const {loadHuman}=await import(E+'human.js'),{createWorld,enqueue,snapPose,tick}=await import(E+'engine.js')
+const {loadHuman}=await import(E+'human.js'),{createWorld,enqueue,snapPose,tick,housing}=await import(E+'engine.js')
 const {createMotion}=await import(E+'motion.js'),{createSoft}=await import(E+'soft.js'),{bodyPose,looseHands,residentSize}=await import(E+'bodies.js')
+const {addResident,looks,bodyOf,usesIntegratedRig,residentLook}=await import(E+'cast.js')
 const {Vector3,Triangle,Box3}=await import(E+'vendor/three.module.min.js')
-globalThis.fetch=async path=>{const url=new URL(path);url.search='';return new Response(await readFile(url))}
+const request=globalThis.fetch
+globalThis.fetch=async path=>{const url=new URL(path.url||path);return url.protocol==='blob:'?request(path):new Response(await readFile(url))}
 const names=['Leo','Nia']
-export async function figures(){
-  const out=[]
-  for(const n of names){
-    const body=await loadHuman(n.toLowerCase(),{},{integrated:true,quality:'high'})
-    const meshes=[];body.model.traverse(o=>{if(o.isSkinnedMesh&&/^Near_(Skin|Shirt|Trousers|Head|Arms)/.test(o.name))meshes.push(o)})
-    const pick=meshes.map(m=>{const p=m.geometry.attributes.position,ids=[];for(let i=0;i<p.count;i++)if(p.getY(i)>.75)ids.push(i);return ids})
-    out.push({n,body,meshes,pick,motion:createMotion(body,{defer:true}),soft:createSoft(body,{firm:true})})
-  }
-  return out
+export async function figure(n,look){
+  look={...looks[n]||looks.You,...look}
+  const who=bodyOf(n,look),integrated=usesIntegratedRig(n,look)
+  const body=integrated?await loadHuman(who,{},{integrated}):await loadFitted(who)
+  if(!integrated)body.setLook(residentLook(n,look))
+  const meshes=[];body.model.traverse(o=>{if(o.isSkinnedMesh&&/^Near_(Skin|Shirt|Trousers|Head|Arms)/.test(o.name))meshes.push(o)})
+  // The fingers hang down to 0.63 m in the rest pose of body-nia.glb.
+  const pick=meshes.map(m=>{
+    const p=m.geometry.attributes.position,ids=[],floor=m.name==='Near_Arms'?.6:.75
+    for(let i=0;i<p.count;i++)if(p.getY(i)>floor)ids.push(i)
+    return ids
+  })
+  return {n,look,body,meshes,pick,motion:createMotion(body,{defer:true}),soft:createSoft(body,{firm:integrated||who==='leo'})}
 }
+export async function figures(){return [await figure('Leo'),await figure('Nia')]}
 const v=new Vector3(),w=new Vector3(),nrm=new Vector3()
 // Every vertex of the body within reach of the hand, with its posed normal. Which vertices those are is
 // looked up afresh every so often, because the bodies move slowly against each other.
@@ -104,16 +112,16 @@ function limbs(f,side='right'){
   if(f[cache])return f[cache]
   const arm={points:[],faces:[]},rest={points:[],faces:[]},tips=Object.fromEntries(digits.map(d=>[d,[]]))
   for(const [k,m] of f.meshes.entries()){
-    if(m.name==='Near_Head')continue // the same vertices as Near_Skin
+    if(m.name==='Near_Head'&&f.body.rig)continue // the same vertices as Near_Skin
     const at=m.geometry.attributes.skinIndex,weight=m.geometry.attributes.skinWeight,seen=new Map()
     for(const i of f.pick[k]){
       const sum={};let own=0
       for(let j=0;j<4;j++){
         const name=m.skeleton.bones[at.getComponent(i,j)].name,x=weight.getComponent(i,j)
         sum[name]=(sum[name]||0)+x
-        if(name.endsWith(suffix)&&/^(hand|index|middle|ring|pinky|thumb|lowerarm)/.test(name))own+=x
+        if(name.endsWith(suffix)&&/^(hand|index|middle|ring|pinky|thumb|lowerarm|hinge_wrist)/.test(name))own+=x
       }
-      const mine=m.name==='Near_Skin'&&own>.5,fore=(sum['lowerarm'+suffix]||0)+(sum['lowerarm_twist'+suffix]||0)>.5
+      const mine=(m.name==='Near_Skin'||m.name==='Near_Arms')&&own>.5,fore=(sum['lowerarm'+suffix]||0)+(sum['lowerarm_twist'+suffix]||0)>.5
       const vertex={m,i,part:mine?fore?'forearm':'hand':'body',p:new Vector3(),faces:[]}
       seen.set(i,vertex);(mine?arm:rest).points.push(vertex)
       if(mine)for(const d of digits)if((sum[d+'_02'+suffix]||0)+(sum[d+'_03'+suffix]||0)>.35)tips[d].push(vertex)
@@ -174,7 +182,8 @@ function draw(figs,s,sizes,dt){
   for(const [i,g] of figs.entries()){
     const p=s.people[g.n],info={s,name:g.n,dt,t:s.time,alive:true}
     let q=looseHands(bodyPose(structuredClone(p),sizes[i]))
-    q=g.body.stand(q,info);g.body.root.scale.setScalar(sizes[i]);g.motion.update(q,info);g.body.settle(q);g.motion.finish(q,info);g.soft.update(dt,q,info);g.body.update(dt,q,info)
+    if(g.body.stand)q=g.body.stand(q,info)
+    g.body.root.scale.setScalar(sizes[i]);g.motion.update(q,info);g.body.settle?.(q);g.motion.finish(q,info);g.soft.update(dt,q,info);g.body.update(dt,q,info)
     g.body.root.updateMatrixWorld(true)
   }
 }
@@ -239,9 +248,18 @@ export function pressYard(figs,s,sides){
 
 export function clasp(figs,d,{fps=60,angle=0,both=0,heights,only,until}={}){
   const s=createWorld(),dt=1/fps,mm=x=>Number.isFinite(x)?+(x*1000).toFixed(1):null
+  const names=figs.map(g=>g.n)
+  for(const {n,look} of figs)if(!s.people[n]){
+    addResident(s,n,{look},housing(s))
+    Object.assign(s.cast[n].look,look)
+  }
   for(const [i,n] of names.entries()){Object.assign(s.people[n],{x:(i-.5)*d,z:0,yaw:(.5-i)*Math.PI+(i?angle+both:-both)});snapPose(s,n)
     enqueue(s,n,[{op:'greet',kind:'handshake',to:names[1-i]}])}
-  const sizes=names.map((n,i)=>{if(heights)s.cast[n].look.height=heights[i];return residentSize(n.toLowerCase(),s.cast[n].look,1)})
+  const sizes=figs.map(({n,body,look},i)=>{
+    const appearance=s.cast[n]?.look||{...look}
+    if(heights)appearance.height=heights[i]
+    return residentSize(body.who,appearance,appearance.size)
+  })
   const deep={in:0,hold:0,out:0},part={hand:0,forearm:0,body:0},palm=[Infinity,0],web=[Infinity,-Infinity],faces=[Infinity,0],patch=[Infinity,Infinity]
   const gaps=names.map(()=>Object.fromEntries(digits.map(x=>[x,{near:Infinity,far:-Infinity,back:0,all:0}])))
   let joined=false,held=0,after=0,worst=0,where='',t=0
@@ -301,7 +319,7 @@ export function clasp(figs,d,{fps=60,angle=0,both=0,heights,only,until}={}){
   const fingers=names.map((n,i)=>digits.map(x=>x+' '+mm(gaps[i][x].near)+'..'+mm(gaps[i][x].far)+(gaps[i][x].all&&gaps[i][x].back>=.5*gaps[i][x].all?' back':'')).join(', '))
   return {d,angle:both||angle,fps,heights:heights?heights.join('/'):'',joined,holdFrames:held,intoHandMm:mm(part.hand),intoForearmMm:mm(part.forearm),intoBodyMm:mm(part.body),
     wayInMm:mm(deep.in),holdMm:mm(deep.hold),wayOutMm:mm(deep.out),palmMarksMm:palm.map(mm),skinGapMm:web.map(mm),palmTouchPercent:patch.map(x=>x<=1?Math.round(x*100):null),palmsTurnedDeg:faces.map(x=>+x.toFixed(0)),where,
-    fingers:{Leo:fingers[0],Nia:fingers[1]},gaps,backs:names.map((n,i)=>digits.filter(x=>gaps[i][x].all&&gaps[i][x].back>=.5*gaps[i][x].all))}
+    fingers:{[names[0]]:fingers[0],[names[1]]:fingers[1]},gaps,backs:names.map((n,i)=>digits.filter(x=>gaps[i][x].all&&gaps[i][x].back>=.5*gaps[i][x].all))}
 }
 export const claspCases=[[.7],[.86],[1.0],[.86,{angle:.15}],[.86,{fps:30}],[.86,{heights:[1.55,1.95]}],[.86,{heights:[1.95,1.55]}],[.58],[.94,{both:.42}]]
 if(process.argv[1].endsWith('contact-yard.mjs')){
