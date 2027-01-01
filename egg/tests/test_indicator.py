@@ -50,6 +50,11 @@ def replay_kicad():
     states = iter(("0", "1"))
 
     def run(argv, **kwargs):
+        if argv[:-2] == ["kicad-cli", "sch", "erc", "--severity-all", "-o"]:
+            # The full report, as the real KiCad 10.0.9 wrote it in the resident's Linux: warnings, no errors.
+            assert argv[-1] == str(SCHEMATIC)
+            Path(argv[-2]).write_text("[lib_symbol_issues]: warning\n ** ERC messages: 7  Errors 0  Warnings 7\n")
+            return ""
         if argv[:-2] == ["kicad-cli", "sch", "erc", "--severity-error", "--exit-code-violations", "-o"]:
             assert argv[-1] == str(SCHEMATIC)
             return ""
@@ -73,7 +78,10 @@ def replay_kicad():
         with patch("indicator.subprocess.check_output", side_effect=run) as calls:
             status = indicator.main(["kicad", str(SCHEMATIC), "-o", str(output)])
         assert status == 0
-        assert [c.args[0][2] for c in calls.call_args_list[:2]] == ["erc", "export"]
+        assert [c.args[0][2:4] for c in calls.call_args_list[:3]] == [
+            ["erc", "--severity-all"], ["erc", "--severity-error"], ["export", "netlist"]]
+        # The warnings stay readable beside the result; they are not filtered away by the error gate.
+        assert "Warnings 7" in (output.parent / "erc.rpt").read_text()
         assert (output.parent / "led.cir").read_bytes() == EXPORT.read_bytes()
         return json.loads(output.read_text())
 
@@ -169,9 +177,9 @@ class IndicatorTests(unittest.TestCase):
     def test_kicad_failures_replace_old_json_and_stop_at_the_failed_step(self):
         for responses, reason in [
                 ([FileNotFoundError()], "kicad-cli not found"),
-                ([subprocess.CalledProcessError(5, ["kicad-cli", "sch", "erc"])], "ERC failed"),
-                (["", subprocess.CalledProcessError(1, ["kicad-cli", "sch", "export"])], "SPICE export failed"),
-                (["", ""], "nonempty KiCad")]:
+                (["", subprocess.CalledProcessError(5, ["kicad-cli", "sch", "erc"])], "ERC failed"),
+                (["", "", subprocess.CalledProcessError(1, ["kicad-cli", "sch", "export"])], "SPICE export failed"),
+                (["", "", ""], "nonempty KiCad")]:
             with self.subTest(reason=reason), tempfile.TemporaryDirectory(dir=HERE) as folder:
                 output = Path(folder) / "out.json"
                 output.write_text(json.dumps(replay()[0]))

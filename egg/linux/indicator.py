@@ -93,10 +93,18 @@ def parse_kicad(export):
     return ohms, ("\n".join(lines) + "\n").encode()
 
 
-def _export(schematic, folder, run):
-    report = folder / "erc.rpt"
+def _export(schematic, folder, run, keep):
+    # Two ERC runs: the full report with every warning is kept beside the result for the resident to read;
+    # only an ERC error stops the solve. --severity-error alone would drop the warnings from the report.
+    full = keep / "erc.rpt"
+    report = folder / "erc-errors.rpt"
     exported = folder / "led.cir"
     try:
+        run(["kicad-cli", "sch", "erc", "--severity-all", "-o", str(full), str(schematic)])
+        if full.is_file():
+            found = re.search(r"Errors\s+(\d+)\s+Warnings\s+(\d+)", full.read_text(errors="replace"))
+            if found and int(found.group(2)):
+                print(f"KiCad ERC: {found.group(1)} errors, {found.group(2)} warnings. Full report: {full}", file=sys.stderr)
         run(["kicad-cli", "sch", "erc", "--severity-error", "--exit-code-violations", "-o", str(report), str(schematic)])
         run(["kicad-cli", "sch", "export", "netlist", "--format", "spice",
              "-o", str(exported), str(schematic)])
@@ -122,7 +130,7 @@ def solve(path, r_ohm=None, run=_run, *, schematic=None):
     try:
         with tempfile.TemporaryDirectory(dir=path.parent) as folder:
             if schematic is not None:
-                exported = _export(schematic, Path(folder), run)
+                exported = _export(schematic, Path(folder), run, path.parent)
                 raw = exported.read_bytes()
                 r_ohm, template = parse_kicad(raw)
                 if path.is_file():
