@@ -530,6 +530,26 @@ insert into fault values
   ('garden', 'The fountain is too far from the garden', 'It waters only within 6 metres of the garden. Water by hand: {"do":"start","activity":"garden"}.'),
   ('garden', 'The fountain is gone', 'That fountain is not there any more. Water by hand: {"do":"start","activity":"garden"}.');
 
+-- Touching another resident. The engine measures the contact; a pose of the arm alone touches nobody.
+insert into topic values
+  ('greeting', 'communication',
+   'A touch between two people: a handshake, high five, fist bump, hug, holding hands or a hand on the shoulder. Only greet does it, a body pose touches nobody.',
+   'greet walks there and offers it, the other one decides. how is handshake, high five, fist bump, hug, hold hands or shoulder touch. '
+   || 'A shoulder touch takes hand left or right; without it the free hand is used. The hand that does it must be empty. '
+   || 'It counts when the result says Shared.',
+   '{"do":"greet","who":"Nia","how":"shoulder touch"}', null);
+
+insert into alias values
+  ('greeting', 'greeting', 1), ('greet', 'greeting', 1), ('shoulder touch', 'greeting', 1), ('handshake', 'greeting', 1),
+  ('shake hands', 'greeting', 1), ('hug', 'greeting', 1), ('high five', 'greeting', 1), ('fist bump', 'greeting', 1),
+  ('hold hands', 'greeting', 1), ('shoulder', 'greeting', 1), ('embrace', 'greeting', 0);
+
+insert into procedure values
+  ('greeting', 1, '{"do":"greet","who":"Nia","how":"shoulder touch"}', 'Shared a shoulder touch with', null);
+
+insert into prerequisite values
+  ('greeting', 1, 'The hand that does it is empty.', '{"do":"put on","where":"floor"}', 'Free the working hand first');
+
 insert into search
   select id, (select group_concat(word, ' ') from alias where machine = topic.id), purpose, basics
   from topic where id not in (select id from search);

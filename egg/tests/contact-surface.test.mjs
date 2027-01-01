@@ -15,6 +15,15 @@ for(const [d,o] of [...cases,...cases.map(([d,o])=>[d,{...o,side:'left'}])]){
     assert.ok(r.palmToSurfaceMm>=10&&r.palmToSurfaceMm<=30,'palm '+r.palmToSurfaceMm+' mm from the surface')
   })
 }
+// One left and one right hand share one side of the two bodies. They meet, but the two arms still graze each other:
+// up to about 13 mm was measured. The limit stays that of the other cases, so this stays open until the motion holds it.
+for(const sides of [['left','right'],['right','left']])
+  test('a '+sides.join(' and a ')+' hand in the same touch stay out of the bodies',{todo:'the two raised arms still graze each other'},()=>{
+    const r=run(figs,'shoulder touch',.5,{sides})
+    assert.ok(r.joined&&r.contactFlag,'they meet')
+    assert.ok(r.deepestMm<=6,'deepest '+r.deepestMm+' mm: '+r.where)
+    assert.ok(r.palmToSurfaceMm>=10&&r.palmToSurfaceMm<=30,'palm '+r.palmToSurfaceMm+' mm from the surface')
+  })
 
 const names=['Leo','Nia']
 function meet(hands,before){
@@ -46,6 +55,11 @@ test('the chosen hand does the shoulder touch, the other one stays down, and bot
   assert.ok(r.jump<.06,'largest step of the left hand in one tick '+r.jump)
   assert.ok(r.results.every(q=>q.ok))
   assert.deepEqual(meet([]).used,{Leo:'right',Nia:'right'})
+})
+test('both hands of a mixed touch lie on a shoulder at the same time',()=>{
+  const r=meet(['left','right'])
+  assert.deepEqual(r.used,{Leo:'left',Nia:'right'})
+  assert.ok(r.results.every(q=>q.ok)&&r.jump<.06)
 })
 test('a full right hand leaves the touch to the left one, and who has no wish uses the same hand',()=>{
   const r=meet([],s=>{s.people.Leo.held='apple'})
