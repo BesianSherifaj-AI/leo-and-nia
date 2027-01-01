@@ -72,6 +72,9 @@ dress() {
   install -m755 $D/desktop.sh $B/usr/local/bin/egg-desktop
   install -m755 $D/web.py $B/usr/local/bin/egg-web
   install -m755 $D/indicator.py $B/usr/local/bin/indicator.py
+  install -m755 $D/tools.sh $B/usr/local/bin/egg-tools
+  mkdir -p $B/usr/local/share/egg/examples
+  install -m644 $D/examples/part.py $B/usr/local/share/egg/examples/part.py
   echo 'en_US.UTF-8 UTF-8' > $B/etc/locale.gen; echo 'LANG=en_US.UTF-8' > $B/etc/locale.conf
   arch-chroot $B locale-gen >/dev/null
   # The work of a very first boot is done here once, so a fresh computer starts as fast as an old one.

@@ -42,6 +42,9 @@
 !/egg/linux/indicator-kicad/indicator.kicad_pro
 !/egg/linux/indicator-kicad/indicator.kicad_sch
 !/egg/linux/indicator-kicad/check.sh
+!/egg/linux/examples/
+/egg/linux/examples/*
+!/egg/linux/examples/*.py
 
 /room/*
 !/room/*.js

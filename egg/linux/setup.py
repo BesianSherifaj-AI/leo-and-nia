@@ -17,7 +17,7 @@ NAME = "LeoNia"  # replaced below by the name that belongs to --data
 IMAGE = "archlinux-2026.12.01.184269.wsl"
 SHA256 = "6708abd8ea7ed1af3b9eb7f424d0eb8afe28ae329d7187454c3d9e6bf6b3c698"
 MIRRORS = ("https://geo.mirror.pkgbuild.com/wsl/2026.12.01.184269/", "https://geo.mirror.pkgbuild.com/wsl/latest/")
-FILES = ("inside.sh", "desktop.sh", "web.py", "bridge.py", "indicator.py", "led.cir",
+FILES = ("inside.sh", "desktop.sh", "web.py", "bridge.py", "indicator.py", "led.cir", "tools.sh", "examples/part.py",
          "indicator-kicad/indicator.kicad_pro", "indicator-kicad/indicator.kicad_sch", "indicator-kicad/check.sh")
 CONF = """[boot]
 systemd=true
