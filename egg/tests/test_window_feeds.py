@@ -55,6 +55,24 @@ class WindowFeeds(unittest.TestCase):
                 self.assertEqual([call.args[0] for call in relay.worker.send.call_args_list],
                                  ['["attach"]', *expected, *cleanup, '["detach"]'])
 
+    def test_only_director_owner_can_request_and_install_meter(self):
+        relay = runtime.Runtime.__new__(runtime.Runtime)
+        relay.worker, relay.room = Mock(), SimpleNamespace()
+        relay.closed, relay.lock, relay.windows = threading.Event(), threading.RLock(), set()
+        meter = [["thing", "instrument choices", str(uuid4())],
+                 ["thing", "meter-install", {"readerItem": "t7", "lamp": {"thing": "t8", "part": "lamp"}}]]
+        other = [["thing"], ["thing", {}], ["thing", "use", "t9"]]
+        for host, feed in [(True, "D"), (True, "S"), (True, "P"), (False, "S")]:
+            with self.subTest(host=host, feed=feed):
+                relay.worker.send.reset_mock()
+                conn = MagicMock()
+                conn.__iter__.return_value = iter(map(json.dumps, meter + other))
+                with patch.object(runtime.Window, "_pump"):
+                    relay.window(conn, host, feed)
+                sent = [json.loads(call.args[0]) for call in relay.worker.send.call_args_list]
+                self.assertEqual([cmd for cmd in sent if cmd[0] == "thing"],
+                                 meter + other if host and feed == "D" else other if host else [])
+
     def test_only_director_receives_private_packets(self):
         relay = runtime.Runtime.__new__(runtime.Runtime)
         relay.worker_key, relay.worker = "worker", None

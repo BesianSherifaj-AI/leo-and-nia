@@ -11,7 +11,7 @@ export const topics={
     ['Door and lights',['Door of the Egg','Lights in the Egg']],['Land',['Land','The valley','Flag']]],
   build:[['Blocks',['','Block library']],['Design a block',['Design a block','Fabricator']],['Free shapes',['Free shapes']],
     ['Ready machines',['Ready machines']],['Flying printer',['Flying printer','Buildings']]],
-  things:[['Workshop',['Workshop']],['Shared library',['Shared library']],
+  things:[['Workshop',['Workshop']],['Shared library',['Shared library']],['Library',['Model library']],
     ['Gadgets',['Host override · Invent a gadget','Drop a gadget into the world','Gadgets in the world']],['Chests',['Chests','Loose things']],['Pantry',['Pantry']]],
   code:[['Apps and programs',['{name} · Egg workspace']],['Program',['','On the screen','Commands']],['Files',['Files','Chips in the world']]],
   mind:[['Model',['Active provider','Model selection','Your LM Studio models','Quick orders','']],['Free will',['Free will','How they think','Motion memory']],

@@ -152,7 +152,21 @@ export function whereIs(s,n,ref){
   for(const [who,q] of Object.entries(s.people))if(who.toLowerCase()===t)return q.away?null:{x:q.x,y:q.y+1.2-q.crouch,z:q.z,near:.95,name:who,kind:'person',who}
   if(t==='here'||t==='self')return {x:p.x,y:p.y,z:p.z,near:.5,name:'here',kind:'spot'}
   const pet=!(s.things||[]).some(g=>g.id===t||g.name.toLowerCase()===t)&&findAnimal(s,n,t);if(pet)return animalSpot(s,n,pet)
-  const thing=(s.things||[]).filter(g=>g.id===t||g.name.toLowerCase()===t||g.name.toLowerCase().includes(t)&&t.length>3).sort((a,b)=>dist(p,placeOf(s,a))-dist(p,placeOf(s,b)))[0]
+  const itemNamed=Object.hasOwn(s.items,t)&&!s.items[t].hidden
+  let thing=null,best=0,nearest=Infinity
+  for(const g of s.things||[]){
+    const name=g.name.toLowerCase()
+    let rank
+    if(g.id===t)rank=4
+    else if(name===t)rank=3
+    else if(itemNamed)continue  // A loose item's name cannot be taken by a partial thing name.
+    else if(g.benchKind&&name.replace(/ \d+$/,'')===t)rank=2
+    else if(t.length>3&&name.includes(t)&&!(t==='screw'&&g.benchKind==='driver'))rank=1
+    else continue
+    if(rank<best)continue
+    const distance=dist(p,placeOf(s,g))
+    if(rank>best||distance<nearest){thing=g;best=rank;nearest=distance}
+  }
   if(thing){const q=placeOf(s,thing);return {x:q.x,y:q.y+.1,z:q.z,near:thing.big?thing.big*.5+.55:.7,name:thing.name,kind:'thing',id:thing.id}}
   const ball=/^(soccer ball|football|foot ball)$/.test(t)?'football':/^basket ?ball$/.test(t)?'ball':t==='ball'&&zone(p)!=='in'?'football':t
   const items=Object.entries(s.items).filter(([id,b])=>!b.hidden&&(id===ball||kindOf(id)===ball)).sort((a,b)=>dist(p,a[1])-dist(p,b[1]))

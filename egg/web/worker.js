@@ -1,4 +1,6 @@
 import {consoleInstallChoices,installPlacedConsole} from './world/console-install.js'
+import {instrumentChoices,instrumentCommand} from './instrument-install.js'
+import {placeLibraryModel} from './host-library.js'
 import {mindDetails} from './mind-details.js'
 import {createDirectorFacts,publicRequests} from './director-facts.js'
 import {cameraReference,directorSettings} from './director-settings.js'
@@ -732,6 +734,10 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       for(const n in s.people)limbs.release(n)
       if(persist&&!quitting&&(savedOrders||life.hasOrders()))return save()
     },
+    async libraryPlace(id){
+      const r=await placeLibraryModel(s,id,api,()=>!quitting)
+      post('H',r.ok?{note:r.text}:{error:r.text})
+    },
     stage(op,data){stage.command(op,data)},
     arena(cmd){const r=arenaControl(s,cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
     animals(command){const r=animalCommand(s,'You',command||{});if(s.wildlife)s.wildlife.rev++;post('H',{note:r.text})},
@@ -866,6 +872,17 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       // The answers about console props go to the private Director window only.
       if(a[0]==='console choices')return post('D',{consoleInstallChoices:consoleInstallChoices(s)})
       if(a[0]==='install console')return post('H',{note:installPlacedConsole(s,a[1]).text})
+      if(a[0]==='instrument choices'){
+        const nonce=a[1]
+        if(a.length===2&&typeof nonce==='string'&&nonce.length===36&&/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(nonce))
+          post('D',{instrumentChoices:{nonce,choices:instrumentChoices(s)}})
+        return false
+      }
+      if(a[0]==='meter-install'){
+        const result=instrumentCommand(s,a[0],a[1])
+        post('D',{note:result.text})
+        return result.ok
+      }
       const r=host.thing(...a)
       if(a[0]==='use'&&s.people.You.ride===a[1]&&s.things.find(t=>t.id===a[1])?.driveOff){keys.clear();pad=null}
       if(typeof r==='string')post('H',{note:r})
@@ -978,6 +995,14 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
         invalidAddresses.add(target)
         return post('H',{error:'Message not sent. Check the text and recipient.'})
       }
+    }
+    if(kind==='thing'&&['instrument choices','meter-install'].includes(rest[0])){
+      if(doors.thing(...rest)){
+        recorder.host(kind)
+        editVersion++
+        touch()
+      }
+      return
     }
     await doors[kind](...rest)
     if(!silent.has(kind))recorder.host(kind,kind==='setting'?rest[0]:undefined)

@@ -474,6 +474,10 @@ class Runtime:
                         or command[0] in ("model", "chatLive", "sentence", "thought", "attach", "detach", "closeEditorClient")):
                     me.put('{"error":"Invalid Studio command."}')
                     continue
+                if (command[0] == "thing" and len(command) > 1
+                        and command[1] in ("instrument choices", "meter-install")
+                        and not private_owner(me.host, me.feed)):
+                    continue
                 if command[0] == "streamCamera" and feed != "D":
                     continue
                 if command[0].startswith("settings."):

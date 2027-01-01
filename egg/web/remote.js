@@ -175,6 +175,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
   c.deliver=deliver
   c.deliverWithId=deliverWithId
   function send(...args){
+    if(args[0]==='thing'&&['instrument choices','meter-install'].includes(args[1])&&!director())return false
     if(args[0]==='save')args.push(saveId=crypto.randomUUID())
     if(args[0]==='editor'&&args[1]?.editor)args[1]={...args[1],session:engineId}
     if(['stop','chat','direct','task'].includes(args[0])){
@@ -196,6 +197,10 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
     }
   }
   function receive(packet){
+    if(Object.hasOwn(packet,'instrumentChoices')){
+      if(director()&&c.live)change?.('instrumentChoices',packet.instrumentChoices)
+      return
+    }
     if(Object.hasOwn(packet,'settings.session')){
       if(director())settings.session(packet['settings.session']?.resumeToken)
       return

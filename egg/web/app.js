@@ -958,6 +958,7 @@ room=connect(key,{
       const message='Damaged entries kept aside: '+data.damaged.join(', ')
       console.warn(message);toast(message)
     }
+    if(kind==='instrumentChoices')return panels?.instrumentChoices(data)
     if(kind==='consoleChoices')return panels.consoleChoices(data)
     if(kind==='ran')return panels.ran(data)
     if(current&&kind!=='slow')refresh()
@@ -975,6 +976,7 @@ room=connect(key,{
     closing=false
     // Full snapshots can repeat on one socket. A replacement engine swaps room.h.
     if(v!=='live'||attachment!==room.connection||hostSnapshot!==room.h){
+      panels?.resetMeter()
       attachment=v==='live'?room.connection:null
       hostSnapshot=room?.h
       resetMind()
@@ -987,7 +989,7 @@ room=connect(key,{
     if(v==='live'){if(current)panels?.visible(layout.visible('side'));poll()}
     else panels?.visible(false)
   },
-  closed(){observe('link');observe('dockSync');resetMind();liveMic.connection(false);line.showLive(false);$('cover').className='';text($('coverText'),msg('Everything is saved. You can close this window.'));setTimeout(()=>window.close(),1500)} // dock
+  closed(){panels?.resetMeter();observe('link');observe('dockSync');resetMind();liveMic.connection(false);line.showLive(false);$('cover').className='';text($('coverText'),msg('Everything is saved. You can close this window.'));setTimeout(()=>window.close(),1500)} // dock
 })
 // His Stop wins, whatever button or word it comes from: an order said before it is shown and not sent.
 const originalSend=room.send.bind(room)

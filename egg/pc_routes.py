@@ -23,15 +23,21 @@ def made_assets(room):
         return room.made
 
 
+def library_models():
+    from imports import AssetError
+    index = json.loads((LIBRARY / 'index.json').read_text(encoding='utf-8'))
+    if not isinstance(index, dict) or index.get('version') != 1 or not isinstance(index.get('models'), list):
+        raise AssetError('The model library is unavailable.')
+    return index['models']
+
+
 def library_file(model_id):
     """Select a shipped model by its exact catalogue id, then verify its packaged bytes."""
     from imports import AssetError
     if not isinstance(model_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', model_id):
         raise AssetError('Unknown library model.')
-    index = json.loads((LIBRARY / 'index.json').read_text(encoding='utf-8'))
-    if not isinstance(index, dict) or index.get('version') != 1 or not isinstance(index.get('models'), list):
-        raise AssetError('The model library is unavailable.')
-    row = next((m for m in index['models'] if isinstance(m, dict) and m.get('id') == model_id), None)
+    models = library_models()
+    row = next((m for m in models if isinstance(m, dict) and m.get('id') == model_id), None)
     if row is None:
         raise AssetError('Unknown library model.')
     name = row.get('file')
@@ -124,6 +130,9 @@ def computer_post(handler, size, resident):
         return handler.respond(failure('The computer request must be valid JSON.'), 400)
     try:
         op = data.get('op')
+        if op == 'libraryList' and not resident:
+            return handler.respond({'ok': True, 'models': [
+                {key: model[key] for key in ('id', 'name', 'triangles')} for model in library_models()]})
         if op == 'library' and not resident:
             return handler.respond(failure('This computer request is private.'), 403)
         if resident and op in ('bring', 'export', 'library'):

@@ -3,6 +3,7 @@ import {parts,partSpec,settingsOf} from './circuits.js'
 import {controls,sources,sticks} from './machineKit.js'
 import {materialHelp,catalogueIds} from './substances.js'
 
+export const tankOpeningHelp='In the host Workshop operations, enter “tank opening THING.PART 1” on its own to open a built tank to rain, or “tank opening THING.PART 0” to close it. A fraction between 0 and 1 opens it partway.'
 const asks=/^(?:(?:list|show|all|available)\s+)?(help|man|tools?|docs?|ops|operations|actions?|commands?|api|kinds?|parts?|components?|devices?|library|catalogue|catalog|list|\?)(?:\s+([\w ,.-]{1,60}))?$/i
 const filler=/\b(?:about|all|kinds?|of|on|for|the|parts?|devices?|components?|tools?|workshop|assembly|sheet|commands?|list)\b/gi
 const words={
@@ -44,6 +45,7 @@ export function partHelp(kind){
       controls.has(kind)||['valve','tap'].includes(kind)?(controls.has(kind)?'Moved by hand':'Has a hand handle, 0 closed, 1 open. It is moved')
       +' on the built machine: {"sheet":"set MACHINE.ID NUMBER"} here, or control among your own steps. stand ID NUMBER tries it on the design. ':'')
     +(keys.length?'Settings: '+keys.map(k=>'set ID '+k+' NUMBER').join(', ')+'.':'')
+    +(kind==='tank'?' '+tankOpeningHelp:'')
 }
 export function workshopHelp(text){
   // Several helps in one go, one per line.

@@ -63,8 +63,8 @@ function space(s,by,id,p,half,surface){
   return ''
 }
 
-function placePoint(s,by,place,half){
-  const p=s.people?.[by]
+function placePoint(s,by,place,half,anchor){
+  const p=s.people?.[by==='You'&&place==='nearby'&&anchor?anchor:by]
   if(!p||p.away)return {why:'Enter the world before placing the import.'}
   const table={...surfaces,...roomTops(s)}
   const [w,h,d]=half
@@ -114,7 +114,7 @@ function remember(s,asset,row){
   }
 }
 
-export function placeImported(s,by,asset,step={}){
+export function placeImported(s,by,asset,step={},anchor){
   if(!assetValid(asset))return bad('The server returned an invalid asset descriptor.')
   const name=cleanName(step.name||asset.name)||(asset.kind==='program'?'Imported.py':'Imported '+asset.kind)
   if(['__proto__','prototype','constructor'].includes(name))return bad('Choose a different name.')
@@ -161,7 +161,7 @@ export function placeImported(s,by,asset,step={}){
   if(s.things?.length>=400)return bad('The room holds 400 things. Use the library or store one first.')
   const capacity=madeLimit(s.things||[],[{made:asset}])
   if(capacity)return bad(capacity)
-  const spot=placePoint(s,by,place,half)
+  const spot=placePoint(s,by,place,half,anchor)
   if(spot.why)return bad(spot.why)
   const p=spot.point
   let serial=s.thingId||0,id
@@ -179,12 +179,13 @@ export function placeImported(s,by,asset,step={}){
     (asset.kind==='mesh'&&asset.volume==null?' from the measured surface and '+shell*1000+' mm '+material+' thickness.':'.'),{id})
 }
 
-export function useMadeLibrary(s,by,ref){
+export function useMadeLibrary(s,by,ref,kind){
   const key=/^made ([0-9a-f]{12,64})$/i.exec(ref||'')?.[1]?.toLowerCase()
   if(!key)return null
   const entries=Object.entries(s.madeAssets||{}).filter(([id])=>id.startsWith(key))
   if(entries.length!==1)return bad('No unique imported library asset matches '+key+'.')
   const [,asset]=entries[0]
+  if(kind&&asset.kind!==kind)return bad('Choose a model marked mesh in the library list.')
   return placeImported(s,by,asset,{name:asset.name,size:asset.size,material:asset.material,
     place:asset.kind==='image'?asset.style:'nearby'})
 }

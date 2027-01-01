@@ -29980,6 +29980,30 @@
       "menu_path": "Studio > Layouts > Name this layout > Save"
     },
     {
+      "id": "library.place",
+      "label": "Place a library model",
+      "category": "Library",
+      "trigger": "Studio > Library",
+      "message": "unknown",
+      "handler": "unknown",
+      "arguments": "unknown",
+      "effect": "Places one model of the shipped library in the world, under the existing limits of eight objects and 90,000 triangles.",
+      "undo": "unknown",
+      "permission": "owner only",
+      "risk": "consequential",
+      "confidence": "unknown",
+      "note": "unknown",
+      "aliases": [],
+      "sources": [
+        "egg/web/worker.js:libraryPlace"
+      ],
+      "scope": "world",
+      "menu_path": "Studio > Library",
+      "message_types": [
+        "libraryPlace"
+      ]
+    },
+    {
       "id": "mind.loadLegacy",
       "label": "Load a model on the legacy shelf",
       "category": "Commands",

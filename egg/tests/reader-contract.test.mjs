@@ -132,9 +132,8 @@ test('repeated readings change nothing; the first one only creates the default b
   }
 })
 
-// Task 23 satisfies this; then remove the todo mark.
 test("the holder's own turn has the compass sentence exactly once, and nobody else's has it",
-  {todo: 'task 23: scene() does not carry a held reading yet'}, async () => {
+  async () => {
     const {s} = compassWorld()
     await ready(s)
     try {

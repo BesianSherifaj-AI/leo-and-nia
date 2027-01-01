@@ -549,7 +549,8 @@ insert into fault values
 insert into topic values
   ('pantry', 'activity', 'The food stock of the kitchen. It must be cooked before anybody can hold, give or eat it.',
    'Only an apple, an orange or a cooked dish fits in the hand. Coffee, tea, bread, banana, cookies, chocolate and every vegetable go into the pot, one piece is enough. '
-   || 'Examine the kitchen to read the stock. What went into the pot is lost when the cooking is broken off. '
+   || 'Examine the kitchen to read the stock. When a newer order pauses cooking, the pot cools. The ingredients and progress are kept, so no more stock is taken when the same dish resumes. '
+   || 'Using Stop or giving up the pot loses ingredients already added. If a newer order pauses a bite of the dish just cooked, eating can resume with that dish if it is still available. '
    || 'In the room a dish stays hot for about 150 seconds, then it cools.',
    '{"do":"start","activity":"cook"}', 'cook'),
   ('crops', 'activity', 'What each garden bed gives and the light and water it needs.',

@@ -14,6 +14,10 @@ import {place,dig,kinds,cell,put,reserved,B,cellOf,TOP,palette} from './grid.js'
 const part=(name,shape,at,size,color,more)=>({name,shape,at,size,color,...more})
 const wheel=(x,z,r=2)=>part('wheel','wheel',[x,r/2,z],[.8,r,r],'#2b2f36',{moves:'roll',axis:'x'})
 export const gadgets={
+  'environment meter':{name:'Environment Meter',what:'a handheld meter to bind to a powered lamp',size:'hand',parts:[
+    part('case','box',[5,1.05,5],[3.7,1.6,5.6],'#35554f'),
+    part('display','box',[5,1.9,5.45],[2.8,.2,2.25],'#acc4b6'),
+    part('light sensor','ball',[5,2.03,3.4],[1.55,.85,1.55],'#e8e5cb')]},
   car:{name:'Little Car',what:'drives where you steer it',size:'ride',does:['drive','light'],speed:6,parts:[part('body','box',[5,2.6,5],[4.6,1.6,9],'#c8402f'),part('hood','box',[5,3.7,2.4],[4.2,.8,3],'#d9503e'),part('seat','box',[5,3.7,6],[3,.7,2.4],'#5b3626'),part('back','box',[5,4.9,7.6],[3,2.2,.5],'#5b3626'),part('steering wheel','ring',[5,4.9,3.9],[1.5,1.5,.3],'#2b2f36',{tilt:[25,0,0]}),
     part('left lamp','ball',[3.6,3.1,.5],[.8,.8,.5],'#fff1a8',{glow:true}),part('right lamp','ball',[6.4,3.1,.5],[.8,.8,.5],'#fff1a8',{glow:true}),wheel(2.4,2.1),wheel(7.6,2.1),wheel(2.4,7.9),wheel(7.6,7.9)]},
   'foam blaster':{name:'Foam Blaster',what:'a toy that shoots soft foam balls',size:'hand',does:['foam'],speed:6,parts:[part('body','box',[5,5.6,5.4],[1.8,2.2,5.4],'#e8862e'),part('barrel','tube',[5,5.8,1.7],[1.3,3.6,1.3],'#2f74c9',{tilt:[90,0,0]}),part('tip','ring',[5,5.8,.1],[1.7,1.7,.6],'#f0c02e'),part('grip','box',[5,3.2,6.8],[1.3,3.4,1.5],'#2b3f73',{tilt:[-14,0,0]}),part('tank','ball',[5,7.4,5.8],[1.9,1.6,2.6],'#9fd9b9')]},

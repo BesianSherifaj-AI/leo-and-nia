@@ -1,3 +1,4 @@
+import {useMadeLibrary} from './imports.js'
 import {consoleDisplay} from './world/console-world.js'
 import {clearMessage,msg} from './lang.js'
 // One editor per resident. Only the worker commits edits and advances the devices.
@@ -17,6 +18,8 @@ import {stand} from './machineSheet.js'
 import {controls,sticks,settings} from './machineKit.js'
 import {machineFacts} from './machineFacts.js'
 import {sheet,lines} from './sheet.js'
+import {setTankOpening} from './world/tank-live.js'
+import {tankOpeningHelp} from './workshopHelp.js'
 
 const fresh=()=>({v:1,rev:0,next:1,shelf:{},drafts:{},devices:{}})
 const get=s=>s.work??=fresh()
@@ -28,6 +31,7 @@ const atDesk=(s,n)=>{
   if(n==='You')return true
   return !!nearbyPC(s.people?.[n],.35,s)
 }
+const tankOpeningLine=/^tank\s+opening\b/i
 function fail(text,details={}){throw Object.assign(Error(text),details)}
 const label=(v,max=40)=>{
   if(typeof v!=='string'||!v.trim())fail('Give a name or ID.')
@@ -264,12 +268,16 @@ function knowledge(s,d,query){
     case 'parts':return Object.keys(parts).join(', ')+'. Ask for one kind or ID to see its pins and sizes.'
     case 'devices':return rows((s.things||[]).filter(t=>done(t)||t.does?.includes('drive')).map(t=>t.id+' '+t.name+' by '+t.by+(isMachine(t)?' ['+t.ref+']':' (legacy drive)')+(s.items?.[t.id]?.hidden?' (stored)':'')))
     case 'files':return rows(Object.entries(s.files||{}).map(([name,f])=>name+' by '+f.by))
-    case 'library':case '':return rows([...Object.values(s.madeAssets||{}).reverse().map(a=>'made '+a.hash.slice(0,12)+' '+a.name+' ('+a.kind+', '+a.by+')'),...Object.values(get(s).shelf).reverse().map(a=>a.ref+' '+a.name+' ('+a.kind+', '+a.by+(a.parent?', from '+a.parent:'')+')'),...Object.values(s.grid?.types||{}).map(a=>a.name+' v'+a.version+' (block, '+a.by+')')])
+    case 'library':case '':{
+      const made=Object.values(s.madeAssets||{}).reverse()
+      const entry=rows([...made.map(a=>'made '+a.hash.slice(0,12)+' '+a.name+' ('+a.kind+', '+a.by+')'),...Object.values(get(s).shelf).reverse().map(a=>a.ref+' '+a.name+' ('+a.kind+', '+a.by+(a.parent?', from '+a.parent:'')+')'),...Object.values(s.grid?.types||{}).map(a=>a.name+' v'+a.version+' (block, '+a.by+')')])
+      return made.slice((i-1)*10,i*10).some(a=>a.kind==='mesh')?entry+' · To place a listed model nearby, use sheet "place made ID" with its printed ID.':entry
+    }
     case 'imports':return rows([...(s.plot?['plot, current rug']:[]),...(s.world||[]).map(w=>'build '+w.id+' '+w.name),...(s.grid?.makes||[]).filter(m=>m.done).map(m=>'site '+m.id+' '+m.name),...(s.forms||[]).map(f=>'form '+f.id+' '+f.shape),...(s.things||[]).map(t=>'thing '+t.id+' '+t.name)])
     case 'design':return rows((d?.data.nodes||d?.data.parts||[]).map(brief))
     case 'links':return rows((d?.data.links||[]).map(l=>l.a+' ↔ '+l.b))
     case 'code':return 'Computer file, then run for a solid or transfer for a chip. Solid IDs come from box(size,at), ball(size,at), turn(profile,angle), pull(profile,path), join(a,b), cut(a,b), rounding(a,r), use(ref,at,size). shape(ref,x,y,z,w,h,d) places a saved object in half-metre blocks. Powered chips run def tick() at 10 Hz. read("in") or read("in2"), write("out" or "out2", −1 to 1). send(value), show(text), play(0 to 24) use out. receive() reads in. value(id, field) reads a live instrument. transmit(text) feeds a transmitter from out. message() reads receiver text at in. pixels(bits) sends 64 bits.'
-    case 'pins':return 'Give part.pin at both ends. Supply needs plus and minus. Signals go out to in. Radio channel 1 to 99. Wheel grip 0 to 2. Frame or custom mass 0.001 to 1000 kg. Joystick x and y, slider and lever −1 to 1, button 0 to 1. Ask for any part ID for pin positions.'
+    case 'pins':return 'Give part.pin at both ends. Supply needs plus and minus. Signals go out to in. Radio channel 1 to 99. Wheel grip 0 to 2. Frame or custom mass 0.001 to 1000 kg. Joystick x and y, slider and lever −1 to 1, button 0 to 1. Ask for any part ID for pin positions. '+tankOpeningHelp
     case 'usb':return 'Use thing.part names and a powered chip. Attach one cable end to chip.usb, leave one free by the PC. Transfer file via cable to chip. For a stick, use file, via pc and target stick. Eject with via stick, target eject. Read with via stick and target chip. Use an empty file name for eject or read.'
     case 'limits':return '6 operations. Solid up to 64 nodes, depth 8, 64 grid cells along the longest side. Moving custom shapes approximate contact with up to 192 boxes on a 16³ grid. 64 parts and 256 links. Metres, XYZ degrees. '+values(sizes)+'. Library 256 objects, 2 MB. Add a page number to list more.'
   }
@@ -278,7 +286,7 @@ function knowledge(s,d,query){
   const spec=part?partSpec(part):parts[kind]
   const pins=Object.entries(spec.ports).filter(([k])=>!topic.includes('.')||topic.split('.')[1]===k)
   if(!pins.length&&topic.includes('.'))fail('No pin '+topic+'.')
-  return kind+' '+numberText(spec.kg)+' kg. '+(part?dims(part.size):Object.entries(spec.sizes).map(([k,v])=>k+' '+dims(v)).join(', '))+' m. '+values(spec.ratings)+'. '+pins.map(([k,p])=>k+' '+p.type+' '+p.dir+' at '+p.at.map(numberText).join(',')+' '+values(p.limits)).join(' · ')
+  return kind+' '+numberText(spec.kg)+' kg. '+(part?dims(part.size):Object.entries(spec.sizes).map(([k,v])=>k+' '+dims(v)).join(', '))+' m. '+values(spec.ratings)+'. '+pins.map(([k,p])=>k+' '+p.type+' '+p.dir+' at '+p.at.map(numberText).join(',')+' '+values(p.limits)).join(' · ')+(kind==='tank'?' '+tankOpeningHelp:'')
 }
 
 const noActions=['nothing','leave','refuse']
@@ -447,6 +455,17 @@ function focus(d,q){
   }
 }
 function perform(s,who,q){
+  if(q.op==='place-made')return useMadeLibrary(s,who,q.ref,'mesh')
+  if(q.op==='tank-opening'){
+    if(who!=='You')fail('Only the host can set a tank opening.')
+    const id=label(q.thing),part=label(q.part,20),target=id+'.'+part,value=q.value
+    if(!Number.isFinite(value)||value<0||value>1)fail('Use a tank opening from 0 (closed) to 1 (fully open).')
+    const t=built(s,id)
+    if(!t||s.items?.[id]?.hidden)fail('No placed built machine '+id+'.')
+    if(!t.parts.some(p=>p.id===part&&p.kind==='tank'))fail('No tank '+target+'.')
+    if(!setTankOpening(s,id,part,value))fail('Could not change the tank opening for '+target+'.')
+    return {ok:true,text:value?'Opened '+target+' to '+numberText(value*100)+'% for rain.':'Closed '+target+' to rain.'}
+  }
   if(q.op==='control')return control(s,who,q.thing,q.part,q.value)
   if(q.op==='replace'){reachable(s,who,q.thing,q.part);return replacePart(s,q.thing,q.part)}
   return transfer(s,who,q.file??'',q.via,q.target)
@@ -516,7 +535,8 @@ export function apply(s,who,reply){
     return {ok:true,rev,text:'',faults:[],action}
   }
   if(reply.rev!==rev)return reject('Draft revision '+reply.rev+' is stale. Current revision '+rev+'.')
-  const physical=ops.length===1&&['control','replace','transfer'].includes(ops[0]?.op)
+  if(ops.length>1&&ops.some(q=>q?.op==='tank-opening'))return reject('Use the tank opening command on its own.')
+  let physical=ops.length===1&&['control','replace','transfer','tank-opening'].includes(ops[0]?.op)
   if(!physical&&!atDesk(s,who))return reject('The workbench is at the computer.')
   if(typeof who!=='string'||who in Object.prototype||!has(s.people||{},who)&&who!=='You')return reject('Unknown maker.')
   if(ops.length===1&&ops[0]?.op==='sheet'){
@@ -525,7 +545,17 @@ export function apply(s,who,reply){
       if(rows.length===1&&/^preview\s+/i.test(rows[0])){
         preview=true;rows[0]=rows[0].replace(/^preview\s+/i,'snap ')
       }
-      ops=sheet(rows,draftOf(s,who),w.shelf,log)
+      if(rows.some(row=>/^place\s+made\b/i.test(row))){
+        const match=rows.length===1&&/^place\s+(made [0-9a-f]{12,64})$/i.exec(rows[0])
+        if(!match)fail('Use one line: place made ID, using an ID from the library list.')
+        ops=[{op:'place-made',ref:match[1],line:1}]
+      }else if(rows.some(row=>tankOpeningLine.test(row))){
+        if(rows.length!==1)fail('Use the tank opening command on its own.')
+        const m=/^tank\s+opening\s+([\w-]+)\.([\w-]+)\s+(\S+)$/i.exec(rows[0])
+        if(!m)fail(tankOpeningHelp)
+        ops=[{op:'tank-opening',thing:m[1],part:m[2],value:Number(m[3]),line:1}]
+        physical=true
+      }else ops=sheet(rows,draftOf(s,who),w.shelf,log)
     }catch(e){return reject(e.message)}
   }
   const temp={...s,work:{...w},files:{...s.files}}
@@ -533,6 +563,10 @@ export function apply(s,who,reply){
   try{
     for(const q of ops){
       i++;op=q?.op
+      if(op==='tank-opening'||op==='place-made'&&rows){
+        effect=q
+        continue
+      }
       if(typeof op!=='string'||!common.includes(op)&&!assemblyOps.includes(op)&&!shapeOps.includes(op)&&op!=='profile')fail('Unknown operation '+op+'.')
       if(noActions.includes(op))fail('Use '+op+' on its own.')
       if(effects.includes(op)&&i!==ops.length)fail('Put '+op+' last, after all edits.')
@@ -596,7 +630,7 @@ export function apply(s,who,reply){
       }else if(effects.includes(op))effect=q
       else{edit(temp,d,q);changed=true}
     }
-    faults=check(temp,d)
+    if(effect?.op!=='tank-opening')faults=check(temp,d)
     if(preview){
       const moved=ops.find(q=>q.op==='move')
       const text='Preview only. '+moved.id+' at '+moved.at.map(numberText).join(',')+' m. Use '+rows[0]+' to apply.'

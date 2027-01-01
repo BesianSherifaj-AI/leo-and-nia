@@ -13,7 +13,7 @@ const text=v=>String(v??'').slice(0,6000)
 const fail=message=>{throw Error(message)}
 const safeCode=v=>Number.isInteger(v)?String(v):'unavailable'
 
-function liveAssets(s){
+export function liveAssets(s){
   const used=new Set(Object.keys(s.madeAssets||{}))
   for(const t of [...(s.things||[]),...(s.bin||[])]){
     for(const asset of [t.made,t.madeSound,t.madeTexture])if(asset?.hash)used.add(asset.hash)

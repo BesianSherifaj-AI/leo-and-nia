@@ -167,6 +167,7 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     for(const k in kinds)add(blockLabel(k),'Block',()=>{app.brush.block=k;app.brush.data=0;show('build');app.arm({kind:'build'})})
     for(const k in spawnable)add(spawnable[k].name||k,'Gadget',()=>app.arm({kind:'spawn',name:k}))
     add(msg('Place console props'),'Tool',()=>room.send('thing','spawn','console set'),'tv game rig')
+    add(msg('Install light meter…'),'Tool',panels.installMeter,'meter lamp lux')
     add(msg('Install console from placed props…'),'Tool',panels.installConsole,'tv game rig')
     for(const k in machines)add(machines[k].name||k,'Machine',()=>app.arm({kind:'stamp',name:k}))
     return items

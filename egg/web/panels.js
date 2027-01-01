@@ -18,7 +18,9 @@ import {kinds,palette,B} from './grid.js'
 import {studioBlocks} from './blockstudio.js'
 import {blockLabel} from './blockkit.js'
 import {spawnable,machines} from './kits.js'
+import {instrumentDialog} from './instrument-dialog.js'
 import {consoleInstaller} from './console-picker.js'
+import {modelLibraryPanel} from './host-library-panel.js'
 import {styles,outfits,MOST} from './cast.js'
 import {weathers,moods,landmarks,lots} from './places.js'
 import {shapes,materials,colours,about as shapeAbout} from './forms.js'
@@ -356,7 +358,7 @@ export function createPanels(app){
   }
 
   // ---------- Gadgets and loose things ----------
-  const consoles=consoleInstaller(send)
+  const consoles=consoleInstaller(send),meters=instrumentDialog(send)
   make.things=c=>{
     const cards=h('div.cards',null,Object.entries(spawnable).map(([k,g])=>{const b=button('',()=>app.arm({kind:'spawn',name:k}));b.append(g.name,h('small',null,k==='fountain'?msg(g.what):cap(g.what)));c.bind(()=>ariaPress(b,app.tool.kind==='spawn'&&app.tool.name===k));return b}))
     const who=h('select',{'aria-label':msg('Inventor')}),idea=h('input',{placeholder:msg('A flying lamp, a robot dog, a catapult…'),maxLength:160,'aria-label':msg('Idea')}),wish=h('form.row',null,idea,h('button.main',null,msg('Invent')));let names=''
@@ -365,8 +367,8 @@ export function createPanels(app){
     const list=c.list(()=>{const all=[...s().things||[]].reverse();return all.length?all.map(t=>h('li',null,h('div',null,t.name,h('small',null,'by '+(t.by==='You'?'you':t.by)+', '+(t.does?.includes('drive')?'legacy drive':t.does?.join(' and ')||'workshop parts')+(t.rider?', '+t.rider+' is on it':'')+(t.keep?', kept':''))),
       small('eye',()=>{const q=t.big?s().gear?.[t.id]:s().items?.[t.id];if(q)app.goTo(q.x,q.z,6)},msg('Show')),small('play',()=>send('thing','use',t.id),msg('Use')),small('move',()=>app.carry({kind:'thing',id:t.id}),msg('Pick up')),small('flag',()=>send('thing','keep',t.id,!t.keep),t.keep?msg('Do not keep'):msg('Always keep')),t.benchKind==='wood'&&button(t.clamped?msg('Release the clamp'):msg('Clamp'),()=>send('thing',t.clamped?'unclamp':'clamp',t.id),'quiet'),small('close',()=>send('thing','drop',t.id),msg('Remove')))):h('li.empty',null,msg('No gadgets yet. Drop one in, or let somebody invent one.'))},()=>JSON.stringify((s().things||[]).map(t=>[t.id,t.name,t.on,t.rider,t.keep,t.done,...(t.clamped?[true]:[])])))
     const loose=h('ul.rows',null,things_.map(id=>h('li',null,h('div',null,nameOf(id)),small('eye',()=>{const q=s().items?.[id];if(q)app.goTo(q.x,q.z,5)},msg('Show')),small('move',()=>app.carry({kind:'item',id}),msg('Pick up')),button(msg('Put back'),()=>send('item',id,'home'),'quiet'))))
-    return [h('h2',null,msg('Things')),editor(c,room),hostPanel(c,room),group(msg('Host override · Invent a gadget'),note(msg('They design it from basic parts with wheels, motors, lights, sounds and more, and then build it.')),who,wish),
-      group(msg('Drop a gadget into the world'),note(msg('Choose one, then click where it should appear.')),cards,row(button(msg('Place console props'),()=>send('thing','spawn','console set')),button(msg('Install console from placed props…'),consoles.ask))),group(msg('Gadgets in the world'),list),group(msg('Loose things'),loose),group(msg('Chests'),c.list(()=>{const all=Object.entries(H().stores||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,k==='egg'?'The chest in the Egg':'Chest at '+k.split(',').map(v=>Math.round(v*B)).filter((v,i)=>i!==1).join(', '),h('small',null,[...Object.entries(q.blocks).map(([b,n])=>n+' '+b),...q.things].join(', ')||'empty')))):h('li.empty',null,msg('Nothing is stored yet.'))},()=>JSON.stringify(H().stores||{}))),
+    return [h('h2',null,msg('Things')),editor(c,room),hostPanel(c,room),modelLibraryPanel(c,room),group(msg('Host override · Invent a gadget'),note(msg('They design it from basic parts with wheels, motors, lights, sounds and more, and then build it.')),who,wish),
+      group(msg('Drop a gadget into the world'),note(msg('Choose one, then click where it should appear.')),cards,row(button(msg('Place console props'),()=>send('thing','spawn','console set')),button(msg('Install console from placed props…'),consoles.ask),button(msg('Install light meter…'),meters.ask))),group(msg('Gadgets in the world'),list),group(msg('Loose things'),loose),group(msg('Chests'),c.list(()=>{const all=Object.entries(H().stores||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,k==='egg'?'The chest in the Egg':'Chest at '+k.split(',').map(v=>Math.round(v*B)).filter((v,i)=>i!==1).join(', '),h('small',null,[...Object.entries(q.blocks).map(([b,n])=>n+' '+b),...q.things].join(', ')||'empty')))):h('li.empty',null,msg('Nothing is stored yet.'))},()=>JSON.stringify(H().stores||{}))),
       group(msg('Pantry'),h('div.two',null,...Object.keys(foods).filter(k=>!['apple','orange','water','salt','sugar','pepper'].includes(k)).map(k=>c.line(cap(k),()=>H().pantry?.[k]||0,v=>send('store','pantry',null,k,v),{type:'number',min:0,max:99}))))]
   }
 
@@ -625,7 +627,8 @@ export function createPanels(app){
       .find(other=>other.label===entry.label&&other.section===entry.section)
     if(now)reveal(now.node)
   }
-  const api={list,make,consoleChoices:consoles.receive,installConsole:consoles.ask,...pages,controls:allControls,openControl,
+  const api={list,make,consoleChoices:consoles.receive,installConsole:consoles.ask,
+    instrumentChoices:meters.receive,installMeter:meters.ask,resetMeter:meters.reset,...pages,controls:allControls,openControl,
     ran(r){const pc=r.pc==='nia'?'nia':'leo',desk=desks[pc];desk.out=r.text||'It ran without printing anything.';desk.bad=!!r.bad;desk.show?.();if(r.at)app.goTo(r.at.x,r.at.z,26)}}
   return api
 }

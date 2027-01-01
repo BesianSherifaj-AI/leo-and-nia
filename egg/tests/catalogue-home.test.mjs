@@ -87,8 +87,10 @@ test('stock cannot be taken in the hand, and each piece alone makes a dish',()=>
   for(const fruit of ['apple','orange'])assert.ok(act(s,{do:'take',what:fruit}).ok)
   for(const word of ['Coffee','tea','bread','banana','cookies','chocolate'])assert.ok(topic('pantry').basics.includes(word)&&foods[word.toLowerCase().replace(/s$/,'')],word)
 })
-test('broken off cooking loses what was in the pot',()=>{
-  says('pantry','What went into the pot is lost when the cooking is broken off')
+test('the pantry distinguishes resumable pauses from a bare stop that loses the pot',()=>{
+  says('pantry','When a newer order pauses cooking, the pot cools. The ingredients and progress are kept, so no more stock is taken when the same dish resumes.')
+  says('pantry','Using Stop or giving up the pot loses ingredients already added.')
+  says('pantry','If a newer order pauses a bite of the dish just cooked, eating can resume with that dish if it is still available.')
   const s=world();pot(s,['potato','water']);for(let i=0;i<2000&&!s.pot;i++)tick(s,.05)
   run(s,5);assert.ok(s.pot);halt(s,'Leo');run(s,1)
   assert.equal(s.pot,null);assert.equal(s.pantry.potato,larder().potato-1);assert.ok(!s.things.some(t=>t.food))
