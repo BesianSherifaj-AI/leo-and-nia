@@ -76,8 +76,13 @@ function design(s,{name,kind,size,count}){
   const exact=s.work?.shelf?.[name]?.data?.model
   if(exact&&wants('solid')){
     const asset=s.work.shelf[name],metres=size==null||size===''?exact.box.span/100:span
+    const large=metres>.4000001
+    if(asset.data.stlMM){
+      if(size!=null&&size!=='')fail('resize this STL. Its scale is fixed in millimetres.')
+      if(metres<.005||large)fail('fit this STL on the indoor printer. The longest side must be 5 to 400 mm.')
+    }
     if(!Number.isFinite(metres)||metres<.005||metres>24)fail('fit the Model print. Use 0.005 to 24 metres.')
-    const scale=metres*100/exact.box.span,large=metres>.4000001
+    const scale=metres*100/exact.box.span
     const support=Math.ceil(exact.support*scale**3),volume=exact.volume*scale**3
     const layers=Math.ceil(exact.box.size[1]*scale/(large?1:.12))
     const unit=Math.ceil((volume+support)/(large?125000:350))
@@ -149,18 +154,25 @@ function take(s,by,j){
     if(chest&&chest.things.length>=ROOM.things)fail('fit a thing in the Egg chest.')
     if(s.things.length>=60)fail('add another thing. There are 60 in the world.')
     const id='t'+(s.thingId=(s.thingId||0)+1)
-    const real=a.thing&&!a.model
+    const real=a.thing&&!a.model,measures={}
     const t=real?clone(a.thing):checkThing({name:a.name,parts:[{shape:'box'}]})
     if(!isMachine(t)){
       t.size=a.span<=.34?'hand':'table'
       t.printSpan=a.span
       if(!real){
         t.printed=a
-        if(a.assets?.[a.ref]?.data?.model?.parts?.some(p=>p.joint))t.does=['motor']
+        const model=a.assets?.[a.ref]?.data?.model
+        if(model){
+          // Model measures the solid in cm and kg before any print size override.
+          const scale=a.span*100/model.box.span
+          measures.half=model.box.size.map(v=>v*scale/200)
+          if(Number.isFinite(model.kg))measures.kg=model.kg*scale**3
+          if(model.parts.some(p=>p.joint))t.does=['motor']
+        }
       }
     }
-    s.things.push({...t,id,by:j.by,at:s.time,done:t.parts.length,on:false,big:0,x:solids.fabricator.x,y:.74,z:solids.fabricator.z,yaw:0,v:0})
-    s.items[id]={x:solids.fabricator.x-.33,y:.74,z:solids.fabricator.z,vx:0,vy:0,vz:0}
+    s.things.push({...t,...measures,id,by:j.by,at:s.time,done:t.parts.length,on:false,big:0,x:solids.fabricator.x,y:.74,z:solids.fabricator.z,yaw:0,v:0})
+    s.items[id]={...measures,x:solids.fabricator.x-.33,y:.74,z:solids.fabricator.z,vx:0,vy:0,vz:0}
     if(chest){s.items[id].hidden=9e12;chest.things.push({id,name:t.name,by})}
     else{p[hand]=id;Object.assign(s.items[id],hand==='held'?p.hand:p.left)}
     s.thingRev=(s.thingRev||0)+1

@@ -229,7 +229,9 @@ export function createLinuxDesktop(s,{api,canSee=()=>true,changed=()=>{},notify=
           if(!paid?.ok)fail(refusal?.(paid)||'Not enough focus for this.')
         }
         if(step.op==='run'&&jobs.size>=32)fail('32 terminal jobs are still pending.')
-        let request=step.op==='bring'?{op:'bring',path:step.path,used:liveAssets(s)}:step
+        const printing=step.op==='bring'&&step.place==='printer'&&/\.stl$/i.test(step.path)
+        let request=step
+        if(step.op==='bring')request={op:'bring',path:step.path,...(printing?{place:'printer'}:{used:liveAssets(s)})}
         if(step.op==='export'){
           const {exportImported}=await import('./deskexport.js')
           request={op:'export',...await exportImported(s,n,step,{headers,modelRoot})}
@@ -263,7 +265,12 @@ export function createLinuxDesktop(s,{api,canSee=()=>true,changed=()=>{},notify=
           switchInput(pc,'linux')
           hands(pc,n,step)
         }
-        if(step.op==='bring'){
+        if(printing){
+          const {printSTL}=await import('./modeller.js')
+          check()
+          lines.push(await printSTL(s,n,r,step,check))
+          changed()
+        }else if(step.op==='bring'){
           const {placeImported}=await import('./imports.js')
           check()
           const placed=await placeImported(s,n,r.asset,step)

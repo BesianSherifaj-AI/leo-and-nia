@@ -409,11 +409,11 @@ def obj(raw):
     return faces, None, None
 
 
-def stl(raw):
+def stl(raw, limit=INPUT_TRIANGLES):
     faces = []
     encoded = U32.unpack_from(raw, 80)[0] if len(raw) >= 84 else 0
     if encoded and len(raw) == 84 + encoded * 50:
-        require(encoded <= INPUT_TRIANGLES, "STL exceeds 160000 input triangles.")
+        require(encoded <= limit, f"STL exceeds {limit} input triangles.")
         header = raw[:80]
         offset = header.find(b"COLOR=")
         default = tuple(c / 255 for c in header[offset+6:offset+9]) if 0 <= offset <= 70 else WHITE
@@ -447,7 +447,7 @@ def stl(raw):
         elif state == "vertex" and words == ["endloop"] and len(points) == 3:
             state = "endfacet"
         elif state == "endfacet" and words == ["endfacet"]:
-            require(len(faces) < INPUT_TRIANGLES, "STL exceeds 160000 input triangles.")
+            require(len(faces) < limit, f"STL exceeds {limit} input triangles.")
             faces.append(face3(points))
             state = "facet"
         elif state == "facet" and tag == "endsolid":
@@ -766,6 +766,21 @@ def validate(path, raw):
         raise AssetError("Malformed " + ext[1:].upper() + " file.") from None
     require(len(clean) <= MAX_BYTES, "Validated asset exceeds the 12 MB limit.")
     return clean, {"name": name, **metadata}
+
+
+def validate_print_stl(path, raw):
+    """Check the file here. Model needs the original millimetres and axes for its solid checks."""
+    name, ext = name_and_ext(path)
+    require(ext == ".stl", "The printer needs an STL file in millimetres.")
+    require(isinstance(raw, bytes) and 0 < len(raw) <= 4_000_000, "Use a nonempty STL up to 4 MB.")
+    try:
+        faces, _, _ = stl(raw, limit=20_000)
+    except AssetError:
+        raise
+    except (ValueError, OverflowError):
+        raise AssetError("Invalid number in ASCII STL.") from None
+    require(faces, "The STL has no triangles.")
+    return name
 
 
 def validate_export(path, raw):

@@ -1,4 +1,5 @@
 """Permission checks and HTTP payloads for the desks and their world assets."""
+import base64
 from itertools import islice
 import json
 import re
@@ -107,7 +108,7 @@ def computer_post(handler, size, resident):
 
 
 def computer_transfer(room, op, data):
-    from imports import AssetError, validate_export
+    from imports import AssetError, validate_export, validate_print_stl
     computers = room.computers
     try:
         pc = data.get('pc')
@@ -125,6 +126,9 @@ def computer_transfer(room, op, data):
             computers.guest_access(pc, epoch)
         if not result['ok']:
             return result
+        if data.get('place') == 'printer':
+            name = validate_print_stl(path, raw)
+            return {'ok': True, 'name': name, 'stl': base64.b64encode(raw).decode('ascii')}
         asset = made_assets(room).put(path, raw, used=lambda: used_made(room, data.get('used')))
         return {'ok': True, 'asset': asset}
     except (AssetError, ComputerError) as exc:

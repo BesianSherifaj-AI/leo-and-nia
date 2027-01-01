@@ -63,7 +63,7 @@ windows · the open windows
 click x y · 0–1000 from the top left
 type text · into the focused window
 key keys · Return, ctrl+s
-bring path place · 3D file from /drive into the room
+bring path place · from /drive/world into the room, or place "printer" for STL in mm (material pla by default, abs or petg)
 Use wait "help linux" for the other steps or "help linux blender" to make and import a 3D model.'''
 
 
@@ -229,14 +229,25 @@ def _files(op, args):
     if op == "export" or args.get("name") is not None:
         result["name"] = _text(args.get("name"), "name", 80).strip()
     if op == "bring":
-        if "size" in args:
-            result["size"] = _number(args["size"], "size in metres", .02, 2.4)
         if "place" in args:
             place = args["place"]
             if isinstance(place, list) and len(place) == 3:
                 result["place"] = [_number(v, "placement coordinate", -10000, 10000) for v in place]
             else:
                 result["place"] = _text(place, "place", 80).strip()
+        # Audio may still target a thing named Printer.
+        if (isinstance(result.get("place"), str) and result["place"].lower() == "printer"
+                and not result["path"].lower().endswith((".wav", ".ogg"))):
+            if not result["path"].lower().endswith(".stl"):
+                raise ValueError("The printer needs an STL file in millimetres.")
+            if "size" in args:
+                raise ValueError("Omit size. The printer uses the STL millimetres.")
+            material = _text(args.get("material", "pla"), "material", 24).lower().strip()
+            if material not in ("pla", "abs", "petg"):
+                raise ValueError("Choose PLA, ABS or PETG for the printer.")
+            return dict(result, place="printer", material=material)
+        if "size" in args:
+            result["size"] = _number(args["size"], "size in metres", .02, 2.4)
         if "material" in args:
             material = _text(args["material"], "material", 24).lower().strip()
             if material not in ("plastic", "wood", "steel", "aluminum", "stone", "ceramic", "glass", "rubber", "paper"):

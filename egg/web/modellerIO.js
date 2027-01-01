@@ -1,8 +1,9 @@
-// Host-only local files. Never pass an imported URI to a loader.
+// Local file import is host-only. The Linux printer accepts just STL in mm.
 import {Matrix4,Vector3,Quaternion} from './vendor/three.module.min.js'
 import {MAX_TRI,pack,unpack,shade,fail,vec,sub,unit,cross,xyz} from './modellerMesh.js'
 const pad=n=>(n+3)&~3
 const GLB=0x46546c67,JSON_TYPE=0x4e4f534a,BIN=0x004e4942
+const MAX_BYTES=4000000
 export function exportSTL(model){
   const rows=model.parts.map(unpack),n=rows.reduce((s,m)=>s+m.ix.length/3,0)
   const out=new ArrayBuffer(84+n*50),v=new DataView(out)
@@ -45,9 +46,27 @@ export function exportGLB(model){
   for(const a of bytes){u.set(a,start);start+=pad(a.length)}
   return buffer
 }
-export function importModel(buffer){
-  if(!(buffer instanceof ArrayBuffer)||buffer.byteLength>4000000||buffer.byteLength<28)fail('Use a GLB or binary STL below 4 MB.')
+export function importPrintSTL(stl,material){
+  if(typeof stl!=='string'||stl.length>4*Math.ceil(MAX_BYTES/3))fail('Use an STL file up to 4 MB.')
+  const buffer=Uint8Array.from(atob(stl),c=>c.charCodeAt(0)).buffer
+  const [part]=importModel(buffer,{stlOnly:true})
+  part.material=material
+  return [part]
+}
+// Test exact welded edges before 16-bit packing can hide a crack from Manifold.
+function checkSTLEdges(ix){
+  const edges=new Map()
+  for(let i=0;i<ix.length;i++){
+    const a=ix[i],b=ix[i%3===2?i-2:i+1],key=a+','+b
+    if(a===b||edges.has(key))fail('Broken STL shell. Check repeated edges and face winding.')
+    edges.set(key,b+','+a)
+  }
+  for(const reverse of edges.values())if(!edges.has(reverse))fail('Open or broken shell. A manifold STL needs two faces per edge.')
+}
+export function importModel(buffer,{stlOnly=false}={}){
+  if(!(buffer instanceof ArrayBuffer)||buffer.byteLength>MAX_BYTES||buffer.byteLength<28)fail('Use a GLB or STL up to 4 MB.')
   const v=new DataView(buffer),u=i=>v.getUint32(i,true),f=i=>v.getFloat32(i,true),out=[]
+  if(stlOnly&&u(0)===GLB)fail('The printer needs an STL file in millimetres.')
   let total=0
   function part(name,material,p,ix){
     if(out.length>=96||(total+=ix.length/3)>MAX_TRI)fail('Limit 96 layers and 20000 triangles.')
@@ -59,6 +78,7 @@ export function importModel(buffer){
       if(!map.has(key)){map.set(key,points.length/3);points.push(...q)}
       tri.push(map.get(key))
     }
+    if(stlOnly)checkSTLEdges(tri)
     out.push({name:String(name||'Layer').slice(0,40),material,...pack(points,tri)})
   }
   if(u(0)!==GLB){
@@ -68,13 +88,15 @@ export function importModel(buffer){
       for(const row of new TextDecoder().decode(buffer).split(/\r?\n/)){
         const words=row.trim().split(/\s+/)
         if(words[0].toLowerCase()!=='vertex')continue
-        if(words.length!==4||ix.length>=MAX_TRI*3)fail('Invalid or oversized ASCII STL.')
+        if(words.length!==4)fail('Invalid ASCII STL vertex.')
+        if(ix.length>=MAX_TRI*3)fail('STL exceeds '+MAX_TRI+' triangles.')
         ix.push(ix.length);p.push(...vec(words.slice(1).map(x=>Number(x)/10)))
       }
       part('STL','ceramic',p,ix)
       return out
     }
-    if(buffer.byteLength<84||84+50*u(80)!==buffer.byteLength||u(80)>MAX_TRI)fail('Expected binary STL in mm or uncompressed GLB.')
+    if(buffer.byteLength<84||84+50*u(80)!==buffer.byteLength)fail('Expected binary STL in mm or uncompressed GLB.')
+    if(u(80)>MAX_TRI)fail('STL exceeds '+MAX_TRI+' triangles.')
     const p=[],ix=[]
     for(let j=0;j<u(80);j++)for(let i=0;i<9;i++){p.push(f(96+50*j+4*i)/10);if(i%3===0)ix.push(ix.length)}
     part('STL','ceramic',p,ix)

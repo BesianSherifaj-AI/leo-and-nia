@@ -3,6 +3,8 @@ import {activeDesk,withDesk} from './deskstations.js'
 import {resolve,saveAsset} from './shelf.js'
 import {printerCommand} from './printer.js'
 import {runModel} from './modellerRun.js'
+import {importPrintSTL} from './modellerIO.js'
+import {lookup} from './material-data.js'
 import {fail,num,vec} from './modellerMesh.js'
 import {count} from './modellerProfiles.js'
 import {modelInk,modelSprite} from './modellerStamp.js'
@@ -30,6 +32,31 @@ function history(list,edit){
 }
 function sourceFor(parts,ref){
   return parts.map((p,i)=>'show(use('+JSON.stringify(ref)+', '+i+'), '+JSON.stringify(p.name)+')').join('\n')
+}
+function importedEdit(parts,name){
+  if(!Array.isArray(parts)||!parts.length||parts.length>96||JSON.stringify(parts).length>290000)fail('Invalid or oversized import.')
+  return {...fresh(),inputs:parts,source:sourceFor(parts,'import'),name:String(name||'Imported').slice(0,40)}
+}
+function checkModelSize(model){
+  if(model&&JSON.stringify(model).length>330000)fail('Too much mesh data. Reduce detail or part count.')
+}
+// A seated Linux transfer supplies only STL bytes. Keep the author's open draft intact.
+export async function printSTL(s,by,file,step,check){
+  if(step.size!=null)fail('Omit size. The printer uses the STL millimetres.')
+  const material=String(step.material??'pla').toLowerCase()
+  if(!['pla','abs','petg'].includes(material))fail('Choose PLA, ABS or PETG for the printer.')
+  const edit=importedEdit(importPrintSTL(file.stl,material),step.name||file.name)
+  const {source,inputs,name}=edit
+  const model=await runModel({source,inputs,materials:{[material]:lookup(material)}})
+  check()
+  checkModelSize(model)
+  // Stage the shelf entry until the live printer accepts the size and stock reservation.
+  const staged={...s,work:{...s.work}}
+  const asset=saveAsset(staged,by,{name,kind:'solid',data:{nodes:[],model,edit,stlMM:true}})
+  const text=printerCommand(staged,by,{op:'print',kind:'solid',name:asset.ref})
+  if(text.startsWith('Cannot '))fail(text)
+  s.work.shelf=staged.work.shelf;s.work.next=staged.work.next;s.work.rev++
+  return 'Saved '+asset.ref+' in '+material.toUpperCase()+'. '+text
 }
 function available(s){
   return Object.fromEntries(Object.values(s.work?.shelf||{}).filter(a=>a.data?.model).map(a=>[a.ref,a.data.model]))
@@ -106,8 +133,7 @@ export async function modelCommand(s,by,cmd,run=runModel){
       }
     }else if(op==='import'){
       if(by!=='You')fail('Only the host can import a file.')
-      if(!Array.isArray(cmd.parts)||!cmd.parts.length||cmd.parts.length>96||JSON.stringify(cmd.parts).length>290000)fail('Invalid or oversized import.')
-      next={...fresh(),inputs:cmd.parts,source:sourceFor(cmd.parts,'import'),name:String(cmd.name||'Imported').slice(0,40)}
+      next=importedEdit(cmd.parts,cmd.name)
     }else if(op==='build'){
       if(typeof cmd.source!=='string'||!cmd.source.trim())fail('Give Model some code.')
       next.source=cmd.source
@@ -131,7 +157,7 @@ export async function modelCommand(s,by,cmd,run=runModel){
     }else fail('Unknown Model action.')
     const model=next.source?await run({source:next.source,inputs:next.inputs,strokes:next.strokes,library:available(s),materials:s.materials||{},resolveMaterials:!!s.materials}):null
     if(s.modelDrafts?.[by]!==d)fail('The draft was closed during the build.')
-    if(model&&JSON.stringify(model).length>330000)fail('Too much mesh data. Reduce detail or part count.')
+    checkModelSize(model)
     d.edit=next;d.model=model;d.undo=undo;d.redo=redo;d.rev++;delete d.failedSource
     // The very same shape once more is still the saved one.
     if(op!=='build'||next.source!==edit.source||next.strokes!==edit.strokes)d.changed=op!=='load'
