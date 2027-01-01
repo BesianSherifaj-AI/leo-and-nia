@@ -133,7 +133,7 @@ export function canShow(name,look={}){
   return {integrated:true,ok:!unsupported.length,unsupported}
 }
 export const bodyDetail=(range,many,stepBody)=>stepBody?'near':many>8||range>8?'far':many>4||range>3.6?'mid':'near'
-export function createBodies(scene,{quality='high',prepare,parallelWear=false,studioHeaders}={}){
+export function createBodies(scene,{quality='high',prepare,parallelWear=false,studioHeaders,veilLimit=45000}={}){
   const all=new Map()
   function drop(name){
     const o=all.get(name);if(!o)return
@@ -190,12 +190,16 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
         Object.assign(o,{body,motion,soft,face})
         if(moving.get(name)===old)moving.delete(name)
         old?.dispose()
-        // The base rig is drawable during loading and remains playable on failure.
+        // The base rig remains playable on failure.
         const headers=studioHeaders?.()
         if(headers&&approved(name,o.look)&&studioModels[body.who]){
           // Keep the validated base rig if a download, GPU preparation or pose check fails.
           const ctl=new AbortController(),spec=studioModels[body.who]
           o.detail=ctl
+          // A resident who was not on screen yet appears with the detailed body at once: the base rig
+          // stays out of the picture until that body is on it, or this long at the most.
+          let veil
+          if(!old){o.veil=ctl;veil=setTimeout(()=>{if(o.veil===ctl)o.veil=null},veilLimit)}
           let timer
           try{
             const run=async()=>{
@@ -206,7 +210,8 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
             }
             await Promise.race([run(),new Promise(resolve=>{timer=setTimeout(()=>{ctl.abort();resolve()},360000)})])
           }catch{ctl.abort();console.warn('Using the standard rig for '+name)}finally{
-            clearTimeout(timer)
+            clearTimeout(timer);clearTimeout(veil)
+            if(o.veil===ctl)o.veil=null
             if(o.detail===ctl)o.detail=null
           }
         }
@@ -258,7 +263,8 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
       // The scene asks for a body some frames after it draws the resident.
       if(!o&&approved(name))all.set(name,o={phase:all.size%3})
       if(!o)return
-      dress(o,avatar,!!(on&&o.body),!!(waiting||on&&!o.body)&&approved(name,o.look));if(!o.real)return
+      const shown=o.body&&!o.veil
+      dress(o,avatar,!!(on&&shown),!!(waiting||on&&!shown)&&approved(name,o.look));if(!o.real)return
       const size=residentSize(o.body.who,o.look,avatar.size||1)
       const preview=p.jointPreview||o.preview
       o.preview=p.jointPreview
