@@ -200,6 +200,7 @@ export function finishDoing(s,n,ok=true){
   // It was one step of something bigger. That goes on now, and knows how this went.
   if(a.under){
     const u=m.doing=a.under
+    u.lastFailed=!ok
     if(ok){
       u.recorded=true
       let t=u;while(t.under)t=t.under
@@ -876,15 +877,25 @@ const own={
   },
   cook(s,n,a){
     const p=s.people[n];a.log??=[]
-    if(p.held&&!a.next&&!a.served)return act(emptyHand(p,a))
-    if(down(p))return act([{op:'stand'}])
-    if(a.next){const r=a.next;a.next=null;a.served=r;a.title=a.secret?'a dish':r.dish||'a dish';return act([{op:'cook',put:r.put,seconds:r.seconds,dish:a.secret?'':r.dish}])}
     if(a.served){
-      const r=a.served,res=s.minds[n].result
-      if(!a.ate&&/^Cooked/.test(res?.result||'')){a.told=res.result;record(s,n,'cook','cooked “'+a.title+'”',{ask:a.ask||null});if(r.then==='eat it'){a.ate=true;return act([{op:'eat'}])}}
-      else if(a.ate&&/^Ate/.test(res?.result||''))a.told+='. '+res.result
+      const op=a.ate?'eat':'cook'
+      const res=a.mealResult?.tool===op?a.mealResult:null
+      delete a.mealResult
+      if(res)a.stepResult=res
+      if(res?.ok!==true){
+        // A direct order pauses here. On Play it needs a fresh attempt.
+        delete a.served;delete a.ate
+        return {stuck:true,fail:res?.result||(op==='cook'?'No cooking result':'No eating result')}
+      }
+      if(a.ate){a.told+='. '+res.result;return done}
+      a.told=res.result
+      record(s,n,'cook','cooked “'+a.title+'”',{ask:a.ask||null})
+      if(a.served.then==='eat it'){a.ate=true;return act([{op:'eat'}])}
       return done
     }
+    if(p.held&&!a.next)return act(emptyHand(p,a))
+    if(down(p))return act([{op:'stand'}])
+    if(a.next){const r=a.next;a.next=null;a.served=r;a.title=a.secret?'a dish':r.dish||'a dish';return act([{op:'cook',put:r.put,seconds:r.seconds,dish:a.secret?'':r.dish}])}
     if(!near(p,'kitchen',.4))return act([{op:'station',target:'kitchen'}])
     if(a.misses>1)return {fail:'Nothing came to mind'}
     return {need:'cook'}
@@ -1170,7 +1181,10 @@ function readback(s,n){
       return wait(.9) // a motor needs about half a second to reach its speed
     }
     if(a.job){if(a.readNote){a.log.push(a.readNote);delete a.readNote;delete a.readMore}settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
-    if(m.result&&(a.row||a.under))a.stepResult={ok:m.result.ok,tool:m.result.op,result:m.result.result}
+    const step=m.result&&{ok:m.result.ok,tool:m.result.op,result:m.result.result}
+    // A pause can run readback before the cook resumes. Report the result once, when consumed.
+    if(a.kind==='cook'&&a.served){a.mealResult=step;a.sent=undefined;return}
+    if(step&&(a.row||a.under))a.stepResult=step
     if(a.kind==='dance'&&a.mine&&a.then&&m.result?.ok===false)return {fail:m.result.result}
     if(m.result&&!m.result.ok){
       a.fails++;a.why=m.result.result
