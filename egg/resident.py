@@ -15,6 +15,7 @@ import mind
 from mind import spoken_note as _spoken_note
 import resident_rows
 import repair
+import streaming
 from hands import obj, one, words
 from resident_help import help_for
 import knowledge
@@ -983,6 +984,10 @@ def turn(kind, c, voice, ask, said, identity=""):
                 row.pop("then")
             if kind == "hear":
                 row.pop("finished", None)
+            if not isinstance(cut, dict):
+                # Repair only knows that the text was cut. The receipt names what arrived whole.
+                field = next((k for k in reversed(row) if k in streaming.LISTS and isinstance(row[k], list)), None)
+                cut = dict(field=field or "fields", count=len(row[field] if field else row))
             try:
                 result = _read(kind, {**c, "_cut":cut}, row, schema, spoken, workshop, said, quick)
             except (ValueError, KeyError) as error:

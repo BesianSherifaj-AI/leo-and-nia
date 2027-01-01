@@ -47,6 +47,16 @@ class CutTest(unittest.TestCase):
         self.assertEqual(r["mode"],"attend")
         self.assertNotIn("steps",r)
 
+    def test_a_repaired_cut_answer_says_what_arrived(self):
+        # life.js reads cut.count and cut.field for the receipt. Repair only knows that the text was cut.
+        cases=[("act",'{steps:[{do:"jump",times:1},{do:"jump"',"stop",dict(field="steps",count=1)),
+               ("act",'{"steps":[{"do":"jump"',"length",dict(field="steps",count=0)),
+               ("phrase",'{bpm:92,notes:["rest 1","rest 1","rest',"stop",dict(field="notes",count=2)),
+               ("answer",'{"say":"Hello there.","mind":"pa',"stop",dict(field="fields",count=1))]
+        for kind,text,finish,cut in cases:
+            with self.subTest(text=text):
+                self.assertEqual(self.think(kind,text,finish)["cut"],cut)
+
     def test_first_marks_stream_once_and_no_unfinished_mark_is_sent(self):
         draft='{"see":"blank","strokes":[{"d":"M1 1L9 9"},{"d":"M10 10L12 12"},{"d":"M50'
         r=self.think("stroke",draft,studio="board",must=True,source="host")
