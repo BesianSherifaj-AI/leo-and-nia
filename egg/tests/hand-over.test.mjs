@@ -60,12 +60,24 @@ test('a give to the other resident counts only for the one who was named',async(
 })
 
 test('other orders with a thing in the hand close as before',async()=>{
-  for(const text of ['Leo, pick up the apple.','Leo, bring the apple.','Leo, show me the apple.','Leo, bring me the orange.','Leo, give me a smile.','Leo, do not give me the apple.']){
+  for(const text of ['Leo, pick up the apple.','Leo, bring the apple.','Leo, show me the apple.','Leo, give me a smile.','Leo, do not give me the apple.']){
     const r=runWorld(k=>k==='hear'?order([{do:'jump',times:1}]):{steps:[],then:'finished'})
     r.life.hear('Leo','Room',text,'Leo')
     await r.until(()=>r.row()?.status==='done')
     assert.equal(r.acts().length,0,text)
   }
+})
+
+// This order stood in the list above and closed as done, only because the apple in his hand is not the orange.
+// The host named the orange and never got it, so the order stays open and then rests with the true reason.
+test('another thing in the hand does not finish an order for the orange',async()=>{
+  const r=runWorld(k=>k==='hear'?order([{do:'jump',times:1}]):{steps:[],then:'finished'})
+  r.life.hear('Leo','Room','Leo, bring me the orange.','Leo')
+  await r.until(()=>['done','failed','paused'].includes(r.row()?.status))
+  assert.equal(r.row().status,'paused')
+  assert.equal(r.acts().length,2)
+  assert.equal(r.acts()[0].done.at(-1),'- The host’s order is not done yet. The orange was not given to You.')
+  assert.equal(r.row().block.reason,'The orange was not given to the host.')
 })
 
 test('only a clear verb with a receiver is a hand-over',()=>{

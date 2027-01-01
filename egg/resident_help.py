@@ -23,6 +23,8 @@ NEEDS = {
     "use": "Requires an accessible control or gadget. Power and connections determine the result.",
     "set text": "Requires a listed sign, chip or display.",
     "follow": "Requires a person. Duration 0 follows until stopped.",
+    "say": "To teach a skill that worked for you, say aloud near the other resident: “NAME, to SKILL: take red apple, then eat”. "
+           "Use the skill's own words and its exact steps in order.",
     "ask": "Requires another resident and a public channel. Consent is theirs.",
     "greet": "Requires a free right hand, a person and their consent. A shoulder touch also works with a free left hand.",
     "start": "A shared station must be free. A partner must accept. Choose a listed target where required.",
@@ -58,6 +60,8 @@ def _usage(row, target=None):
 def help_for(c, target):
     """Unknown names never fall through to a different target or to execution."""
     key = str(target or "").strip()
+    if key.lower() == "teach":
+        key = "say"
     if text := manual.linux_help(key):
         return text
     if key == "python screen":

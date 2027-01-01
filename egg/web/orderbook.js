@@ -143,7 +143,7 @@ export function witness(s,n,row){
       }
       const seen=saw.last?.op===q.op?saw.last:p.action?.op===q.op?words(p.action):{}
       // A request target or a word in a dish name is not proof of what was eaten.
-      saw.did.push({...seen,...words(q),ok:!!q.ok,...(q.op==='go'&&q.how?{how:q.how}:{}),...(q.op==='eat'&&['apple','orange'].includes(q.food)?{food:q.food}:{})})
+      saw.did.push({...seen,...words(q),ok:!!q.ok,...(q.op==='go'&&q.how?{how:q.how}:{}),...(q.op==='eat'&&['apple','orange'].includes(q.food)?{food:q.food}:{}),...(q.op==='give'&&q.gave?{gave:q.gave}:{})})
     }
     saw.did=saw.did.slice(-24);saw.seen=count
   }
@@ -168,12 +168,16 @@ export function handOver(s,n,words){
   }
   return null
 }
-// The thing of such an order that did not reach that person: still in a hand, or, with empty hands,
-// a loose thing of the room that was neither given nor put down beside them.
+// The thing of such an order that did not reach that person: still in a hand, or
+// a loose thing of the room that was neither given nor put down beside them. Another thing in the hand,
+// or another thing that was given, does not stand for the named one.
 export function notHanded(s,n,row){
   const hand=handOver(s,n,row.check||row.instruction||row.text),p=s.people[n]
-  if(!hand||row.saw?.did?.some(q=>q.ok&&q.op==='give'&&same(q.target,hand.who)))return null
+  if(!hand)return null
   const pronoun=/^(?:it|this|that|them)$/.test(hand.thing)
+  const names=id=>[label(s,id),String(id).replace(/\d+$/,'')].some(t=>new RegExp('\\b'+escaped(t.toLowerCase())+'s?\\b').test(hand.thing))
+  // A record without the thing, as in an older save, counts as the right one.
+  if(row.saw?.did?.some(q=>q.ok&&q.op==='give'&&same(q.target,hand.who)&&(pronoun||!q.gave||names(q.gave))))return null
   for(const id of [p.held,p.heldLeft].filter(Boolean)){
     const words=[...new Set([label(s,id),String(id).replace(/\d+$/,'')])].map(t=>escaped(t.toLowerCase())).join('|')
     if(new RegExp('\\b(?:'+words+')s?'+(pronoun?'\\b':'$')).test(pronoun?hand.said:hand.thing))
@@ -182,7 +186,7 @@ export function notHanded(s,n,row){
   }
   // Without a record of what was done, as in an older save, nobody can say.
   const to=s.people[hand.who]
-  if(p.held||p.heldLeft||pronoun||!row.hand||!row.saw||!to)return null
+  if(pronoun||!row.hand||!row.saw||!to)return null
   const ids=Object.keys(s.items||{}).filter(id=>[label(s,id),String(id).replace(/\d+$/,'')].some(t=>new RegExp('\\b'+escaped(t.toLowerCase())+'s?$').test(hand.thing)))
   if(!ids.length||ids.some(id=>to.held===id||to.heldLeft===id))return null
   const did=(row.saw.did||[]).filter(q=>q.ok)

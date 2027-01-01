@@ -1,3 +1,4 @@
+import re
 import sqlite3
 import sys
 import tempfile
@@ -8,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import context
 import mindstore
+from resident_help import help_for
 
 LEO = "11111111-aaaa-4aaa-8aaa-111111111111"
 NIA = "22222222-bbbb-4bbb-8bbb-222222222222"
@@ -27,6 +29,20 @@ class Taught(unittest.TestCase):
 
     def offer(self, resident):
         return resident.recall(order=ORDER, now=10, private=False)["skills"]
+
+    def test_the_help_page_names_the_sentence_that_teaches(self):
+        text = help_for({}, "teach")
+        self.assertEqual(text, help_for({}, "say"))
+        said = re.search('“(NAME, to SKILL: .+?)”', text)
+        self.assertIsNotNone(said, text)
+        line = said[1].replace("NAME", "Nia").replace("SKILL", ORDER)
+        # The same form that egg/web/life.js listens for.
+        intent, steps = re.fullmatch(r"Nia, to ([^:]{1,240}): (.+?)\.?", line).groups()
+        self.leo.write([self.success])
+        self.leo.write([{**self.lesson, "intent": intent, "said": steps}])
+        self.assertEqual([r["told"] for r in self.offer(self.nia)], [True])
+        for kind in ("act", "hear"):
+            self.assertNotIn("NAME, to SKILL", " ".join(context.blocks({}, kind)))
 
     def test_learning_and_results_remain_personal(self):
         self.leo.write([self.success])

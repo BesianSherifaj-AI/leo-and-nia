@@ -70,3 +70,23 @@ test('words that name no loose thing, and rows without a record of deeds, are no
   assert.equal(notHanded(s,'Leo',{text:'Bring me the apple.'}),null)
   assert.equal(notHanded(s,'Leo',{text:'Pass me the ball.',hand:true,saw:{did:[{op:'toss',ok:true,to:'You'}]}}),null)
 })
+
+test('another thing that was given does not stand for the named one',async()=>{
+  let host
+  const r=runWorld([{do:'take',what:'apple'},{do:'give',who:'You'}],undefined,(s,h)=>{host=h})
+  r.life.hear('Leo','Room','Bring me the orange.','Leo')
+  await r.until(()=>r.s.people.Leo.action?.item==='apple'&&r.s.people.Leo.action.op==='handover')
+  host.give('You','apple') // the host takes what is held out
+  await r.until()
+  assert.equal(r.s.people.You.held,'apple')
+  assert.ok(r.s.minds.Leo.practice.some(q=>q.op==='give'&&q.ok&&q.target==='You'),'the apple was given')
+  assert.equal(r.row().status,'paused')
+  assert.equal(r.row().block.reason,'The orange was not given to the host.')
+})
+
+test('a give counts for the named thing, for either of two, for “it”, and in an older record without the thing',()=>{
+  const s=createWorld(),row=(text,gave)=>({text,hand:true,saw:{did:[{op:'give',ok:true,target:'You',...(gave?{gave}:{})}]}})
+  for(const [text,gave] of [['Bring me the orange.','orange'],['Bring me the apple or the orange.','apple'],['Take the apple and give it to me.','apple'],['Bring me the orange.','']])
+    assert.equal(notHanded(s,'Leo',row(text,gave)),null,text+gave)
+  assert.ok(notHanded(s,'Leo',row('Bring me the orange.','apple')))
+})
