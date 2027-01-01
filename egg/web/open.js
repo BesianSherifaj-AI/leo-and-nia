@@ -35,6 +35,7 @@ import {formTools,putIn,takeOut,storeAt,contents,spill,printStep} from './store.
 import {program} from './chips.js'
 import {cook,tasteText,feelIt,foods,sightLine} from './senses.js'
 import {heatDish} from './world/thermal-things.js'
+import {heatPot} from './world/chem-live.js'
 import {spend,drain,refusal,restoreFocus} from './powers.js'
 import {marksOn} from './board.js'
 import {machineFacts} from './machineFacts.js'
@@ -1002,9 +1003,10 @@ export function open(s,n,p,a,dt,end,k){
       else a.workElapsed+=handDt
       const t=a.workElapsed
       stir(p,a,t,handDt)
-      s.pot.state=cook(a.put,t).state
+      const heated=heatPot(s.pot,t).seconds
+      s.pot.state=cook(a.put,heated).state
       if(t<a.seconds)return
-      const r=cook(a.put,a.seconds),name=a.dish||a.put.filter(q=>q!=='water')[0]+' dish',taste=tasteText(r.taste);s.pot=null;s.heavy++
+      const r=cook(a.put,heated),name=a.dish||a.put.filter(q=>q!=='water')[0]+' dish',taste=tasteText(r.taste);s.pot=null;s.heavy++
       s.kitchen=[...(s.kitchen||[]),'- '+name+' from '+a.put.join(', ')+', '+a.seconds+' s: '+r.state+', '+taste].slice(-10)
       const id='t'+(s.thingId=(s.thingId||0)+1),food={dish:name,parts:a.put,state:r.state,taste:r.taste,text:taste,hot:s.time+150,fill:Math.min(46,10+a.put.filter(q=>!['water','salt','sugar','pepper'].includes(q)).length*11)}
       const tint={carrot:'#ef8a3a',potato:'#e2cd95',onion:'#e9dcc0',corn:'#f0cf5a',basil:'#7fae62',tomato:'#d8553c',pumpkin:'#e58a35',strawberry:'#d8405a',apple:'#e6d28a',orange:'#f0a03c',lavender:'#9a86c8',sunflower:'#e3c04a',tulip:'#d77ba8'}[a.put.find(q=>!['water','salt','sugar','pepper'].includes(q))]||'#cfe0e4'

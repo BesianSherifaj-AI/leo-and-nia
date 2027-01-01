@@ -1,5 +1,6 @@
 // What goes to the mind store when work is put aside, taken up again or finished. The engine's own
 // saved state still carries the work itself; these rows are what the resident reads when they return.
+import {potAside,potReturned} from './world/chem-live.js'
 import {lines} from './sheet.js'
 import {apply as tryOut} from './workshop.js'
 const PENDING=240,text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
@@ -127,7 +128,7 @@ export function setPotAside(s,n,a){
   if(q?.op==='cook'&&q.began!=null){
     if(s.pot?.by!==n)return
     // Stopped again before its food was back in the pot: the saved one still counts.
-    if(!keep.pot)keep.pot={step:a.served,begun:true,parts:q.put,state:s.pot.state,done:q.workElapsed||0,real:q.realElapsed||0}
+    if(!keep.pot)keep.pot={step:a.served,begun:true,parts:q.put,state:s.pot.state,heat:potAside(s,s.pot),done:q.workElapsed||0,real:q.realElapsed||0}
   }else if(q?.op==='cook'||p.queue.some(r=>r.op==='cook'))keep.pot??={step:a.served}
   else return
   delete a.served
@@ -137,7 +138,7 @@ export function potBack(s,n){
   const a=s.minds[n].doing,q=s.people[n].action,pot=a?.kind==='cook'&&a.served&&potKeeper(a).pot
   if(!pot?.begun||q?.op!=='cook'||q.began==null||s.pot?.by!==n)return
   q.put=pot.parts;q.workElapsed=(q.workElapsed||0)+pot.done;q.realElapsed=(q.realElapsed||0)+pot.real
-  Object.assign(s.pot,{parts:pot.parts,state:pot.state})
+  Object.assign(s.pot,{parts:pot.parts,state:pot.state});potReturned(s,s.pot,pot.heat)
   delete potKeeper(a).pot
 }
 // Does the finished dish answer the order? Only one plain clause that names nothing beyond the pot counts.
