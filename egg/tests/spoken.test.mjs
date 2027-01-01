@@ -123,17 +123,21 @@ test('a description never takes an order from the chosen, private, group or late
 const opens={
   // The helper verb has its subject behind it, or a comma sets the name apart.
   question:['Nia can I tell you a secret?','Nia can I tell you a secret','Nia may I ask you something','Nia did he hurt you',
-    'Nia is Leo here?','Nia, can I tell you a secret?','Nia, is Leo here','Nia, has the ball gone?'],
+    'Nia is Leo here?','Nia, can I tell you a secret?','Nia, is Leo here','Nia, has the ball gone?',
+    'Nia is it safe to tell you my secret?','Nia is there anything I can do for you?','Nia is everyone ready?','Nia is it okay if I sit'],
   // About Nia, also as a question about her to somebody else. A question mark alone is no address.
   description:['Nia raised her hand. Look at her.','Nia can go first.','Nia is waiting. Go to her.','Nia has her hands up. Press one.',
-    'Nia wants you to press her hand.','Nia has the ball?','Nia is my friend, right?','Nia has Leo’s ball?','Nia is tired?'],
+    'Nia wants you to press her hand.','Nia has the ball?','Nia is my friend, right?','Nia has Leo’s ball?','Nia is tired?',
+    'Nia has Leo s ball?','Nia is Leo s partner?','Nia has Leo on the phone?','Nia has Leo with her?','Nia had Leo waiting?',
+    'Nia did Leo a favor?','Nia has it. Take it from her.','Nia is there. Go to her.','Nia did it first.'],
   // Not decidable from the words: each may be said to Nia or about her. Recorded as what the parser does today
   // (nobody is named, the chosen recipient hears it), not as correct.
   unresolved:[['Nia is the lamp on?',[],'may ask Nia with the comma lost'],
     ['Nia is my hand cold?',[],'may ask Nia with the comma lost'],
     ['Nia can your arm move?',[],'may ask Nia, or ask somebody else about Nia'],
     ['Nia is Leo here',[],'no question mark: may ask Nia about Leo'],
-    ['Nia is it okay if I sit',[],'no question mark: may ask Nia']]
+    ['Nia has Leo eaten?',[],'may ask Nia about Leo; behind has, had, does and did a name is as often an object'],
+    ['Nia did Leo hurt you?',[],'the same: reads as a remark about Nia although it most likely asks her']]
 }
 
 test('a genuine question to the opening name is an address, a description of it is not',()=>{
@@ -183,6 +187,85 @@ test('in the Room a genuine question reaches the one it names, a description sta
   const {host,seen,run}=rig()
   host.chat('Room','Nia is waiting. Leo, Nia, come here','anyone',true,false,'order');await run(.4)
   assert.deepEqual(seen.filter(([kind])=>kind==='hear').map(([,c])=>c.name),['Leo','Nia'])
+})
+
+// One sentence through every route, with everything it caused. The host has Leo chosen each time.
+async function routes(text){
+  const names=['Leo','Nia']
+  const one=async(channel,to,manner)=>{
+    const {s,host,seen,run}=rig()
+    const r=host.chat(channel,text,to,true,false,manner);await run(.4)
+    return {did:typeof r==='string'?'note':r?.did,...delivery(s,seen),queued:Object.values(s.minds).reduce((sum,m)=>sum+(m.pending||[]).length+(m.orders||[]).length,0)}
+  }
+  return {parser:addressed(text,names),client:spokenTarget(text,{names,to:'Leo',secret:true}),
+    typed:await one('Room','Leo','order'),spoken:await one('Room','Leo',{spoken:true,ref:3}),
+    open:await one('Room','anyone',{spoken:true,ref:3}),box:await one('Leo','Leo',{spoken:true,ref:3})}
+}
+const typedTo=who=>who.map(n=>[n,'full',false]),spokenTo=who=>[...who.map(n=>[n,'short',false]),...who.map(n=>[n,'full',false])]
+// Who must hear it in the Room (typed and spoken alike), what the parser names, and what Leo's private box does.
+async function everyRoute(text,{names,all=false,room,box},note=''){
+  const r=await routes(text),why=text+(note?' ('+note+')':'')
+  assert.deepEqual(r.parser,{names,all},why)
+  // The client refuses before the wire exactly when a name other than the box owner is addressed.
+  assert.deepEqual(r.client,names.length&&(names.length!==1||names[0]!=='Leo')?{refused:'private',said:names}:{},why)
+  assert.deepEqual([r.typed.chat,r.typed.minds],[[['Room',text]],typedTo(room)],why+': typed Room')
+  for(const way of ['spoken','open']){
+    assert.equal(r[way].did,'sent',why+': '+way)
+    assert.deepEqual([r[way].chat,r[way].minds],[[['Room',text]],spokenTo(room)],why+': spoken Room, '+way)
+  }
+  if(box==='refused')assert.deepEqual(r.box,{did:'refused',chat:[],minds:[],queued:0},why+': private box of Leo')
+  else assert.deepEqual([r.box.did,r.box.chat,r.box.minds],['sent',[['Leo',text]],[['Leo','short',true],['Leo','full',true]]],why+': private box of Leo')
+}
+
+test('a question to the opening name reaches only that name on every route, typed and spoken, and never Leo’s private box',async()=>{
+  const toNia={names:['Nia'],room:['Nia'],box:'refused'}
+  for(const text of ['Nia can I tell you a secret?','Nia can I tell you a secret','Nia is it safe to tell you my secret?',
+    'Nia is there anything I can do for you?','Nia is it raining?','Nia is Leo here?','Nia is everyone ready?','Nia, is the lamp on?'])
+    await everyRoute(text,toNia)
+})
+
+test('a description of Nia, also as a question about her, stays with the chosen one on every route',async()=>{
+  const toLeo={names:[],room:['Leo'],box:'sent'}
+  for(const text of ['Nia raised her hand. Look at her.','Nia has the ball?','Nia has Leo on the phone?','Nia has Leo with her?',
+    'Nia had Leo waiting?','Nia did Leo a favor?','Nia has Leo s ball?','Nia is Leo s partner?','Nia has Leo’s ball?'])
+    await everyRoute(text,toLeo)
+  // A remark about Nia behind the later listener adds nobody.
+  await everyRoute('Nia is waiting. Leo, Nia has the ball?',{names:['Leo'],room:['Leo'],box:'sent'})
+})
+
+test('group and two-name addresses still reach both on every route',async()=>{
+  const both=['Leo','Nia']
+  for(const [text,all] of [['Everyone, come here.',true],['Everyone, Nia has the ball.',true],['Nia is waiting. Everyone, come here.',true],
+    ['Leo and Nia, dance.',false],['Nia is waiting. Leo, Nia, come here',false]])
+    // The private box of Leo stays with Leo in the engine; the client refuses these before the wire.
+    await everyRoute(text,{names:both,all,room:both,box:'sent'})
+})
+
+test('characterization: wordings that the words alone do not decide, and inherited routing risks, as they behave today',async()=>{
+  // Not claims of correct routing. Each may deliver a genuine question to the chosen one instead of Nia, or the reverse.
+  const toLeo={names:[],room:['Leo'],box:'sent'},toNia={names:['Nia'],room:['Nia'],box:'refused'},both=['Leo','Nia']
+  for(const [text,note] of [['Nia is the lamp on?','may ask Nia with the comma lost; the parent sent it to Nia'],
+    ['Nia is my hand cold?','may ask Nia; the parent sent it to Nia'],
+    ['Nia has Leo eaten?','most likely asks Nia; the parent sent it to Nia'],
+    ['Nia is Leo here','no question mark; the parent sent it to Nia'],
+    ['Nia is waiting. Go to her, Leo.','inherited: the listener named at the end is not read; it reaches Leo only because he is chosen']])
+    await everyRoute(text,toLeo,note)
+  await everyRoute('So Nia is waiting. Go to her.',toNia,'inherited: a filler word before the name makes a description an address')
+  await everyRoute('Nia told everyone she is tired. Leo, go check.',{names:both,all:true,room:both,box:'sent'},'inherited: an incidental group word reaches both')
+  await everyRoute('Nia raised her hand. Is everyone ready?',{names:both,all:true,room:both,box:'sent'},'a group question after a description; the parent sent it to Nia only')
+})
+
+test('a Stop in front keeps its own rules when a question to the other one follows',async()=>{
+  // Unchanged from the parent, recorded with full delivery sets.
+  const named=await routes('Leo, stop. Nia can I ask you something?')
+  assert.deepEqual(named.spoken,{did:'refused',chat:[],minds:[],queued:0})
+  assert.deepEqual(named.box,{did:'refused',chat:[],minds:[],queued:0})
+  assert.deepEqual(named.typed.minds,[])
+  // Characterization of an inherited risk: behind a bare Stop the question to Nia is not read as an address.
+  const bare=await routes('Stop. Nia is it safe to tell you?')
+  assert.deepEqual(bare.spoken.minds,spokenTo(['Leo']))
+  assert.deepEqual(bare.open.minds,spokenTo(['Leo','Nia']))
+  assert.deepEqual(bare.box.minds,[['Leo','short',true],['Leo','full',true]])
 })
 
 test('a Stop that mentions the other resident halts only the one it names',()=>{

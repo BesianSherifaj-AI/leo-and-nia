@@ -47,8 +47,21 @@ function describes(after,others=[],opening=false){
     // "Leo, Nia can you jump?", "Nia can I tell you a secret". A description goes on with a verb: "Nia can go first".
     if(/^(?:you|we|i|he|she|they|either of you|anyone|anybody|one of you|both of you|each of you)\b/.test(rest))return false
     const asks=/^[^.!?]*\?/.test(rest)
-    // The other resident as the subject of a question: "Nia is Leo here?". Not "Nia has Leo's ball?".
-    if(asks&&others.some(n=>rest.startsWith(n)&&/^(?:\s|\?)/.test(rest.slice(n.length))))return false
+    // A form of be or a modal. Behind has, had, does and did the next word is as often an object as a subject:
+    // "Nia has Leo on the phone?", "Nia did Leo a favor?", "Nia has it.", so those never prove a question.
+    const be=/^(?:is|was|will|would|can|could|may|might|isn't|wasn't|won't|can't|couldn't|wouldn't)$/.test(word)
+    // The other resident as the subject of a question: "Nia is Leo here?". Not "Nia is Leo's partner?", and not
+    // the same with the apostrophe lost in speech, "Nia is Leo s partner?".
+    if(be&&asks&&others.some(n=>rest.startsWith(n)&&/^(?:\s+(?!s\s)|\?)/.test(rest.slice(n.length))))return false
+    if(opening){
+      // Inverted questions to the name that opens the sentence. "Nia is everyone ready?" asks Nia; a group is
+      // addressed by a group word set apart: "Everyone, ...".
+      if(/^(?:everyone|everybody)\s+\p{L}/u.test(rest))return false
+      // "is it ...", "will it ...", "is there anything ...": a form of be or a modal with an empty subject.
+      // "Nia has it." and "Nia did it." describe, and so does "Nia is there." without a quantity behind it.
+      if(be&&/^it\s+\p{L}/u.test(rest))return false
+      if(be&&/^there\s+(?:a|an|any|anything|anyone|anybody|some|something|someone|somebody|no|nothing|nobody|enough|more|much|many)\b/.test(rest))return false
+    }
     // Behind a first name, a question with its own subject is said to both with the comma lost: "Leo Nia is the
     // lamp on?". For a name that opens the sentence a question mark proves nothing: "Nia has the ball?" may as
     // well ask somebody else about Nia, so there it stays a description and the chosen recipient hears it.
@@ -83,9 +96,15 @@ export function addressed(text,names){
   if(lead){
     // Listeners named later in a sentence of their own still count, and are read like any address:
     // "Nia is waiting. Leo, go to her.", "Nia is waiting. Leo, Nia, come here."
-    const any=names.map(n=>n.replace(/[^\p{L}\p{N} ]/gu,'.')).join('|')
-    const m=new RegExp('[.!?;\\n]\\s*(?:(?:and|then|dhe)\\s+)?(?=(?:'+any+')\\s*[,:])','iu').exec(text)
-    return m?addressed(text.slice(m.index+m[0].length),names):{names:[],all:false}
+    // Only names set apart by a comma count there. What follows them is not parsed again, so a remark about
+    // somebody behind the listener adds nobody: "Nia is waiting. Leo, Nia has the ball?" is for Leo.
+    const any=names.map(n=>n.replace(/[^\p{L}\p{N} ]/gu,'.')).join('|'),later=[]
+    for(const m of text.matchAll(new RegExp('[.!?;\\n]\\s*(?:(?:and|then|dhe)\\s+)?((?:(?:'+any+')\\s*[,:]\\s*)+)','giu')))
+      for(const [said] of m[1].matchAll(new RegExp(any,'giu'))){
+        const n=names.find(x=>x.toLowerCase()===said.toLowerCase())
+        if(n&&!later.includes(n))later.push(n)
+      }
+    return {names:later,all:false}
   }
   const last=found.at(-1)
   if(/^\W*(?:please\W*)?$/.test(lower.slice(last[1]+last[0].length))&&/(?:^|[,.!?\s])$/.test(lower.slice(0,last[1]))&&!/\b(?:about|with|to|at|for|from|of|like|is|are|and|or|than|by|around|behind|near|towards?|circle|me|follow|meet|find|hug|high ?five|fist ?bump|tell|ask|help)\s+$/.test(lower.slice(0,last[1])))return {names:[last[0]],all:false}

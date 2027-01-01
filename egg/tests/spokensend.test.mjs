@@ -32,7 +32,8 @@ test('private to everyone gives each one an own private message, or only those h
 })
 
 test('Private to Leo sends nothing when the words are a genuine question to Nia, and still sends a description of her',()=>{
-  for(const text of ['Nia can I tell you a secret?','Nia can I tell you a secret','Nia may I ask you something','Nia did he hurt you','Nia is Leo here?','Nia, can I tell you a secret?']){
+  for(const text of ['Nia can I tell you a secret?','Nia can I tell you a secret','Nia may I ask you something','Nia did he hurt you','Nia is Leo here?','Nia, can I tell you a secret?',
+    'Nia is it safe to tell you my secret?','Nia is there anything I can do for you?','Nia is everyone ready?','Nia is it raining?']){
     const a=setup({secret:true,to:'Leo'});a.send(text)
     // Nothing went to the wire, and the one row shown is the refusal with its own fields.
     assert.equal(a.sent.length,0,text)
@@ -43,7 +44,8 @@ test('Private to Leo sends nothing when the words are a genuine question to Nia,
     assert.deepEqual(notice.values,{to:'Leo',names:'Nia'},text)
   }
   // A description of Nia, also as a question about her, is one private send to Leo and nothing else.
-  for(const text of ['Nia raised her hand. Look at her.','Nia can go first.','Nia is waiting. Go to her.','Nia has the ball?','Nia is my friend, right?']){
+  for(const text of ['Nia raised her hand. Look at her.','Nia can go first.','Nia is waiting. Go to her.','Nia has the ball?','Nia is my friend, right?',
+    'Nia has Leo s ball?','Nia has Leo on the phone?','Nia has Leo with her?','Nia had Leo waiting?','Nia did Leo a favor?','Nia is waiting. Leo, Nia has the ball?']){
     const a=setup({secret:true,to:'Leo'});a.send(text)
     assert.deepEqual(a.went(),[['Leo',text,'Leo']],text)
     assert.ok(!a.rows.some(row=>row[0]==='refused'||row[0]==='hold'),text)
