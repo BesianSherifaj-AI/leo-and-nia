@@ -80,6 +80,47 @@ def procedure(id):
     return rows("select step, feedback from procedure where subject = ? order by position", id)
 
 
+CARS = ("electric", "offroad", "pickup", "sports", "van")
+KINDS = CARS + ("kart", "bicycle", "scooter", "boat", "tractor")
+
+
+def _said(**step):
+    return json.dumps(step, ensure_ascii=False, separators=(",", ":"))
+
+
+def _boarding(id, c, order):
+    """The step into a free seat of the vehicle that is meant, else of the nearest. None when none could serve."""
+    found = c.get("vehicles") or [{"name": name} for name in c.get("rides") or []]
+    if id == "passenger":
+        found = [v for v in found if v.get("seats", 2) > 1]
+    text = str(order).lower()
+    named = [v for v in found if str(v["name"]).lower() in text]
+    kinds = {kind for kind in KINDS if re.search(rf"\b{kind}\b", text)} | set(CARS if re.search(r"\bcar\b", text) else ())
+    meant = named or [v for v in found if v.get("kind") in kinds] or found
+    for v in meant:
+        if id != "passenger" and not v.get("driver"):
+            return _said(do="ride", what=v["name"])
+        if v.get("seats", 2) > 1 and not v.get("passenger"):
+            return _said(do="passenger", what=v["name"])
+    return _said(do="go", to=meant[0]["name"]) if meant else None  # Every seat is taken.
+
+
+def _input(c, order):
+    """The step for a machine input that is listed now, the one the order names if several are."""
+    values = {"joystick": {"x": 0, "y": 1}, "remote": {"x": 0, "y": 1}, **dict.fromkeys(("button", "slider", "lever", "switch", "dimmer"), 1)}
+    found = [p for p in c.get("controls") or [] if p.get("kind") in values]
+    text = str(order).lower()
+    found.sort(key=lambda p: p["kind"] not in text)
+    return _said(do="control", thing=found[0]["thing"], part=found[0]["part"], value=values[found[0]["kind"]]) if found else None
+
+
+def for_reader(step, c):
+    """The examples speak of Nia. Nia herself reads the name of somebody else who is here."""
+    people = c.get("people") or []
+    other = next((who for who in people if who != "You"), "")
+    return re.sub(r"\bNia\b", lambda _: other, step) if other and "Nia" not in people else step
+
+
 def first_step(id, c, order=""):
     """The step that comes first where the resident is now. None when the topic is not told there, and "" when it
     makes no difference between places."""
@@ -88,13 +129,17 @@ def first_step(id, c, order=""):
     if not places:
         return ""
     if "controls" in places:
-        return places["controls"] if c.get("controls") else None
-    rides = c.get("rides") or []
-    step = places.get("aboard") if c.get("riding") else (places.get("parked") if rides else None) or places.get("foot")
-    if step and rides and json.loads(step)["do"] in ("ride", "passenger"):  # The vehicle that is here, and the one asked for if several are.
-        what = next((r for r in rides if str(r).lower() in str(order).lower()), rides[0])
-        step = json.dumps({**json.loads(step), "what": what}, ensure_ascii=False, separators=(",", ":"))
-    return step
+        return _input(c, order)
+    if not c.get("riding"):
+        return "parked" in places and _boarding(id, c, order) or places.get("foot")
+    if "aboard" not in places:  # Somebody aboard has a seat already. Other steps of the ground stay told.
+        return None if "parked" in places else places["foot"]
+    if id == "drive" and c.get("seat") == "passenger":
+        driver = c.get("wheel")
+        if driver in (c.get("people") or []) and driver != "You" and not c.get("private"):
+            return _said(do="ask", who=driver, text="Please drive us there.")
+        return _said(do="get off")
+    return places["aboard"]
 
 
 def _operations(machine):
@@ -193,7 +238,7 @@ def _topics(c, order, result, small):
             continue
         first = prerequisites(id)[:1] if editor is None and not at_desk else []
         out.append("\n".join(filter(None, [f"About the {id}: " + topic["purpose"], "" if small else topic["basics"],
-                                           "Example " + (first[0]["get"] if first else start or topic["example"])])))
+                                           "Example " + for_reader(first[0]["get"] if first else start or topic["example"], c)])))
     return out
 
 

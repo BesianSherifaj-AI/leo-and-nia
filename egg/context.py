@@ -113,6 +113,13 @@ def _unmet(c, subject):
     return None
 
 
+def _offered(c, step):
+    """Whether the answer form has this kind of step where the resident is."""
+    import act  # Not at the top: only a turn aboard needs the form.
+    kind = json.loads(step).get("do")
+    return any(row["properties"]["do"]["enum"] == [kind] for row in act.steps_schema(c)["anyOf"])
+
+
 def intent(c, small=False):
     """One short catalogue block for what this turn is trying to do, or nothing."""
     order = _order(c)
@@ -132,8 +139,11 @@ def intent(c, small=False):
     if need := _unmet(c, best["id"]):
         lines.append("Needed first: " + _fact(need.get("needs"), 80) + " " + _fact(need.get("get"), 120))
     steps = knowledge.procedure(best["id"])
-    if steps:
-        lines.append("First step: " + _fact(start or steps[0].get("step"), 140))
+    step = knowledge.for_reader(start or (steps[0].get("step") if steps else ""), c)
+    if step and c.get("riding") and not _offered(c, step):
+        lines[1:] = ['First step: {"do":"get off"} Then: ' + _fact(step, 140)]
+    elif step:
+        lines.append("First step: " + _fact(step, 140))
     return mind.clip(" ".join(lines), limit)
 
 

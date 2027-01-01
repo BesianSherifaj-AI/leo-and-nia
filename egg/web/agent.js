@@ -15,6 +15,7 @@ import {solidAt} from './grid.js'
 import {survey,placements,missingText,programView} from './siteSurvey.js'
 import {formsIn,frameOf} from './forms.js'
 import {availableControls,controlOf,gear} from './workshop.js'
+import {spec} from './vehicle.js'
 import {senses,feelIt,sightLine,eyePoint} from './senses.js'
 import {partFact} from './machineFacts.js'
 import {seenArms,seenText,selfText,faceMemory,expressionStep} from './express.js'
@@ -315,6 +316,14 @@ export function hostNamed(s,n,words){
   for(const q of [...s.grid.makes,...s.world])if(q.name&&names(q.name))out.places.push(q.name)
   return out
 }
+// Every vehicle there is, nearest first, with who sits where. Residents know a vehicle by name also out of view,
+// as they know the animals. Where it stands is not said.
+function seating(s,n){
+  const p=s.people[n],all=s.things.filter(t=>t.big&&t.does?.some(d=>d==='drive'||d==='fly')).sort((a,b)=>dist(p,a)-dist(p,b))
+  const mine=p.ride&&all.find(t=>t.id===p.ride)
+  return {vehicles:all.map(t=>({name:thingName(s,t),kind:t.vehicle||'gadget',driver:t.rider||'',passenger:t.passenger||'',seats:t.vehicle&&!spec(t).single?2:1})),
+    ...(mine?{seat:mine.passenger===n?'passenger':'driver',wheel:mine.rider||''}:{})}
+}
 export function scene(s,n,attention,helpId){
   const p=s.people[n],m=s.minds[n]
   if(attention){
@@ -335,6 +344,8 @@ export function scene(s,n,attention,helpId){
       if(t.does?.some(d=>d==='drive'||d==='fly'))rides.push(thingName(s,t))
       else places.add(thingName(s,t))
     }
+    const known=seating(s,n)
+    for(const v of known.vehicles)if(!rides.includes(v.name))rides.push(v.name)
     const controls=availableControls(s,n)
     const machines=things.filter(t=>isMachine(t)&&t.done===t.parts.length).slice(-5).map(t=>{
       const known=t.name+' ('+t.id+')'
@@ -383,13 +394,13 @@ export function scene(s,n,attention,helpId){
       objects:things.map(t=>({id:t.id,name:t.name,label:thingName(s,t)})),
       labels:parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name),usable:[...modelActions(s,n),...names,...things.flatMap(t=>fountainActions(s,p,t)),...parts.map(o=>o.name)],
       foodNames,food:held.some(id=>edible(s,id)),holding:!!held.length,full:held.length===2,
-      atVehicle:!!p.ride||things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
+      atVehicle:!!p.ride||things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,...known,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
   }
   const around=surroundings(s,n)
   return {...wardrobeView(s,n),...stationsOf(s,p),arena:arenaInfo(s,n),controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>edible(s,id)),
      feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',others:around.others,things:around.things,people:around.people,contactPeers:contactPeers(s,n),places:around.places,small:around.small,rides:around.rides,usable:around.usable,animals:around.animals,animalFacts:around.animalFacts,animalNames:around.animalNames,animalsElsewhere:around.animalsElsewhere,
     heard:m.hearing===false?[]:m.heard.filter(h=>s.time-h.at<25&&!/^picked up/.test(h.what)).slice(-5).map(h=>h.what),
-    holding:!!(p.held||p.heldLeft),full:!!(p.held&&p.heldLeft),atVehicle:!!p.ride||s.things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',
+    holding:!!(p.held||p.heldLeft),full:!!(p.held&&p.heldLeft),atVehicle:!!p.ride||s.things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,...seating(s,n),ball:!!s.items.football&&zone(p)!=='in',
     book:(m.book||[]).map(r=>r.text)}
 }
 

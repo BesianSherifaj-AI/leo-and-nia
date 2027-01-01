@@ -73,6 +73,14 @@ test('refusals match the engine exactly and each recovery works',()=>{
   done(s,passenger,'Nia')
   refused(s,'drive',drive,'Only the driver can steer.','Nia')
   done(s,drive)
+  // Whoever sits there is named before the recorded words.
+  const w=createWorld(),says=' already has that seat.'
+  done(w,garage)
+  done(w,ride)
+  assert.deepEqual(act(w,ride,'Nia'),{ok:false,text:'Leo'+says})
+  assert.equal(rows('select machine from fault where instr(?,says)>0','Leo'+says)[0]?.machine,'ride')
+  seen.push('ride|'+says)
+  done(w,passenger,'Nia')
   const t=createWorld()
   done(t,{...garage,kind:'kart',x:9})
   refused(t,'passenger',{...passenger,what:'Comet kart'},'There is only one seat.')

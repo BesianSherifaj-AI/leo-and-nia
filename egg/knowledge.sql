@@ -84,7 +84,7 @@ create table procedure (
 
 -- A topic without rows here may be told anywhere. One with rows is told only in the scenes it names, and position
 -- is the step of its procedure that comes first there. foot also serves beside a vehicle when parked has no row.
--- controls stands for any place where a machine input is listed.
+-- controls stands for any place where a machine input is listed. Which vehicle, seat or input it is comes from the turn (knowledge.first_step).
 create table scene (
   subject text not null,
   place text not null check (place in ('foot', 'parked', 'aboard', 'controls')),
@@ -942,7 +942,7 @@ insert into topic values
    'Give kind, x and z in metres. The example places a car with a cabin. Other cabin models include offroad, pickup, sports and van. Kart, bicycle, scooter and tractor have one seat. Use the lowercase kind. For custom, name a saved solid in body, a motor-and-wheel assembly in assembly, and give bodyKg. The placement reply names your vehicle.',
    '{"do":"garage","kind":"electric","x":5,"z":30}',null),
   ('ride','command','Get into the driver seat of a stopped vehicle.',
-   'Name the vehicle in what. Empty both hands and leave room at the driver door. The seat reply confirms boarding. Use get off to leave once stopped.',
+   'Name the vehicle in what. Empty both hands and leave room at the driver door. The seat reply confirms boarding. If somebody drives already, passenger takes the other seat. Use get off to leave once stopped.',
    '{"do":"ride","what":"Tide electric"}',null),
   ('passenger','command','Take the passenger seat of a stopped vehicle.',
    'Name a two-seat vehicle in what. Empty both hands and leave room at the passenger door. A driver can board separately. Use get off when stopped.',
@@ -977,11 +977,12 @@ insert into scene values
   ('drive','foot',1), ('drive','parked',2), ('drive','aboard',3);
 
 insert into fault values
-  ('drive','Get on something first','Board the driver seat with {"do":"ride","what":"Tide electric"}.'),
+  ('drive','Get on something first','Board the driver seat with ride and the name of a listed vehicle, then drive.'),
   ('drive','Only the driver can steer.','Ask the driver to steer, or get off and board the free driver seat with ride.'),
   ('drive','Close the boot first.','While stopped, use {"do":"drive","command":"boot"} to close it, then drive.'),
   ('garage','Choose a spot on the land.','Choose coordinates inside the land with room for the vehicle.'),
-  ('ride','There is nothing like that to ride','Place a vehicle with garage, then give its name in what.'),
+  ('ride','There is nothing like that to ride','Give the name of a listed vehicle in what. Use garage only when there is none.'),
+  ('ride',' already has that seat.','Take the other seat if it is free: ride is the driver seat, passenger the seat beside it. Otherwise choose another vehicle or wait.'),
   ('ride','Free both hands to board.','Release what you hold with {"do":"drop"} before boarding.'),
   ('passenger','There is only one seat.','Choose a vehicle with a passenger seat, such as Tide electric.'),
   ('road','Give a start and end.','Supply two distinct [x,z] points on clear ground for the path or street.'),
