@@ -6,6 +6,8 @@ const WINDOW=540          // what counts as recent
 const STALL=240           // seconds of work without a confirmed step
 const CROWDED=30000       // characters of one turn's context
 const REFLECT_EVERY=600   // at most one model reflection in ten minutes
+// Work whose own name is a help topic everywhere. For all other work the list of steps is the help there is.
+const TOPICS=new Set(['computer','invent','garden','write','cook'])
 const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 const top=a=>{while(a?.under)a=a.under;return a}
 const keyOf=r=>[r.op,r.machine||'',r.cmd?.op||r.target||''].join('|')
@@ -38,7 +40,7 @@ function stalled(s,m){
   const idle=task.sessionSeconds-(task.sessionProgress??0)
   if(idle<STALL||(a.turn||0)<3)return null
   return {cause:'no progress',key:'stall|'+(task.row||a.kind),times:1,evidence:{kind:a.kind,idle:Math.round(idle),turns:a.turn||0},
-    advice:'About '+Math.round(idle/60)+' minutes at this without one confirmed step. Look up how it is done (wait "help '+a.kind+'"), try a different approach, or put it aside for now.',suggest:'skill'}
+    advice:'About '+Math.round(idle/60)+' minutes at this without one confirmed step. Look up how it is done (wait "help '+(TOPICS.has(a.kind)?a.kind:'operations')+'"), try a different approach, or put it aside for now.',suggest:'skill'}
 }
 // An order waits while free work of one's own goes on.
 function clash(s,m,now){
