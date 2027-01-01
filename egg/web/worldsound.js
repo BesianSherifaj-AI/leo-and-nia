@@ -242,6 +242,7 @@ export function createWorld(ac,out,music,noise,random=Math.random){
         falling.set(id,{at:now,y,v,top:v<-.1?Math.max(prev.top,y):y})
       }else if(!prev)falling.set(id,{at:now,y,v:0,top:y})
     }
+    for(const id of falling.keys())if(!s.items?.[id])falling.delete(id)
   }
   function bed(id,p,hz,level,kind='bandpass',lag=.4,spread=null){
     if(!level||!Number.isFinite(hz)||!Number.isFinite(p.x)||!Number.isFinite(p.z)||distance(ear,p)>38)return

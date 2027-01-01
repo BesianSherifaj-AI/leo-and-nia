@@ -13,7 +13,11 @@ async function read(url){
 }
 // `keep` remembers what has to be freed with the scene.
 export async function loadModel(url,keep=v=>v){
-  if(!files.has(url))files.set(url,read(url))
+  if(!files.has(url)){
+    const file=read(url);files.set(url,file)
+    // A failed download is not remembered. The next caller asks again.
+    file.catch(()=>{if(files.get(url)===file)files.delete(url)})
+  }
   const {json:j,buffer,start}=await files.get(url)
   const span=i=>{const v=j.bufferViews[i];return [start+(v.byteOffset||0),v.byteLength,v.byteStride]}
   const accessor=i=>{

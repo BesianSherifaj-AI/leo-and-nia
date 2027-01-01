@@ -2202,6 +2202,8 @@ function act(s,n,p,dt){
     const [x,y,z,nx,ny,nz]=v;turnTo(p,{x,z});p.hand=local(p,.18,1.1,.6)
     if(f===1){
       s.paint.push({x,y,z,nx,ny,nz,r:.19,color:a.color,item:b?id:null})
+      // As many dots as a board holds strokes. The oldest goes, so a new order is never refused.
+      if(s.paint.length>6000)s.paint.splice(0,s.paint.length-6000)
       if(b?.half){const t=s.things.find(t=>t.id===id&&t.made);if(t){t.madePaint=a.color;s.thingRev=(s.thingRev||0)+1}}
       end(true,'Sprayed '+id)
     }
@@ -2631,9 +2633,12 @@ function physics(s,dt,events){
     const b=s.items[id]
     if(s.fasteners&&Object.hasOwn(s.fasteners,id))continue
     if(b.hidden||b.fixed>s.time||held.has(id)||id[0]==='t'&&owns(s,id))continue
-    followFurniture(id,b,movedDesk)
     let row=rows.get(b)
     if(!row||row[0]!==id){row=[id,b,0,0,0,0,0,0];rows.set(b,row)}
+    // A broken number would stay for good. The thing goes back to its last good place, or home.
+    if(Number.isFinite(b.x+b.y+b.z+(b.vx??0)+(b.vy??0)+(b.vz??0))){const at=row[9]??=pos(0,0,0);at.x=b.x;at.y=b.y;at.z=b.z}
+    else{Object.assign(b,row[9]||pos(...(homes[id]||[0,1,0])),{vx:0,vy:0,vz:0});delete b.edgeTilt}
+    followFurniture(id,b,movedDesk)
     loose.push(row)
   }
   const terrain=!s.practiceRoom&&(s.forms?.length||s.world.length||gridIndex(s).map.size)
