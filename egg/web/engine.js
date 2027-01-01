@@ -757,10 +757,12 @@ export {blocked as obstacleAt}
 function residentObstacle(s,n,x,z,y,escaping){
   const me=s.people[n],from=frame&&me?toWorld(frame,me.x,me.z):me,mate=carryMate(me)
   for(const [who,q] of Object.entries(s.people)){
-    if(who===n||q===mate||q.away||q.ride||Math.abs(q.y-(y||0))>=1.6)continue
-    const gap=Math.hypot(q.x-x,q.z-z)
+    // A rider on the way out already holds the place at the door, where the slide ends.
+    const at=!q.ride?q:q.action?.op==='off'&&q.action.begin!=null&&q.action.from
+    if(who===n||q===mate||q.away||!at||Math.abs(q.y-(y||0))>=1.6)continue
+    const gap=Math.hypot(at.x-x,at.z-z)
     if(gap>=.58)continue
-    if(!escaping||!from||gap<=dist(q,from)+1e-9||(from.x-q.x)*(x-from.x)+(from.z-q.z)*(z-from.z)< -1e-9)return who
+    if(!escaping||!from||gap<=dist(at,from)+1e-9||(from.x-at.x)*(x-from.x)+(from.z-at.z)*(z-from.z)< -1e-9)return who
   }
   return ''
 }

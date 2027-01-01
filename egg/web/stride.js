@@ -744,7 +744,27 @@ export function stepFeet(s,n,dt,correction,before){
           foot.y=base.y+(p.y-base.y)*t+(t===1?0:.054*Math.sin(t*Math.PI))
           foot.yaw=base.yaw+wrap(yaw+sign*.055-base.yaw)*t
           deskSwing=t>0&&t<1
-        }else Object.assign(foot,base)
+        }else{
+          // The hips travel back onto the bench. A shoe that would end out of
+          // the leg's reach steps in on the way, before the seat takes the weight.
+          const steps=g.seatFeet.steps??={}
+          if(steps[side]===undefined){
+            const hip=point(chair,yaw,sign*.103,surfaces.bench.top+.10-m.drop,-.485)
+            const far=Math.hypot(hip.x-base.x,hip.z-base.z)**2+(hip.y-base.y-ankleHeight)**2>(maxReach-.03)**2
+            steps[side]=far&&seat<.5?land(s,p,{...nominal}):null
+          }
+          const to=steps[side]
+          Object.assign(foot,base)
+          if(to){
+            const t=smooth(unit((seat-(sign<0?.015:.51))/.475))
+            for(const key of ['x','y','z'])foot[key]=base[key]+(to[key]-base[key])*t
+            foot.y+=t===1?0:.054*Math.sin(t*Math.PI)
+            foot.yaw=base.yaw+wrap(to.yaw-base.yaw)*t
+            foot.slope=(base.slope||0)+((to.slope||0)-(base.slope||0))*t
+            deskSwing=t>0&&t<1
+            if(seat>=1){g.seatFeet[side]=to;steps[side]=null}
+          }
+        }
       }
       if(m.stool){
         const start=g.piano?worldPoint([sign*.113,0,pianoStool.stand],g.piano):neutral(side)
