@@ -114,10 +114,21 @@ def _inside(path, folder):
     return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
 
 
+def _windows_folders(*numbers):
+    """Where Windows itself says these places are. A variable can be missing or wrong, and then it protects nothing."""
+    found = []
+    for number in numbers if _NT else ():
+        buffer = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, number | 0x4000, None, 0, buffer) == 0 and buffer.value:
+            found.append(buffer.value)  # 0x4000: also when the folder does not exist.
+    return found
+
+
 def _system_folders():
     found = [os.environ.get(name) for name in
              ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA")]
-    return [path for path in found if path]
+    # The same six: Windows, program files, program files (x86), program data, roaming and local app data.
+    return [path for path in found if path] + _windows_folders(0x24, 0x26, 0x2A, 0x23, 0x1A, 0x1C)
 
 
 class HostFiles:
@@ -292,8 +303,7 @@ class HostFiles:
             raise HostFileError("Only folders on a disk of this PC can be shared.")
         if any(map(secret_name, pieces)) or self._guarded(path):
             raise HostFileError("This place is never shared, because it can hold sign-ins, keys, saves or system files.")
-        home = os.path.expanduser("~")
-        if _inside(home, path):
+        if any(_inside(home, path) for home in (os.path.expanduser("~"), *_windows_folders(0x28))):
             raise HostFileError("This folder is too large to share. Choose one small folder.")
         self._walk(path, 1 if _NT else 0)
         if not stat.S_ISDIR(os.lstat(path).st_mode):

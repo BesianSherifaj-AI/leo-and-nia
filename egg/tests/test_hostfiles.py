@@ -4,9 +4,10 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
+import stat
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -26,6 +27,21 @@ import resident
 TMP = HERE.parents[2] / "work" / "tmp"
 MARK = "Zinnober-Kranich-4711"
 NT = os.name == "nt"
+
+
+def windows_places():
+    """Windows, both program folders, ProgramData and the folder of all users, from the registry and not from variables."""
+    import winreg
+
+    def value(key, name):
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\" + key) as found:
+            return winreg.QueryValueEx(found, name)[0]
+
+    root = value("Windows NT\\CurrentVersion", "SystemRoot")
+    profiles = "Windows NT\\CurrentVersion\\ProfileList"
+    places = [root, value("Windows\\CurrentVersion", "ProgramFilesDir"), value("Windows\\CurrentVersion", "ProgramFilesDir (x86)"),
+              value(profiles, "ProgramData"), value(profiles, "ProfilesDirectory")]
+    return [place.replace("%SystemDrive%", root[:2]) for place in places]
 
 
 class Clock:
@@ -178,13 +194,31 @@ class Gate(Case):
                str(self.share) + "\\..\\Papers", "\\\\server\\share", "//server/share/x", "\\\\?\\" + str(self.share), "\\\\.\\C:\\x",
                "C:\\", "C:", "relative", "", None, 5, os.path.expanduser("~"), str(Path.home().parent)]
         if NT:
-            bad += [os.environ["SystemRoot"], os.environ["APPDATA"], os.environ["ProgramFiles"], str(Path.home() / ".ssh")]
+            bad += [*windows_places(), str(Path.home() / ".ssh")]
+            bad += [os.environ[name] for name in ("SystemRoot", "APPDATA", "ProgramFiles") if name in os.environ]
         for path in bad:
             with self.assertRaises(HostFileError, msg=str(path)):
                 self.files.add(path)
         self.assertEqual(self.files.folders, [])
         with patch.object(hostfiles, "_local_drive", lambda path: False), self.assertRaises(HostFileError):
             self.files.add(str(self.share))
+
+    @unittest.skipUnless(NT, "These places belong to Windows.")
+    def test_system_places_stay_shut_without_their_variables(self):
+        places = windows_places()
+        with patch.dict(os.environ, clear=True):
+            files = HostFiles(self.base / "bare")
+            for place in places:
+                with self.assertRaisesRegex(HostFileError, "never shared|too large", msg=place):
+                    files.add(place)
+            self.assertEqual(files.folders, [])
+            files.add(str(self.share))  # An ordinary folder still works.
+        wrong = {name: str(self.base / "nowhere") for name in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "USERPROFILE")}
+        with patch.dict(os.environ, wrong):
+            files = HostFiles(self.base / "wrong")
+            for place in places:
+                with self.assertRaisesRegex(HostFileError, "never shared|too large", msg=place):
+                    files.add(place)
 
     @unittest.skipUnless(NT, "Junctions belong to Windows.")
     def test_junctions(self):
@@ -193,7 +227,9 @@ class Gate(Case):
         (away / "a.txt").write_text(MARK, encoding="utf-8")
 
         def junction(at):
-            subprocess.run(["cmd", "/c", "mklink", "/J", str(at), str(away)], check=True, stdout=subprocess.DEVNULL)
+            import _winapi
+            _winapi.CreateJunction(str(away), str(at))  # A real junction, and no other program is started for it.
+            self.assertTrue(os.lstat(at).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
         junction(self.share / "door")
         self.open()
@@ -219,9 +255,42 @@ class Gate(Case):
         self.refused("/host/Papers/hard.txt", word="Links")
         try:
             os.symlink(outside, self.share / "soft.txt")
-        except OSError:
-            return  # Windows may allow symbolic links to administrators only.
+        except OSError as error:
+            self.skipTest(f"Windows let this account make no symbolic link ({error.winerror}); the hard link was refused, "
+                          "and test_what_the_disk_calls_a_link covers the symbolic one.")
         self.refused("/host/Papers/soft.txt", word="Links")
+
+    def test_what_the_disk_calls_a_link(self):
+        """The same refusals where no link can be made: only the answer of the disk about one name is a stand-in."""
+        inner = self.share / "inner"
+        inner.mkdir()
+        (inner / "a.txt").write_text(MARK, encoding="utf-8")
+        self.open()
+        self.assertIn("inner", self.ask("hostfiles", "/host/Papers")["text"])
+        self.assertTrue(self.ask("hostread", "/host/Papers/inner/a.txt")["ok"])
+        real = os.lstat
+        for kind in ("junction", "symbolic link"):
+            def lstat(path, *args, **more):
+                info = real(path, *args, **more)
+                if os.path.normcase(path) != os.path.normcase(self.linked):
+                    return info
+                fields = {name: getattr(info, name) for name in dir(info) if name.startswith("st_")}
+                if kind == "junction":
+                    fields["st_file_attributes"] = fields.get("st_file_attributes", 0) | 0x400
+                else:
+                    fields["st_mode"] = stat.S_IFLNK | 0o777
+                return SimpleNamespace(**fields)
+
+            with self.subTest(kind), patch.object(hostfiles.os, "lstat", lstat):
+                self.linked = inner
+                self.refused("/host/Papers/inner", op="hostfiles", word="Links")
+                self.refused("/host/Papers/inner/a.txt", word="Links")
+                self.linked = inner / "a.txt"
+                self.refused("/host/Papers/inner/a.txt", word="Links")
+                self.linked = self.share
+                self.refused("/host/Papers/plan.txt", word="Links")
+                with self.assertRaisesRegex(HostFileError, "Links"):
+                    HostFiles(self.base / "other").add(str(self.share))
 
     def test_a_file_swapped_after_the_check(self):
         self.open()
@@ -324,7 +393,12 @@ class Routes(Case):
     def call(self, name, data, key, origin=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.room.server_port, timeout=10)
         try:
-            conn.request("POST", "/api/" + name, json.dumps(data), {"X-Room-Key": key, "Origin": origin or self.room.origin, "Content-Type": "application/json"})
+            # Head and body go out as one piece. A refusal does not wait for the body, and one that comes late can make
+            # Windows drop the connection before the answer is read.
+            parts = []
+            with patch.object(conn, "send", parts.append):
+                conn.request("POST", "/api/" + name, json.dumps(data), {"X-Room-Key": key, "Origin": origin or self.room.origin, "Content-Type": "application/json"})
+            conn.send(b"".join(parts))
             reply = conn.getresponse()
             return reply.status, json.loads(reply.read() or b"{}")
         finally:
