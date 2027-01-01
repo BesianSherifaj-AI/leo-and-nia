@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {radioListen} from '../web/radio.js'
 import {wallsBetween} from '../web/world/phonenet.js'
-import {INVENTED,PHYSICS,dopplerHz,levelAt,soundSpeedMps} from '../web/world/sound.js'
+import {INVENTED,PHYSICS,dopplerHz,levelAt,soundSpeedMps} from '../web/world/sound-level.js'
 
 const at=(x,y=0,z=0)=>({x,y,z})
 const from=(dbAt1m,x,y=0,z=0)=>({x,y,z,dbAt1m})

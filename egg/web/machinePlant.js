@@ -1,6 +1,7 @@
 import {ponds} from './places.js'
 import {flow} from './fluid.js'
 import {motors,transmissions} from './machineKit.js'
+import {sampleTankWeather} from './world/tank-live.js'
 const clamp=(x,max=1)=>Math.max(0,Math.min(max,x))
 const warn=(c,id,port,code,text)=>c.faults.push({part:id,port,code,text:id+' '+text})
 const position=(c,id)=>c.d.pose?.[id]||c.s.items?.[c.t.id]||c.t
@@ -138,6 +139,7 @@ function optical(c,p,r){
 export function instruments(c){
   const {s,d,signals}=c
   flow(c)
+  sampleTankWeather(c)
   for(const path of c.paths)transmit(c,path)
   let thermal=0,kg=c.kg,moment
   for(const p of c.parts)if(p.kind==='tank'||p.kind==='hook'){

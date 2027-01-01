@@ -1,3 +1,4 @@
+import {environmentObservation} from './world/environment-live.js'
 import {heldCompassDeg} from './world/compass-live.js'
 import {liveAir} from './world/air.js'
 import {eyePoint} from './motion/eyes.js'
@@ -184,6 +185,7 @@ export function senses(s,n){
   const b=s.people[n].sense??=freshBody()
   const bearing=s.worldSim?.compass&&eyesOpen(s,n)?heldCompassDeg(s,n):null
   const body=bodyText(s,n)+(bearing==null?'':' Your compass needle points '+(Math.round(bearing)%360)+'° clockwise from north.')
+    +(s.worldSim?.environmentMeter&&eyesOpen(s,n)?environmentObservation(s,n):'')
   return {hear:sounds(s,n),touch:touch(s,n),smell:smells(s,n),taste:b.taste?[b.taste.text]:[],body,warm:Math.round(surroundingHeat(s,s.people[n])),food:Math.round(b.food),wet:Math.round(b.wet*100)}
 }
 
