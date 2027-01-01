@@ -22,7 +22,7 @@ class ConsoleGuide(unittest.TestCase):
     def setUpClass(cls):
         cls.start = play()["seen"][0]
         cls.role = {d["id"]: d["role"] for d in cls.start["console"]["devices"] + cls.start["console"]["leads"]}
-        cls.id = {role: ident for ident, role in cls.role.items()}
+        cls.dev = {role: ident for ident, role in cls.role.items()}
 
     def told(self, c, text=ORDER, small=False, **more):
         return knowledge.guide({**c, "text": text, **more}, small)
@@ -41,15 +41,15 @@ class ConsoleGuide(unittest.TestCase):
         c = json.loads(json.dumps(self.start))
         game = c["console"]
         for lead in game["leads"]:
-            lead["ends"] = [end and {"deviceId": self.id[end[0]], "port": end[1]} for end in change.get(lead["role"], [None, None])]
+            lead["ends"] = [end and {"deviceId": self.dev[end[0]], "port": end[1]} for end in change.get(lead["role"], [None, None])]
             if change.get("hand") == lead["role"]:
                 lead["hand"] = "right"
         used = [(end["deviceId"], end["port"]) for lead in game["leads"] for end in lead["ends"] if end]
         for lead in game["leads"]:
             other = next((end for end in lead["ends"] if end), None)
             lead["fits"] = [] if all(lead["ends"]) else [
-                {"deviceId": self.id[role], "port": port} for (role, port), kind in SOCKETS.items()
-                if kind == LEADS[lead["role"]] and (self.id[role], port) not in used
+                {"deviceId": self.dev[role], "port": port} for (role, port), kind in SOCKETS.items()
+                if kind == LEADS[lead["role"]] and (self.dev[role], port) not in used
                 and not (kind == "power" and other and (self.role[other["deviceId"]] == "supply") == (role == "supply"))]
         for d in game["devices"]:
             if d["role"] in ("console", "tv"):
@@ -81,17 +81,17 @@ class ConsoleGuide(unittest.TestCase):
 
     def test_leads_and_ends_are_interchangeable_and_what_is_right_stays(self):
         c = self.scene(powerLead2=[("console", "power"), ("supply", "1")], powerLead1=[None, ("tv", "power")], hand="powerLead1")
-        self.assertEqual(self.next(c), step("plug", cableId=self.id["powerLead1"], end=0, deviceId=self.id["supply"], port="2"))
+        self.assertEqual(self.next(c), step("plug", cableId=self.dev["powerLead1"], end=0, deviceId=self.dev["supply"], port="2"))
 
     def test_after_the_wiring_only_what_is_still_off_or_wrong_is_told(self):
-        self.assertEqual(self.next(self.scene(**self.WIRED, on=("console",))), step("power", deviceId=self.id["tv"], on=True))
-        self.assertEqual(self.next(self.scene(**self.WIRED, on=("console", "tv"), input="other")), step("input", deviceId=self.id["tv"], input="video"))
+        self.assertEqual(self.next(self.scene(**self.WIRED, on=("console",))), step("power", deviceId=self.dev["tv"], on=True))
+        self.assertEqual(self.next(self.scene(**self.WIRED, on=("console", "tv"), input="other")), step("input", deviceId=self.dev["tv"], input="video"))
         ready = dict(self.WIRED, on=("console", "tv"), picture="play")
         self.assertEqual(self.told(self.scene(**ready)), "")
         self.assertEqual(self.next(self.scene(**ready), text="Light a beacon on the game console"),
-                         step("button", deviceId=self.id["controller"], key="light", down=True))
+                         step("button", deviceId=self.dev["controller"], key="light", down=True))
         self.assertEqual(self.next(self.scene(**ready, pressed=["light"]), text="Light a beacon on the game console"),
-                         step("button", deviceId=self.id["controller"], key="light", down=False))
+                         step("button", deviceId=self.dev["controller"], key="light", down=False))
 
     def test_a_lead_somebody_else_holds_is_not_offered(self):
         c = self.scene()

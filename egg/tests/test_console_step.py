@@ -48,13 +48,13 @@ class ConsoleStep(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         out = play({"do": "take", "what": "powerLead1"}, step("plug", cableId="powerLead1", end=0, deviceId="supply", port="1"))
-        cls.id, (cls.start, cls.holding, cls.half) = out["devices"], out["seen"]
+        cls.dev, (cls.start, cls.holding, cls.half) = out["devices"], out["seen"]
 
     def fits(self, value, c):
         return resident._fits(value, act.steps_schema(c))
 
     def plug(self, lead, end, device, port):
-        return step("plug", cableId=self.id[lead], end=end, deviceId=self.id[device], port=port)
+        return step("plug", cableId=self.dev[lead], end=end, deviceId=self.dev[device], port=port)
 
     def test_a_turn_without_a_rig_has_no_such_step_and_no_word_of_it(self):
         bare = {k: v for k, v in self.start.items() if k != "console"}
@@ -66,13 +66,13 @@ class ConsoleStep(unittest.TestCase):
         self.assertIn("console", act.menu(self.start))
 
     def test_the_form_takes_live_ids_only(self):
-        good = [step("power", deviceId=self.id["console"], on=True), step("input", deviceId=self.id["tv"], input="video"),
-                step("button", deviceId=self.id["controller"], key="light", down=True), self.plug("powerLead1", 0, "supply", "2")]
+        good = [step("power", deviceId=self.dev["console"], on=True), step("input", deviceId=self.dev["tv"], input="video"),
+                step("button", deviceId=self.dev["controller"], key="light", down=True), self.plug("powerLead1", 0, "supply", "2")]
         for value in good:
             self.assertTrue(self.fits(value, self.start), value)
-        bad = [step("power", deviceId=self.id["supply"], on=True), step("power", deviceId="t99", on=True),
+        bad = [step("power", deviceId=self.dev["supply"], on=True), step("power", deviceId="t99", on=True),
                {**good[0], "rig": "other"}, self.plug("powerLead1", 0, "console", "video"), self.plug("videoCable", 0, "supply", "1"),
-               {**good[3], "cableId": "t99"}, step("button", deviceId=self.id["controller"], key="reset", down=True)]
+               {**good[3], "cableId": "t99"}, step("button", deviceId=self.dev["controller"], key="reset", down=True)]
         for value in bad:
             self.assertFalse(self.fits(value, self.start), value)
             with self.assertRaises(ValueError):
@@ -90,16 +90,16 @@ class ConsoleStep(unittest.TestCase):
         with self.assertRaises(ValueError):
             act._check_references(self.half, [self.plug("powerLead1", 0, "console", "power")])
         act._check_references(self.half, [self.plug("powerLead1", 1, "console", "power")])
-        out = step("unplug", cableId=self.id["powerLead1"], end=0, deviceId=self.id["supply"], port="1")
+        out = step("unplug", cableId=self.dev["powerLead1"], end=0, deviceId=self.dev["supply"], port="1")
         self.assertTrue(self.fits(out, self.half))
         act._check_references(self.half, [out])
         self.assertFalse(self.fits(out, self.holding))
 
     def test_the_scene_names_devices_leads_and_what_is_plugged(self):
         told = act.scene(self.half)
-        for ident in self.id.values():
+        for ident in self.dev.values():
             self.assertIn(ident, told)
-        self.assertIn(f"end 0 in {self.id['supply']} 1", told)
+        self.assertIn(f"end 0 in {self.dev['supply']} 1", told)
         self.assertIn("right hand", told)
 
 
