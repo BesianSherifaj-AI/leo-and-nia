@@ -788,6 +788,7 @@ test('OPUS: each refusal of the kitchen and the garden is the engine\'s, and its
     ['Somebody is using the pot',[start,soup],s=>{s.pot={parts:['potato'],by:'Nia',at:0,seconds:30,state:'raw'}}],
     ['There is not enough',[start,{...soup,put:Array(5).fill('potato')}]],
     ['Nothing for the pot',[start,{...soup,put:[]}]],
+    [' at the kitchen. It has one place',[start],s=>Object.assign(s.people.Nia,{x:3.2,z:4.56,y:0})],
   ]
   complete('cooking',kitchen)
   for(const [says,rows,prepare,then=[]] of kitchen){
@@ -816,6 +817,7 @@ test('OPUS: each refusal of the kitchen and the garden is the engine\'s, and its
     ['Go to the garden first',s=>{bed('water',1,corn)(s);s.people.Leo.x=0}],['is already planted',bed('plant',1,corn)],[' is empty',bed('water',1,null)],
     ['needs more time',bed('harvest',1,corn)],['Choose a garden bed from 1 to 4',bed('harvest',5,null)],
     ['The fountain is off',fountain(false),wet],['The fountain is off',fountain(false),drink],['The fountain is too far from the garden',fountain(true,14,14),wet],['The fountain is gone',()=>{},drink],
+    ['cannot reach that bed',s=>{bed('plant',1,null)(s);Object.assign(s.people.Nia,{x:3.58,z:2.68,y:0})}],
   ]
   complete('garden',plots.filter((q,i)=>i!==6))
   for(const [says,prepare,step] of plots){

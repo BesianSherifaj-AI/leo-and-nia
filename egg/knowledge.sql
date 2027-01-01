@@ -530,7 +530,49 @@ insert into fault values
   ('garden', 'Choose a garden bed from 1 to 4', 'There are four beds, bed 1 to bed 4.'),
   ('garden', 'The fountain is off', 'Switch it on: {"do":"use","what":"Water Fountain","at":"nothing"}.'),
   ('garden', 'The fountain is too far from the garden', 'It waters only within 6 metres of the garden. Water by hand: {"do":"start","activity":"garden"}.'),
-  ('garden', 'The fountain is gone', 'That fountain is not there any more. Water by hand: {"do":"start","activity":"garden"}.');
+  ('garden', 'The fountain is gone', 'That fountain is not there any more. Water by hand: {"do":"start","activity":"garden"}.'),
+  ('garden', 'cannot reach that bed', 'Somebody or something stands in front of it. Choose another bed, or wait until the place is free.'),
+  ('cooking', ' at the kitchen. It has one place', 'Wait until the place at the stove is free, or ask that person to step aside. Then start again.');
+
+-- More of the kitchen and the garden: what the stock is for, what a bed gives, and the fountain.
+insert into topic values
+  ('pantry', 'activity', 'The food stock of the kitchen. It must be cooked before anybody can hold, give or eat it.',
+   'Only an apple, an orange or a cooked dish fits in the hand. Coffee, tea, bread, banana, cookies, chocolate and every vegetable go into the pot, one piece is enough. '
+   || 'Examine the kitchen to read the stock. What went into the pot is lost when the cooking is broken off. '
+   || 'In the room a dish stays hot for about 150 seconds, then it cools.',
+   '{"do":"start","activity":"cook"}', 'cook'),
+  ('crops', 'activity', 'What each garden bed gives and how little water it needs.',
+   'One harvest gives 6 strawberry, 5 carrot or potato, 4 tomato, onion or corn, 3 basil, 2 pumpkin, sunflower, tulip or lavender. All of it can be cooked. '
+   || 'Water a bed once right after planting and it is ripe in about 190 seconds. Without that it takes about 410. Rain waters every bed. A harvest empties the bed.',
+   '{"do":"start","activity":"garden"}', 'garden'),
+  ('water fountain', 'tool', 'Drink from a Water Fountain or use it to water a garden bed.',
+   'use Water Fountain switches it on, and off again when it is on. While it is on and within 16 metres, use lists what it can do under its number, like t1. '
+   || 'You walk there by yourself. A bed can be watered only when something is planted in it. A drink fills nobody, eat for that.',
+   '{"do":"use","what":"drink from fountain t1","at":"nothing"}', null);
+
+insert into alias values
+  ('stove', 'cooking', 1), ('oven', 'cooking', 1), ('dinner', 'cooking', 0), ('lunch', 'cooking', 0), ('breakfast', 'cooking', 0),
+  ('pantry', 'pantry', 1), ('ingredients', 'pantry', 1), ('serve food', 'pantry', 1), ('vorrat', 'pantry', 1),
+  ('coffee', 'pantry', 0), ('kaffee', 'pantry', 0), ('tea', 'pantry', 0), ('tee', 'pantry', 0), ('bread', 'pantry', 0), ('brot', 'pantry', 0),
+  ('banana', 'pantry', 0), ('cookie', 'pantry', 0), ('cookies', 'pantry', 0), ('chocolate', 'pantry', 0),
+  ('plants', 'garden', 0), ('planting', 'garden', 0), ('watering', 'garden', 0),
+  ('crops', 'crops', 1), ('vegetables', 'crops', 1), ('gemüse', 'crops', 1), ('ripe', 'crops', 0),
+  ('the fountain', 'water fountain', 1), ('water fountain', 'water fountain', 1), ('brunnen', 'water fountain', 1);
+
+insert into prerequisite values
+  ('pantry', 1, 'Both hands are free. The start walks to the kitchen.', '{"do":"start","activity":"cook"}', null),
+  ('crops', 1, 'Your hands are free. The start walks there.', '{"do":"start","activity":"garden"}', null);
+
+insert into procedure values
+  ('pantry', 1, '{"do":"examine","what":"kitchen"}', 'In the pantry: 4 potato', null),
+  ('pantry', 2, '{"do":"start","activity":"cook"}', 'At the kitchen', null),
+  ('pantry', 3, '{"put":["coffee","water"],"seconds":36,"dish":"coffee","then":"take it along"}', 'Cooked “coffee”. It is done just right and in my hand now', null),
+  ('pantry', 4, '{"do":"give","who":"Nia"}', 'Gave the coffee to Nia', null),
+  ('crops', 1, '{"do":"start","activity":"garden"}', 'At the garden', null),
+  ('crops', 2, '{"next":"harvest bed 1 (carrot, ripe)"}', 'Harvested 5 carrot, now in the pantry of the kitchen', null),
+  ('crops', 3, '{"next":"finished here"}', 'gardening: finished', null),
+  ('water fountain', 1, '{"do":"use","what":"drink from fountain t1","at":"nothing"}', 'Drank from the fountain', null),
+  ('water fountain', 2, '{"do":"use","what":"water bed 1 from fountain t1","at":"nothing"}', 'Watered bed 1 from the fountain', null);
 
 -- Touching another resident. The engine measures the contact; a pose of the arm alone touches nobody.
 insert into topic values

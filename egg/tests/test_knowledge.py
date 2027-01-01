@@ -27,7 +27,7 @@ def operate(**fields):
     return dict(do="operate", what="printer", **fields)
 
 
-HANDY = dict(agency=2, targetsByActivity={"snack": ["apple", "orange"]}, holding="apple", food=True, phone=True, labels=["sign 1"], usable=["lever 1", "drink from fountain t1", "water bed 1 from fountain t1"])
+HANDY = dict(agency=2, targetsByActivity={"snack": ["apple", "orange"]}, holding="apple", food=True, phone=True, labels=["sign 1"], usable=["lever 1", "drink from fountain t1", "water bed 1 from fountain t1"], places=[*NEAR["places"], "kitchen"])
 DESK = {"run", "build it", "save it", "open app", "put it on the chip", "open a file", "edit lines", "replace", "test", "undo", "key", "mouse", "display", "leave", "linux", "egg"}
 
 
@@ -332,9 +332,9 @@ class Opus(unittest.TestCase):
         texts = [(r["id"], r["example"]) for r in data["topic"]] + [(r["subject"], r["step"]) for r in data["procedure"]]
         texts += [(r["subject"], r["get"]) for r in data["prerequisite"]]
         texts += [(r["machine"], m) for r in data["fault"] for m in re.findall(r'\{"[^}]*\}', r["remedy"])]
-        c = {**NEAR, **HANDY, "small": ["apple", "orange", "phone1"], "places": ["fabricator", "computer", "table"], "cast": ["Nia"]}
+        c = {**NEAR, **HANDY, "small": ["apple", "orange", "phone1"], "places": ["fabricator", "computer", "table", "kitchen"], "cast": ["Nia"]}
         turns = {"act": c, "code": dict(name="Leo", program="print(1)", files=["sum"], chips=["chip 1"], computer={}),
-                 "cook": dict(pantry=["potato", "carrot", "water", "salt"]),
+                 "cook": dict(pantry=["potato", "carrot", "coffee", "water", "salt"]),
                  "step": dict(options=[json.loads(t)["next"] for _, t in texts if '"next"' in t])}
         seen = set()
         for subject, text in texts:
@@ -379,7 +379,7 @@ class Opus(unittest.TestCase):
                 self.assertLessEqual(len(told), 240)
 
 
-OPUS = ("cooking", "eating", "garden", "egg computer", "egg python", "desk files", "spreadsheet", "calculator", "calendar", "phone", "phone call", "phone world",
+OPUS = ("cooking", "eating", "garden", "pantry", "crops", "water fountain", "egg computer", "egg python", "desk files", "spreadsheet", "calculator", "calendar", "phone", "phone call", "phone world",
         "notebook", "signs", "gadgets")
 EVERYDAY = ("go", "hands", "give", "drop", "sit", "stand", "look", "say", "follow", "wait", "jump", "turn", "walk")
 
