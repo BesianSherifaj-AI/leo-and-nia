@@ -1,5 +1,7 @@
 // What goes to the mind store when work is put aside, taken up again or finished. The engine's own
 // saved state still carries the work itself; these rows are what the resident reads when they return.
+import {lines} from './sheet.js'
+import {apply as tryOut} from './workshop.js'
 const PENDING=240,text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 const machineOps=new Set(['operate','collect'])
 
@@ -80,7 +82,7 @@ export function receipt(a,step,r){
   did.rows=[...did.rows,{step:plainStep(step),ok:!!r?.ok,result:text(r?.result,200)}].slice(-24)
 }
 // ---------- Cooking ----------
-// The one activity with its own turns that is kept. Its sequence is the start and what went into the pot.
+// An activity with its own turns. Its sequence is the start and what went into the pot.
 // Only the engine's results count: the dish it made and the bite it measured. A dish name is the resident's own word.
 const atStove={do:'start',activity:'cook'},cooks=step=>step?.do==='start'&&step.activity==='cook'
 // Called with each answer at the pot, before the body begins.
@@ -121,14 +123,67 @@ export function dishMade(n,row){
   return !!asked?.length&&asked.every(w=>dishes.has(w)?!['soup','stew'].includes(w)||put.includes('water'):
     [w,w.replace(/s$/,''),w.replace(/es$/,''),w.replace(/ies$/,'y')].some(k=>put.includes(k)))
 }
+// ---------- Workshop ----------
+// The sequence is the start at the computer and the one sheet that makes the whole machine.
+// The engine says that it was made and for which order. The sheet must make the same machine again on an empty bench.
+const atDesk={do:'start',activity:'computer'},opens=step=>step?.do==='start'&&step.activity==='computer'
+const SHEET=800  // A desk turn shows a line of this size whole. Half a sheet would mislead.
+const closing=t=>/^(?:stand|test|save|build)\b/i.exec(t)?.[0].toLowerCase()
+// Called with each answer at the desk, before it is typed. Revised and added lines become one sheet.
+export function sheetChosen(m,row,a,r){
+  const op=r.do==='workshop'&&r.workshop?.ops?.length===1&&r.workshop.ops[0]
+  if(!row||op?.op!=='sheet')return
+  const old=a.sheetRun?.rows
+  let rows
+  try{rows=lines(op.text,old)}catch{return}
+  if(!/^new\s/i.test(rows[0])){
+    if(!old)return
+    if(!/^(?:revise\b|\d+\s)/i.test(String(op.text).trim()))rows=[...(rows.every(closing)?old:old.filter(t=>!closing(t))),...rows]
+  }
+  // Of the closing lines only the last of each kind counts.
+  rows=rows.filter((t,i)=>!closing(t)||!rows.slice(i+1).some(q=>closing(q)===closing(t)))
+  a.sheetRun={rows,after:m.results||0}
+  if(rows.some(t=>closing(t)==='build'))trackReuse(m,row,null,[{sheet:rows.join('; ')}])
+}
+// The remembered sheet for the turn at the desk, when the resident took up the offered sequence.
+export function sheetLine(row){
+  const step=row?.reuse?.machine==='body'&&row.reuse.steps[row.reuse.planned]
+  return step?.sheet?'- This worked before for the same order, as one sheet: '+step.sheet:''
+}
+function makesAgain(s,sheet,made){
+  const world={work:{...s.work,drafts:{}},files:{...s.files}},plan=t=>JSON.stringify([t.size,t.parts,t.links])
+  try{
+    const thing=tryOut(world,'You',{rev:0,ops:[{op:'sheet',text:sheet}]}).job?.thing
+    return !!thing&&plan(thing)===plan(made)
+  }catch{return false}
+}
+// Once per life step: turns the engine's result of the assembly into receipts of the task.
+// answers(a) says whether the made machine is what the host ordered.
+export function assembled(s,n,answers){
+  const m=s.minds[n],a=m.doing,task=a?.under,run=a?.kind==='computer'&&a.sheetRun
+  if(!run||task?.kind!=='task'||!task.row||task.under)return
+  const count=(m.results||0)-run.after,made=count>0&&m.practice.slice(-count).find(r=>r.task===task.row&&r.op==='make')
+  if(!made)return
+  run.after=m.results
+  const sheet=run.rows.join('; ')
+  if(made.ok){
+    const id=/\((t\d+)\)/.exec(made.result)?.[1],thing=s.things.find(t=>t.id===id)
+    // Another machine, or one that took more than its sheet, leaves no receipt. The task then stays unkept.
+    if(!thing||sheet.length>SHEET||!answers({...a,fabricated:true,readControl:id})||!makesAgain(s,sheet,thing))return
+    delete task.building
+  }
+  const did=task.stepReceipts??={count:0,rows:[]}
+  did.count+=2
+  did.rows=[...did.rows,{step:{...atDesk},ok:true,result:''},{step:{sheet},ok:made.ok,result:text(made.result,200)}].slice(-24)
+}
 // The order without the name it began with. The store compares the rest word for word.
 export const orderWords=(n,said)=>text(said,300).replace(new RegExp('^(?:(?:hey|hi|ok|okay)[ ,]+)?'+n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\p{L}\\p{N}])[ ,.:!]*','iu'),'')
 function habit(s,n,row){
   const did=row.stepReceipts,intent=orderWords(n,row.instruction||row.text)
   if(!did||did.count>did.rows.length||!intent||intent.length>240||row.goal||row.sharedOrder||workOf(s.minds[n],row).length)return null
   if(did.rows.some(r=>r.step.put)&&!dishMade(n,row))return null  // Cooked on the way to something else.
-  // A start whose pot was refused is no step of the run that worked.
-  const done=did.rows.filter((r,i,all)=>r.ok&&!(cooks(r.step)&&!all[i+1]?.ok)),steps=done.map(r=>r.step),last=done.at(-1)
+  // A start whose pot or machine was refused is no step of the run that worked.
+  const done=did.rows.filter((r,i,all)=>r.ok&&!((cooks(r.step)||opens(r.step))&&!all[i+1]?.ok)),steps=done.map(r=>r.step),last=done.at(-1)
   if(steps.length<2||steps.length>LONGEST||steps.every(q=>passive.has(q.do))||did.rows.at(-1)!==last)return null
   const record={type:'skill',machine:'body',intent,steps,result:text(done.filter(r=>r.step.do!=='wait').at(-1).result||'done',200),at:Math.round(s.time),...(row.secret?{secret:true}:{})}
   queueMind(s.minds[n],record)
@@ -156,7 +211,8 @@ const sameStep=(a,b)=>a&&b&&Object.keys(a).length===Object.keys(b).length&&Objec
 export function trackReuse(m,row,offer,plan){
   if(!row||!plan?.length||!offer&&!row.reuse)return
   const body=(row.reuse||offer).machine==='body'
-  const steps=body?plan.filter(step=>habits.has(step.do)||cooks(step)||step.put).map(step=>cooks(step)?atStove:plainStep(step)):plan.filter(step=>step.do==='operate'||step.do==='wait')
+  const desk=body&&(row.reuse||offer).steps.some(opens)
+  const steps=body?plan.filter(step=>habits.has(step.do)||cooks(step)||step.put||desk&&opens(step)||step.sheet).map(step=>cooks(step)?atStove:opens(step)?atDesk:plainStep(step)):plan.filter(step=>step.do==='operate'||step.do==='wait')
   if(!steps.length)return
   const matches=(stored,start=0)=>stored.slice(start,start+steps.length).every((step,i)=>sameStep(step,steps[i]))
   // A resident may decide on the rest in another turn of the same task.

@@ -45,7 +45,7 @@ import {computerReceipt,modelSeparation,printStatus,refused,unmade} from './work
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
-import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,trackReuse,failedReuse,cooked,dishMade,recipeChosen,recipeLine,machineOf,mindBatch,mindAck,queueMind,recallView,orderWords} from './taskcontext.js'
+import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,trackReuse,failedReuse,cooked,dishMade,recipeChosen,recipeLine,assembled,sheetChosen,sheetLine,machineOf,mindBatch,mindAck,queueMind,recallView,orderWords} from './taskcontext.js'
 import {printerStatus} from './printer.js'
 import {observe,adviceFor,noteLoad,mayReflect} from './observer.js'
 import {upgradeMind,archiveBatch,archiveAck,queueArchive,reviewDue,finishReview,failReview,forgetMemory,rowText} from './keep.js'
@@ -885,7 +885,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   const watched={}
   function watch(n,now){
     const m=s.minds[n]
-    if(mind)cooked(s,n)
+    if(mind){cooked(s,n);assembled(s,n,a=>deliveredOrder(s,n,m.tasks.find(q=>q.id===a.under.row),a))}
     if(mind&&failedReuse(m,s.time))void flushMind(n)
     if(!now&&(watched[n]||-Infinity)>s.time-2)return
     watched[n]=s.time
@@ -1839,6 +1839,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   const cut=list=>Array.from({length:Math.ceil(list.length/200)},(_,i)=>({op:'blocks',list:list.slice(i*200,i*200+200),force:true}))
   const conflictOf=(n,row)=>row?.must&&conflictFact(n,row.check||row.instruction||row.text)||undefined
   const needsWords=(n,row)=>row?.must&&orderNeedsWords(s,n,row.check||row.instruction||row.text)
+  // The sheet that worked before, ahead of what this session at the desk brought.
+  const withSheet=(n,a)=>{const known=sheetLine(s.minds[n].tasks.find(q=>q.id===root(a).row));return known?{done:[known,...(a.log||[])]}:{}}
   const turns={
     act:(n,a)=>[{linuxDone:typedSoFar({did:linuxDone.get(root(a))},true),task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n),stepSucceeded:!a.lastFailed&&!!(a.good||a.recorded||a.timed?.length),
       noWords:!root(a).voiced,onlyLooked:!root(a).acted&&!a.timed?.length,
@@ -1887,7 +1889,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         s.heavy++
       }]
     },
-    code:(n,a)=>[atDesk(n,()=>({app:activeApp(s),typed:typedSoFar(a),linuxDone:typedSoFar({did:linuxDone.get(root(a))},true),told:root(a).voicedLast||undefined,monitor:programInfo(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)})),r=>{
+    code:(n,a)=>[atDesk(n,()=>({app:activeApp(s),typed:typedSoFar(a),linuxDone:typedSoFar({did:linuxDone.get(root(a))},true),told:root(a).voicedLast||undefined,monitor:programInfo(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name),...withSheet(n,a)})),r=>{
       if(['pc','linux','egg'].includes(r.do)){
         if(!screens)throw Error('Linux computers are unavailable.')
         // Finished beside steps is a promise about their result. It counts once they succeeded.
@@ -1914,6 +1916,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         return
       }
       if(r.do==='take picture')r.photoResult=atDesk(n,()=>takePhoto(s,n,r.name,eyes))
+      if(mind)sheetChosen(s.minds[n],s.minds[n].tasks.find(q=>q.id===root(a).row),a,r)
       a.next=r
     }],
     cook:(n,a)=>{
@@ -2483,7 +2486,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         if(!m.doing&&row){
           if(missed)closeRow(n,row.id,'failed',missed)
           else{
-            if(a.stepReceipts&&!a.unkept&&!a.cooking)row.stepReceipts=a.stepReceipts
+            if(a.stepReceipts&&!a.unkept&&!a.cooking&&!a.building)row.stepReceipts=a.stepReceipts
             closeRow(n,row.id,'done',receipt||a.told||a.log?.at(-1)?.replace(/^- /,'')||'Done')
           }
           if(row.small&&!keptOrder(s.people[n],row.id))m.tasks=m.tasks.filter(q=>q!==row)
