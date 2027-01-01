@@ -782,7 +782,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(a.kind==='computer'&&s.monitor?.by===n&&typeof s.monitor.program==='string')out.program=s.monitor.program.slice(0,12000)
     }
     if(mind&&Date.now()>=mindQuiet){
-      const found=await patient(Promise.resolve(mind('recall',{owner:m.residentId,words:(out.task||'')+' '+(m.goal||''),stations:out.machine?[out.machine]:[],near:out.machine||'',time:Math.round(s.time)})).catch(()=>null),1500).catch(()=>null)
+      const found=await patient(base().then(()=>mind('recall',{owner:m.residentId,words:(out.task||'')+' '+(m.goal||''),stations:out.machine?[out.machine]:[],near:out.machine||'',time:Math.round(s.time)})).catch(()=>null),1500).catch(()=>null)
       if(found?.skills?.length)out.skills=found.skills.slice(0,3)
     }
     return out
@@ -820,9 +820,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function flushArchive(n){
     const m=s.minds[n],rows=archiveBatch(m)
     if(!archive||!rows.length||archiving[n]||archiveNow()<(archiveRetry[n]||0))return
-    archiving[n]=true
-    Promise.resolve(archive('store',{owner:m.residentId,rows})).then(result=>{
-      if(result?.stored===rows.length&&s.minds[n]===m){archiveAck(m,rows.length);delete m.archiveError;changed()}
+    archiving[n]=Promise.resolve(archive('store',{owner:m.residentId,rows})).then(result=>{
+      if(result?.stored===rows.length&&s.minds[n]===m){archiveAck(m,rows);delete m.archiveError;changed()}
       else throw Error('Archive did not confirm every row.')
     }).catch(e=>{
       if(s.minds[n]===m){m.archiveError=String(e.message||e).slice(0,120);archiveRetry[n]=archiveNow()+5000}
@@ -832,8 +831,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   const minding={},mindRetry={},resuming={}
   const keepRow=(m,row)=>{if(mind)queueMind(m,row)}  // Without a store nothing is queued.
   // Once after the world is opened: what the store wrote after this save's time did not happen here.
-  let based=null
-  const base=()=>based??=Promise.resolve().then(()=>mind('rebase',{time:s.time})).catch(()=>{})
+  // Until that has worked nothing is written or recalled; a failure is tried again with the same time.
+  let based=null,basedAt=null
+  const base=()=>based??=Promise.resolve().then(()=>mind('rebase',{time:basedAt??=s.time})).catch(e=>{based=null;throw e})
   function flushMind(n){
     const m=s.minds[n],rows=mindBatch(m)
     if(!mind||!rows.length)return minding[n]||Promise.resolve()
@@ -967,7 +967,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const m=s.minds[n],removed=forgetMemory(m,word)
     forgetReuse(m,word,s.time)
     m.forgetRevision=(m.forgetRevision||0)+1;m.archiveSearchRev=(m.archiveSearchRev||0)+1
-    if(archive)archive('forget',{owner:m.residentId,word}).catch(e=>{if(s.minds[n]===m){m.archiveError=String(e.message||e).slice(0,120);changed()}})
+    // The mark hides only what was written before it, so it follows a store that is on its way.
+    const mark=()=>archive('forget',{owner:m.residentId,word})
+    if(archive)(archiving[n]?archiving[n].then(mark):mark()).catch(e=>{if(s.minds[n]===m){m.archiveError=String(e.message||e).slice(0,120);changed()}})
     for(const p of forgetProjects(m,word))keepRow(m,projectRow(s,p,'dropped'))
     keepRow(m,{type:'forget',word:String(word).slice(0,120),at:Math.round(s.time)})
     void flushMind(n)

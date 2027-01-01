@@ -69,6 +69,23 @@ import {wearArms,beginArms,stepArms,restoreArms,lowering,landing} from './heldar
 import {msg} from './lang.js' // L12 floor pickup
 // Stamps on the world itself that a clock starting again would leave in the future.
 // A stamp ahead of the clock never comes due: sight would stop for good.
+// JSON writes a number that is not a number as null. Nobody can stand, be met or be seen at such a place.
+function restorePlaces(s){
+  const lost=v=>v===null||typeof v==='number'&&!Number.isFinite(v)
+  for(const [n,p] of Object.entries(s.people)){
+    if(lost(p.yaw)){p.yaw=0;delete p.gait;delete p.feet}
+    if(![p.x,p.y,p.z].some(lost))continue
+    const from=lost(p.x)||lost(p.z)?{Leo:{x:-1.35,z:.15},Nia:{x:1.35,z:.15},You:{x:0,z:5.6}}[n]:p
+    const spot=housing(s).free(from)
+    if(p.action)finish(s,n,false,'Your place was lost in the save. You stand at a free one.')
+    halt(s,n)
+    for(const t of s.things||[])if(t.rider===n)t.rider=null
+    for(const key of ['feet','lower','elbows','fall'])delete p[key]
+    Object.assign(p,{x:spot.x,y:0,z:spot.z,hand:pos(spot.x,1,spot.z),left:pos(spot.x,1,spot.z),ride:null,ground:false,asleep:false,crouch:0,
+      seated:null,sitProgress:0,seatAnchor:null,seatContact:null,air:false,vy:0})
+    snapPose(s,n)
+  }
+}
 function dropFutureStamps(s){
   if(s.sensed>s.time)delete s.sensed
   if(s.flight?.at>s.time)delete s.flight
@@ -158,6 +175,7 @@ export function upgrade(s){
   s.pcs.nia.layout??=planNiaDesk(s)
   deskChange(s)
   restoreConsoleLinks(s)
+  restorePlaces(s)
   // Only active reaches need a saved motor pose. The queue gets one when it starts.
   for(const [n,p] of Object.entries(s.people)){
     const a=p.action

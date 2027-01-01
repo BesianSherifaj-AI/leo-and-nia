@@ -7,6 +7,7 @@
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -57,6 +58,21 @@ STATIC.update({"/": WEB / "index.html", "/live": WEB / "live.html"})
 
 class SaveConflict(ValueError):
     pass
+
+
+def read_state(text):
+    """A save and how many of its numbers are NaN or endless. The browser cannot read those, so they become
+    null, as the browser itself writes them, and the engine repairs them like any other lost value."""
+    lost = 0
+
+    def number(raw):
+        nonlocal lost
+        value = float(raw)
+        if math.isfinite(value):
+            return value
+        lost += 1
+        return None
+    return json.loads(text, parse_constant=number, parse_float=number), lost
 
 
 def keep_backup(save_file, folder, keep=8):
@@ -290,7 +306,7 @@ class Room(ThreadingHTTPServer):
                             raise
                         time.sleep(.25)
                 try:
-                    state = json.loads(raw.decode("utf-8"))
+                    state, lost = read_state(raw.decode("utf-8"))
                     state = self.vault.restore_state(state)
                     check(state, opening=True)
                 except ValueError as exc:
@@ -299,6 +315,12 @@ class Room(ThreadingHTTPServer):
                     os.replace(self.save_file, broken)
                     print(f"The save could not be read ({exc}). It is kept as {broken.name}.", flush=True)
                     state = None
+                else:
+                    if lost:
+                        try:
+                            print(f"Warning: the save is damaged: {lost} numbers in it are no numbers. They were left out.", flush=True)
+                        except (OSError, ValueError):
+                            pass  # A closed console must not keep the world shut.
             return {"revision": self.revision, "state": state}
 
     def save(self, payload):

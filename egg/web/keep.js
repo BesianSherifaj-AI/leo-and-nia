@@ -148,6 +148,8 @@ export function archiveBatch(m) {
   return (Array.isArray(m.archivePending) ? m.archivePending : []).slice(0, ARCHIVE_BATCH)
 }
 export function archiveAck(m, count) {
+  // The rows themselves, when some of them may have been forgotten while the archive wrote them.
+  if (Array.isArray(count)) m.archivePending = m.archivePending.filter(row => !count.includes(row))
   if (Number.isInteger(count) && count > 0) m.archivePending.splice(0, Math.min(count, m.archivePending.length))
   if (m.archivePending.length < ARCHIVE_PENDING) m.memoryBackpressure = false
 }
@@ -202,6 +204,7 @@ export function forgetMemory(m, word) {
     const have = terms(value)
     return [...query].every(term => have.has(term))
   }
+  const waiting = m.archivePending.length
   const before = m.story.length + m.today.length + m.long.length + m.book.length + (m.past ? 1 : 0) + (m.pages.self ? 1 : 0)
   const kept = m.story.map((text, index) => ({text, at: m.rowTimes[index], firstAt:m.rowFirstTimes[index], private:m.rowPrivate[index]})).filter(row => !matches(rowText(row.text)))
   m.story = kept.map(row => row.text)
@@ -218,8 +221,11 @@ export function forgetMemory(m, word) {
     m.past = lines.join(' ').slice(-4600)
   }
   m.repeatFacts = m.repeatFacts.filter(row => !matches(row.text))
+  // A line that still waits for the archive would be written after its mark and come back.
+  m.archivePending = m.archivePending.filter(row => !matches(rowText(row.text)))
+  if (m.archivePending.length < ARCHIVE_PENDING) m.memoryBackpressure = false
   m.archiveRecall = (m.archiveRecall || []).filter(row => !matches(row.text))
   m.privateArchiveRecall = (m.privateArchiveRecall || []).filter(row => !matches(row.text))
   m.storyRev = (m.storyRev || 0) + 1
-  return before - (m.story.length + m.today.length + m.long.length + m.book.length + (m.past ? 1 : 0) + (m.pages.self ? 1 : 0))
+  return waiting - m.archivePending.length + before - (m.story.length + m.today.length + m.long.length + m.book.length + (m.past ? 1 : 0) + (m.pages.self ? 1 : 0))
 }

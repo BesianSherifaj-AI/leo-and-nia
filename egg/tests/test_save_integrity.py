@@ -229,6 +229,22 @@ class Room(Folder):
         with self.assertRaises(worlds.WorldError):
             worlds.verify(self.data)
 
+    def test_numbers_that_are_no_numbers_do_not_lock_the_world(self):
+        self.save({**world("Bridge"), "people": {"Leo": {"x": 1.25, "z": 2}}})
+        text = self.room.save_file.read_text(encoding="utf-8")
+        for wrong in ("NaN", "Infinity", "-Infinity", "1e999"):
+            with self.subTest(wrong):
+                self.room.save_file.write_text(text.replace("1.25", wrong), encoding="utf-8")
+                worlds.verify(self.data)
+                self.room = self.open()
+                with patch("builtins.print") as said:
+                    record = self.room.load()
+                self.assertEqual(json.loads(json.dumps(record, allow_nan=False))["state"]["people"]["Leo"], {"x": None, "z": 2})
+                self.assertEqual(record["state"]["world"][0]["name"], "Bridge")
+                self.assertIn("damaged", said.call_args.args[0])
+                self.save(record["state"])
+        self.assertEqual(list(self.data.glob("unreadable-*")), [])
+
     def test_a_world_with_changed_creations_passes_the_door_and_saves_again(self):
         self.save(world("Bridge"))
         rows = self.records()
