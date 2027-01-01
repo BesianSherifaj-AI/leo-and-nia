@@ -24,7 +24,7 @@ NEEDS = {
     "set text": "Requires a listed sign, chip or display.",
     "follow": "Requires a person. Duration 0 follows until stopped.",
     "ask": "Requires another resident and a public channel. Consent is theirs.",
-    "greet": "Requires a free right hand, a person and their consent.",
+    "greet": "Requires a free right hand, a person and their consent. A shoulder touch also works with a free left hand.",
     "start": "A shared station must be free. A partner must accept. Choose a listed target where required.",
     "examine": "Approach and inspect an available target.",
 }
