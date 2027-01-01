@@ -555,7 +555,7 @@ insert into topic values
   ('crops', 'activity', 'What each garden bed gives and the light and water it needs.',
    'One harvest gives 6 strawberry, 5 carrot or potato, 4 tomato, onion or corn, 3 basil, 2 pumpkin, sunflower, tulip or lavender. All of it can be cooked. '
    || 'At a clear noon a new bed is ripe in about 200 seconds: water it right after planting and again when it is thirsty, one watering is too little. In the dark nothing grows. Rain outside waters no bed. '
-   || 'At night several lit machine lamps about 25 cm above a bed give it light, room lamps are too weak. A harvest empties the bed.',
+   || 'At night several lit machine lamps about 25 cm above a bed give it light. Room lamps help only that close, several are needed, daylight is far stronger. A harvest empties the bed.',
    '{"do":"start","activity":"garden"}', 'garden'),
   ('water fountain', 'tool', 'Drink from a Water Fountain or use it to water a garden bed.',
    'use Water Fountain switches it on, and off again when it is on. While it is on and within 16 metres, use lists what it can do under its number, like t1. '

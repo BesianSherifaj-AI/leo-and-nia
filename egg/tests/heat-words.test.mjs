@@ -79,6 +79,17 @@ test('a dish without a heat body, or with a damaged one, keeps the words of its 
   }
 })
 
+// Waits for examine.diff on open.js.
+test('examine words the warmth of a dish from the same temperature',()=>{
+  for(const [tempC,words] of [[60,'still hot'],[33,'still warm'],[18,'cool by now'],[3,'cold by now']])for(const timer of [-1,100]){
+    const s=world(),id=cook(s);dish(s).food.hot=s.time+timer
+    s.thermal.bodies.find(b=>b.id===id).tempC=tempC
+    assert.ok(act(s,{op:'examine',to:id,name:id}).includes(' and '+words))
+  }
+  const s=world(),id=cook(s);delete s.thermal
+  dish(s).food.hot=s.time-1;assert.match(act(s,{op:'examine',to:id,name:id}),/ and lukewarm/)
+})
+
 test('a burnt dish is still described as burnt',()=>{
   const s=world();cook(s);const q=dish(s).food;q.state='burnt'
   assert.equal(taste(s),'soup: '+q.text+', and burnt')

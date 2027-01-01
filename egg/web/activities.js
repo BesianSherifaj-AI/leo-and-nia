@@ -823,7 +823,7 @@ export function roomLamps(s){
     if([x,y,z].every(Number.isFinite)&&reachesGarden(q))out.push(q)
   }
   for(const t of s.things||[]){
-    if(!t.on||isMachine(t)||!['hand','table','big'].includes(t.size)||!t.does?.includes('light')||
+    if(!t?.on||isMachine(t)||!['hand','table','big'].includes(t.size)||!Array.isArray(t.does)||!t.does.includes('light')||
       t.does.some(d=>['drive','fly','water'].includes(d))||s.items?.[t.id]?.hidden)continue
     // A big thing stands on the ground with its light near the top, 1.2 m up.
     const at=t.big?t:s.items?.[t.id]||t
@@ -837,22 +837,34 @@ export function roomLamps(s){
   }
   return out
 }
+// A sky whose sun has no numbers, from a place without coordinates, is read by the free clock instead.
+// Null when the hour is damaged as well.
+function lightAt(s,at,lamps){
+  for(const sky of [s.sky,{...s.sky,sun:null}])
+    try{return luxAt(sky===s.sky?s:{...s,sky},at,lamps).lux}catch(e){if(!(e instanceof RangeError))throw e}
+  return null
+}
 // Tracing every lamp is too much for each tick, so a bed keeps its light for five seconds.
 const bedLight=new WeakMap()
 function luxAtBed(s,slot,at){
   const turn=Math.floor(s.time/lightHold)
   let seen=bedLight.get(s)
   if(seen?.turn!==turn)bedLight.set(s,seen={turn,lux:[]})
-  return seen.lux[slot]??=luxAt(s,at,seen.lamps??=[...litLamps(s),...roomLamps(s)]).lux
+  if(seen.lux[slot]===undefined)seen.lux[slot]=lightAt(s,at,seen.lamps??=[...litLamps(s),...roomLamps(s)])
+  return seen.lux[slot]
 }
 // s.garden owns the beds, s.worldSim.growth keeps their stress only. No rain falls inside the Egg.
 function tendGarden(s,dt){
   const sim=s.worldSim,saved=sim?.growth,share=v=>clamp(Number(v)||0,0,1)
-  if(!saved&&!s.garden.some(Boolean))return
+  // A damaged save may hold something that is no bed, or a bed without a place. It stays as it is.
+  const sound=(bed,slot)=>bed&&typeof bed==='object'&&!Array.isArray(bed)&&stations.garden[slot]
+  if(!saved&&!s.garden.some(sound))return
   const beds=s.garden.flatMap((bed,slot)=>{
-    if(!bed)return []
+    if(!sound(bed,slot))return []
     const at={x:stations.garden[slot].x,y:solids.garden.top,z:solids.garden.z}
-    return [{slot,seed:bed.seed,grown:share(bed.grown),water:share(bed.water),lux:luxAtBed(s,slot,at),tempC:surroundingHeat(s,at),rainMmH:0}]
+    const lux=luxAtBed(s,slot,at),tempC=surroundingHeat(s,at)
+    if(lux===null||!Number.isFinite(tempC))return []
+    return [{slot,seed:bed.seed,grown:share(bed.grown),water:share(bed.water),lux,tempC,rainMmH:0}]
   })
   let old=freshGrowth()
   try{if(saved?.version===1)old=freshGrowth(saved)}catch(e){if(!(e instanceof RangeError))throw e}

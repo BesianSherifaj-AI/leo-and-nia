@@ -90,6 +90,30 @@ test('a lamp block shines with power only, and a brick wall keeps its light from
   })
 })
 
+const noon=()=>{const s=night();s.sky.hour=12;return s}
+test('a malformed bed is left alone and never stops the tick, its neighbours grow as ever',()=>{
+  const good=noon();for(let i=0;i<40;i++)tick(good,.05)
+  for(const bad of [true,'corn',7,[],[{seed:'corn'}],{seed:'corn',grown:.2,water:1}]){
+    const s=noon();s.garden[4]=structuredClone(bad)
+    if(Array.isArray(bad)||typeof bad!=='object')s.garden[1]=structuredClone(bad)
+    for(let i=0;i<40;i++)tick(s,.05)
+    assert.deepEqual(s.garden[0],good.garden[0],JSON.stringify(bad));assert.deepEqual(s.garden[4],bad)
+    assert.deepEqual(s.worldSim.growth,good.worldSim.growth)
+  }
+  const only=noon();only.garden=[true,null,null,null];life(only,1);assert.equal(only.worldSim?.growth,undefined)
+})
+test('a place without coordinates or a damaged sky never stops the tick, the free clock lights the beds',()=>{
+  for(const place of [{name:'x'},{lat:'a',lon:'b'},{},5,'x',[]]){
+    const s=noon();s.place=place
+    for(let i=0;i<40;i++)tick(s,.05)
+    assert.ok(s.garden[0].grown>.2,JSON.stringify(place))
+  }
+  for(const sky of [{sun:{az:null,alt:null}},{sun:{}}]){const s=noon();Object.assign(s.sky,sky);life(s,1);assert.ok(s.garden[0].grown>.2,JSON.stringify(sky))}
+})
+test('damaged things beside the bed light nothing and stop nothing',()=>{
+  const s=night();s.things.push(null,{id:'t8',on:true,size:'hand',does:'light',parts:[]},{id:'t9',on:true,size:'hand',parts:[]})
+  life(s,1);assert.equal(s.garden[0].grown,.2)
+})
 test('one ceiling lamp at 2 m and one desk lamp at half a metre stay under the light a plant starts at',()=>{
   const light=(lumens,d)=>growthFactors({lux:lumens/(4*Math.PI*d*d),water:1,tempC:21.5}).light
   assert.equal(light(lampFlux.ceiling,2),0);assert.equal(light(lampFlux.desk,.5),0)

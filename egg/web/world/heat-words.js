@@ -14,9 +14,9 @@ export function dishHeat(s,id,food){
 }
 
 // The taste was written when the dish came from the fire, so its texture may say warm or hot.
-const later={hot:', still hot',warm:', still warm',cool:', cool by now',cold:', cold by now'}
+export const heatPhrase={hot:'still hot',warm:'still warm',cool:'cool by now',cold:'cold by now'}
 export function tasteOfHeat(text,word){
   if(!word)return text
   const named=/\b(?:warm|hot)\b/
-  return word!=='hot'&&named.test(text)?text.replace(named,word):text+later[word]
+  return word!=='hot'&&named.test(text)?text.replace(named,word):text+', '+heatPhrase[word]
 }

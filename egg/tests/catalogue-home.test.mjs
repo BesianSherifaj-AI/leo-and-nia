@@ -115,7 +115,7 @@ test('the harvest of every seed is the told one',()=>{
   }
 })
 test('a new bed watered again when thirsty is ripe in about 200 seconds at noon, never with less water or in the dark',()=>{
-  for(const words of ['about 200 seconds','one watering is too little','In the dark nothing grows','Rain outside waters no bed','several lit machine lamps about 25 cm above a bed','room lamps are too weak'])says('crops',words)
+  for(const words of ['about 200 seconds','one watering is too little','In the dark nothing grows','Rain outside waters no bed','several lit machine lamps about 25 cm above a bed','Room lamps help only that close'])says('crops',words)
   for(const [water,weather,hour,seconds] of [['again','clear',12,200],['once','clear',12,Infinity],['','clear',12,Infinity],['','rain',12,Infinity],['again','clear',0,Infinity]]){
     // A clock that stands still, because the sun of the real date would change the times.
     const s=world();Object.assign(s.people.Leo,{x:3.58,z:2.68,y:0});s.place=null;Object.assign(s.sky,{weather,hour,rate:0})
