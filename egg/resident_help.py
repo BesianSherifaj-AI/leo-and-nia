@@ -60,8 +60,8 @@ def _usage(row, target=None):
 def help_for(c, target):
     """Unknown names never fall through to a different target or to execution."""
     key = str(target or "").strip()
-    if key.lower() == "teach":
-        key = "say"
+    if key.lower() == "say":
+        key = "teach"
     if text := manual.linux_help(key):
         return text
     if key == "python screen":
