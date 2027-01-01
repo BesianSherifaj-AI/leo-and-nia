@@ -45,7 +45,7 @@ import {computerReceipt,modelSeparation,printStatus,refused,unmade} from './work
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
-import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,trackReuse,failedReuse,machineOf,mindBatch,mindAck,queueMind,recallView,orderWords} from './taskcontext.js'
+import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,trackReuse,failedReuse,cooked,dishMade,recipeChosen,recipeLine,machineOf,mindBatch,mindAck,queueMind,recallView,orderWords} from './taskcontext.js'
 import {printerStatus} from './printer.js'
 import {observe,adviceFor,noteLoad,mayReflect} from './observer.js'
 import {upgradeMind,archiveBatch,archiveAck,queueArchive,reviewDue,finishReview,failReview,forgetMemory,rowText} from './keep.js'
@@ -885,6 +885,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   const watched={}
   function watch(n,now){
     const m=s.minds[n]
+    if(mind)cooked(s,n)
     if(mind&&failedReuse(m,s.time))void flushMind(n)
     if(!now&&(watched[n]||-Infinity)>s.time-2)return
     watched[n]=s.time
@@ -1916,8 +1917,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       a.next=r
     }],
     cook:(n,a)=>{
+      const m=s.minds[n],row=m.tasks.find(q=>q.id===root(a).row),known=recipeLine(row)
       const pantry=Object.entries(s.pantry||{}).filter(([,c])=>c>0).map(([k])=>k),fruit=['apple','orange'].filter(k=>!s.items[k].hidden&&!pantry.includes(k))
-      return [{must:!!a.must,pantry:[...pantry,...fruit,'water','salt','sugar','pepper'],stock:[pantryText(s),...fruit.map(k=>'1 '+k)].filter(Boolean).join(', ')+(pantry.length||fruit.length?', ':'')+'water, salt, sugar, pepper',done:s.kitchen||[]},r=>{a.next=r;a.see=r.think}]
+      return [{must:!!a.must,pantry:[...pantry,...fruit,'water','salt','sugar','pepper'],stock:[pantryText(s),...fruit.map(k=>'1 '+k)].filter(Boolean).join(', ')+(pantry.length||fruit.length?', ':'')+'water, salt, sugar, pepper',done:[...(s.kitchen||[]),...(known?[known]:[])]},r=>{a.next=r;a.see=r.think;if(mind)recipeChosen(m,row,a,r)}]
     },
     sky:(n,a)=>{
       const up=skyTargets(s),land=surroundings(s,n).places.filter(k=>!['table','bench','big board','piano','garden','game','lamp','telescope','hoop','gallery','rug','computer','machine','kitchen','chest','door','game table','terrace','fabricator'].includes(k))
@@ -2481,7 +2483,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         if(!m.doing&&row){
           if(missed)closeRow(n,row.id,'failed',missed)
           else{
-            if(a.stepReceipts&&!a.unkept)row.stepReceipts=a.stepReceipts
+            if(a.stepReceipts&&!a.unkept&&!a.cooking)row.stepReceipts=a.stepReceipts
             closeRow(n,row.id,'done',receipt||a.told||a.log?.at(-1)?.replace(/^- /,'')||'Done')
           }
           if(row.small&&!keptOrder(s.people[n],row.id))m.tasks=m.tasks.filter(q=>q!==row)
@@ -2643,7 +2645,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!row)return null
     if(row.sharedOrder)closeSharedConsent(n,row.sharedOrder)
     row.status=status;row.result=String(result||'').slice(0,200);row.ended=Math.round(s.time);
-    if(mind){settled(n,row,status);if(status==='done')taskSkill(s,n,row,ownerRow(row)&&!row.word&&!needsWords(n,row));taskClose(s,n,row,status);if(resuming[n]?.id===row.id)delete resuming[n];void flushMind(n)}
+    if(mind){settled(n,row,status);if(status==='done')taskSkill(s,n,row,ownerRow(row)&&(!row.word||dishMade(n,row))&&!needsWords(n,row));taskClose(s,n,row,status);if(resuming[n]?.id===row.id)delete resuming[n];void flushMind(n)}
     delete row.state;delete row.plan;delete row.stepReceipts;delete row.saw;delete row.parts;delete row.why;delete row.planRetryAt;delete row.skippedWord;delete row.hand;delete row.handTold;clearBlock(row)
     if(row.sharedOrder)pruneDrawingOrders(s)
     changed();return row

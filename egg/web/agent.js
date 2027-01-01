@@ -636,7 +636,8 @@ function work(s,n,a,k){
   const j=step.do?compile(s,n,step):step
   if(step.do)j.tool=step.do
   if(step.do)j.step=step
-  if(j.write||j.ask||j.begin)a.unkept=true
+  if(j.write||j.ask||j.begin&&j.begin.kind!=='cook')a.unkept=true
+  else if(j.begin)a.cooking=true  // Until the engine's own result of the pot is in.
   if(j.expression)return {expression:j.expression,wait:.6}
   if(j.show&&!j.say&&!j.ask)return note(a,j.show.express?.length?'- answered with face or hands, without words':'- said nothing'),{show:j.show,wait:.6}
   if(j.say){
