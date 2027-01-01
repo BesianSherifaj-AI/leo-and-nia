@@ -12,7 +12,7 @@ import {meetViewer,viewerFacts,viewerBrief,chatNews} from './viewers.js'
 // engine. The scripted demo with its built-in library runs only when the host picks
 // it or when there is no model on this PC, and it is labelled.
 import {enqueue,halt,setWalkHold,say as post} from './engine.js'
-import {catalog,boardFor,possible,begin,finishDoing,next,pauseProgress,freeWork,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar,noteSteps,drawSurfaceText,sleeping,drawingIntent,drawingStatus} from './agenda.js'
+import {catalog,boardFor,possible,begin,finishDoing,next,pauseProgress,freeWork,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar,noteSteps,drawSurfaceText,sleeping,drawingIntent,drawingStatus,drawingStands} from './agenda.js'
 import {freeDrawingRoom,fitDrawingOps,drawingBase,freshSheet} from './board.js'
 import {advanceWorkSession,sessionLimit,renewWorkSession} from './work-session.js'
 import {settle as settleJob,compile,scene,hostNamed,surroundings,doingText,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,whereText,label as itemName,candidates} from './agent.js'
@@ -45,7 +45,7 @@ import {computerReceipt,modelSeparation,printStatus,refused,unmade} from './work
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
-import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,trackReuse,forgetReuse,failedReuse,cooked,potBack,dishMade,recipeChosen,recipeLine,assembled,sheetChosen,sheetLine,machineOf,mindBatch,mindAck,queueMind,recallView,orderWords} from './taskcontext.js'
+import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,trackReuse,forgetReuse,failedReuse,cooked,potBack,dishMade,recipeChosen,recipeLine,assembled,sheetChosen,sheetLine,bedChosen,bedLine,gardened,gardenMade,drawn,undrawn,drawingLine,machineOf,mindBatch,mindAck,queueMind,recallView,orderWords} from './taskcontext.js'
 import {printerStatus} from './printer.js'
 import {observe,adviceFor,noteLoad,mayReflect,privateRow} from './observer.js'
 import {upgradeMind,archiveBatch,archiveAck,queueArchive,reviewDue,finishReview,failReview,forgetMemory,rowText} from './keep.js'
@@ -893,7 +893,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   const watched={}
   function watch(n,now){
     const m=s.minds[n]
-    if(mind){cooked(s,n);assembled(s,n,a=>deliveredOrder(s,n,m.tasks.find(q=>q.id===a.under.row),a))}
+    if(mind){cooked(s,n);gardened(s,n);assembled(s,n,a=>deliveredOrder(s,n,m.tasks.find(q=>q.id===a.under.row),a))}
     if(mind&&failedReuse(m,s.time))void flushMind(n)
     if(!now&&(watched[n]||-Infinity)>s.time-2)return
     watched[n]=s.time
@@ -1952,7 +1952,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       a.title=a.secret?'Something new':name;a.jobs=[{text:'put “'+name+'” together',ops:[{op:'make',thing:{name:a.secret?'Something new':name,what:a.secret?'':what,size,does,speed,parts,tone:r.gadgetTone??r.tone}}]}]
     }],
     play:(n,a)=>[playText(s,n),r=>{a.jobs=[playJob(s,n,r.move)]}],
-    stroke:(n,a)=>[{...seeDrawing(s,n,a,picture,eyes),...(a.surface?{surface:a.surface,surfacePlace:a.place}:{}),marks:a.ops?.length||0},r=>{
+    stroke:(n,a)=>{const known=drawingLine(s.minds[n].tasks.find(q=>q.id===root(a).row));return [{...seeDrawing(s,n,a,picture,eyes),...(a.surface?{surface:a.surface,surfacePlace:a.place}:{}),marks:a.ops?.length||0,...(known?{done:[...a.log,known]}:{})},r=>{
       if(!r.strokes.length||r.strokes[0].d!==undefined){
         if(a.surface)r.place=a.place
         drawTurn(s,n,a,r,boardFor)
@@ -1985,7 +1985,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       for(const t of r.strokes){const text=strokeText(t);if(!a.log.includes(text)){a.log.push(text);fresh.push(...strokeOps(t,a.side).map(o=>({...o,board:a.board||'wall'})))}}
       a.ops=[...(a.ops||[]),...(room?fitDrawingOps(fresh,room,a.side):fresh)].slice(0,160);if(r.title)a.name=r.title
       if(!fresh.length&&r.strokes.length)a.log.push('- No new strokes were drawn.')
-    }],
+    }]},
     blocks:(n,a)=>{
       const q=s.plot&&s.plot.at===a.on?s.plot:null
       if(q){q.asking=n;q.askedAt=s.time}
@@ -2019,10 +2019,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     },
     shot:(n,a)=>[{done:s.hoops[n].log||[],distance:Math.hypot(s.people[n].x-hoop.x,s.people[n].z-hoop.z).toFixed(1)},r=>{a.next={power:r.power,arc:r.arc,aim:r.aim}}],
     step:(n,a)=>{
-      const options=a.options,leave='finished here'
-      return [{spot:a.where,options:[...options.map(o=>o.label),leave]},r=>{
+      const options=a.options,leave='finished here',m=s.minds[n],row=a.kind==='garden'&&m.tasks.find(q=>q.id===root(a).row),known=row&&bedLine(s,row,options)
+      return [{spot:a.where+(known?' '+known:''),options:[...options.map(o=>o.label),leave]},r=>{
         const o=options.find(o=>o.label===r.next)
         if(!o&&r.next!==leave)throw Error('That option is no longer available.')
+        if(mind&&row&&o?.act)bedChosen(s,m,row,a,o.act)
         if(!o)r.then='finished'
         else{a.log.push('- '+o.label);if(o.act)a.next={...o.act,ask:a.ask};else{a.pick=o.pick;a.open=false}}
       }]
@@ -2438,13 +2439,14 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       let r
       try{r=a.failure?{fail:a.failure}:next(s,n)}catch(e){m.error=e.message;r={fail:e.message}}
       const stepResult=a.stepResult
-      if(noteStep(activeOrder,a)>=3){pauseBlocked(n,activeOrder);continue}
+      if(noteStep(activeOrder,a)>=3){if(mind&&a.kind==='draw')undrawn(s,n,a,activeOrder.block?.reason);pauseBlocked(n,activeOrder);continue}
       // End the parent task before another open-ended turn can repeat the
       // result. Let the activity finish its own cleanup and machine readback.
       if(r.need==='act'&&deliveredOrder(s,n,activeOrder,m.doing)){
         activeOrder.received=true;r={done:true}
       }else if((r.done&&m.doing.kind==='draw'||r.wait&&m.doing.fabricated)&&deliveredOrder(s,n,activeOrder,m.doing)){
         activeOrder.received=true;m.doing.under.fin=true
+        if(mind&&m.doing.kind==='draw')drawn(s,n,m.doing,drawingStands(s,m.doing))
         if(m.doing.kind==='computer')m.doing.then='finished'
       }
       if(m.doing?.looked){const at=m.doing.looked;delete m.doing.looked;settleEyes(n,at)}
@@ -2501,7 +2503,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         if(!m.doing&&row){
           if(missed)closeRow(n,row.id,'failed',missed)
           else{
-            if(a.stepReceipts&&!a.unkept&&!a.cooking&&!a.building)row.stepReceipts=a.stepReceipts
+            if(a.stepReceipts&&!a.unkept&&!a.cooking&&!a.building&&!a.gardening&&!a.sketching)row.stepReceipts=a.stepReceipts
             closeRow(n,row.id,'done',receipt||a.told||a.log?.at(-1)?.replace(/^- /,'')||'Done')
           }
           if(row.small&&!keptOrder(s.people[n],row.id))m.tasks=m.tasks.filter(q=>q!==row)
@@ -2519,6 +2521,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         closeRow(n,activeOrder.id,'failed',r.declined);continue
       }
       if(r.fail){
+        if(mind&&a.kind==='draw')undrawn(s,n,a,r.fail)
         if(activeOrder&&!(a===root(a)&&a.kind==='task'&&a.then==='cannot')){
           const tries=stepResult?.ok===false&&activeOrder.block?.reason===r.fail?
             activeOrder.block.tries:markBlocked(activeOrder,r.fail,'activity:'+a.kind)
@@ -2663,7 +2666,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!row)return null
     if(row.sharedOrder)closeSharedConsent(n,row.sharedOrder)
     row.status=status;row.result=String(result||'').slice(0,200);row.ended=Math.round(s.time);
-    if(mind){settled(n,row,status);if(status==='done')taskSkill(s,n,row,ownerRow(row)&&(!row.word||dishMade(n,row))&&!needsWords(n,row));taskClose(s,n,row,status);if(resuming[n]?.id===row.id)delete resuming[n];void flushMind(n)}
+    if(mind){settled(n,row,status);if(status==='done')taskSkill(s,n,row,ownerRow(row)&&(!row.word||dishMade(n,row)||gardenMade(s,n,row))&&!needsWords(n,row));taskClose(s,n,row,status);if(resuming[n]?.id===row.id)delete resuming[n];void flushMind(n)}
     delete row.state;delete row.plan;delete row.stepReceipts;delete row.saw;delete row.parts;delete row.why;delete row.planRetryAt;delete row.skippedWord;delete row.hand;delete row.handTold;clearBlock(row)
     if(row.sharedOrder)pruneDrawingOrders(s)
     changed();return row

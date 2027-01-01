@@ -4,6 +4,7 @@ import {potAside,potReturned} from './world/chem-live.js'
 import {lines} from './sheet.js'
 import {apply as tryOut} from './workshop.js'
 import {foods} from './senses.js'
+import {seeds} from './places.js'
 const PENDING=240,text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 const machineOps=new Set(['operate','collect'])
 
@@ -176,7 +177,7 @@ export function dishMade(n,row){
 // ---------- Workshop ----------
 // The sequence is the start at the computer and the one sheet that makes the whole machine.
 // The engine says that it was made and for which order. The sheet must make the same machine again on an empty bench.
-const atDesk={do:'start',activity:'computer'},opens=step=>step?.do==='start'&&step.activity==='computer'
+const atDesk={do:'start',activity:'computer'}
 const SHEET=800  // A desk turn shows a line of this size whole. Half a sheet would mislead.
 const closing=t=>/^(?:stand|test|save|build)\b/i.exec(t)?.[0].toLowerCase()
 // Called with each answer at the desk, before it is typed. Revised and added lines become one sheet.
@@ -226,14 +227,98 @@ export function assembled(s,n,answers){
   did.count+=2
   did.rows=[...did.rows,{step:{...atDesk},ok:true,result:''},{step:{sheet},ok:made.ok,result:text(made.result,200)}].slice(-24)
 }
+// ---------- Garden ----------
+// The sequence is the start at the beds and each choice there that the engine carried out.
+// A bed number belongs to it only when the order names one: next time another bed is free.
+const atBeds={do:'start',activity:'garden'}
+const bedAsked=row=>+/\bbed (?:number )?([1-4])\b/i.exec(row.instruction||row.text||'')?.[1]||0
+const bedStep=(s,row,act)=>({garden:act.op,seed:act.op==='plant'?act.target:s.garden[act.amount-1]?.seed||'',...(bedAsked(row)?{bed:act.amount}:{})})
+// Called with each choice at the beds, before the body begins.
+export function bedChosen(s,m,row,a,act){
+  if(!row)return
+  const step=bedStep(s,row,act),again=a.bedRun&&sameStep(a.bedRun.step,step)
+  a.bedRun={step,bed:act.amount,after:m.results||0}
+  if(!again)trackReuse(m,row,null,[step])  // Stopped before a result and chosen again: still the same step.
+}
+// The next remembered choice, as long as the beds allow it now.
+export function bedLine(s,row,options){
+  const step=row?.reuse?.machine==='body'&&row.reuse.steps[row.reuse.planned]
+  if(!step?.garden||!options.some(o=>o.act&&sameStep(bedStep(s,row,o.act),step)))return ''
+  return 'This worked before for the same order: '+step.garden+' '+step.seed+(step.bed?' in bed '+step.bed:'')+'.'
+}
+// Once per life step: turns the engine's result at a bed into receipts of the task.
+export function gardened(s,n){
+  const m=s.minds[n],a=m.doing,task=a?.under,run=a?.kind==='garden'&&a.bedRun
+  if(!run||task?.kind!=='task'||!task.row||task.under)return
+  const count=(m.results||0)-run.after,r=count>0&&m.practice.slice(-count).find(r=>r.task===task.row&&r.op===run.step.garden)
+  if(!r)return
+  delete a.bedRun
+  const did=task.stepReceipts??={count:0,rows:[]},rows=[{step:run.step,ok:r.ok,result:text(r.result,200),bed:run.bed}]
+  if(!a.bedsBegun)rows.unshift({step:{...atBeds},ok:true,result:''})
+  if(r.ok){a.bedsBegun=true;delete task.gardening}
+  did.count+=rows.length
+  did.rows=[...did.rows,...rows].slice(-24)
+}
+// Do the beds as they are now answer the order? Only one plain clause that names nothing beyond them counts.
+const bedWords={plant:['something','anything'],water:['garden','plant','bed','everything'],harvest:['garden','plant','bed','everything']}
+const bedFilling={plant:['seed','seeds'],water:['all','dry','thirsty'],harvest:['all','ripe']}
+const THIRSTY=.4
+export function gardenMade(s,n,row){
+  const rows=row.stepReceipts?.rows.filter(r=>r.ok&&r.step.garden)||[]
+  const said=rows.length&&/^(?:(?:can|could|will|would) you )?(?:please )?(plant|water|harvest)((?: \p{L}+)*?)(?: (?:in|from) (?:the |your |our )?garden)?(?:(?: in| from)? (?:the )?bed (?:number )?[1-4])?[.!?]*$/u.exec(orderWords(n,row.instruction||row.text).toLowerCase())
+  if(!said)return false
+  const verb=said[1],only=bedAsked(row),did=rows.filter(r=>r.step.garden===verb&&(!only||r.bed===only))
+  const asked=said[2].trim().split(/ +/).filter(w=>w&&!filling.has(w)&&!bedFilling[verb].includes(w)).map(w=>[w,w.replace(/s$/,''),w.replace(/es$/,''),w.replace(/ies$/,'y')].find(k=>seeds.includes(k)||bedWords[verb].includes(k)))
+  if(!asked.length&&!only)return false
+  const beds=s.garden.map((b,i)=>({b,bed:i+1})).filter(q=>q.b&&(!only||q.bed===only))
+  return (asked.length?asked:[bedWords[verb][0]]).every(what=>{
+    if(!what)return false
+    const fits=seed=>bedWords[verb].includes(what)||seed===what,mine=did.filter(r=>fits(r.step.seed))
+    if(!mine.length)return false
+    if(verb==='plant')return mine.some(r=>beds.some(q=>q.bed===r.bed&&q.b.seed===r.step.seed&&q.b.by===n))
+    return !beds.some(q=>fits(q.b.seed)&&(verb==='water'?q.b.grown<1&&q.b.water<THIRSTY:q.b.grown>=1))
+  })
+}
+// ---------- Drawing ----------
+// The sequence is the start, the surface and the names its maker gave to the parts that landed there.
+// The engine says that the ordered picture was finished. Nobody says what it looks like.
+const atSheet={do:'start',activity:'draw'}
+const surface=a=>({board:'whiteboard',wall:'garden wall'})[a.place||'board']||a.place
+const partsOf=(rows,named)=>[...new Set(rows.map(r=>text(named(r),40)).filter(Boolean))]
+// Called once, when the engine has confirmed the ordered drawing. stands: its marks are still on the sheet.
+export function drawn(s,n,a,stands){
+  const task=a?.under,piece=stands&&a.picture&&s.album.find(g=>g.id===a.picture)
+  if(!piece||a.mate||task?.kind!=='task'||!task.row||task.under)return  // No receipt: the task stays unkept.
+  const parts=partsOf(piece.lines,l=>l[7]?.part),step={draw:surface(a),...(parts.length?{parts}:{})}
+  if(JSON.stringify(step).length>SHEET)return
+  delete task.sketching
+  const did=task.stepReceipts??={count:0,rows:[]}
+  did.count+=2
+  did.rows=[...did.rows,{step:{...atSheet},ok:true,result:''},{step,ok:true,result:'Finished the drawing on the '+step.draw}].slice(-24)
+}
+// The engine ended a drawing that followed the remembered one. Giving up is the maker's own choice and counts for nothing.
+export function undrawn(s,n,a,why){
+  const task=a.under,reuse=s.minds[n].tasks.find(q=>q.id===task?.row)?.reuse,step=reuse?.machine==='body'&&reuse.steps[reuse.planned]
+  if(!step?.draw||task.kind!=='task'||task.under||!a.ops?.length||a.then==='give up'||step.draw!==surface(a))return
+  const parts=partsOf(a.ops,o=>o.strokes?.part)
+  if(!parts.every(p=>step.parts?.includes(p))||step.parts&&!parts.length)return
+  const did=task.stepReceipts??={count:0,rows:[]}
+  did.count+=2
+  did.rows=[...did.rows,{step:{...atSheet},ok:true,result:''},{step,ok:false,result:text(why,200)}].slice(-24)
+}
+export function drawingLine(row){
+  const step=row?.reuse?.machine==='body'&&row.reuse.steps[row.reuse.planned]
+  return step?.draw?'- This worked before for the same order: a drawing on the '+step.draw+(step.parts?' with these parts: '+step.parts.join(', '):'')+'. It can look different this time.':''
+}
 // The order without the name it began with. The store compares the rest word for word.
 export const orderWords=(n,said)=>text(said,300).replace(new RegExp('^(?:(?:hey|hi|ok|okay)[ ,]+)?'+n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\p{L}\\p{N}])[ ,.:!]*','iu'),'')
 function habit(s,n,row){
   const did=row.stepReceipts,intent=orderWords(n,row.instruction||row.text)
   if(!did||did.count>did.rows.length||!intent||intent.length>240||row.goal||row.sharedOrder||workOf(s.minds[n],row).length)return null
   if(did.rows.some(r=>r.step.put)&&!dishMade(n,row))return null  // Cooked on the way to something else.
-  // A start whose pot or machine was refused is no step of the run that worked.
-  const done=did.rows.filter((r,i,all)=>r.ok&&!((cooks(r.step)||opens(r.step))&&!all[i+1]?.ok)),steps=done.map(r=>r.step),last=done.at(-1)
+  if(did.rows.some(r=>r.step.garden)&&!gardenMade(s,n,row))return null
+  // A start whose pot, machine, bed or sheet was refused is no step of the run that worked.
+  const done=did.rows.filter((r,i,all)=>r.ok&&!(startOf(r.step)&&!all[i+1]?.ok)),steps=done.map(r=>r.step),last=done.at(-1)
   if(steps.length<2||steps.length>LONGEST||steps.every(q=>passive.has(q.do))||did.rows.at(-1)!==last)return null
   const record={type:'skill',machine:'body',intent,steps,result:text(done.filter(r=>r.step.do!=='wait').at(-1).result||'done',200),at:Math.round(s.time),...(row.secret?{secret:true}:{})}
   queueMind(s.minds[n],record)
@@ -248,7 +333,8 @@ function failedHabit(m,now){
     const last=did.rows.at(-1)
     if(last.ok)continue
     delete row.reuse
-    if(reuse.planned<reuse.steps.length)continue
+    // At the beds and at a sheet each choice comes by itself, so the refused one need not be the last.
+    if(reuse.planned<reuse.steps.length&&!last.step.garden&&!last.step.draw)continue
     if(!did.rows.slice(-count).every((r,i)=>sameStep(r.step,reuse.steps[i])&&(r===last||r.ok)))continue
     queueMind(m,{type:'skill',machine:'body',intent:reuse.intent,steps:reuse.steps,failed:true,result:text(last.result,200),at:Math.round(now)})
     return true
@@ -258,11 +344,14 @@ function failedHabit(m,now){
 // A plan can identify the offered sequence, but only the body's receipts can say it failed.
 // Machine steps have flat fields. The order of the fields in an answer does not matter.
 const sameStep=(a,b)=>a&&b&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>a[k]===b[k]||JSON.stringify(a[k])===JSON.stringify(b[k]))
+const starts={cook:atStove,computer:atDesk,garden:atBeds,draw:atSheet}
+const startOf=step=>step?.do==='start'?starts[step.activity]:undefined
 export function trackReuse(m,row,offer,plan){
   if(!row||!plan?.length||!offer&&!row.reuse)return
   const body=(row.reuse||offer).machine==='body'
-  const desk=body&&(row.reuse||offer).steps.some(opens)
-  const steps=body?plan.filter(step=>habits.has(step.do)||cooks(step)||step.put||desk&&opens(step)||step.sheet).map(step=>cooks(step)?atStove:opens(step)?atDesk:plainStep(step)):plan.filter(step=>step.do==='operate'||step.do==='wait')
+  // A start that the offered sequence does not hold is left out, except for the stove.
+  const begun=step=>startOf(step)&&(cooks(step)||(row.reuse||offer).steps.some(q=>startOf(q)===startOf(step)))
+  const steps=body?plan.filter(step=>habits.has(step.do)||step.put||step.sheet||step.garden||begun(step)).map(step=>startOf(step)||plainStep(step)):plan.filter(step=>step.do==='operate'||step.do==='wait')
   if(!steps.length)return
   const matches=(stored,start=0)=>stored.slice(start,start+steps.length).every((step,i)=>sameStep(step,steps[i]))
   // A resident may decide on the rest in another turn of the same task.

@@ -401,6 +401,11 @@ function finishSheet(s,n,a,title){
   s.heavy++
   return true
 }
+// The marks of this finished drawing are still on its sheet.
+export function drawingStands(s,a){
+  const page=sheet(s,a)
+  return page.sheetRun===a.sheetRun&&page.lines.slice(page.sheetBase||0).some(visibleInk)
+}
 export function drawingStatus(s,n,a){
   const {action}=s.people[n]
   if(a.finished)return 'Finishing the drawing'

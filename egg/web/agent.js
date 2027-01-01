@@ -674,8 +674,9 @@ function work(s,n,a,k){
   const j=step.do?compile(s,n,step):step
   if(step.do)j.tool=step.do
   if(step.do)j.step=step
-  if(j.write||j.ask||j.begin&&!['cook','computer'].includes(j.begin.kind))a.unkept=true
-  else if(j.begin)a[j.begin.kind==='cook'?'cooking':'building']=true  // Until the engine's own result of the pot or the machine is in.
+  const open={cook:'cooking',computer:'building',garden:'gardening',draw:'sketching'}[j.begin?.kind]
+  if(j.write||j.ask||j.begin&&!open)a.unkept=true
+  else if(open)a[open]=true  // Until the engine's own result of the pot, the machine, the bed or the picture is in.
   if(j.expression)return {expression:j.expression,wait:.6}
   if(j.show&&!j.say&&!j.ask)return note(a,j.show.express?.length?'- answered with face or hands, without words':'- said nothing'),{show:j.show,wait:.6}
   if(j.say){
