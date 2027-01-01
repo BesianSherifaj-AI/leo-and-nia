@@ -482,8 +482,10 @@ function updateAnimal(s,a,dt,day,wish){
   if(a.kind==='hen')laying(s,a,day)
   const hour=s.sky?.hour??12,night=hour<5.5||hour>20.5
   a.hunger=clamp(a.hunger+dt*(a.kind==='fish'?.012:.018),0,100)
-  a.curiosity=clamp(a.curiosity+dt*.008,0,100)
-  if(night){a.sleep=clamp(a.sleep+dt*.035,0,100)}else if(a.mode==='rest'||a.kind==='hen'||a.kind==='cock')a.sleep=clamp(a.sleep-dt*.055,0,100)
+  // A cat that has come to its toy or its tree soon has enough of it.
+  const busy=a.kind==='cat'&&['play','climb'].includes(a.mode)
+  a.curiosity=clamp(a.curiosity+dt*(busy&&!a.walk?-.1:.008),0,100)
+  if(night){a.sleep=clamp(a.sleep+dt*.035,0,100)}else if(['rest','sleep'].includes(a.mode)||['hen','cock','bird'].includes(a.kind))a.sleep=clamp(a.sleep-dt*.055,0,100)
   a.at=s.time
   let target=null
   if(a.kind==='hen'||a.kind==='cock'){
@@ -504,12 +506,12 @@ function updateAnimal(s,a,dt,day,wish){
     else a.mode='rest'
   }else if(a.kind==='cat'){
     const item=nearestItem(s,a,catItems,5)
-    const food=nearbyFood(s,a,6)
+    const food=nearbyFood(s,a,6),curious=a.curiosity>(busy?29:35)
     if(wish?.to)target=followWish(a,wish,night)
     else if(food&&a.hunger>30){a.mode='sniff';target=s.items[food]}
-    else if(item&&a.curiosity>35){a.mode='play';target=item[1]}
+    else if(item&&curious){a.mode='play';target=item[1]}
     else if(a.sleep>55||night){a.mode='sleep';target={x:10.8,z:4.7}}
-    else if(a.curiosity>82){const tree=trees.filter((t,i)=>!treeHidden(s,i)&&Math.hypot(t.x-a.x,t.z-a.z)<12).sort((x,y)=>dist(a,x)-dist(a,y))[0];if(tree){a.mode='climb';const d=Math.max(.1,dist(a,tree));target={x:tree.x+(a.x-tree.x)/d*.65,z:tree.z+(a.z-tree.z)/d*.65,y:1.25}}else{a.mode='sun';target={x:11,z:4.6}}}
+    else if(curious){const tree=trees.filter((t,i)=>!treeHidden(s,i)&&Math.hypot(t.x-a.x,t.z-a.z)<12).sort((x,y)=>dist(a,x)-dist(a,y))[0];if(tree){a.mode='climb';const d=Math.max(.1,dist(a,tree));target={x:tree.x+(a.x-tree.x)/d*.65,z:tree.z+(a.z-tree.z)/d*.65,y:1.25}}else{a.mode='sun';target={x:11,z:4.6}}}
     else{a.mode='sun';target={x:11,z:4.6}}
   }else if(a.kind==='bird'){
     const runner=runningPerson(s,a)

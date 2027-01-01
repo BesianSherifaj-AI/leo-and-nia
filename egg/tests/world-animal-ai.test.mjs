@@ -49,7 +49,7 @@ test('the limits that animals.js already uses for hunger and food distance still
   }
   assert.equal(best(scores({kind:'bird',hunger:0},{nearFoodM:14})),'forage')
   assert.equal(best(scores({kind:'fish',hunger:0},{nearFoodM:7})),'forage')
-  // A hen's sleep only ever rises by day in animals.js, so it must not send her to roost in sunshine.
+  // A hen's sleep falls by day in animals.js, and even a high one must not send her to roost in sunshine.
   assert.equal(best(scores({sleep:100})),'idle')
   assert.equal(best(scores({kind:'cat',sleep:80})),'roost')
 })
