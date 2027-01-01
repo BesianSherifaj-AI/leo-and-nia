@@ -237,7 +237,8 @@ def blocks(c, kind, small=False):
         row = skills[0]
         steps = json.dumps(row.get("steps") or [], ensure_ascii=False, separators=(",", ":"))
         if len(steps) <= size("skill") - 150:
-            out.append(mind.clip(f"This worked for you before at the {_say(row.get('machine'), 24)} (“{_say(row.get('intent'), 100)}”): "
+            where = "for the same order" if row.get("machine") == "body" else f"at the {_say(row.get('machine'), 24)}"
+            out.append(mind.clip(f"This worked for you before {where} (“{_say(row.get('intent'), 100)}”): "
                                  f"steps {steps} gave: {_fact(row.get('result'), 120)}", size("skill")))
     social = [r for r in recall.get("social") or [] if isinstance(r, dict)][:3]
     if social:

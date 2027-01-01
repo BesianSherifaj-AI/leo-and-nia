@@ -45,7 +45,7 @@ import {computerReceipt,modelSeparation,printStatus,refused,unmade} from './work
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
-import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,trackReuse,failedReuse,machineOf,mindBatch,mindAck,queueMind,recallView} from './taskcontext.js'
+import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,trackReuse,failedReuse,machineOf,mindBatch,mindAck,queueMind,recallView,orderWords} from './taskcontext.js'
 import {printerStatus} from './printer.js'
 import {observe,adviceFor,noteLoad,mayReflect} from './observer.js'
 import {upgradeMind,archiveBatch,archiveAck,queueArchive,reviewDue,finishReview,failReview,forgetMemory,rowText} from './keep.js'
@@ -825,11 +825,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!mind||Date.now()<mindQuiet||!['hear','act','asked','choose'].includes(kind))return null
     const m=s.minds[n],row=work&&m.tasks.find(q=>q.id===root(work).row),back=resuming[n]&&row?.id===resuming[n].id?resuming[n]:null
     const words=[c.text,c.task,c.instruction,row?.text,m.goal].filter(Boolean).join(' ').slice(0,600)
+    const said=kind==='hear'?c.source==='host'&&c.text:kind==='act'&&ownerRow(row)&&(row.instruction||row.text),order=said?orderWords(n,said):''
     try{
       await patient(base(),1500)
       await patient(flushMind(n),1500)
       const stations=(c.stations||[]).map(q=>q.id),near=(c.stations||[]).find(q=>q.near)?.id||''
-      const found=await patient(Promise.resolve(mind('recall',{owner:m.residentId,words,stations,near,time:Math.round(s.time),private:!!c.private,...(back?{task:back.id}:{})})),1500)
+      const found=await patient(Promise.resolve(mind('recall',{owner:m.residentId,words,stations,near,time:Math.round(s.time),private:!!c.private,...(order&&order.length<=240?{order}:{}),...(back?{task:back.id}:{})})),1500)
       if(s.minds[n]!==m||!found)return null
       if(back&&--back.turns<=0)delete resuming[n]
       return recallView(found,found.resume,Object.fromEntries(crew().map(k=>[s.minds[k].residentId,k])))
@@ -882,7 +883,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   const watched={}
   function watch(n,now){
     const m=s.minds[n]
-    if(mind&&failedReuse(m))void flushMind(n)
+    if(mind&&failedReuse(m,s.time))void flushMind(n)
     if(!now&&(watched[n]||-Infinity)>s.time-2)return
     watched[n]=s.time
     heardTogether(n);writeTally(n)
@@ -1421,7 +1422,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       else if(mode)end(mode)
       else{
         const ordered=t.use?.(r,c)
-        if(mind&&(kind==='hear'||kind==='act'))trackReuse(m,active||top||ordered,c.recall?.skills?.[0],r.steps)
+        if(mind&&(kind==='hear'||kind==='act'))trackReuse(m,kind==='hear'&&ordered||active||top||ordered,c.recall?.skills?.[0],r.steps)
         if(work&&source==='host'&&!r.problem)orderChangeSpent.delete(m)
       }
       let words=kind==='hear'&&!mode?r.reply:r.say
@@ -2475,7 +2476,10 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         if(a.under)clearBlock(activeOrder)
         if(!m.doing&&row){
           if(missed)closeRow(n,row.id,'failed',missed)
-          else closeRow(n,row.id,'done',receipt||a.told||a.log?.at(-1)?.replace(/^- /,'')||'Done')
+          else{
+            if(a.stepReceipts&&!a.unkept)row.stepReceipts=a.stepReceipts
+            closeRow(n,row.id,'done',receipt||a.told||a.log?.at(-1)?.replace(/^- /,'')||'Done')
+          }
           if(row.small&&!keptOrder(s.people[n],row.id))m.tasks=m.tasks.filter(q=>q!==row)
         }
         if(room&&!demo())for(const k of members.length>2?[n]:members){
@@ -2635,8 +2639,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!row)return null
     if(row.sharedOrder)closeSharedConsent(n,row.sharedOrder)
     row.status=status;row.result=String(result||'').slice(0,200);row.ended=Math.round(s.time);
-    if(mind){settled(n,row,status);if(status==='done')taskSkill(s,n,row);taskClose(s,n,row,status);if(resuming[n]?.id===row.id)delete resuming[n];void flushMind(n)}
-    delete row.state;delete row.plan;delete row.saw;delete row.parts;delete row.why;delete row.planRetryAt;delete row.skippedWord;delete row.hand;delete row.handTold;clearBlock(row)
+    if(mind){settled(n,row,status);if(status==='done')taskSkill(s,n,row,ownerRow(row)&&!row.word&&!needsWords(n,row));taskClose(s,n,row,status);if(resuming[n]?.id===row.id)delete resuming[n];void flushMind(n)}
+    delete row.state;delete row.plan;delete row.stepReceipts;delete row.saw;delete row.parts;delete row.why;delete row.planRetryAt;delete row.skippedWord;delete row.hand;delete row.handTold;clearBlock(row)
     if(row.sharedOrder)pruneDrawingOrders(s)
     changed();return row
   }

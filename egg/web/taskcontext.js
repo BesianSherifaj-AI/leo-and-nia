@@ -62,12 +62,57 @@ export function close(s,n,row,status){
   delete row.ctx
 }
 
+// ---------- Ordinary steps of the body ----------
+// Machines report their own steps. For everything else the order itself is the key: these steps were
+// confirmed one by one, and the engine confirmed the order. Steps that depend on where somebody stood,
+// on a partner's consent or on an activity with its own turns are not kept.
+const habits=new Set(['go','circle','sit','stand','sit on the ground','lie down','take','drop','put on','give','eat','use','examine','look','point',
+  'put in chest','take from chest','set text','ride','get off','material','animal','control','clap','jump','hold hand at exact height','wait'])
+const passive=new Set(['wait','look','examine','point'])
+const LONGEST=8
+const plainStep=({timing,express,tone,unknown,...step})=>step
+// One judged step of a listed task. The work itself carries the list, so a save and an interruption keep it.
+export function receipt(a,step,r){
+  if(!step?.do||a.kind!=='task'||!a.row||a.under)return
+  if(!habits.has(step.do)||step.timing){a.unkept=true;return}
+  const did=a.stepReceipts??={count:0,rows:[]}
+  did.count++
+  did.rows=[...did.rows,{step:plainStep(step),ok:!!r?.ok,result:text(r?.result,200)}].slice(-24)
+}
+// The order without the name it began with. The store compares the rest word for word.
+export const orderWords=(n,said)=>text(said,300).replace(new RegExp('^(?:(?:hey|hi|ok|okay)[ ,]+)?'+n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\p{L}\\p{N}])[ ,.:!]*','iu'),'')
+function habit(s,n,row){
+  const did=row.stepReceipts,intent=orderWords(n,row.instruction||row.text)
+  if(!did||did.count>did.rows.length||!intent||intent.length>240||row.goal||row.sharedOrder||workOf(s.minds[n],row).length)return null
+  const done=did.rows.filter(r=>r.ok),steps=done.map(r=>r.step),last=done.at(-1)
+  if(steps.length<2||steps.length>LONGEST||steps.every(q=>passive.has(q.do))||did.rows.at(-1)!==last)return null
+  const record={type:'skill',machine:'body',intent,steps,result:text(done.filter(r=>r.step.do!=='wait').at(-1).result||'done',200),at:Math.round(s.time),...(row.secret?{secret:true}:{})}
+  queueMind(s.minds[n],record)
+  return record
+}
+function failedHabit(m,now){
+  for(const row of m.tasks||[]){
+    const reuse=row.reuse
+    if(reuse?.machine!=='body')continue
+    const doing=top(m.doing),did=(doing?.row===row.id?doing:top(row.state))?.stepReceipts,count=(did?.count||0)-reuse.after
+    if(count<1||count>did.rows.length)continue
+    const last=did.rows.at(-1)
+    if(last.ok)continue
+    delete row.reuse
+    if(reuse.planned<reuse.steps.length)continue
+    if(!did.rows.slice(-count).every((r,i)=>sameStep(r.step,reuse.steps[i])&&(r===last||r.ok)))continue
+    queueMind(m,{type:'skill',machine:'body',intent:reuse.intent,steps:reuse.steps,failed:true,result:text(last.result,200),at:Math.round(now)})
+    return true
+  }
+}
+
 // A plan can identify the offered sequence, but only the body's receipts can say it failed.
 // Machine steps have flat fields. The order of the fields in an answer does not matter.
-const sameStep=(a,b)=>a&&b&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>a[k]===b[k])
+const sameStep=(a,b)=>a&&b&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>a[k]===b[k]||JSON.stringify(a[k])===JSON.stringify(b[k]))
 export function trackReuse(m,row,offer,plan){
   if(!row||!plan?.length||!offer&&!row.reuse)return
-  const steps=plan.filter(step=>step.do==='operate'||step.do==='wait')
+  const body=(row.reuse||offer).machine==='body'
+  const steps=body?plan.filter(step=>habits.has(step.do)).map(plainStep):plan.filter(step=>step.do==='operate'||step.do==='wait')
   if(!steps.length)return
   const matches=(stored,start=0)=>stored.slice(start,start+steps.length).every((step,i)=>sameStep(step,steps[i]))
   // A resident may decide on the rest in another turn of the same task.
@@ -79,14 +124,16 @@ export function trackReuse(m,row,offer,plan){
   delete row.reuse
   if(!offer||!matches(offer.steps))return
   // The job queue consumes the plan. Preserve the store's exact key, including the original waits.
-  row.reuse={machine:offer.machine,steps:offer.steps.slice(),planned:steps.length,after:m.results||0}
+  const doing=top(m.doing)
+  row.reuse={machine:offer.machine,steps:offer.steps.slice(),planned:steps.length,after:!body?m.results||0:doing?.row===row.id?doing.stepReceipts?.count||0:0,...(body?{intent:offer.intent}:{})}
 }
 
-export function failedReuse(m){
+export function failedReuse(m,now){
+  if(failedHabit(m,now))return true
   const last=m.practice?.at(-1)
   if(last?.ok!==false||!machineOps.has(last.op))return
   const row=last.task?m.tasks.find(q=>q.id===last.task):top(m.doing),reuse=row?.reuse
-  if(!reuse||(m.results||0)<=reuse.after)return
+  if(!reuse||reuse.machine==='body'||(m.results||0)<=reuse.after)return
   delete row.reuse
   if(reuse.planned<reuse.steps.length)return  // A shared prefix alone does not identify a sequence.
   const count=m.results-reuse.after
@@ -98,8 +145,10 @@ export function failedReuse(m){
   return true
 }
 
-export function skill(s,n,row){
+// sure: the engine, not only the resident's word, says that the order was fulfilled.
+export function skill(s,n,row,sure=false){
   const m=s.minds[n],work=workOf(m,row)
+  if(!work.length)return sure?habit(s,n,row):null
   // The time that passed between two confirmed steps belongs to the sequence: a print has to finish first.
   const steps=[]
   let before=null
@@ -124,7 +173,7 @@ export function recallView(found,resume,names={}){
   if(waitingRows.length)out.tasks=waitingRows
   // A sequence too long to show whole is not shown: half of it with the final result would mislead.
   const whole=(found.skills||[]).filter(k=>k.steps.length<=8)
-  if(whole.length)out.skills=whole.slice(0,1).map(k=>({machine:k.machine,intent:text(k.intent,120),steps:k.steps,result:text(k.result,160),uses:k.uses}))
+  if(whole.length)out.skills=whole.slice(0,1).map(k=>({machine:k.machine,intent:text(k.intent,k.machine==='body'?240:120),steps:k.steps,result:text(k.result,160),uses:k.uses}))
   if(found.social?.length)out.social=found.social.slice(0,3).map(r=>({kind:r.kind,text:text(r.text,200),mine:!!r.mine,by:names[r.by]||'',status:r.status}))
   return Object.keys(out).length?out:null
 }

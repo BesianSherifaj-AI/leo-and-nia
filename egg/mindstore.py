@@ -3,6 +3,7 @@
 One SQLite file per world. The engine decides what happened and sends rows here; nothing in this file
 is the state of the world. Every read goes through Mind, which belongs to one resident and can only
 return that resident's own rows and the shared rows they took part in."""
+import hashlib
 import json
 import math
 import re
@@ -78,6 +79,20 @@ EVENTS = 400         # observer rows kept for one resident
 
 def words(text):
     return {w for w in (m.group().casefold() for m in _WORD.finditer(str(text or ""))) if w not in _COMMON}
+
+
+# An order for the body is the same order only when it says the same, apart from these.
+_POLITE = frozenset("please kindly just again now the a an can could will would you".split())
+# Such a word points at something that may be another thing next time.
+_POINTS = frozenset("it this that these those them there here he she they him her his hers their one ones other another else same".split())
+
+
+def body_key(order):
+    """The place of one order among the remembered body sequences, or nothing when its words do not stand alone."""
+    said = [w for w in re.findall(r"\w+", str(order or "").casefold()) if w not in _POLITE]
+    if not said or _POINTS.intersection(said):
+        return ""
+    return "body:" + hashlib.sha256(" ".join(said).encode()).hexdigest()[:16]
 
 
 def _text(value, limit):
@@ -241,7 +256,8 @@ class Store:
                     return {"stored": stored, "refused": mind.refused}
                 if op == "recall":
                     private = bool(data.get("private"))  # A turn others hear carries nothing from an order given in private.
-                    found = mind.recall(_text(data.get("machine"), 24), _text(data.get("words"), 600), _number(data.get("time")), private)
+                    found = mind.recall(_text(data.get("machine"), 24), _text(data.get("words"), 600), _number(data.get("time")), private,
+                                        _text(data.get("order"), 240))
                     if data.get("task"):
                         found["resume"] = mind.task(_text(data["task"], 40), private)
                     return found
@@ -324,6 +340,10 @@ class Mind:
         machine = _text(row.get("machine"), 24)
         if not machine or not isinstance(steps, list) or not 1 <= len(steps) <= 12:
             raise ValueError("Invalid skill record.")
+        if machine == "body":
+            machine = body_key(_text(row.get("intent"), 240))
+            if not machine:
+                return  # "Bring it there" worked once, but says nothing about the next time.
         raw = _json(steps, 2400)
         at = _number(row.get("at"))
         if row.get("failed") or row.get("ok") is False:
@@ -423,7 +443,7 @@ class Mind:
         ranked = sorted(rows, key=lambda r: (r["recent"], -_skill_rank(r, want, now), -r["at"]))
         if ranked and ranked[0]["recent"]:
             return []  # Every choice just failed. Do not recommend retrying it immediately.
-        return [{"machine": r["machine"], "intent": r["intent"], "steps": json.loads(r["steps"]), "result": r["result"], "uses": r["uses"]}
+        return [{"machine": r["machine"].split(":")[0], "intent": r["intent"], "steps": json.loads(r["steps"]), "result": r["result"], "uses": r["uses"]}
                 for r in ranked[:limit]]
 
     def social(self, text="", now=0.0, limit=3):
@@ -449,11 +469,13 @@ class Mind:
         return self._rows("select kind, sum(calls) calls, sum(chars) chars, sum(prompt_tokens) promptTokens, "
                           "sum(output_tokens) outputTokens, sum(model_ms) modelMs from metric where owner = ? group by kind", self.owner)
 
-    def recall(self, machine="", text="", now=0.0, private=True):
+    def recall(self, machine="", text="", now=0.0, private=True, order=""):
         """What one turn may carry. Small on purpose: the store is never poured into a prompt."""
         suspended = self.tasks("suspended", private)
+        key = body_key(order)  # The very same order comes before something similar at a machine.
+        body = self.skills(key, order, now, private=private) if key else []
         return {"tasks": [{k: t[k] for k in ("id", "machine", "title", "summary", "version", "at")} for t in suspended[:3]],
-                "skills": self.skills(machine, text, now, private=private) if machine else [],
+                "skills": body + (self.skills(machine, text, now, private=private) if machine else []),
                 "social": self.social(text, now)}
 
 

@@ -31,6 +31,7 @@ import {isFountain,fountainProblem,fountainActions} from './fountain.js'
 import {contactPeers,carryMate,carryActive} from './resident-contact.js'
 import {atPrinter,printerStatus} from './printer.js'
 import {msg} from './lang.js'
+import {receipt} from './taskcontext.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
@@ -581,6 +582,7 @@ export function settle(a,r,s){
       if(ground)note(a,'- '+missingText(ground,misses,s))
     }
   }
+  receipt(a,j.step,r)
   a.good=r?.ok?(a.good||0)+1:a.good||0
   a.lastFailed=!r?.ok
   if(a.row||a.under)a.stepResult={ok:!!r?.ok,tool:op?.op||j.tool,to:op?.op==='go'&&typeof op.to==='string'?op.to:undefined,result:r?.result}
@@ -604,6 +606,7 @@ function work(s,n,a,k){
     // Work on the list stays open until its timed steps have really run.
     const id=a.kind==='task'&&a.row?'timed'+(s.jobId=(s.jobId||0)+1):undefined
     const scheduled=scheduleStep(s,n,step,{priority:!!root.must,channel:root.secret?n:'Room',id})
+    if(scheduled!==undefined)a.unkept=true  // Its moment belongs to this order, not to the next one.
     if(scheduled===null&&id){
       const {timing}=timedStep(step),when=timing.at?'at '+timing.at:timing.when?'when '+timing.when:'in '+timing.in+' seconds'
       ;(a.timed??=[]).push({id,do:step.do})
@@ -618,6 +621,8 @@ function work(s,n,a,k){
   }
   const j=step.do?compile(s,n,step):step
   if(step.do)j.tool=step.do
+  if(step.do)j.step=step
+  if(j.write||j.ask||j.begin)a.unkept=true
   if(j.expression)return {expression:j.expression,wait:.6}
   if(j.show&&!j.say&&!j.ask)return note(a,j.show.express?.length?'- answered with face or hands, without words':'- said nothing'),{show:j.show,wait:.6}
   if(j.say){
@@ -625,7 +630,7 @@ function work(s,n,a,k){
     return note(a,'- said: “'+j.say+'”'),{tell:j.say,show:j.show,wait:.9}
   }
   if(j.write){a.recorded=true;return note(a,'- wrote in the notebook: '+j.write),{write:j.write,wait:1.2}}
-  if(j.wait){a.recorded=true;return note(a,'- waited '+j.wait+' seconds'),{wait:j.wait}}
+  if(j.wait){a.recorded=true;receipt(a,step,{ok:true,result:'waited'});return note(a,'- waited '+j.wait+' seconds'),{wait:j.wait}}
   if(j.ask)return note(a,'- asked '+j.who+': “'+j.ask+'”'),{ask:j.ask,who:j.who,show:j.show,wait:1}
   if(j.begin)return {begin:j.begin}
   if(j.mirror)s.cast[n].rackOpen=true
