@@ -7,6 +7,7 @@ import {freshGrid} from './grid.js'
 import {layouts,pianoReady} from './fingering.js'
 import {freshSoccer,extraItems} from './open.js'
 import {freshInner,recall} from './mind.js'
+import {liveWindMps} from './world/air.js'
 import {timeStep,homePlace,lightHour} from './clock.js'
 import {tasteText,foods,bodyStep,freshBody} from './senses.js'
 import {applyFood} from './powers.js'
@@ -787,6 +788,7 @@ export function lifeStep(s,dt,k){
   const sky=s.sky
   timeStep(s,dt);bodyStep(s,dt)
   if(s.time>sky.until&&sky.until){sky.weather='clear';sky.until=0}
+  sky.windMps=liveWindMps(s)
   for(const bed of s.garden)if(bed&&bed.grown<1){
     bed.water=Math.max(0,bed.water-dt/260)
     const wet=bed.water>.05||sky.weather==='rain'
