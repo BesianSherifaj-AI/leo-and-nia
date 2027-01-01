@@ -1,6 +1,7 @@
 import {pond} from './places.js'
 import {pondFloorRadius} from './pondview.js'
 import {follow,poseFowl} from './chickenbody.js'
+import {followCat,poseCat} from './world/fourlegs.js'
 
 const colors={hen:0xe5cf9c,cock:0xb86a36,dog:0x9a6844,cat:0xc6b6a0,bird:0x426b52,fish:0x7fabb6,
   beetle:0x537b43,worm:0x8d685d,butterfly:0xd4a651,eye:0x171915,fishFin:0x97bdc5}
@@ -49,18 +50,24 @@ export function createAnimalBodies(scene,THREE){
   }
   function tint(m,index,kind){m.setColorAt(index,color.setHex(colors[kind]||0xa0a0a0))}
   // Every hen and cock is drawn jointed, each id once. One without a behaviour stands.
+  // A cat is jointed once it has a behaviour. Without one, or with a broken number, it keeps the plain drawing.
+  const gaited=(a,time)=>a.kind==='cat'&&!!a.mode&&[a.x,a.y===undefined?0:a.y,a.z,a.yaw===undefined?0:a.yaw,a.headYaw??0,a.phase??0,time].every(Number.isFinite)
+  const bodyKey=a=>a.kind==='cat'?'cat:'+a.id:a.id
   const shown=new Map(),drawn=new Set(),shapes={body:bodies,head:heads,leg:legs,eye:eyes,tail:tails,beak:beaks}
-  function fowl(a,i,time,next){
+  function jointed(a,i,time,next){
     if(shown.size>80)shown.clear()
-    const id=a.id??a,q=follow(shown.get(id),a,time),first={};shown.set(id,q)
+    const cat=a.kind==='cat',id=a.id==null?a:bodyKey(a)
+    const q=(cat?followCat:follow)(shown.get(id),a,time),first={};shown.set(id,q)
     const c=Math.cos(q.yaw),s=Math.sin(q.yaw)
-    poseFowl(a.kind,q,a,time,(shape,colour,x,y,z,sx,sy,sz,pitch,turn)=>{
+    const part=(shape,colour,x,y,z,sx,sy,sz,pitch,turn)=>{
       const m=shapes[shape],own=shape!=='leg'&&shape!=='eye'&&!first[shape]
       const index=own?i:next[shape]++;first[shape]=true
-      dummy.position.set(q.x+x*c+z*s,(a.y||0)+y,q.z-x*s+z*c)
+      dummy.position.set(q.x+x*c+z*s,(cat?q.y:a.y||0)+y,q.z-x*s+z*c)
       dummy.rotation.set(pitch,q.yaw+turn,0,'YXZ');dummy.scale.set(sx,sy,sz);dummy.updateMatrix()
       m.setMatrixAt(index,dummy.matrix);m.setColorAt(index,color.setHex(colour))
-    })
+    }
+    if(cat)poseCat(q,a,time,part)
+    else poseFowl(a.kind,q,a,time,part)
   }
   function update(data,time=0,camera=null,hidden=false){
     const near=a=>!camera||Math.hypot(a.x-camera.x,(a.y||0)-(camera.y||0),a.z-camera.z)<60
@@ -68,7 +75,7 @@ export function createAnimalBodies(scene,THREE){
     if(!hidden&&data?.enabled){
       for(const a of data.list||[]){
         if(a.released||!near(a))continue
-        if(a.id&&(a.kind==='hen'||a.kind==='cock')){if(drawn.has(a.id))continue;drawn.add(a.id)}
+        if(a.id&&(a.kind==='hen'||a.kind==='cock'||a.kind==='cat')){const id=bodyKey(a);if(drawn.has(id))continue;drawn.add(id)}
         nearby.push(a)
         if(nearby.length===60)break
       }
@@ -98,8 +105,8 @@ export function createAnimalBodies(scene,THREE){
         }
         continue
       }
-      if(k==='hen'||k==='cock'){
-        next.eye=e;next.leg=l;fowl(a,i,time,next);e=next.eye;l=next.leg
+      if(k==='hen'||k==='cock'||gaited(a,time)){
+        next.eye=e;next.leg=l;jointed(a,i,time,next);e=next.eye;l=next.leg
         continue
       }
       const bodyY=k==='butterfly'?.45:.8*u
