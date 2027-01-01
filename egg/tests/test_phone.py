@@ -21,6 +21,12 @@ class PhoneTest(unittest.TestCase):
         self.assertIn("Battery 73%", text)
         self.assertNotIn("Battery 73%", rules)
 
+    def test_world_help_offers_edits_only(self):
+        guide = ability_phone.guide({"phone": "World"})
+        self.assertIn("select id", guide)
+        self.assertIn("move x y z", guide)
+        self.assertNotRegex(guide, r"\b(block|model|plan)\b")
+
 
 if __name__ == "__main__":
     unittest.main()
