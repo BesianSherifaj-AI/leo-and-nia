@@ -908,7 +908,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   function forgetMemoryNow(n,word){
     const m=s.minds[n],removed=forgetMemory(m,word)
-    forgetReuse(m,word)
+    forgetReuse(m,word,s.time)
     m.forgetRevision=(m.forgetRevision||0)+1;m.archiveSearchRev=(m.archiveSearchRev||0)+1
     if(archive)archive('forget',{owner:m.residentId,word}).catch(e=>{if(s.minds[n]===m){m.archiveError=String(e.message||e).slice(0,120);changed()}})
     keepRow(m,{type:'forget',word:String(word).slice(0,120),at:Math.round(s.time)})
@@ -1432,7 +1432,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       else{
         const ordered=t.use?.(r,c)
         if(mind&&(kind==='hear'||kind==='act'))trackReuse(m,kind==='hear'&&ordered||active||top||ordered,c.recall?.skills?.[0],r.steps)
-        if(r.forget)forgetReuse(m,r.forget)  // This turn was offered the sequence before it was told to forget.
+        if(r.forget)forgetReuse(m,r.forget,s.time)  // This turn was offered the sequence before it was told to forget.
         if(work&&source==='host'&&!r.problem)orderChangeSpent.delete(m)
       }
       let words=kind==='hear'&&!mode?r.reply:r.say
@@ -2720,7 +2720,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const state=m.doing||keepOrder&&row?.goal&&a.with&&!a.under&&a;m.doing=null
     if(!state){if(row)closeRow(n,row.id,'stopped','Something newer came first');return}
     for(let b=state;b;b=b.under){b.sent=undefined;b.fails=0;delete b.failed;delete b.tried;if(b.kind==='draw'){b.owned=false;b.wish=b.board||b.wish}}
-    if(state.nextStep&&state.nextStep===m.nextStep)m.nextStep=''
+    // The step may belong to the task under an activity it started.
+    for(let b=state;b;b=b.under)if(b.nextStep&&b.nextStep===m.nextStep)m.nextStep=''
     if(row){row.status='paused';row.state=state;row.left=s.time}
     else if(a.ask&&demo())again(n,a)
     else{

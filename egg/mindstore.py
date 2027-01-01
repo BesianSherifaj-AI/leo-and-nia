@@ -362,11 +362,23 @@ class Mind:
                    (self.owner, task, old["version"], old["status"], old["summary"], old["checkpoint"], old["at"]))
         db.execute("delete from task_history where owner = ? and task = ? and version <= ?",
                    (self.owner, task, old["version"] - HISTORY))
+        old = self._inherited(db, old)
         db.execute("update task_context set status = ?, summary = ?, checkpoint = ?, results = ?, machine = ?, title = ?, "
                    "version = version + 1, at = ?, stale = 0 where owner = ? and task = ?",
                    (status, summary or old["summary"], checkpoint if "checkpoint" in row else old["checkpoint"],
                     results if "results" in row else old["results"], _text(row.get("machine"), 24) or old["machine"],
                     _text(row.get("title"), 160) or old["title"], at, self.owner, task))
+
+    def _inherited(self, db, old):
+        """What a later row of this task may carry on. Words let go in the meantime stay behind with the earlier version,
+        or the later time would bring them back. That version keeps them for a save from before the forgetting."""
+        gone = [Archive._terms(r["word"]) for r in db.execute("select word from forgotten where owner = ? and at >= ?", (self.owner, old["at"]))]
+        have = _terms(old, "task_context")
+        if not any(terms <= have for terms in gone):
+            return old
+        title = Archive._terms(old["title"])
+        return {"summary": "", "checkpoint": "{}", "results": "[]", "machine": old["machine"],
+                "title": "" if any(terms <= title for terms in gone) else old["title"]}
 
     def _skill(self, db, row):
         steps = row.get("steps")

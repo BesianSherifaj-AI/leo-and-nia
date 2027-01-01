@@ -18,7 +18,7 @@ import {winner,inPlot,edges,near,record,isNight,archiveDrawing,mayWipeDrawing,pr
 import {ownerInk,visibleInk} from './strokes.js'
 import {drawingPlace,freeDrawingRoom,fitDrawingOps,resumedDrawing,drawingBase,freshSheet} from './board.js'
 import {limits} from './own.js'
-import {potKeeper,setPotAside} from './taskcontext.js'
+import {potKeeper,setPotAside,otherDish} from './taskcontext.js'
 import {siteKey} from './grid.js'
 import {musicTask} from './band.js'
 import {roomFor,floor,depart} from './conversation.js'
@@ -877,7 +877,7 @@ const own={
     return {need:'sky'}
   },
   cook(s,n,a){
-    const p=s.people[n],keep=potKeeper(a);a.log??=[]
+    const p=s.people[n],keep=potKeeper(a),given=a.givenUp?'. '+a.givenUp:'';a.log??=[]
     if(a.served){
       const op=a.ate?'eat':'cook'
       const res=a.mealResult?.tool===op?a.mealResult:null
@@ -885,19 +885,20 @@ const own={
       if(res)a.stepResult=res
       if(res?.ok!==true){
         // A direct order pauses here. On Play it needs a fresh attempt.
-        delete a.served;delete a.ate
+        delete a.served;delete a.ate;delete a.givenUp
         const waits=keep.pot?.begun?'. The food I had begun to cook waits and goes on when I start cooking again':''
-        return {stuck:true,fail:(res?.result||(op==='cook'?'No cooking result':'No eating result'))+waits}
+        return {stuck:true,fail:(res?.result||(op==='cook'?'No cooking result':'No eating result'))+given+waits}
       }
       if(a.ate){a.told+='. '+res.result;return done}
-      a.told=res.result
+      a.told=res.result+given
       record(s,n,'cook','cooked “'+a.title+'”',{ask:a.ask||null})
       if(a.served.then==='eat it'){a.ate=true;return act([{op:'eat'}])}
       return done
     }
     if(p.held&&!a.next)return act(emptyHand(p,a))
     if(down(p))return act([{op:'stand'}])
-    if(keep.pot){
+    const another=keep.pot&&otherDish(a,keep.pot)
+    if(keep.pot&&!another){
       // Back at the cooking that something newer stopped. Water costs nothing, so no food is taken twice.
       if(p.heldLeft)return {stuck:true,fail:'The left hand is occupied: '+itemName(s,p.heldLeft)+'. Put it down first, then start again.'}
       if(!near(p,'kitchen',.4))return act([{op:'station',target:'kitchen'}])
@@ -905,6 +906,12 @@ const own={
       a.title=a.secret?'a dish':r.dish||'a dish'
       if(!keep.pot.begun)delete keep.pot
       return act([{op:'cook',put,seconds:r.seconds,dish:a.secret?'':r.dish}])
+    }
+    if(a.next&&another){
+      // The engine never gives food back from a pot that was given up. What never went in was never taken.
+      const old=a.secret||!keep.pot.step.dish?'dish':keep.pot.step.dish
+      a.givenUp=keep.pot.begun?'The '+old+' I had begun before is given up and its food is lost':'The '+old+' I had planned before was not cooked and nothing was taken for it'
+      delete keep.pot
     }
     if(a.next){const r=a.next;a.next=null;a.served=r;a.title=a.secret?'a dish':r.dish||'a dish';return act([{op:'cook',put:r.put,seconds:r.seconds,dish:a.secret?'':r.dish}])}
     if(!near(p,'kitchen',.4))return act([{op:'station',target:'kitchen'}])

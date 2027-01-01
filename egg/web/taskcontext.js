@@ -3,6 +3,7 @@
 import {potAside,potReturned} from './world/chem-live.js'
 import {lines} from './sheet.js'
 import {apply as tryOut} from './workshop.js'
+import {foods} from './senses.js'
 const PENDING=240,text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 const machineOps=new Set(['operate','collect'])
 
@@ -32,27 +33,31 @@ export function machineOf(m,row,state){
 const line=r=>text(r.result,200)
 // The activity in hand and the steps the plan still holds, as the resident wrote them.
 const named=j=>j?.text||(j?.do?Object.values(plainStep(j)).filter(v=>['string','number'].includes(typeof v)).join(' '):j?.wait?'wait '+Math.round(j.wait)+' seconds':'')
-function waiting(state){
+function waiting(state,hidden=()=>false){
   const out=[]
-  for(let a=state;a;a=a.under)for(const j of [a.kind!=='task'&&{text:a.kind+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')},a.job,...(a.jobs||[])]){const label=named(j);if(label)out.push(text(label,80))}
+  for(let a=state;a;a=a.under)for(const j of [a.kind!=='task'&&{text:a.kind+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')},a.job,...(a.jobs||[])]){const all=named(j),label=all&&hidden(all)?j.do||(a.kind==='task'?'a step':a.kind):all;if(label)out.push(text(label,80))}
   return out.slice(0,6)
 }
 
 // Put aside: what was confirmed, what is still open, what comes next.
 export function checkpoint(s,n,row,state,{status='suspended',station='',dry=false}={}){
   const m=s.minds[n],a=top(state),used=workOf(m,row),work=used.length?used:a?.stepReceipts?.rows||[]  // Without a machine: the steps of the body.
-  const ok=work.filter(r=>r.ok),last=work.at(-1),left=waiting(state)
-  const log=(a?.log||[]).slice(-4).map(l=>text(String(l).replace(/^- /,''),160))
+  const {old,hides}=letGo(row,a),receipts=a?.stepReceipts,first=(receipts?.count||0)-(receipts?.rows.length||0)
+  // A result from before the forgetting is no part of the new text. What was done since then is.
+  const shown=old.length?work.filter((r,i)=>!old.some(f=>(used.length?r.at<=f.at:first+i<f.steps)&&hides(f,[r.result,r.step,r.cmd]))):work
+  const ok=shown.filter(r=>r.ok),last=shown.at(-1),next=old.some(f=>f.lines.includes(state?.nextStep))?'':state?.nextStep
+  const left=waiting(state,l=>old.some(f=>hides(f,l)))
+  const log=(a?.log||[]).filter(l=>!old.some(f=>f.lines.includes(l))).slice(-4).map(l=>text(String(l).replace(/^- /,''),160))
   const confirmed=ok.map(line).filter(Boolean),results=[...new Set([...confirmed,...log.filter(l=>!confirmed.some(c=>l.includes(c.slice(0,60))))])].slice(-8)
   const parts=[]
   if(confirmed.length)parts.push('Confirmed: '+confirmed.slice(-3).join(' | '))
   else if(log.length)parts.push('So far: '+log.slice(-2).join(' | '))
   if(last&&!last.ok)parts.push('Last refusal: '+line(last))
   if(station)parts.push('Machine when you left: '+text(station,220))
-  parts.push(left.length?'Still to do when you left: '+left.join(', '):state?.nextStep?'Next: '+text(state.nextStep,160):'')
-  const record={type:'task',id:row.id,status,machine:machineOf(m,row,state),kind:a?.kind||'task',title:text(row.text||a?.idea,160),
+  parts.push(left.length?'Still to do when you left: '+left.join(', '):next?'Next: '+text(next,160):'')
+  const record={type:'task',id:row.id,status,machine:machineOf(m,row,state),kind:a?.kind||'task',title:old.some(f=>hides(f,row.text||a?.idea))?'a task':text(row.text||a?.idea,160),
     summary:text(parts.filter(Boolean).join('. ').replace(/\.\./g,'.'),700),
-    checkpoint:{left,turn:a?.turn||0,next:text(state?.nextStep,160),steps:ok.map(r=>r.step||stepOf(r)).filter(Boolean).slice(-12)},results,at:Math.round(s.time),...(row.secret?{secret:true}:{})}
+    checkpoint:{left,turn:a?.turn||0,next:text(next,160),steps:ok.map(r=>r.step||stepOf(r)).filter(Boolean).slice(-12)},results,at:Math.round(s.time),...(row.secret?{secret:true}:{})}
   if(!dry)queueMind(m,record)
   return record
 }
@@ -131,7 +136,21 @@ export function setPotAside(s,n,a){
     if(!keep.pot)keep.pot={step:a.served,begun:true,parts:q.put,state:s.pot.state,heat:potAside(s,s.pot),done:q.workElapsed||0,real:q.realElapsed||0}
   }else if(q?.op==='cook'||p.queue.some(r=>r.op==='cook'))keep.pot??={step:a.served}
   else return
+  keep.pot.idea??=a.idea||''
   delete a.served
+}
+// Does this start at the stove ask for another dish than the one that waits? An ingredient the waiting pot does not
+// have says so, or an idea that shares no word with it. "The soup again" and a start without an idea go on with it.
+const sameMeal=new Set('continue finish resume again waiting rest same earlier before begun started it this that food meal dish dinner lunch breakfast something cook cooking'.split(' '))
+const other=new Set(['new','other','another','different','instead'])
+const singular=w=>foods[w]?w:[w.replace(/s$/,''),w.replace(/es$/,''),w.replace(/ies$/,'y')].find(k=>foods[k])||w
+const mealWords=v=>(text(v,300).toLowerCase().match(/[\p{L}]+/gu)||[]).map(singular).filter(w=>!filling.has(w))
+export function otherDish(a,pot){
+  const idea=mealWords(a.idea),known=new Set([...(pot.step.put||[]),...mealWords(pot.step.dish),...mealWords(pot.idea)])
+  if(!idea.length||text(a.idea,300)===text(pot.idea,300))return false
+  if(idea.some(w=>other.has(w)))return true
+  const named=idea.filter(w=>foods[w]&&!dishes.has(w))
+  return named.length?named.some(w=>!known.has(w)):!idea.some(w=>known.has(w)||sameMeal.has(w))
 }
 // The engine has put a pot of water on for the resumed cook. Now the saved food is in it again, as far as it was.
 export function potBack(s,n){
@@ -258,13 +277,25 @@ export function trackReuse(m,row,offer,plan){
 // by the store's own rule: every word of three letters or more must occur in what the sequence says.
 const said=v=>v&&typeof v==='object'?Object.values(v).map(said).join(' '):String(v??'')
 const termsOf=v=>new Set(said(v).normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu))
-export function forgetReuse(m,word){
-  const gone=[...termsOf(word)]
-  if(!gone.length)return
-  for(const row of [...(m.tasks||[]),top(m.doing)])if(row?.reuse){
-    const {machine,intent,result,steps}=row.reuse,have=termsOf([machine,intent,result,steps])
-    if(gone.every(w=>have.has(w)))delete row.reuse
+const matches=(word,v)=>{const have=termsOf(v);return [...termsOf(word)].every(w=>have.has(w))}
+// The open work also notes the word and which of its lines are older, so the next checkpoint leaves those out.
+export function forgetReuse(m,word,at=0){
+  if(!termsOf(word).size)return
+  const open=new Set([...(m.tasks||[]),top(m.doing)])
+  for(const row of open)if(row){
+    if(row.reuse){
+      // An older save kept the sequence without the order and the result. The words of the task stand for them.
+      const {machine,intent,result,steps}=row.reuse
+      if(matches(word,[machine,intent??[row.instruction,row.text,row.idea],result,steps]))delete row.reuse
+    }
+    if(row.row||['done','failed','stopped'].includes(row.status))continue  // Listed work is noted in the list.
+    const state=!row.id?m.doing:row.state||(top(m.doing)?.row===row.id?m.doing:null),a=top(state)
+    const lines=[...(a?.log||[]),state?.nextStep].filter(l=>l&&matches(word,l))
+    row.forgot=[...(row.forgot||[]).filter(f=>f.word!==word),{word:String(word).slice(0,120),at,lines,steps:a?.stepReceipts?.count||0}].slice(-12)
   }
+}
+function letGo(row,a){
+  return {old:[...(row.forgot||[]),...(a?.forgot||[])],hides:(f,v)=>matches(f.word,v)}
 }
 
 export function failedReuse(m,now){
@@ -308,7 +339,7 @@ export function recallView(found,resume,names={}){
   if(!found||found.off)return null
   const out={}
   if(resume?.summary)out.resume={title:text(resume.title,120),summary:text(resume.summary,700),results:(resume.results||[]).slice(-4).map(r=>text(r,200)),version:resume.version}
-  const waitingRows=(found.tasks||[]).filter(t=>t.id!==resume?.id).slice(0,3).map(t=>({title:text(t.title,100),machine:text(t.machine,24)}))
+  const waitingRows=(found.tasks||[]).filter(t=>t.title&&t.id!==resume?.id).slice(0,3).map(t=>({title:text(t.title,100),machine:text(t.machine,24)}))
   if(waitingRows.length)out.tasks=waitingRows
   // A sequence too long to show whole is not shown: half of it with the final result would mislead.
   const whole=(found.skills||[]).filter(k=>k.steps.length<=8)
