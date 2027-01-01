@@ -54,8 +54,10 @@ function frame(b,size,side){
 const fingers={index:[.094,.030],middle:[.101,.009],ring:[.094,-.011],pinky:[.078,-.030]}  // reach from the palm centre, offset towards the thumb
 // A palm laid on the crown of b's shoulder with the fingers over the top, pointing to b's back.
 // who: 'leo' or 'nia' (whose surface), size: b's size, hand: the size of the reaching resident.
-export function shoulderRest(b,who,size,side,hand=1){
-  const top=crown(who,side);if(!top)return null
+// aside: so far beside the crown, outwards along the shoulder, when another arm needs the room.
+export function shoulderRest(b,who,size,side,hand=1,aside=0){
+  const best=crown(who,side);if(!best)return null
+  const r=best.r+aside,top={r,f:best.f,h:topAt(who,side,r,best.f)}
   const F=frame(b,size,side),n=normalAt(who,side,top.r,top.f),k=hand/size
   const dot=(a,b)=>a.r*b.r+a.h*b.h+a.f*b.f,along=(d)=>{const p=dot(d,n),v={r:d.r-p*n.r,h:d.h-p*n.h,f:d.f-p*n.f},l=Math.hypot(v.r,v.h,v.f);return {r:v.r/l,h:v.h/l,f:v.f/l}}
   const back=along({r:0,h:0,f:-1}),neck=along({r:-1,h:0,f:0})

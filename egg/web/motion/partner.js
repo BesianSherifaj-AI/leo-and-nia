@@ -160,23 +160,35 @@ function embrace(p,q,d,t,dt,over,under){
     }
   }
 }
-function shoulder(a,b,who,body,own,t,dt,x,z,side='right'){
+// How an arm travels in a shoulder touch. One left and one right hand share one side of the two bodies: there the
+// shorter one's arm goes up first and lies near the neck, the other one's comes later, around the outside, with the
+// elbow out, and leaves first. wait and early are seconds, aside, bow and off metres, out and down the elbow's direction.
+const lanes={
+  alone:{wait:0,early:0,aside:0,off:0,bow:0,out:.52,down:1},
+  inner:{wait:0,early:0,aside:-.037,off:.0144,bow:-.066,out:.111,down:.285},
+  outer:{wait:.208,early:.438,aside:.033,off:-.0053,bow:.193,out:1.306,down:-.869},
+}
+function shoulder(a,b,who,body,own,t,dt,x,z,side='right',lane=lanes.alone){
+  const half=shoulderDuration*.5,sign=side==='right'?1:-1
+  t=t<half?Math.min(half,Math.max(0,t-lane.wait)):Math.max(half,Math.min(shoulderDuration,t+lane.early))
   const {size}=body,up=smooth((Math.min(t,shoulderDuration-t)-.05)/.64),key=side==='right'?'hand':'left'
   // Incline toward the receiving shoulder as the arm rises.
   a.motor.lean+=.063*up
   // The right hand goes to the shoulder across from it: the other's left. The surface is the drawn figure's own.
-  const rest=shoulderRest(b,who,size,side==='right'?'left':'right',own.size)
+  const rest=shoulderRest(b,who,size,side==='right'?'left':'right',own.size,lane.aside)
   if(!rest)return
-  const leaving=t>shoulderDuration*.5,n=rest.normal,h=a.motor[side]
+  for(const q of [rest.palm,...Object.values(rest.pads)])for(const c of ['x','y','z'])q[c]+=rest.normal[c]*lane.off
+  const leaving=t>half,n=rest.normal,h=a.motor[side]
   // Arriving, the palm clears the deltoid and settles over its crown. Leaving, the whole hand first rises
   // off the surface the way it lies, and only then lets go of its shape.
   // Then it comes back towards its owner, so the arm sinks to rest in front of the other and not through the shoulder.
   const rise=leaving?.055*smooth((1-up)/.45):.1*(1-smooth((t-.8)/.3)),home=leaving?.17*smooth((.8-up)/.8):.24*(1-smooth((t-.5)/.3))
-  const off=q=>({x:q.x+n.x*rise-x*home,y:q.y+n.y*rise,z:q.z+n.z*rise-z*home})
+  const bow=sign*lane.bow*(1-up)
+  const off=q=>({x:q.x+n.x*rise-x*home-z*bow,y:q.y+n.y*rise,z:q.z+n.z*rise-z*home+x*bow})
   // Arriving, the hand rises in front of the other, comes over the shoulder and only then sinks onto it.
   const goal=leaving?off(rest.palm):mix(a.action.gripPose?.[key]||a[key],off(rest.palm),smooth((t-.05)/.5))
   const down={x:-n.x,y:-n.y,z:-n.z}
-  reach(a,side,goal,leaving?down:mix(h.normal||{x:0,y:-1,z:0},down,smooth(up*1.6)),dt,-z,x,side==='right'?.52:-.52,1,.26)
+  reach(a,side,goal,leaving?down:mix(h.normal||{x:0,y:-1,z:0},down,smooth(up*1.6)),dt,-z,x,sign*lane.out,lane.down,.26)
   // Close to the shoulder the hand lies along it and every finger has its own place on the surface.
   const lay=leaving?smooth(up/.12):smooth((t-.4)/.3)
   if(lay>0){
@@ -226,8 +238,11 @@ export function resolvePartners(s,dt){
     }
     if(kind==='shoulder touch'){
       if(d>.65)continue
-      shoulder(p,q,k.toLowerCase(),build(s,k,true),build(s,n,true),t,dt,x,z,a.hand==='left'?'left':'right')
-      shoulder(q,p,n.toLowerCase(),build(s,n,true),build(s,k,true),t,dt,-x,-z,b.hand==='left'?'left':'right')
+      const own=build(s,n,true),other=build(s,k,true),sides=[a,b].map(u=>u.hand==='left'?'left':'right')
+      const tall=u=>u.size*(u.small?1.68:1.80),short=tall(own)<=tall(other)
+      const [mine,theirs]=sides[0]===sides[1]?[lanes.alone,lanes.alone]:short?[lanes.inner,lanes.outer]:[lanes.outer,lanes.inner]
+      shoulder(p,q,k.toLowerCase(),other,own,t,dt,x,z,sides[0],mine)
+      shoulder(q,p,n.toLowerCase(),own,other,t,dt,-x,-z,sides[1],theirs)
       continue
     }
     const high=kind==='high five',shake=kind==='handshake'
