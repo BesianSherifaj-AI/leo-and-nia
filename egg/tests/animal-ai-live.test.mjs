@@ -116,7 +116,9 @@ test('an order, a fetch, a carried ball and a fresh call are never overruled by 
 
 test('a word that was carried out long ago does not keep the dog thirsty for ever',()=>{
   const s=world(),[dog]=only(s,'dog');s.people.You.x=dog.x+1;s.people.You.z=dog.z;thirst(s,90)
-  animalCommand(s,'You',{action:'tell',animal:dog.id,word:'paw'});run(s,40);assert.ok(mine(s,dog).thirst<50)
+  animalCommand(s,'You',{action:'tell',animal:dog.id,word:'paw'});const at=[];run(s,69,()=>at.push([dog.x,dog.z,dog.mode]))
+  for(const p of at.slice(20))assert.deepEqual(p,[...at[20].slice(0,2),'paw'],'inside the minute he stays');assert.ok(mine(s,dog).thirst>90)
+  run(s,40);assert.ok(mine(s,dog).thirst<50)
 })
 
 test('Leo, Nia and You are not touched, and never get a record',()=>{
