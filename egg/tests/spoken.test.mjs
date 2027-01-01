@@ -119,6 +119,72 @@ test('a description never takes an order from the chosen, private, group or late
   }
 })
 
+// A name that opens the sentence: a genuine question to that person against a description of that person.
+const opens={
+  // The helper verb has its subject behind it, or a comma sets the name apart.
+  question:['Nia can I tell you a secret?','Nia can I tell you a secret','Nia may I ask you something','Nia did he hurt you',
+    'Nia is Leo here?','Nia, can I tell you a secret?','Nia, is Leo here','Nia, has the ball gone?'],
+  // About Nia, also as a question about her to somebody else. A question mark alone is no address.
+  description:['Nia raised her hand. Look at her.','Nia can go first.','Nia is waiting. Go to her.','Nia has her hands up. Press one.',
+    'Nia wants you to press her hand.','Nia has the ball?','Nia is my friend, right?','Nia has Leo’s ball?','Nia is tired?'],
+  // Not decidable from the words: each may be said to Nia or about her. Recorded as what the parser does today
+  // (nobody is named, the chosen recipient hears it), not as correct.
+  unresolved:[['Nia is the lamp on?',[],'may ask Nia with the comma lost'],
+    ['Nia is my hand cold?',[],'may ask Nia with the comma lost'],
+    ['Nia can your arm move?',[],'may ask Nia, or ask somebody else about Nia'],
+    ['Nia is Leo here',[],'no question mark: may ask Nia about Leo'],
+    ['Nia is it okay if I sit',[],'no question mark: may ask Nia']]
+}
+
+test('a genuine question to the opening name is an address, a description of it is not',()=>{
+  const names=['Leo','Nia']
+  for(const text of opens.question)assert.deepEqual(addressed(text,names).names,['Nia'],text)
+  for(const text of opens.description)assert.deepEqual(addressed(text,names).names,[],text)
+  for(const [text,who,why] of opens.unresolved)assert.deepEqual(addressed(text,names).names,who,text+' ('+why+')')
+  // Listeners named later are read like any address, also two in a row.
+  assert.deepEqual(addressed('Nia is waiting. Leo, Nia, come here',names).names,['Leo','Nia'])
+  assert.deepEqual(addressed('Nia is waiting. Leo, go to her.',names).names,['Leo'])
+  assert.deepEqual(addressed('Nia raised her hand. Leo and Nia, clap.',names).names,[])  // characterization: joined names need a comma after them
+  assert.deepEqual(addressed('Nia raised her hand. Leo, Nia is tired, help her.',names).names,['Leo'])
+})
+
+// Everything one sentence caused: each channel row, and each call to a mind in order. One spoken line is one
+// channel row and, for its listener, the short turn followed by the full turn (this rig passes the short one on).
+const delivery=(s,seen)=>({chat:s.chat.map(c=>[c.channel,c.text]),
+  minds:seen.map(([,c])=>[c.name,c.quick?'short':'full',c.private===true])})
+
+test('the spoken private box refuses a genuine address to the other one and sends nothing, and still takes a description',async()=>{
+  for(const text of opens.question){
+    const {s,host,seen,run}=rig()
+    const r=host.chat('Leo',text,'Leo',true,false,{spoken:true,ref:2});await run(.4)
+    assert.equal(r.did,'refused',text)
+    assert.deepEqual(delivery(s,seen),{chat:[],minds:[]},text+': no channel row and no mind call, for Leo or for Nia')
+    for(const m of Object.values(s.minds))assert.equal((m.pending||[]).length+(m.orders||[]).length,0,text)
+  }
+  for(const text of opens.description){
+    const {s,host,seen,run}=rig()
+    const r=host.chat('Leo',text,'Leo',true,false,{spoken:true,ref:2});await run(.4)
+    assert.equal(r.did,'sent',text)
+    assert.deepEqual(delivery(s,seen),{chat:[['Leo',text]],minds:[['Leo','short',true],['Leo','full',true]]},text)
+  }
+  // Her own private box takes the question to her.
+  const {s,host,seen,run}=rig()
+  const r=host.chat('Nia','Nia can I tell you a secret?','Nia',true,false,{spoken:true,ref:2});await run(.4)
+  assert.equal(r.did,'sent')
+  assert.deepEqual(delivery(s,seen),{chat:[['Nia','Nia can I tell you a secret?']],minds:[['Nia','short',true],['Nia','full',true]]})
+})
+
+test('in the Room a genuine question reaches the one it names, a description stays with the chosen one',async()=>{
+  for(const [texts,who] of [[opens.question,'Nia'],[opens.description,'Leo']])for(const text of texts){
+    const {host,seen,run}=rig()
+    host.chat('Room',text,'Leo',true,false,'order');await run(.4)
+    assert.deepEqual(seen.filter(([kind])=>kind==='hear').map(([,c])=>c.name),[who],text)
+  }
+  const {host,seen,run}=rig()
+  host.chat('Room','Nia is waiting. Leo, Nia, come here','anyone',true,false,'order');await run(.4)
+  assert.deepEqual(seen.filter(([kind])=>kind==='hear').map(([,c])=>c.name),['Leo','Nia'])
+})
+
 test('a Stop that mentions the other resident halts only the one it names',()=>{
   const names=['Leo','Nia']
   for(const text of ['Leo, stop. Nia is not ready.','Leo, stop pressing Nia.','Leo stop, Nia wants to rest.']){

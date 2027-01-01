@@ -31,6 +31,28 @@ test('private to everyone gives each one an own private message, or only those h
   const b=setup({secret:true,to:'everyone'});b.send('Leo, sit down');assert.deepEqual(b.went(),[['Leo','Leo, sit down','Leo']])
 })
 
+test('Private to Leo sends nothing when the words are a genuine question to Nia, and still sends a description of her',()=>{
+  for(const text of ['Nia can I tell you a secret?','Nia can I tell you a secret','Nia may I ask you something','Nia did he hurt you','Nia is Leo here?','Nia, can I tell you a secret?']){
+    const a=setup({secret:true,to:'Leo'});a.send(text)
+    // Nothing went to the wire, and the one row shown is the refusal with its own fields.
+    assert.equal(a.sent.length,0,text)
+    assert.equal(a.rows.length,1,text)
+    const [kind,words,notice]=a.rows[0]
+    assert.deepEqual([kind,words],['refused',text])
+    assert.equal(notice.english,'Not sent. Private is set to {to}, but you said {names}.',text)
+    assert.deepEqual(notice.values,{to:'Leo',names:'Nia'},text)
+  }
+  // A description of Nia, also as a question about her, is one private send to Leo and nothing else.
+  for(const text of ['Nia raised her hand. Look at her.','Nia can go first.','Nia is waiting. Go to her.','Nia has the ball?','Nia is my friend, right?']){
+    const a=setup({secret:true,to:'Leo'});a.send(text)
+    assert.deepEqual(a.went(),[['Leo',text,'Leo']],text)
+    assert.ok(!a.rows.some(row=>row[0]==='refused'||row[0]==='hold'),text)
+  }
+  const own=setup({secret:true,to:'Nia'});own.send('Nia can I tell you a secret?')
+  assert.deepEqual(own.went(),[['Nia','Nia can I tell you a secret?','Nia']])
+  assert.ok(!own.rows.some(row=>row[0]==='refused'||row[0]==='hold'))
+})
+
 test('a private Stop with an order for somebody else goes to the world, which halts him; without a Stop nothing goes',()=>{
   const a=setup({secret:true});a.send('Leo, sit down');assert.equal(a.sent.length,0);assert.equal(a.rows[0][0],'refused')
   a.send('Leo, stop, sit down');assert.deepEqual(a.went(),[['Nia','Leo, stop, sit down','Nia']])
