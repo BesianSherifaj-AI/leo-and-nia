@@ -674,8 +674,10 @@ export function open(s,n,p,a,dt,end,k){
       const q=s.people[a.to],m=s.minds[a.to];a.limit=60
       if(!q||q.away||a.to===n)return fail('That person is not here')
       const touch=a.kind==='shoulder touch'
-      // Without a wish the free hand does it. Once the hand is out it stays the same one.
-      if(touch&&!a.hand&&a.met==null&&p.held&&!p.heldLeft&&!p.brace)a.hand='left'
+      // Without a wish the free hand does it, or the same hand as the other one's, so that the arms do not
+      // cross. Once the hand is out it stays the same one.
+      const same=q.action?.op==='greet'&&q.action.to===n&&q.action.kind===a.kind&&q.action.hand==='left'
+      if(touch&&!a.hand&&a.met==null&&(p.held||same)&&!p.heldLeft&&!p.brace)a.hand='left'
       const left=touch&&a.hand==='left'
       if(left?p.heldLeft||p.brace:p.held||a.kind==='hug'&&p.heldLeft)return fail('Free the working hand first')
       const shake=a.kind==='handshake',gap=a.kind==='hug'||a.kind==='shoulder touch'?.5:a.kind==='hold hands'?.62:.86,mate=q.action?.op==='greet'&&q.action.to===n&&q.action.kind===a.kind?q.action:null
@@ -697,13 +699,13 @@ export function open(s,n,p,a,dt,end,k){
         a.met=a.t;p.walk=0
       }
       const waited=a.t-a.met
-      // The right hand is not needed: it hangs at rest, or keeps what it holds.
-      // Naming a joint of the left arm marks it as posed, so that the hand solver leaves it to this action
-      // and lets it sink back afterwards, as it does with the right hand.
-      if(left){const out=p.left;k.rest(p);p.left=out;(p.joints??={}).leftElbow=1e-6}
+      if(left&&p.joints)delete p.joints.leftShoulderOut
       if(shake&&a.joined==null&&waited>(a.seconds||9))
         return fail(a.to+(mate?' could not find clear space at handshake distance':' did not return the handshake'))
       if(!face(p,q,dt,k)&&!a.joined)return
+      // Naming a joint of the left arm marks it as posed, so that the hand solver leaves it to this action
+      // and lets it sink back afterwards, as it does with the right hand.
+      if(left)(p.joints??={}).leftShoulderOut=1e-6
       lookAt(p,{x:q.x,y:q.y+1.55,z:q.z},dt)
       if(!a.asked){a.asked=true;if(m&&!mate){m.asks??=[];m.asks.push({from:n,kind:a.kind,at:s.time});recordWorldHearing(s,a.to,n+' is offering you a '+a.kind)}}
       const ready=mate?.met!==undefined,mid=u=>({x:(p.x+q.x)/2,y:Math.min(p.y,q.y)+u,z:(p.z+q.z)/2})

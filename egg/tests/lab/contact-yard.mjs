@@ -52,12 +52,12 @@ function depth(point,pts){
   return {gap:d,inside:side<0&&d<.12?-side:0,mesh:hit[6],at:new Vector3(hit[0],hit[1],hit[2])}
 }
 export function run(figs,kind,d,{fps=60,angle=0,side='right',sides=[side,side],heights}={}){
-  const s=createWorld(),dt=1/fps
+  const s=createWorld(),dt=1/fps,mixed=sides[0]!==sides[1]
   for(const [i,n] of names.entries()){Object.assign(s.people[n],{x:(i-.5)*d,z:0,yaw:(.5-i)*Math.PI+(i?angle:0)});snapPose(s,n)
-    enqueue(s,n,[{op:'greet',kind,to:names[1-i],...(sides[i]==='left'?{hand:'left'}:{})}])}
+    enqueue(s,n,[{op:'greet',kind,to:names[1-i],...(mixed||sides[i]==='left'?{hand:sides[i]}:{})}])}
   const sizes=names.map((n,i)=>{if(heights)s.cast[n].look.height=heights[i];return residentSize(n.toLowerCase(),s.cast[n].look,1)})
   let worst=0,where='',joined=false,flag=false,palmGap=Infinity,ms=0,frames=0,hold=0,when=0,measured=-1,after=0
-  const held=[NaN,NaN],mixed=sides[0]!==sides[1]
+  const held=[NaN,NaN]
   for(let f=0;f<fps*12;f++){
     tick(s,dt)
     const t0=performance.now()
