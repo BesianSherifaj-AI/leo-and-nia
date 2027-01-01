@@ -157,7 +157,36 @@ test('an unavailable outfit retains a usable rig and a viewer never requests a p
   }
 })
 
-test('the original body works while loading and leaving cancels the request',async t=>{
+test('a detailed body that does not arrive in time or at all gives way to the base rig',async t=>{
+  const scene=new Group(),bodies=createBodies(scene,{quality:'low',prepare:async()=>{},studioHeaders:()=>headers,veilLimit:60})
+  let stop
+  t.mock.method(globalThis,'fetch',async (r,options)=>{
+    const url=new URL(r.url||r)
+    if(url.protocol==='blob:')return request(r)
+    if(url.pathname.endsWith('/__ln_leo.glb'))return new Promise((resolve,reject)=>{stop=()=>reject(Error('gone'));options.signal.addEventListener('abort',stop,{once:true})})
+    return new Response(await readFile(url))
+  })
+  const pending=bodies.wear('Leo',{})
+  try{
+    const s=createWorld(),simple={root:new Group()}
+    tick(s,1/60)
+    const draw=()=>bodies.update('Leo',s.people.Leo,simple,{on:true,t:s.time,dt:1/60,alive:true,s})
+    for(let i=0;i<200&&!bodies.report('Leo')?.loaded;i++)await new Promise(r=>setTimeout(r,10))
+    draw()
+    assert.equal(bodies.ready('Leo'),false)
+    await new Promise(r=>setTimeout(r,120))
+    draw()
+    // The wait is over: the base rig is shown, and the detailed body may still take its place later.
+    assert.ok(bodies.ready('Leo'))
+    assert.equal(bodies.ready('Leo',true),false)
+    stop()
+    await pending
+    draw()
+    assert.ok(bodies.ready('Leo',true))
+  }finally{bodies.dispose()}
+})
+
+test('the base rig stays out of the picture while the detailed body loads, and leaving cancels the request',async t=>{
   let enter
   const started=new Promise(resolve=>{enter=resolve})
   const scene=new Group(),bodies=createBodies(scene,{quality:'low',prepare:async()=>{},studioHeaders:()=>headers})
@@ -176,10 +205,14 @@ test('the original body works while loading and leaving cancels the request',asy
     assert.ok(bodies.report('Leo').loaded)
     const s=createWorld()
     tick(s,1/60)
-    bodies.update('Leo',s.people.Leo,{root:new Group()},{on:true,t:s.time,dt:1/60,alive:true,s})
+    const simple={root:new Group()};simple.root.add(new Group())
+    bodies.update('Leo',s.people.Leo,simple,{on:true,t:s.time,dt:1/60,alive:true,s})
     scene.updateMatrixWorld(true)
-    assert.ok(bodies.ready('Leo'))
-    assert.equal(bodies.ready('Leo',true),false)
+    // Neither the base rig nor the simple figure is drawn: the resident appears with the detailed body.
+    assert.equal(bodies.ready('Leo'),false)
+    assert.equal(scene.children[0].visible,false)
+    assert.equal(bodies.drawnRoot('Leo',simple.root),null)
+    assert.ok(simple.root.children[0].layers.mask!==1)
     bodies.drop('Leo')
     assert.ok(signal.aborted)
     await pending
