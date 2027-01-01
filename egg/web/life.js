@@ -1,5 +1,5 @@
 import {recordHearing,rememberPerception} from './mind-details.js'
-import {contactFacts,contactHint,setContactOrderCheck,liveContactAsk,answerContact} from './resident-contact.js'
+import {contactFacts,contactHint,setContactOrderCheck,liveContactAsk,answerContact,stillForContact} from './resident-contact.js'
 import {programInfo} from './deskprogram.js'
 import {planCells} from './site-turn.js'
 import {createDeepThoughts,sentence as thoughtSentence} from './deepthink.js'
@@ -942,6 +942,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const previousAside=lastAside.get(m)
     lastAside.delete(m)
     const hearing=kind==='hear'&&t.must&&!t.viewer&&t.item
+    const contact=kind==='asked'&&t.original?.contact?t.original:null
     const valid=()=>s.minds[n]===m&&(!work||work===m.doing)&&(!t.valid||t.valid())&&(channel==='Room'||channel===n)
     if(!valid())return
     let c,started,opening='',part,complete=false,began,observationAt,observationKind
@@ -1247,7 +1248,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     }
     background(n,kind,job,r=>{
       if(!valid())return
-      if(r===postponed||!ready()||demo()||generation!==model()?.generation){if(work)work.pending=false;else if(!t.item&&!t.original?.sharedOrder)(waiting[n]??=[]).push(t);return}
+      if(r===postponed||!ready()||demo()||generation!==model()?.generation){
+        if(work)work.pending=false
+        else if(!t.item&&!t.original?.sharedOrder&&!contact)(waiting[n]??=[]).push(t)
+        return
+      }
       if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Invalid decision')
       if(kind==='hear'&&data.orderObstacle&&(r.kind!=='cannot'||!plain_(r.reply)||r.steps?.length||r.together||r.timed||r.mode))throw Error('Invalid decision')
       if((kind==='choose'||kind==='act')&&Object.hasOwn(r,'orderChange')){
@@ -1306,7 +1311,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
           if(work){
             work.pending=false;work.revisit=retry
             if(s.plot?.asking===n)delete s.plot.asking
-          }else{
+          }else if(contact)contact.revisit=retry
+          else{
             const next={...retry,channel,source,must:!!t.must,viewer:t.viewer,data:t.original||data}
             if(hearing)m.pending.push({...next,id:thread?.id??++s.serial,given:t.item.given})
             else (waiting[n]??=[]).push({retry:next,valid})
@@ -1392,6 +1398,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
           }
           work.pending=false;work.revisit=revisit;work.plan=revisit.plan
           if(s.plot?.asking===n)delete s.plot.asking
+        }else if(contact){
+          // liveContactAsk needs the same object. Keep the next turn on the
+          // invitation so both expire together when the movement ends.
+          if(r.say)contact.said=r.say.slice(0,200)
+          contact.revisit={...revisit,considered:true,due:Math.max(revisit.due,s.time+1)}
         }else{
           if(m.pending.length>=4&&!t.item?.must)throw Error('Four questions are already pending.')
           const {image,motion,...original}=t.original||data
@@ -3361,14 +3372,16 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       }
       m.asks=m.asks.filter(q=>q.sharedOrder||s.people[q.from]&&(q.contact?liveContactAsk(s,n,q):q.trayWait?waitingAtTray(q):q.text||s.time-q.at<16))
     }
-    const q=resuming||m.asks[0]
+    const freeForContact=()=>stillForContact(p)&&!ownerOutstanding(n)
+    const index=resuming?-1:m.asks.findIndex(q=>!q.contact||(q.revisit?.due??0)<=s.time&&freeForContact())
+    const q=resuming||m.asks[index]
     if(!q||p.asleep||thinking[n]&&thinking[n].key!=='choose')return
-    if(q.contact&&ownerOutstanding(n))return
+    if(q.contact)thread??=q.revisit
     const sharedGroup=s.drawingOrders?.[q.sharedOrder]
     if(q.sharedOrder&&!resuming&&(m.pending.some(t=>t.data?.sharedOrder===q.sharedOrder)||waiting[n]?.some(t=>t.retry?.data?.sharedOrder===q.sharedOrder)))return
     const valid=()=>{
       if(q.sharedOrder)return sharedGroup?.consent[n]==='asking'&&m.tasks.some(row=>row.sharedOrder===q.sharedOrder&&(row.status==='active'||ripe(row)))
-      if(q.contact)return liveContactAsk(s,n,q)
+      if(q.contact)return liveContactAsk(s,n,q)&&freeForContact()
       const giver=s.people[q.from],sender=s.minds[q.from]
       if(!sender||!giver||q.pair&&sender.pair?.id!==q.pair)return false
       if(q.trayWait&&!waitingAtTray(q))return false
@@ -3380,8 +3393,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(q.offer&&giver.offer!==n&&giver.action?.op!=='handover')return false
       return true
     }
-    // A shared question stays in the save until a decision closes it.
-    if(!resuming&&!q.sharedOrder)m.asks.shift()
+    // A contact turn can be preempted. Keep the original until answered or expired.
+    if(!resuming&&!q.sharedOrder&&!q.contact)m.asks.splice(index,1)
     if(!valid()){
       if(q.sharedOrder){
         if(sharedGroup?.consent[n]==='asking')sharedGroup.consent[n]='declined'
@@ -3390,6 +3403,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       return
     }
     const end=(why,error)=>{
+      if(q.contact){
+        if(!error&&why==='decline')answerContact(s,n,q,false)
+        else q.revisit={due:s.time+2}
+        return
+      }
       const other=s.minds[q.from],a=other?.doing
       if(q.goal&&a?.mate===n){a.mate=null;if(!a.turn)a.side=null}
       if(why==='words'){
@@ -3399,7 +3417,6 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(q.sharedOrder){
         sharedGroup.consent[n]='declined';clearSharedAsk(n,q.sharedOrder);changed()
       }
-      if(q.contact)answerContact(s,n,q,false)
       if(q.pair&&other?.pair?.id===q.pair)leavePair(q.from,why==='decline'?n+' declined the invitation.':'No agreement to start together.')
     }
     if(thinking[n])preempt(n)
@@ -3409,8 +3426,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     offer(n,'asked',data,r=>{
       const now=r.answer==='yes, now'||r.answer==='yes',yes=now||r.answer==='yes, after this',busy=ownerOutstanding(n)
       if(q.sharedOrder){sharedGroup.consent[n]=yes?'accepted':'declined';clearSharedAsk(n,q.sharedOrder);changed()}
-      else if(q.contact){if(!busy)answerContact(s,n,q,now);return}
-      else if(!yes){end(r.answer==='no'?'decline':'pass')}
+      else if(q.contact){
+        if(now||r.answer==='no')answerContact(s,n,q,now)
+        else end('pass')
+        return
+      }else if(!yes){end(r.answer==='no'?'decline':'pass')}
       else if(q.kind||q.offer){
         if(!now||busy||q.offer&&p.held){live(s,n,'Could not accept now: '+(p.held?'right hand occupied.':'busy.'));return}
         interject(n,[q.kind?{op:'greet',to:q.from,kind:q.kind,seconds:9}:{op:'accept',target:q.from}])

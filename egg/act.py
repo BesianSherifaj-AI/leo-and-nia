@@ -306,7 +306,8 @@ def scene(c):
         out.append(mind.clip(feel["body"], 220))
     if c.get("contactFacts"):
         out.extend(mind.clip(row, 180) for row in c["contactFacts"][:8])
-        out.append(_text(c, "contactHint", 360))
+        if not c.get("contactAsk"):
+            out.append(_text(c, "contactHint", 360))
     if c.get("shows"):
         out.append("What others can see on you: " + _text(c, "shows", 240))
     if c.get("faceMemory"):
@@ -854,7 +855,16 @@ def request(kind, c):
             # The owner's order comes first: nothing else starts beside it.
             if c.get("orderActive") or hand_full:
                 answers.remove("yes, now")
-        text = tidy(c.get("from"), 20) + " offers or asks: " + (_text(c, "greeting", 30) or _text(c, "text", 240))
+        sender = tidy(c.get("from"), 20)
+        choice = "Your choice: " + ", ".join(answers) + "."
+        if c.get("contactAsk"):
+            text = sender + " asks “" + _text(c, "text", 240) + "”"
+            if "yes, now" in answers:
+                choice = ('Use {"answer":"yes, now"} to agree once in your current stance or {"answer":"no"} to refuse. '
+                          'You can agree to a press and stay braced. On action turns, use contact stance to '
+                          'brace against pressure, yield to allow touch while still, or withdraw to stop contact.')
+        else:
+            text = sender + " offers or asks: " + (_text(c, "greeting", 30) or _text(c, "text", 240))
         if shared_drawing:
             text += " Yes starts your part of the owner's shared drawing."
         if hand_full:
@@ -865,7 +875,7 @@ def request(kind, c):
             text += " With yes, now you can request the next turn (cutIn true), or listen."
         if c.get("said"):
             text += "\nYou already said “" + tidy(c["said"], 200) + "”. The question is still open, answer has not been used."
-        return "", text + "\nYour choice: " + ", ".join(answers) + ". Words alone do not accept it.", fields, dict(temperature=.85)
+        return "", text + "\n" + choice + " Words alone do not accept it.", fields, dict(temperature=.85)
     if kind == "code":
         linux = c.get("linux") or {}
         if linux.get("input") == "linux":

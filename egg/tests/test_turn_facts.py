@@ -125,18 +125,32 @@ def seen(label, messages):
 
 class TurnFacts(unittest.TestCase):
     def test_shared_contact_counts_once_while_the_order_row_is_active(self):
-        order = "Leo, put your hand on Nia's shoulder."
+        self.check_completed_contact(
+            "Leo, put your hand on Nia's shoulder.",
+            "- offer Nia a shoulder touch: Shared a shoulder touch with Nia",
+            "“Shared” confirms one completed contact. Repeat it only if requested.",
+            (False, "- offer Nia a shoulder touch: did not work. No shared contact"))
+
+    def test_completed_press_counts_once_while_the_order_row_is_active(self):
+        self.check_completed_contact(
+            "Leo, press Nia's right hand down once.",
+            "- push Nia: Leo pressed Nia’s right hand down. 9.6 N, arm 59.9 mm, body 0.0 mm. "
+            "Contact kept (complete). Nia yielded. Feet 2.00/2, stable.",
+            "“Contact kept (complete)” confirms one completed press. Repeat it only if requested.",
+            (False, "- push Nia: did not work. Nia did not yield."),
+            (False, "- push Nia: did not work. Leo pressed Nia’s right hand down. Contact lost (withdrawn)."),
+            (True, "- push Nia: Nia held firm: 0.0 cm (10.0 N)."),
+            (True, "- wrote in the notebook: Leo pressed Nia’s right hand down. Contact kept (complete)."))
+
+    def check_completed_contact(self, order, completed, cue, *other_results):
         row = dict(id="j1", text=order, status="active", sourceKind="owner", sourceName="You")
         facts = dict(source="host", must=True, task=order, instruction=order, orderRows=[row],
                      controls=[], explicitPause=True, noWords=True, onlyLooked=False)
-        shared = "- offer Nia a shoulder touch: Shared a shoulder touch with Nia"
-        failed = "- offer Nia a shoulder touch: did not work. No shared contact"
-        cue = "“Shared” confirms one completed contact. Repeat it only if requested."
         for room in (4096, 48000):
             with self.subTest(room=room):
-                messages = prompt_for("act", room, **facts, stepSucceeded=True, done=[shared], feedback=shared)
+                messages = prompt_for("act", room, **facts, stepSucceeded=True, done=[completed], feedback=completed)
                 now = prompt_text(messages[-1:])
-                self.assertIn("Results, latest last:\n" + shared, now)
+                self.assertIn("Results, latest last:\n" + completed, now)
                 self.assertIn('"status": "active"', now)
                 self.assertIn(cue, now)
                 self.assertIn('If nothing remains, close the active order with {"steps":[],"then":"finished"}.', now)
@@ -145,10 +159,36 @@ class TurnFacts(unittest.TestCase):
                 if room == 4096:
                     self.assertLess(len(prompt_text(messages)), 7000)
 
-                for ok, last in ((False, failed), (True, "- look at Nia: Looked at Nia")):
+                for ok, last in (*other_results, (True, "- look at Nia: Looked at Nia")):
                     other = prompt_for("act", room, **facts, stepSucceeded=ok, done=[last], feedback=last)
                     self.assertIn(last, prompt_text(other))
                     self.assertNotIn(cue, prompt_text(other))
+
+    def test_press_invitation_explains_one_time_assent_and_separate_stance_choices(self):
+        question = "May I press your left forearm away (strength 0.04)?"
+        facts = {**BASE, "source": "peer", "from": "Nia", "contactAsk": True, "text": question,
+                 "contactFacts": ["Leo: muscle tension 0.70 (brace), balance stable."],
+                 "contactHint": "Push a raised hand or forearm down or away with a free hand."}
+        for room in (4096, 48000):
+            with self.subTest(room=room):
+                def decide(messages, schema, **options):
+                    self.assertEqual(schema["properties"]["answer"]["enum"], ["yes, now", "no"])
+                    now = prompt_text(messages[-1:])
+                    self.assertIn("Nia asks “" + question + "”", now)
+                    self.assertIn(facts["contactFacts"][0], now)
+                    self.assertNotIn(facts["contactHint"], now)
+                    self.assertNotIn("For this order", now)
+                    for cue in ('{"answer":"yes, now"}', '{"answer":"no"}', "once", "contact stance",
+                                "stay braced", "brace against pressure", "yield", "withdraw"):
+                        self.assertIn(cue, now)
+                    self.assertNotIn("yes, after this", now)
+                    self.assertNotIn(question, prompt_text(messages[:-1]))
+                    if room == 4096:
+                        self.assertLess(len(prompt_text(messages)), 7000)
+                    return {"answer": "yes, now"}
+
+                with patch.object(life, "inference", SimpleNamespace(room=lambda: room, decide=decide)):
+                    self.assertEqual(life.think("asked", facts)["answer"], "yes, now")
 
     def test_direct_expression_accepts_decimals_and_keeps_model_facts_in_the_question(self):
         step = dict(do="express", moves=[dict(part="smile", amount=.35), dict(part="unknown_part")],

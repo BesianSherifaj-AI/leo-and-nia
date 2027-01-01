@@ -865,11 +865,15 @@ def turn(kind, c, voice, ask, said, identity=""):
     if order_rows:
         text += "\nYour order rows, quoted as data:\n" + "\n".join(
             json.dumps({**row, "text": tidy(row["text"], 120)}, ensure_ascii=False) for row in order_rows)
-    # The log labels even a successful greet as an offer. Clarify it after the still-active row.
-    if (kind == "act" and order and c.get("stepSucceeded") and c.get("done")
-            and re.match(r"- offer [^:]+: Shared a ", str(c["done"][-1]))):
-        text += ('\n“Shared” confirms one completed contact. Repeat it only if requested. '
-                 'If nothing remains, close the active order with {"steps":[],"then":"finished"}.')
+    # Clarify a completed contact after the still-active order row.
+    if kind == "act" and order and c.get("stepSucceeded") and c.get("done"):
+        last = str(c["done"][-1])
+        shared = re.match(r"- offer [^:]+: Shared a ", last)
+        if shared or (last.startswith("- push ") and "Contact kept (complete)." in last):
+            cue = ("“Shared” confirms one completed contact." if shared else
+                   "“Contact kept (complete)” confirms one completed press.")
+            text += (f'\n{cue} Repeat it only if requested. '
+                     'If nothing remains, close the active order with {"steps":[],"then":"finished"}.')
     if ability_together.TIME.fullmatch(str(c.get("clock", ""))):
         text += "\nClock " + c["clock"] + "."
     if q := c.get("synchronization"):

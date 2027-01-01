@@ -223,7 +223,8 @@ def blocks(c, kind, small=False):
         out.append("\n".join((head, _fact(resume["summary"], size("resume") - len(head) - len(closing) - 2), closing)))
     if note := advice(c, small):
         out.insert(0, note)
-    if note := intent(c, small):
+    # A contact invitation describes what the sender wants to do.
+    if not c.get("contactAsk") and (note := intent(c, small)):
         out.append(note)
     if note := deep_state(c):
         out.append(note)

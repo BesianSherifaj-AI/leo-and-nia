@@ -24,6 +24,7 @@ const availableArm=(p,side)=>free(p,side)&&!p.armsHeld?.[side]?.wait&&!p.armsHel
 const standing=p=>!p.away&&!p.asleep&&!p.air&&!p.ride&&!p.fall&&!p.ground&&!p.recline&&!p.seated&&!p.sitProgress&&!p.flying
 const idle=a=>a?.op==='rest'||a?.op==='hold'
 const still=p=>(!p.queue.length||p.queue.length===1&&idle(p.queue[0]))&&(!p.action||idle(p.action)||p.action.op==='contact-stance')
+export {still as stillForContact}
 const powered=(s,n,p)=>carryLimitKg(s,n)*clamp((s.minds[n]?.mood?.energy??82)/100)*
   (1-.30*Math.max(p.sense?.body?.fatigue?.['left arm']||0,p.sense?.body?.fatigue?.['right arm']||0))
 const room=(q,p)=>gap(q,p)<1.04&&Math.abs(q.y-p.y)<.22
@@ -76,6 +77,8 @@ export function contactFacts(s,n){
   }
   const ride=rides.get(p),carry=carries.get(p)
   if(ride||carry)rows.push(ride?line('Carried by {name}.',{name:ride.name}):line('Carrying {name}, {mass} kg.',{name:carry.who,mass:carry.kg.toFixed(1)}))
+  for(const ask of s.minds[n]?.asks||[])if(ask.contact&&liveContactAsk(s,n,ask))
+    rows.push(line('{name} requests contact: {contact}.',{name:ask.from,contact:actionName(invitations.get(ask))}))
   for(const row of Object.values(recent.get(p)||{}))if(s.time-row.at<18)rows.push(row.text)
   return rows
 }
@@ -96,7 +99,8 @@ export function walkingContact(s,n,who,from,dx,dz,dt){
 }
 
 function actionName(a){
-  if(a.op==='resident-push')return line('push your {part} ({direction}, strength {strength})',
+  if(a.op==='resident-push')return line(pressParts.includes(a.part)?
+    'press your {part} {direction} (strength {strength})':'push your {part} ({direction}, strength {strength})',
     {part:line(a.part),direction:line(a.direction),strength:dec(a.strength)})
   if(a.op==='resident-guide')return line('guide your {part} to {angle}°, {secondary}°',{part:line(a.part),angle:a.angle,secondary:a.secondary})
   return line('lift and carry you')
@@ -126,11 +130,10 @@ function permission(s,n,q,a){
   return a.t-a.askedAt>20?line('{name} did not yield.',{name:a.to}):null
 }
 
-function invite(s,n,q,a){
+function invite(s,n,a){
   if(a.askedAt!=null)return
   a.askedAt=a.t
   const text=line('May I {contact}?',{contact:actionName(a)})
-  note(s,q,'invite',line('{name} requests contact: {contact}.',{name:n,contact:actionName(a)}))
   const m=s.minds[a.to]
   const request={from:n,at:s.time,text,contact:true}
   invitations.set(request,a)
@@ -207,7 +210,7 @@ export function advanceContact(s,n,p,a,dt,k,end){
   if(permissionNow!==true){
     delete a.pads;a.inContact=false
     if(permissionNow)return end(false,permissionNow)
-    invite(s,n,q,a)
+    invite(s,n,a)
     return
   }
   a.granted=true

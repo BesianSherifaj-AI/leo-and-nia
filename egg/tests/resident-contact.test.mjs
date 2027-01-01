@@ -151,6 +151,111 @@ test('life delivers immediate one-use consent and then exposes measured touch to
   assert.match(facts(s,'Nia'),/Leo guided your head to 19\.[\d]°, 0\.0°\./)
 })
 
+// Start a real order on the raised arm. Only the residents' decisions are scripted.
+function bracedPress(reply){
+  const {s,p,q}=setup(),asks=[],acts=[]
+  q.z=p.z+.94
+  Object.assign(q.joints,{rightShoulder:58,rightShoulderOut:28,rightElbow:18})
+  snapPose(s,'Nia')
+  stance(s,'brace')
+  s.settings={auto:false,manner:'order',voice:false}
+  const life=createLife(s,{brain:async(kind,c)=>{
+    if(kind==='hear')return {kind:'order',steps:c.name==='Leo'?
+      [{do:'push resident',who:'Nia',part:'right hand',direction:'down',strength:.04,hand:'left'}]:
+      [{do:'wait',seconds:2}],finished:c.name==='Nia'}
+    if(kind==='asked'){
+      asks.push({c,at:s.time})
+      return reply(asks.length)
+    }
+    if(kind==='act'){acts.push(c);return {steps:[],then:'finished'}}
+    return {mode:'pass'}
+  },ready:()=>true,model:()=>({room:48000,slots:4,ready:true,sees:false}),demo:()=>false,engaged:()=>false,changed(){}})
+  life.hear('Leo','Room',"Leo, press Nia's right hand down once.",'Leo')
+  const run=async seconds=>{
+    for(let i=0;i<Math.round(seconds/dt);i++){
+      tick(s,dt);life.step(dt);await new Promise(resolve=>setImmediate(resolve))
+    }
+  }
+  return {s,p,q,life,run,asks,acts}
+}
+
+test('a braced resident can pass, consider the press, then agree once without yielding',async()=>{
+  const {s,p,run,asks,acts}=bracedPress(i=>i===1?{mode:'pass'}:
+    i===2?{mode:'later',seconds:3,say:'Give me a moment.'}:{answer:'yes, now'})
+  await run(.5)
+  assert.equal(asks.length,1)
+  assert.ok(liveContactAsk(s,'Nia',invite(s)))
+  assert.ok(!p.action.press)
+  await run(10)
+  assert.equal(asks.length,3)
+  for(const {c} of asks){
+    assert.deepEqual([c.name,c.source,c.from,c.must,c.contactAsk,c.orderActive],['Nia','peer','Leo',false,true,false])
+    assert.match(c.text,/May I press your right hand down .*strength 0\.04/)
+    assert.match(c.contactFacts.join('\n'),/Nia: muscle tension 1\.00 \(brace\)/)
+  }
+  assert.ok(asks[2].at-asks[1].at>=3)
+  assert.equal(asks[2].c.said,'Give me a moment.')
+  done(s,/Contact kept \(complete\)/)
+  assert.equal(invite(s),undefined)
+  assert.doesNotMatch(facts(s,'Nia'),/requests contact/)
+  assert.equal(acts.length,1)
+  assert.equal(acts[0].stepSucceeded,true)
+  assert.equal(acts[0].orderRows[0].status,'active')
+  assert.match(acts[0].done.at(-1),/^- push Nia: Leo pressed .*Contact kept \(complete\)/)
+  assert.equal(s.minds.Leo.tasks[0].status,'done')
+})
+
+test('a host order interrupting a contact turn leaves the live press for a fresh decision',async()=>{
+  let finish
+  const {s,p,life,run,asks}=bracedPress(i=>i===1?new Promise(resolve=>finish=resolve):{answer:'no'})
+  await run(.5)
+  assert.equal(asks.length,1)
+  life.hear('Nia','Room','Nia, wait two seconds.','Nia')
+  finish({answer:'yes, now'})
+  await run(1)
+  assert.equal(asks.length,1)
+  assert.ok(liveContactAsk(s,'Nia',invite(s)))
+  assert.ok(!p.action.press&&!p.action.reply)
+  await run(3)
+  assert.equal(s.minds.Nia.tasks[0].status,'done')
+  assert.equal(asks.length,2)
+  assert.equal(result(s).ok,false)
+  assert.match(result(s).result,/Nia declined contact/)
+  assert.equal(invite(s),undefined)
+})
+
+test('a busy resident waits for a free turn and repeated passes still expire without consent',async()=>{
+  const {s,p,q,run,asks}=bracedPress(()=>({mode:'pass'}))
+  step(s,'Nia',{do:'look',at:'Leo'})
+  await run(.4)
+  assert.ok(q.action)
+  assert.equal(asks.length,0)
+  await run(19)
+  assert.ok(asks.length>1&&asks.length<25)
+  assert.ok(!p.action.press&&!p.action.reply)
+  await run(2)
+  assert.equal(result(s).ok,false)
+  assert.match(result(s).result,/Nia did not yield/)
+  assert.equal(invite(s),undefined)
+})
+
+test('a late yes for an expired hand press cannot authorize a new forearm press',async()=>{
+  let finish
+  const {s,run,asks}=bracedPress(i=>i===1?new Promise(resolve=>finish=resolve):{mode:'decline'})
+  await run(21)
+  assert.match(result(s).result,/Nia did not yield/)
+  step(s,'Leo',{do:'push resident',who:'Nia',part:'left forearm',direction:'away',strength:.3})
+  await run(.2)
+  assert.equal(asks.length,1)
+  assert.ok(liveContactAsk(s,'Nia',invite(s)))
+  finish({answer:'yes, now',say:'This answer came too late.'})
+  await run(.5)
+  assert.equal(asks.length,2)
+  assert.match(asks[1].c.text,/press your left forearm away .*strength 0\.30/)
+  assert.match(result(s).result,/Nia declined contact/)
+  assert.ok(!s.chat.some(row=>row.text==='This answer came too late.'))
+})
+
 test('both host orders reach the normal motor path while a recipient order keeps priority',async()=>{
   const {s,q}=setup(),calls=[]
   s.settings={auto:false,manner:'order',voice:false}
