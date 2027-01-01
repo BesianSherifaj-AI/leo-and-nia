@@ -198,12 +198,12 @@ def _way_out(found):
     return ""
 
 
-def _suggested(c, found):
+def _suggested(c, found, kind):
     """What the quiet check itself suggests, when the catalogue knows no way out. Only what this turn can do."""
     suggest = found.get("suggest")
     if suggest in ("pause", "restart"):
-        # Work that the host ordered, and work in a private turn, cannot be put aside this way.
-        return "" if c.get("must") or c.get("streamOrder") or c.get("private") else 'wait "pause" puts the work you are at aside.'
+        # Only a turn of one's own, unshared work can put it aside. A host's order and a private turn cannot.
+        return "" if kind != "act" or c.get("sharedProject") or c.get("must") or c.get("streamOrder") or c.get("private") else 'wait "pause" puts the work you are at aside.'
     if suggest not in ("skill", "change"):
         return ""
     recall = c.get("recall") if isinstance(c.get("recall"), dict) else {}
@@ -215,14 +215,17 @@ def _suggested(c, found):
     return "Do what the refusal asks first, or choose another way." if suggest == "change" else ""
 
 
-def advice(c, small=False):
+def advice(c, small=False, kind="", suggest=True):
     """What the quiet check found, with one way out: the catalogue's when it knows one, else the check's own suggestion."""
     found = c.get("advice")
     if not isinstance(found, dict) or not str(found.get("text") or "").strip():
         return ""
     limit = LIMITS["advice"][1 if small else 0]
     line = "A quiet check of your own last steps: " + _fact(found["text"], 300)
-    fix = _fact(_way_out(found) or _suggested(c, found), 120 if small else 160)
+    way = _way_out(found)
+    if not suggest:  # No room for more than the check itself and the catalogue's words behind it.
+        return mind.clip(line + (" The way out: " + _fact(way, 160) if way and way not in line else ""), limit)
+    fix = _fact(way or _suggested(c, found, kind), 120 if small else 160)
     if not fix or fix in mind.clip(line, limit):
         return mind.clip(line, limit)
     # The way out keeps its place. A long refusal is what gets shorter.
@@ -260,8 +263,6 @@ def blocks(c, kind, small=False):
         closing = "Go on from there. What is confirmed is done: do not order it again."
         head = "You are back at work you had put aside: " + _say(resume.get("title"), 120).rstrip(".") + "."
         out.append("\n".join((head, _fact(resume["summary"], size("resume") - len(head) - len(closing) - 2), closing)))
-    if note := advice(c, small):
-        out.insert(0, note)
     # A contact invitation describes what the sender wants to do.
     if not c.get("contactAsk") and (note := intent(c, small)):
         out.append(note)
@@ -288,8 +289,19 @@ def blocks(c, kind, small=False):
     tasks = [r for r in recall.get("tasks") or [] if isinstance(r, dict)][:3]
     if tasks:
         out.append(mind.clip("Put aside for later: " + "; ".join(_say(t.get("title"), 60) for t in tasks) + ".", size("tasks")))
+    note = advice(c, small, kind)
+    if not note:
+        return _within(out, small)
+    kept = _within([note, *out], small)
+    # A suggestion never takes the place of another block.
+    plain = _within([advice(c, small, kind, suggest=False), *out], small)
+    return kept if len(kept) >= len(plain) else plain
+
+
+def _within(lines, small):
+    """The first lines that fit the turn together."""
     whole, kept = WHOLE[1 if small else 0], []
-    for line in out:
+    for line in lines:
         if len(line) > size_of(line, small):
             line = mind.clip(line, size_of(line, small))
         if len(line) + 1 > whole:

@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import {spawnSync} from 'node:child_process'
 import {createWorld,tick} from '../web/engine.js'
 import {createLife} from '../web/life.js'
-import {observe} from '../web/observer.js'
+import {observe,adviceFor} from '../web/observer.js'
 import {queueMind} from '../web/taskcontext.js'
 import {mindBridge} from './lab/mind-bridge.mjs'
 
@@ -169,6 +169,7 @@ test('advice ignored twice brings one reflection, and no second one for ten minu
       refuse()
       for(let k=0;k<100;k++){tick(s,.05);life.step(.05)}  // five seconds
       await pause()
+      adviceFor(m)  // A turn carries it, or nobody could ignore it.
     }
     for(let i=0;i<300&&m.mindPending?.length;i++)await sleep(10)
     const {events}=await b.peek(m.residentId)

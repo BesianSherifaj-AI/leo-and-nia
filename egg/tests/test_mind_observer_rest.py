@@ -32,6 +32,29 @@ class Suggestion(unittest.TestCase):
                 self.assertIn('wait "pause"', line)
                 self.assertTrue(line.startswith("A quiet check of your own last steps: " + text[:40]))
 
+    def test_only_a_plain_work_turn_gets_that_command(self):
+        c = {"advice": {"text": "An order has been waiting for 3 minutes.", "suggest": "pause"}}
+        self.assertIn('wait "pause"', "".join(context.blocks(c, "act")))
+        for kind in ("code", "hear", "asked", "choose"):
+            self.assertNotIn("pause", "".join(context.blocks(c, kind)), kind)
+        self.assertNotIn("pause", "".join(context.blocks({**c, "sharedProject": True}, "act")))
+
+    def test_the_suggestion_never_takes_the_place_of_another_block(self):
+        rows = {"resume": {"title": "t", "summary": ""}, "social": [{"kind": "lesson", "text": "wood floats " * 15, "mine": True}] * 3,
+                "tasks": [{"title": "the long bench by the pond " * 2}] * 3, "skills": [SKILL]}
+        text = "An order has been waiting for 3 minutes while you do something of your own. Decide which comes first."
+        whole = 0
+        for size in range(0, 700, 7):
+            rows["resume"]["summary"] = ("plank " * 130)[:size + 2]
+            for suggest in ("pause", "change"):
+                c = {"advice": {"text": text, "suggest": suggest}, "recall": rows}
+                more = context.blocks(c, "act", True)
+                plain = context.blocks({**c, "advice": {"text": text}}, "act", True)
+                self.assertEqual([t[:9] for t in more], [t[:9] for t in plain], size)
+                self.assertEqual(more[1:], plain[1:])
+                whole += "The way out" in more[0]
+        self.assertGreater(whole, 0)
+
     def test_an_order_that_may_not_be_put_aside_gets_no_such_command(self):
         for more in ({"must": True}, {"streamOrder": True}, {"private": True}):
             self.assertNotIn('wait "pause"', self.line(advice={"text": "Too much at once.", "suggest": "restart"}, **more))

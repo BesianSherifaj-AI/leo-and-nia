@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,tick} from '../web/engine.js'
 import {createLife} from '../web/life.js'
+import {adviceFor} from '../web/observer.js'
 import {mindBridge} from './lab/mind-bridge.mjs'
 
 test('an advice that is not followed is marked as ignored once, before any reflection',async()=>{
@@ -15,6 +16,7 @@ test('an advice that is not followed is marked as ignored once, before any refle
       m.practice.push({at:s.time,op:'collect',ok:false,result:'I need a free hand at the printer tray.'})
       for(let k=0;k<100;k++){tick(s,.05);life.step(.05)}
       await new Promise(r=>setImmediate(r))
+      if(i===1)assert.ok(adviceFor(m),'a turn carried it')
     }
     for(let i=0;i<300&&m.mindPending?.length;i++)await new Promise(r=>setTimeout(r,10))
     const {events}=await b.peek(m.residentId)

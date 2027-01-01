@@ -16,7 +16,7 @@ const evidence=turns=>{
 const checks=text=>text.split('\n').filter(line=>line.startsWith('A quiet check'))
 const bare=()=>({time:1000,minds:{Leo:{tasks:[],practice:[]}}})
 const step=(s,op,ok,result='The way is closed.',more={})=>{s.time+=3;s.minds.Leo.practice.push({at:s.time,op,ok,result,...more})}
-const look=s=>observe(s,'Leo')
+const look=s=>observe(s,'Leo'),show=(s,n='Leo')=>assert.ok(adviceFor(s.minds[n]),'a turn carried it')
 
 // The real engine, with a scripted brain. The world stands still while the store answers.
 async function play({decide,seconds,hear=[],free=false,bridge,each=()=>{},forget}){
@@ -58,7 +58,7 @@ test('the suggestion of an advice reaches the one line of the turn, for its own 
 test('an advice that was never given cannot be ignored',()=>{
   const s=bare()
   step(s,'sit',false);step(s,'sit',false)
-  assert.ok(look(s).advice)
+  assert.ok(look(s).advice);show(s)
   for(let i=0;i<6;i++){
     step(s,'jump',false)  // Another step, in the five quiet minutes of this cause.
     assert.equal(look(s)?.ignored,undefined,'nothing was said about the jump')
@@ -69,12 +69,12 @@ test('an advice that was never given cannot be ignored',()=>{
 
 test('ignored counts belong to one advice, and stay through save and reload',()=>{
   let s=bare()
-  step(s,'sit',false);step(s,'sit',false);assert.ok(look(s).advice)
+  step(s,'sit',false);step(s,'sit',false);assert.ok(look(s).advice);show(s)
   step(s,'sit',false);assert.equal(look(s).ignored.ignored,1)
   s.minds.Nia={tasks:[],practice:[]}
   s=JSON.parse(JSON.stringify(s))
   const nia=(ok=false)=>{s.time+=3;s.minds.Nia.practice.push({at:s.time,op:'sit',ok,result:'The way is closed.'});return observe(s,'Nia')}
-  nia();assert.ok(nia().advice);assert.equal(nia().ignored.ignored,1,'Nia starts at her own count')
+  nia();assert.ok(nia().advice);show(s,'Nia');assert.equal(nia().ignored.ignored,1,'Nia starts at her own count')
   step(s,'sit',false);assert.equal(look(s).ignored.ignored,2)
   s.minds.Leo.observer.reflected=s.time
   s=JSON.parse(JSON.stringify(s))
@@ -96,16 +96,38 @@ test('a second advice for the same unmoved trouble says that the first was ignor
   const s=bare(),m=s.minds.Leo
   m.doing={kind:'draw',mine:true,turn:5,sessionSeconds:300}
   const first=look(s).advice
-  assert.equal(first.cause,'no progress');assert.equal(first.before,undefined)
+  assert.equal(first.cause,'no progress');assert.equal(first.before,undefined);show(s)
   s.time+=limits.SAME_CAUSE;m.doing.sessionSeconds+=limits.SAME_CAUSE
   assert.equal(look(s).advice.before,'ignored')
 })
+
+test('an advice that no turn carried is not ignored, and only what comes after the turn counts',()=>{
+  const s=bare();step(s,'sit',false);step(s,'sit',false);assert.ok(look(s).advice)
+  for(let i=0;i<4;i++){step(s,'sit',false);assert.equal(look(s),null)}
+  show(s);step(s,'sit',false);assert.equal(look(s).ignored.ignored,1)
+  const t=bare(),m=t.minds.Leo;m.doing={kind:'draw',mine:true,turn:5,sessionSeconds:300}
+  assert.ok(look(t).advice);t.time+=limits.SAME_CAUSE;m.doing.sessionSeconds+=limits.SAME_CAUSE
+  assert.equal(look(t).advice.before,undefined)
+})
+const closes=(name,setup,change)=>test('not ignored: '+name,()=>{
+  const s=bare(),m=s.minds.Leo;setup(m,s);const {advice}=look(s);show(s)
+  s.time+=10;change(m,s);const {closed}=look(s)
+  assert.deepEqual([closed.cause,closed.outcome],[advice.cause,'recovered']);assert.equal(adviceFor(m),null)
+  s.time+=limits.SAME_CAUSE;setup(m,s);assert.equal(look(s).advice.before,undefined)
+})
+const drawing=m=>{m.doing={kind:'draw',mine:true,turn:5,sessionSeconds:250}}
+const waits=(m,s)=>{m.doing={kind:'draw',mine:true,turn:1};m.tasks=[{id:4,must:true,status:'waiting',text:'Turn',at:s.time-200}]}
+closes('confirmed progress at the same work',drawing,m=>{m.doing.sessionSeconds=m.doing.sessionProgress=260})
+closes('the work was put aside for other work',drawing,m=>{m.doing={kind:'cook',mine:true,turn:1,sessionSeconds:5}})
+closes('the listed work was paused',m=>{drawing(m);m.doing.row='j1';m.tasks=[{id:'j1',status:'active'}]},m=>{m.doing=null;m.tasks[0].status='paused';m.tasks[0].manual=true})
+closes('the waiting order is being done',waits,m=>{m.tasks[0].status='active'})
+closes('the next turn is small again',m=>{drawing(m);m.doing.sessionSeconds=5;m.observer={...m.observer,loads:[40000,40000,40000]}},m=>{m.observer.loads.push(900)})
 
 test('an older save takes the later observer rows out of the store, and the next ones count',async()=>{
   const b=mindBridge(),s=bare(),m=s.minds.Leo,owner='11111111-aaaa-4aaa-8aaa-111111111111'
   const send=(at,outcome='')=>b.mind('event',{owner,rows:[{type:'observer',cause:'same refusal',evidence:{},advice:'Another way.',outcome,at}]})
   try{
-    step(s,'sit',false);step(s,'sit',false);assert.ok(look(s).advice);await send(s.time)
+    step(s,'sit',false);step(s,'sit',false);assert.ok(look(s).advice);show(s);await send(s.time)
     const save=JSON.stringify(s),then=s.time
     for(let i=0;i<2;i++)step(s,'sit',false),look(s)
     await send(s.time,'ignored')
@@ -136,6 +158,7 @@ test('the limits hold in fifty hostile two-hour courses, and a look changes only
       const seen=look(s)
       assert.equal(rest(),before)
       if(seen?.advice){(said[seen.advice.cause]??=[]).push(s.time);heard.set(seen.advice.key,0);tally.advices++}
+      if(random()<.2)adviceFor(m)
       if(seen?.ignored){
         assert.ok(heard.has(seen.ignored.key),'seed '+seed+': ignored without an advice')
         heard.set(seen.ignored.key,heard.get(seen.ignored.key)+1)
@@ -221,6 +244,7 @@ test('after a word to forget, an older order is named without its words, and a n
   assert.equal(advice.cause,'conflicting goals')
   assert.doesNotMatch(JSON.stringify(advice),/lighthouse/i);assert.match(advice.advice,/An order has been waiting for 3 minutes/)
   m.tasks=[];delete m.doing
+  assert.equal(look(s).closed.cause,'conflicting goals')
   step(s,'sit',false);step(s,'sit',false)
   assert.match(look(s).advice.advice,/The way is closed/)
 })

@@ -47,7 +47,7 @@ import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
 import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,trackReuse,forgetReuse,failedReuse,cooked,potBack,dishMade,recipeChosen,recipeLine,assembled,sheetChosen,sheetLine,machineOf,mindBatch,mindAck,queueMind,recallView,orderWords} from './taskcontext.js'
 import {printerStatus} from './printer.js'
-import {observe,adviceFor,noteLoad,mayReflect} from './observer.js'
+import {observe,adviceFor,noteLoad,mayReflect,privateRow} from './observer.js'
 import {upgradeMind,archiveBatch,archiveAck,queueArchive,reviewDue,finishReview,failReview,forgetMemory,rowText} from './keep.js'
 import {pace} from './stagebeat.js'
 import {moveTurn} from './moves.js'
@@ -641,7 +641,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const activityRepeat=[...activityCounts].filter(([,count])=>count>=2).map(([key,count])=>{
       const [kind,title]=key.split('|');return 'The same activity '+(named[kind]||kind)+(title?' “'+title+'”':'')+' was completed '+count+' times in the last 9 minutes.'
     })
-    const failed=(m.practice||[]).filter(q=>q&&q.ok===false&&Number.isFinite(q.at)&&s.time-q.at<=540)
+    const failed=(m.practice||[]).filter(q=>q&&q.ok===false&&Number.isFinite(q.at)&&s.time-q.at<=540&&!privateRow(m,q))
     const failedCounts=new Map()
     for(const q of failed){const key=[q.op||'step',q.target||''].join('|');const old=failedCounts.get(key)||{count:0,result:''};failedCounts.set(key,{count:old.count+1,result:q.result||old.result})}
     const failedRepeat=[...failedCounts].filter(([,value])=>value.count>=2).map(([key,value])=>{
