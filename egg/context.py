@@ -18,7 +18,7 @@ KINDS = ("act", "hear", "asked", "choose")
 STRONG = 1.0
 # Stored lines that would look like a prompt heading if they started a line of their own.
 _HEADING = re.compile(
-    r"^(?:how to use the |about the |you are back at work|a quiet check|this worked for you|"
+    r"^(?:how to use the |about the |you are back at work|a quiet check|this worked for you|from a similar order|you were told how|"
     r"between you and the others|put aside for later|deep thinking|requested help|"
     r"results, latest last|latest result|for focus:|your open intention)",
     re.I)
@@ -210,7 +210,11 @@ def _suggested(c, found, kind):
     skills = recall.get("skills")
     row = skills[0] if isinstance(skills, list) and skills and isinstance(skills[0], dict) else {}
     # After a refusal only steps at the same place help.
+    if row.get("machine") == "body" and row.get("uses") == 0 and not row.get("told"):
+        return "Check the current target before trying the adapted steps."
     if row.get("intent") and (suggest == "skill" or row.get("machine") == (found.get("machine") or "body")):
+        if row.get("told"):
+            return f"Try the steps you were told for “{_say(row['intent'], 60)}”. You have not tried them yet."
         return f"Use the steps that worked for you before: “{_say(row['intent'], 70)}”."
     return "Do what the refusal asks first, or choose another way." if suggest == "change" else ""
 
@@ -272,7 +276,15 @@ def blocks(c, kind, small=False):
     if isinstance(skills, list) and skills and isinstance(skills[0], dict):
         row = skills[0]
         steps = json.dumps(row.get("steps") or [], ensure_ascii=False, separators=(",", ":"))
-        if len(steps) <= size("skill") - 150:
+        if row.get("told"):
+            if len(steps) <= size("skill") - 150:
+                out.append(mind.clip(f"You were told how to {_say(row.get('intent'), 80)}. "
+                                     f"Untried by you: {steps}", size("skill")))
+        elif row.get("machine") == "body" and row.get("uses") == 0:
+            if len(steps) <= size("skill") - 150:
+                out.append(mind.clip(f"From a similar order (“{_say(row.get('intent'), 80)}”). "
+                                     f"Untried for this object: {steps}", size("skill")))
+        elif len(steps) <= size("skill") - 150:
             where = "for the same order" if row.get("machine") == "body" else f"at the {_say(row.get('machine'), 24)}"
             out.append(mind.clip(f"This worked for you before {where} (“{_say(row.get('intent'), 100)}”): "
                                  f"steps {steps} gave: {_fact(row.get('result'), 120)}", size("skill")))
@@ -314,7 +326,8 @@ def _within(lines, small):
 def size_of(line, small):
     """The tightest block limit that still fits this line's heading, else the whole-turn cap."""
     heads = (("A quiet check", "advice"), ("For this order", "intent"), ("You are back", "resume"),
-             ("This worked", "skill"), ("Between you", "social"), ("Put aside", "tasks"))
+             ("This worked", "skill"), ("From a similar order", "skill"), ("You were told how", "skill"),
+             ("Between you", "social"), ("Put aside", "tasks"))
     for head, key in heads:
         if str(line).startswith(head):
             return LIMITS[key][1 if small else 0]

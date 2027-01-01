@@ -529,6 +529,15 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       const room=roomFor(s,k)
       if(room)heardName(room,k,text)
       if(talk&&room?.id===talk.id)receive(m,n,text,talk)
+      // The named listener has actually heard this room line. A queued caption or private message cannot teach.
+      const prefix=k+', to '
+      if(mind&&text.toLowerCase().startsWith(prefix.toLowerCase())){
+        const lesson=text.slice(prefix.length).match(/^([^:]{1,240}): (.+?)\.?$/u)
+        if(lesson){
+          keepRow(s.minds[n],{type:'teach',to:m.residentId,intent:lesson[1],said:lesson[2],at:Math.round(s.time)})
+          void flushMind(n)
+        }
+      }
       const what=n+' said: “'+text+'”'
       if(!demo())recordHearing(m,{what,at:s.time,clock:clockStamp(s),from:{x:p.x,y:p.y,z:p.z}},12)
       else if((text.toLowerCase().includes(k.toLowerCase())||random()<.35*s.settings.chatty)&&(!m.doing||m.doing.kind==='rest')){if(m.doing)m.doing.seconds=1;rest[k]=0;hold[k]=Math.max(hold[k]||0,s.time+1+text.length*.05)}
@@ -821,7 +830,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // A store that does not answer in time is left alone for a minute. Residents never wait for their notes twice.
   let mindQuiet=0
   const patient=async(promise,ms)=>{const got=await bounded(promise,ms);if(got===late){mindQuiet=Date.now()+60000;throw new Error('store is slow')}return got}
-  async function recallFor(n,c,kind,work){
+  async function recallFor(n,c,kind,work,visibleTargets){
     if(!mind||Date.now()<mindQuiet||!['hear','act','asked','choose'].includes(kind))return null
     const m=s.minds[n],forgets=m.forgetRevision||0,row=work&&m.tasks.find(q=>q.id===root(work).row),back=resuming[n]&&row?.id===resuming[n].id?resuming[n]:null
     const words=[c.text,c.task,c.instruction,row?.text,m.goal].filter(Boolean).join(' ').slice(0,600)
@@ -830,7 +839,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       await patient(base(),1500)
       await patient(flushMind(n),1500)
       const stations=(c.stations||[]).map(q=>q.id),near=(c.stations||[]).find(q=>q.near)?.id||''
-      const found=await patient(Promise.resolve(mind('recall',{owner:m.residentId,words,stations,near,time:Math.round(s.time),private:!!c.private,...(order&&order.length<=240?{order}:{}),...(back?{task:back.id}:{})})),1500)
+      const found=await patient(Promise.resolve(mind('recall',{owner:m.residentId,words,stations,near,time:Math.round(s.time),private:!!c.private,...(order&&order.length<=240?{order,...visibleTargets}:{}),...(back?{task:back.id}:{})})),1500)
       if(s.minds[n]!==m||!found)return null
       // A word to forget that the store does not have yet, or that came while it answered.
       if((m.forgetRevision||0)!==forgets||m.mindPending?.some(r=>r.type==='forget'))return null
@@ -1003,6 +1012,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       c={...facts(n,kind),...(wide.has(kind)||help?scene(s,n,att,help):{}),...data,...bench,
         agency:2,attention:att,source,channel,private:channel!=='Room',must:!!t.must,
         help,plan:thread?.plan||work?.plan||'',feedback:thread?.feedback||work?.log?.at(-1)||m.error||m.notice||''}
+      // Ground reusable object steps before the host's words add unseen names.
+      const visibleTargets=!c.holding&&!c.full&&!c.riding&&c.foodNames?{foods:c.foodNames}:{}
       if(kind==='hear'||kind==='act'){
         const row=work&&m.tasks.find(q=>q.id===root(work).row)
         const words=kind==='hear'?source==='host'&&data.text:row?.from==='You'&&(row.instruction||row.text)
@@ -1046,7 +1057,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         const advice=adviceFor(m);if(advice)c.advice=advice
         const deep=deepThoughts.progress(n);if(deep)c.deepState=deep
       }
-      const recall=mind?await recallFor(n,c,kind,work):null  // Without task memory the turn starts at once, as before.
+      const recall=mind?await recallFor(n,c,kind,work,visibleTargets):null  // Without task memory the turn starts at once, as before.
       if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
       if(recall)c.recall=recall
       const notice=thoughtNotices.get(n)?.shift()
@@ -1431,7 +1442,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       else if(mode)end(mode)
       else{
         const ordered=t.use?.(r,c)
-        if(mind&&(kind==='hear'||kind==='act'))trackReuse(m,kind==='hear'&&ordered||active||top||ordered,c.recall?.skills?.[0],r.steps)
+        if(mind&&(kind==='hear'||kind==='act'))trackReuse(m,kind==='hear'&&ordered||active||top||ordered,c.recall?.skills?.[0]?.uses===0&&!c.recall.skills[0].told?null:c.recall?.skills?.[0],r.steps)
         if(r.forget)forgetReuse(m,r.forget,s.time)  // This turn was offered the sequence before it was told to forget.
         if(work&&source==='host'&&!r.problem)orderChangeSpent.delete(m)
       }

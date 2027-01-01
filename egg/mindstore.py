@@ -36,6 +36,7 @@ create table if not exists skill_run (          -- a sequence the engine confirm
   steps text not null check (json_valid(steps)), result text not null,
   uses integer not null default 1, at real not null, stale integer not null default 0, secret integer not null default 0,
   failed integer not null default 0, failed_at real,  -- failures since the last success, and when the last one happened
+  told integer not null default 0,  -- explicitly communicated to this owner, awaiting their own receipt
   unique (owner, machine, steps)
 );
 create table if not exists social (
@@ -112,6 +113,43 @@ def body_key(order):
     return "body:" + hashlib.sha256(" ".join(said).encode()).hexdigest()[:16]
 
 
+# Only the colour may change in a single-object order. Negations, quantities,
+# pronouns, compound orders and unknown modifiers never enter this fallback.
+_COLOURS = frozenset("red green blue yellow orange purple pink brown white black grey gray".split())
+
+
+def _object_order(order):
+    match = re.fullmatch(r"(?:(?:can|could|will|would) you )?(?:please |kindly )?"
+                         r"(eat) (?:the |a |an )?([a-z]+) ([a-z]+)(?: again)?[.!?]?",
+                         " ".join(str(order or "").casefold().split()))
+    if match and match[2] in _COLOURS and match[3] not in _POINTS:
+        return match.groups()
+
+
+def _adapt_steps(row, requested, target):
+    source = _object_order(row["intent"])
+    if not source or source[0] != requested[0] or source[2] != requested[2] or source[1] == requested[1]:
+        return None
+    steps = json.loads(row["steps"])
+    if not isinstance(steps, list) or not all(isinstance(step, dict) for step in steps):
+        return None
+    ops = [step.get("do") for step in steps]
+    end = ["take", "eat"]
+    if ops[-len(end):] != end or any(op not in ("go", "look", "examine") for op in ops[:-len(end)]):
+        return None
+    adapted = []
+    for step in steps:
+        op = step["do"]
+        if op == "eat" and set(step) == {"do"}:
+            adapted.append(step)
+            continue
+        field = {"go": "to", "look": "at", "take": "what", "examine": "what"}.get(op)
+        if not field or set(step) != {"do", field} or str(step[field]).casefold() not in (source[2], " ".join(source[1:])):
+            return None
+        adapted.append({"do": op, field: target})
+    return adapted
+
+
 def _text(value, limit):
     return " ".join(str(value or "").split())[:limit]
 
@@ -130,6 +168,24 @@ def _said(value):
 def _terms(row, table):
     """The words of a row by which it can be forgotten."""
     return Archive._terms(" ".join(_said(json.loads(row[f]) if f in ("steps", "results", "evidence") else row[f]) for f in SAID[table]))
+
+
+def _spoken_step(step):
+    if not isinstance(step, dict):
+        return None
+    keys = set(step)
+    if step.get("do") == "wait" and keys == {"do", "seconds"}:
+        return f"wait {step['seconds']} seconds"
+    if step.get("do") == "operate":
+        if keys == {"do", "what", "op"} and step["op"] == "take":
+            return f"take from {step['what']}"
+        if keys == {"do", "what", "op", "name", "count"} and step["op"] == "print":
+            return f"print {step['count']} {step['name']} at {step['what']}"
+    if isinstance(step.get("do"), str) and keys <= {"do", "what", "who", "to"} and len(keys) <= 2:
+        fields = [step[k] for k in ("do", "what", "who", "to") if k in step]
+        if all(isinstance(v, str) and v for v in fields):
+            return " ".join(fields)
+    return None
 
 
 def _owner(value):
@@ -189,6 +245,8 @@ class Store:
             db.execute("alter table skill_run add column secret integer not null default 1")
             if "secret" not in {row[1] for row in db.execute("pragma table_info(task_context)")}:
                 db.execute("alter table task_context add column secret integer not null default 1")
+        if "told" not in cols:
+            db.execute("alter table skill_run add column told integer not null default 0")
         if "failed" not in cols:
             db.execute("alter table skill_run add column failed integer not null default 0")
         if "failed_at" not in cols:
@@ -287,7 +345,7 @@ class Store:
                 if op == "recall":
                     private = bool(data.get("private"))  # A turn others hear carries nothing from an order given in private.
                     found = mind.recall(_text(data.get("machine"), 24), _text(data.get("words"), 600), _number(data.get("time")), private,
-                                        _text(data.get("order"), 240))
+                                        _text(data.get("order"), 240), data.get("foods"))
                     if data.get("task"):
                         found["resume"] = mind.task(_text(data["task"], 40), private)
                     return found
@@ -313,7 +371,7 @@ class Mind:
             try:
                 for row in rows:
                     kind = row.get("type") if isinstance(row, dict) else None
-                    write = {"task": self._task, "skill": self._skill, "social": self._social,
+                    write = {"task": self._task, "skill": self._skill, "teach": self._teach, "social": self._social,
                              "observer": self._observer, "metric": self._metric, "forget": self._forget}.get(kind)
                     seq, at = (row.get("seq"), _number(row.get("at"))) if write else (None, 0)
                     if not write:
@@ -394,13 +452,48 @@ class Mind:
         if row.get("failed") or row.get("ok") is False:
             # A refusal can only count against an existing success, without refreshing it.
             db.execute("update skill_run set failed = failed + 1, failed_at = ? "
-                       "where owner = ? and machine = ? and steps = ? and stale = 0 and uses > 0",
+                       "where owner = ? and machine = ? and steps = ? and stale = 0 and (uses > 0 or told = 1)",
                        (at, self.owner, machine, raw))
             return
         db.execute("insert into skill_run (owner, machine, intent, steps, result, at, secret) values (?,?,?,?,?,?,?) "
                    "on conflict (owner, machine, steps) do update set uses = uses + 1, at = excluded.at, "
-                   "result = excluded.result, intent = excluded.intent, secret = excluded.secret, stale = 0, failed = 0, failed_at = null",
+                   "result = excluded.result, intent = excluded.intent, secret = excluded.secret, stale = 0, told = 0, failed = 0, failed_at = null",
                    (self.owner, machine, _text(row.get("intent"), 240), raw, _text(row.get("result"), 240), at, 1 if row.get("secret") else 0))
+
+    def _teach(self, db, row):
+        """A named listener heard the complete sequence. Only the speaker's public receipts can ground it."""
+        recipient = _owner(row.get("to"))
+        if recipient == self.owner or row.get("private") or row.get("secret"):
+            raise ValueError("Invalid skill recipient.")
+        intent, said = row.get("intent"), row.get("said")
+        if not isinstance(intent, str) or not isinstance(said, str) or len(intent) > 240 or len(said) > 1500:
+            raise ValueError("Invalid spoken lesson.")
+        at = _number(row.get("at"))
+        rows = db.execute("select machine, intent, steps, result, at from skill_run where owner = ? "
+                          "and intent = ? collate nocase and secret = 0 and stale = 0 and uses > 0 "
+                          "and failed = 0 and result != '' and at <= ?", (self.owner, intent, at))
+        matches = []
+        for source in self._kept([dict(r) for r in rows], "skill_run"):
+            steps = json.loads(source["steps"])
+            # Simple named actions can be said in ordinary words. The full JSON form also
+            # preserves counts, waits, or nested options in more involved instructions.
+            phrases = [_spoken_step(step) for step in steps]
+            if (all(phrases) and ", then ".join(phrases).casefold() == said.casefold()
+                    or source["steps"] == said):
+                matches.append(source)
+        if len(matches) != 1:
+            raise ValueError("No matching public success.")
+        source = matches[0]
+        listener = self.store.mind(recipient)
+        # What the listener let go comes back only by being told again, and then untried.
+        mine = db.execute("select * from skill_run where owner = ? and machine = ? and steps = ?",
+                          (recipient, source["machine"], source["steps"])).fetchone()
+        again = bool(mine) and not listener._kept([dict(mine)], "skill_run")
+        db.execute("insert into skill_run (owner, machine, intent, steps, result, at, uses, told) values (?,?,?,?,'',?,0,1) "
+                   "on conflict (owner, machine, steps) do update set intent = excluded.intent, at = excluded.at, "
+                   "result = '', uses = 0, told = 1, failed = 0, failed_at = null, secret = 0, stale = 0 where stale = 1 or ?",
+                   (recipient, source["machine"], source["intent"], source["steps"], at, again))
+        listener._prune(db, {"skill"})
 
     def _social(self, db, row):
         ident, kind = _text(row.get("id"), 48), row.get("kind")
@@ -553,20 +646,36 @@ class Mind:
                 "summary": row["summary"], "checkpoint": json.loads(row["checkpoint"]), "results": json.loads(row["results"]),
                 "version": row["version"], "at": row["at"]}
 
-    def skills(self, machine, text="", now=0.0, limit=1, private=True):
+    def skills(self, machine, text="", now=0.0, limit=1, private=True, target=None):
         """Recent failures rank last until a success or twenty minutes of world time pass.
         Within each group, shared intent words and up to five successes count, weighted by recency
         and by failures once they outnumber the successes."""
+        requested = _object_order(text) if target else None
+        keys = [machine]
+        if requested:
+            keys.extend(body_key(f"{requested[0]} {colour} {requested[2]}") for colour in _COLOURS if colour != requested[1])
+        scope = "machine in (" + ",".join("?" for _ in keys) + ")"
         rows = self._rows("select machine, intent, steps, result, uses, failed, at, "
                           "case when failed_at > ? then failed else 0 end as recent from skill_run "
-                          "where owner = ? and machine = ? and stale = 0 and uses > 0" + ("" if private else " and secret = 0"),
-                          now - HALF_LIFE, self.owner, machine)
+                          f"where owner = ? and {scope} and stale = 0 and (uses > 0 or told = 1)" + ("" if private else " and secret = 0"),
+                          now - HALF_LIFE, self.owner, *keys)
         rows = self._kept(rows, "skill_run")
+        if requested:
+            exact = [r for r in rows if r["machine"] == machine]
+            if not exact:
+                best = sorted((r for r in rows if r["uses"] and not r["recent"]), key=lambda r: (_skill_rank(r, words(text), now), r["at"]), reverse=True)
+                for row in best:
+                    adapted = _adapt_steps(row, requested, target)
+                    if adapted and self._kept([{**row, "intent": text, "steps": json.dumps(adapted)}], "skill_run"):
+                        return [{"machine": "body", "intent": row["intent"], "steps": adapted, "result": "", "uses": 0}]
+                return []
+            rows = exact
         want = words(text)
-        ranked = sorted(rows, key=lambda r: (r["recent"], -_skill_rank(r, want, now), -r["at"]))
+        ranked = sorted(rows, key=lambda r: (r["recent"], not r["uses"], -_skill_rank(r, want, now), -r["at"]))
         if ranked and ranked[0]["recent"]:
             return []  # Every choice just failed. Do not recommend retrying it immediately.
-        return [{"machine": r["machine"].split(":")[0], "intent": r["intent"], "steps": json.loads(r["steps"]), "result": r["result"], "uses": r["uses"]}
+        return [{"machine": r["machine"].split(":")[0], "intent": r["intent"], "steps": json.loads(r["steps"]), "result": r["result"], "uses": r["uses"],
+                 **({"told": True} if not r["uses"] else {})}
                 for r in ranked[:limit]]
 
     def social(self, text="", now=0.0, limit=3):
@@ -593,11 +702,18 @@ class Mind:
         return self._rows("select kind, sum(calls) calls, sum(chars) chars, sum(prompt_tokens) promptTokens, "
                           "sum(output_tokens) outputTokens, sum(model_ms) modelMs from metric where owner = ? group by kind", self.owner)
 
-    def recall(self, machine="", text="", now=0.0, private=True, order=""):
+    def recall(self, machine="", text="", now=0.0, private=True, order="", foods=None):
         """What one turn may carry. Small on purpose: the store is never poured into a prompt."""
         suspended = self.tasks("suspended", private)
         key = body_key(order)  # The very same order comes before something similar at a machine.
-        body = self.skills(key, order, now, private=private) if key else []
+        requested = _object_order(order)
+        target = None
+        if requested and isinstance(foods, list):
+            label = " ".join(requested[1:])
+            matches = [name for name in foods if isinstance(name, str) and name.casefold() == label]
+            if len(matches) == 1:
+                target = matches[0]
+        body = self.skills(key, order, now, private=private, target=target) if key else []
         return {"tasks": [{k: t[k] for k in ("id", "machine", "title", "summary", "version", "at")} for t in suspended[:3]],
                 "skills": body + (self.skills(machine, text, now, private=private) if machine else []),
                 "social": self.social(text, now)}

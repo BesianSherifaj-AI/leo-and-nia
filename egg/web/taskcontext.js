@@ -348,7 +348,7 @@ export function recallView(found,resume,names={}){
   if(waitingRows.length)out.tasks=waitingRows
   // A sequence too long to show whole is not shown: half of it with the final result would mislead.
   const whole=(found.skills||[]).filter(k=>k.steps.length<=8)
-  if(whole.length)out.skills=whole.slice(0,1).map(k=>({machine:k.machine,intent:text(k.intent,k.machine==='body'?240:120),steps:k.steps,result:text(k.result,160),uses:k.uses}))
+  if(whole.length)out.skills=whole.slice(0,1).map(k=>({machine:k.machine,intent:text(k.intent,k.machine==='body'?240:120),steps:k.steps,result:text(k.result,160),uses:k.uses,...(k.told?{told:true}:{})}))
   if(found.social?.length)out.social=found.social.slice(0,3).map(r=>({kind:r.kind,text:text(r.text,200),mine:!!r.mine,by:names[r.by]||'',status:r.status}))
   return Object.keys(out).length?out:null
 }
