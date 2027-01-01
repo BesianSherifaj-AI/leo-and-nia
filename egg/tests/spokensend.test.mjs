@@ -31,7 +31,7 @@ test('private to everyone gives each one an own private message, or only those h
   const b=setup({secret:true,to:'everyone'});b.send('Leo, sit down');assert.deepEqual(b.went(),[['Leo','Leo, sit down','Leo']])
 })
 
-test('Private to Leo sends nothing when the words are a genuine question to Nia, and still sends a description of her',()=>{
+test('Private to Leo sends nothing when the words are a question to Nia or begin with her name and call nobody',()=>{
   for(const text of ['Nia can I tell you a secret?','Nia can I tell you a secret','Nia may I ask you something','Nia did he hurt you','Nia is Leo here?','Nia, can I tell you a secret?',
     'Nia is it safe to tell you my secret?','Nia is there anything I can do for you?','Nia is everyone ready?','Nia is it raining?']){
     const a=setup({secret:true,to:'Leo'});a.send(text)
@@ -43,16 +43,64 @@ test('Private to Leo sends nothing when the words are a genuine question to Nia,
     assert.equal(notice.english,'Not sent. Private is set to {to}, but you said {names}.',text)
     assert.deepEqual(notice.values,{to:'Leo',names:'Nia'},text)
   }
-  // A description of Nia, also as a question about her, is one private send to Leo and nothing else.
-  for(const text of ['Nia raised her hand. Look at her.','Nia can go first.','Nia is waiting. Go to her.','Nia has the ball?','Nia is my friend, right?',
-    'Nia has Leo s ball?','Nia has Leo on the phone?','Nia has Leo with her?','Nia had Leo waiting?','Nia did Leo a favor?','Nia is waiting. Leo, Nia has the ball?']){
+  // Words that begin with Nia's name and call nobody, questions the words do not decide and plain descriptions
+  // alike, are not sent: one notice that says so and asks to check the recipient, and nothing on the wire.
+  for(const text of ['Nia is the lamp on?','Nia is the lamp on','Nia is my hand cold?','Nia is my hand cold','Nia has Leo eaten?','Nia has Leo eaten',
+    'Nia did Leo hurt you?','Nia did Leo hurt you','Nia raised her hand. Look at her.','Nia can go first.','Nia is waiting. Go to her.','Nia has the ball?',
+    'Nia has Leo s ball?','Nia has Leo on the phone?','Nia did Leo a favor?','Nia is waiting. Go to her, Leo.']){
+    const a=setup({secret:true,to:'Leo'});a.send(text)
+    assert.equal(a.sent.length,0,text)
+    assert.equal(a.rows.length,1,text)
+    const [kind,words,notice]=a.rows[0]
+    assert.deepEqual([kind,words],['refused',text])
+    assert.equal(notice.english,'Not sent. Check the recipient of the next order.',text)
+    assert.equal(String(notice),'Not sent. Check the recipient of the next order.',text)
+    // With Leo called by name it is one private send to Leo and nothing else. One exception is older than this
+    // guard and is kept: "Leo, Nia is the lamp on?" and "Leo, Nia has the ball?" are read as said to both, so the
+    // notice names both and nothing is sent.
+    for(const said of ['Leo, '+text,text.replace(/[.?]?$/,'. ')+'Leo, answer me.']){
+      const b=setup({secret:true,to:'Leo'});b.send(said)
+      if(/^Leo, Nia (?:is|has) the .*\?$/.test(said)){
+        assert.equal(b.sent.length,0,said)
+        assert.deepEqual([b.rows.length,b.rows[0][0],b.rows[0][2].english,b.rows[0][2].values],[1,'refused','Not sent. Private is set to {to}, but you said {names}.',{to:'Leo',names:'Leo, Nia'}],said)
+        continue
+      }
+      assert.deepEqual(b.went(),[['Leo',said,'Leo']],said)
+      assert.ok(!b.rows.some(row=>row[0]==='refused'||row[0]==='hold'),said)
+    }
+    // The same words in Nia's own box go to Nia.
+    const own=setup({secret:true,to:'Nia'});own.send(text)
+    assert.deepEqual(own.went(),[['Nia',text,'Nia']],text)
+  }
+  // Nia's box, with Leo's name in front: the mirror case, and a later call to Nia sends it to Nia alone.
+  for(const text of ['Leo is the lamp on?','Leo is waiting. Go to him.']){
+    const a=setup({secret:true,to:'Nia'});a.send(text)
+    assert.equal(a.sent.length,0,text)
+    assert.deepEqual([a.rows.length,a.rows[0][0],a.rows[0][2].english],[1,'refused','Not sent. Check the recipient of the next order.'],text)
+    const said=text.replace(/[.?]?$/,'. ')+'Nia, answer me.',b=setup({secret:true,to:'Nia'});b.send(said)
+    assert.deepEqual(b.went(),[['Nia',said,'Nia']],said)
+    const away=text.replace(/[.?]?$/,'. ')+'Leo, answer me.',c=setup({secret:true,to:'Nia'});c.send(away)
+    assert.equal(c.sent.length,0,away)
+    assert.equal(c.rows[0][2].english,'Not sent. Private is set to {to}, but you said {names}.',away)
+  }
+  // Controls: a mere mention and no name at all are sent.
+  for(const text of ['Go to Nia.','Tell me about Nia.','Is the lamp on?']){
     const a=setup({secret:true,to:'Leo'});a.send(text)
     assert.deepEqual(a.went(),[['Leo',text,'Leo']],text)
-    assert.ok(!a.rows.some(row=>row[0]==='refused'||row[0]==='hold'),text)
   }
   const own=setup({secret:true,to:'Nia'});own.send('Nia can I tell you a secret?')
   assert.deepEqual(own.went(),[['Nia','Nia can I tell you a secret?','Nia']])
   assert.ok(!own.rows.some(row=>row[0]==='refused'||row[0]==='hold'))
+})
+
+test('characterization: Private to everyone is not guarded, each of those chosen gets the words in private',()=>{
+  // The host chose everybody, so nobody unintended hears it. Recorded as it behaves, unchanged by the private guard.
+  for(const [text,who] of [['Nia is the lamp on?',['Leo','Nia']],['Nia raised her hand. Look at her.',['Leo','Nia']],
+    ['Nia can I tell you a secret?',['Nia']],['Nia is waiting. Leo, go to her.',['Leo']],['Everyone, come here.',['Leo','Nia']]]){
+    const a=setup({secret:true,to:'everyone'});a.send(text)
+    assert.deepEqual(a.went(),who.map(n=>[n,text,n]),text)
+    assert.ok(!a.rows.some(row=>row[0]==='refused'||row[0]==='hold'),text)
+  }
 })
 
 test('a private Stop with an order for somebody else goes to the world, which halts him; without a Stop nothing goes',()=>{

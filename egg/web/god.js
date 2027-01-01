@@ -240,11 +240,13 @@ export function god(s,life){
       return result('stopped',stopped)
     }
     // Recheck the address here even if a client missed it. A Stop still takes effect.
+    // In a private box, words that begin with somebody else's name and call nobody are not sent either.
+    const about=channel!=='Room'&&!address.names.length&&address.opened&&address.opened!==channel?[address.opened]:[]
     const conflict=channel==='Room'?doubtfulAddress(names,to,extra.unsure,address.names):
-      address.names.length&&!address.names.includes(channel)
+      address.names.length?!address.names.includes(channel):about.length>0
     if(conflict){
       if(stop)for(const n of address.names)life.stop(n,4)
-      return result('refused',address.names,stop?address.names:[])
+      return result('refused',address.names.length?address.names:about,stop?address.names:[])
     }
     if(pair?.after&&pair.names.length){
       const next=named(pair.after)

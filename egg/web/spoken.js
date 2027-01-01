@@ -80,7 +80,7 @@ export function addressed(text,names){
   for(const [n,i] of found){
     const gap=lower.slice(end,i)
     // "Nia raised her hand. Look at her." opens by describing Nia. Nobody is named as the listener there.
-    if(!out.length&&!/[\p{L}\p{N}]/u.test(gap)&&describes(lower.slice(i+n.length),others(n),true)){lead=true;break}
+    if(!out.length&&!/[\p{L}\p{N}]/u.test(gap)&&describes(lower.slice(i+n.length),others(n),true)){lead=n;break}
     if(!/^[\W]*(?:(?:hey|hi|hello|ok|okay|so|yo|dear|please|now|just|can you|could you|will you|would you|you|all right|alright|and|&|dhe|with)[\W]*)*$/u.test(gap))break
     // In "Leo, Nia is waiting" the second name starts a description. Keep "Leo, Nia, ..." and joined names.
     if(out.length&&!/[a-z&]/.test(gap)&&describes(lower.slice(i+n.length),others(n)))break
@@ -104,7 +104,8 @@ export function addressed(text,names){
         const n=names.find(x=>x.toLowerCase()===said.toLowerCase())
         if(n&&!later.includes(n))later.push(n)
       }
-    return {names:later,all:false}
+    // opened: the name the sentence began with and did not address. A private box of somebody else needs it.
+    return {names:later,all:false,opened:lead}
   }
   const last=found.at(-1)
   if(/^\W*(?:please\W*)?$/.test(lower.slice(last[1]+last[0].length))&&/(?:^|[,.!?\s])$/.test(lower.slice(0,last[1]))&&!/\b(?:about|with|to|at|for|from|of|like|is|are|and|or|than|by|around|behind|near|towards?|circle|me|follow|meet|find|hug|high ?five|fist ?bump|tell|ask|help)\s+$/.test(lower.slice(0,last[1])))return {names:[last[0]],all:false}
@@ -225,7 +226,10 @@ export function doubtfulAddress(names,to,unsure,said){
 
 export function spokenTarget(text,{names,to,secret,unsure=false}){
   if((!secret&&!unsure)||stopping(text,names,{misheard:true})?.only)return {}
-  const {names:said}=called(text,names,unsure,secret?undefined:to)
+  const {names:said,opened}=called(text,names,unsure,secret?undefined:to)
   if(!secret)return doubtfulAddress(names,to,unsure,said)?{refused:'unclear',said}:{}
-  return said.length&&(said.length!==1||said[0]!==to)?{refused:'private',said}:{}
+  if(said.length&&(said.length!==1||said[0]!==to))return {refused:'private',said}
+  // A private line that begins with somebody else's name and calls nobody may be meant for that one: "Nia is the
+  // lamp on". Better not sent than sent to the wrong one. Calling the chosen one by name settles it.
+  return !said.length&&opened&&opened!==to?{refused:'unclear',said:[opened]}:{}
 }
