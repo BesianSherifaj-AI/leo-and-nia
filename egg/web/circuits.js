@@ -361,10 +361,51 @@ function temperature(c,p,amps,excess,reason){
   Object.assign(signals[id],{powered:false,smoke:true,plus:0})
   faults.push(fault(id,'plus','smoke',id+' damaged by '+reason+' at '+digits(amps)+' A. Replace the part'))
 }
+
+// One device.indicator maps V1, S1 and D1 to built parts. The expected template
+// hash and R1 belong to the binding. Read the result afresh even on a cached assembly.
+function prepareIndicator(c){
+  const {d,byId,signals,inputs,nets,faults}=c
+  const {battery,switch:sw,lamp,netlistHash,rOhm,ratedA=.02,result}=d.indicator
+  const fail=text=>faults.push(fault(lamp,'in','spice',lamp+' indicator '+text))
+  const lampPart=byId.get(lamp),control=byId.get(sw)
+  if(lampPart?.kind!=='lamp')return fail('needs a lamp')
+  // Reserve the branch even on failure, so the ordinary lamp rule cannot light it.
+  const branch=c.indicator={lamp:lampPart,ratedA,ledA:0,supplyA:0}
+  const q=signals[lamp]
+  q.in=q.lit=q.lumens=0
+  if(control?.kind!=='switch')return fail('needs a switch at '+sw)
+  branch.switch=control
+  const supply=nets.find(g=>g.cells.length===1&&g.cells[0].id===battery&&g.cells[0].kind==='battery')
+  // A signal cable can power ordinary controls. Here both poles must really be wired.
+  if(!supply||supply.short||![sw,lamp].every(id=>supply.pos.has(id+'.plus')&&supply.neg.has(id+'.minus')))
+    return fail('needs both poles of '+sw+' and '+lamp+' wired to the single battery '+battery)
+  if(inputs.get(lamp+'.in')!==sw+'.out')return fail('needs a wire from '+sw+'.out to '+lamp+'.in')
+  if(!result)return fail('is missing its ngspice result')
+  if(result.error!=null)return fail('ngspice solve failed')
+  if(typeof netlistHash!=='string'||!/^[a-f0-9]{64}$/.test(netlistHash)||result.netlistHash!==netlistHash||
+    !Number.isFinite(rOhm)||rOhm<=0||result.rOhm!==rOhm)return fail('has a stale result. Solve again with the current netlist and R1')
+  if(!Number.isFinite(ratedA)||ratedA<=0)return fail('has an invalid rated LED current')
+  if(typeof result.ngspice!=='string'||!result.ngspice.trim())return fail('is missing the ngspice version')
+  for(const state of ['open','closed']){
+    const point=result[state]
+    if(!point||![point.ledA,point.supplyA,point.n1V,point.n2V].every(v=>Number.isFinite(v)&&v>=0))
+      return fail('has a missing or invalid '+state+' current or voltage')
+  }
+  if(d.damage[battery]||d.damage[sw]||d.damage[lamp]||!d.chargeJ[battery])return
+  // S1 follows the handle now, with the same threshold as the workshop switch.
+  q.in=Number(d.controls[sw]>.5)
+  const point=q.in?result.closed:result.open
+  branch.ledA=point.ledA
+  branch.supplyA=point.supplyA
+}
+
 const bareShaft=(c,p)=>motors.has(p.kind)&&p.kind!=='servo'&&!!c.connected&&!c.connected.has(p.id+'.shaft')
 function draw(c,p){
   const {id,kind}=p,{ratings:r}=c.specs.get(id),q=c.signals[id],sensor=c.sensors[id]
   if(c.d.damage[id])return 0
+  if(p===c.indicator?.switch)return 0
+  if(p===c.indicator?.lamp)return c.indicator.supplyA
   if(motors.has(kind)){
     const view=name=>{
       const value=sensor?.[name]??0
@@ -404,6 +445,7 @@ function power(c){
     }
   }
   if(c.fuses.some(p=>d.damage[p.id]))c.nets=powerNets(parts,c.connected,specs,faults,d.damage)
+  if(d.indicator)prepareIndicator(c)
   for(const g of c.nets){
     const live=g.cells.filter(p=>!d.damage[p.id]&&p.kind==='battery'&&d.chargeJ[p.id]>0)
     const producers=g.cells.filter(p=>p.kind!=='battery'&&!d.damage[p.id])
@@ -472,7 +514,8 @@ function power(c){
       faults[index]={...faults[index],text:p.id+'.plus reversed polarity, '+digits(-volts)+' V across the input'}
     }
     for(const [p,a] of loads){
-      const q=signals[p.id],amps=a*fraction
+      // V1 pays for the whole indicator once. The lamp reports D1's own current.
+      const q=signals[p.id],amps=(p===c.indicator?.lamp?c.indicator.ledA:a)*fraction
       const threshold=['motor','servo','lamp'].includes(p.kind)?0:2.4
       q.plus=volts;q.amps=amps;q.powered=!d.damage[p.id]&&volts>threshold
       if(volts>0&&volts<=threshold)faults.push(fault(p.id,'plus','brownout',p.id+' has '+digits(volts)+' V, needs over '+threshold+' V'))
@@ -601,8 +644,13 @@ function evaluate(c,radio){
       if(bareShaft(c,p)){q.radSec=target.radSec;q.bare=true}
     }
     if(lights.has(kind)){
-      if(Math.abs(q.in)>1)c.faults.push(fault(id,'in','range',id+'.in '+digits(q.in)+' exceeds full brightness at 1'))
-      q.lit=Math.min(1,Math.abs(q.in??(kind==='lamp'?0:1)))*q.plus/r.V
+      if(p===c.indicator?.lamp){
+        // Open-contact leakage still drains the cell but gives no visible light.
+        q.lit=q.in?Math.min(1,q.amps/c.indicator.ratedA):0
+      }else{
+        if(Math.abs(q.in)>1)c.faults.push(fault(id,'in','range',id+'.in '+digits(q.in)+' exceeds full brightness at 1'))
+        q.lit=Math.min(1,Math.abs(q.in??(kind==='lamp'?0:1)))*q.plus/r.V
+      }
       q.lumens=q.lit*(r.lumens??85)
     }
     if(displays.has(kind))q.text??=String(q.in??'')
