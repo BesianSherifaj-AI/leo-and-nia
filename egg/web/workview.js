@@ -1,6 +1,7 @@
 ﻿// The desk picture and the physical model use the same parts, plugs and metre coordinates.
 import {material as surfaceFinish,knownSurface} from './materials.js'
 import {drawPixels} from './pixels.js'
+import {restoreConsoleTVFrame} from './console-tv.js'
 import * as T from './vendor/three.module.min.js'
 import {createPreview} from './picture.js'
 import {uncovered} from './curtain.js'
@@ -65,10 +66,12 @@ function moving(node,kind,shapes,own,actual){
     let last
     return signal=>{
       if(signal.frame){
-        const revision=signal.frame.visual??signal.frame.serial
+        const frame=signal.frame,revision=frame.visual??frame.serial
         if(last===revision)return
         last=revision;ctx.fillStyle='#101821';ctx.fillRect(0,0,256,128)
-        drawPixels(ctx,signal.frame,256,128);map.needsUpdate=true;return
+        const picture=frame.ops?.length?frame:restoreConsoleTVFrame(frame.visual)??frame
+        if(Array.isArray(picture.ops))drawPixels(ctx,picture,256,128)
+        map.needsUpdate=true;return
       }
       const s=String(signal.text??'')
       if(last===s)return

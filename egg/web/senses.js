@@ -1,3 +1,4 @@
+import {heldCompassDeg} from './world/compass-live.js'
 import {liveAir} from './world/air.js'
 import {eyePoint} from './motion/eyes.js'
 // Five senses and a body. Everything here is worked out from the real world state: what is
@@ -181,7 +182,9 @@ export const bodyText=(s,n)=>{
 // All of it, for the mind and for the display in their eyes.
 export function senses(s,n){
   const b=s.people[n].sense??=freshBody()
-  return {hear:sounds(s,n),touch:touch(s,n),smell:smells(s,n),taste:b.taste?[b.taste.text]:[],body:bodyText(s,n),warm:Math.round(surroundingHeat(s,s.people[n])),food:Math.round(b.food),wet:Math.round(b.wet*100)}
+  const bearing=s.worldSim?.compass&&eyesOpen(s,n)?heldCompassDeg(s,n):null
+  const body=bodyText(s,n)+(bearing==null?'':' Your compass needle points '+(Math.round(bearing)%360)+'° clockwise from north.')
+  return {hear:sounds(s,n),touch:touch(s,n),smell:smells(s,n),taste:b.taste?[b.taste.text]:[],body,warm:Math.round(surroundingHeat(s,s.people[n])),food:Math.round(b.food),wet:Math.round(b.wet*100)}
 }
 
 // Between photographs, use the eye camera's angular limits and measured scene

@@ -10,6 +10,7 @@ signalDisplay.text([79, 58, 'NO SIGNAL', '#b6cdee', 18], {})
 
 // Derived pictures belong to this runtime, never to the saved link.
 const pictures = new WeakMap()
+const wireFrames = new WeakMap([[off, {visual: off.visual}], [noSignal, {visual: noSignal.visual}]])
 const sprites = {
   '#': {
     rows: ['11111', '22212', '11111', '21222', '11111'],
@@ -43,7 +44,36 @@ export function consoleTVFrame(link, tvId) {
 
   const screen = buildPicture(frame(link, tvId))
   pictures.set(link, {x, y, lit: [...lit], screen})
+  wireFrames.set(screen, {visual: screen.visual})
   return screen
+}
+
+export function consoleTVWireFrame(frame) {
+  return wireFrames.get(frame)
+}
+
+// A packet is self-contained. The visual revision carries the five rows,
+// score and mode, so a viewer can draw it without any earlier packets.
+export function restoreConsoleTVFrame(visual) {
+  if (visual === off.visual) return off
+  if (visual === noSignal.visual) return noSignal
+  const prefix = 'console-tv/'
+  if (typeof visual !== 'string' || visual.length > 80 || !visual.startsWith(prefix)) return null
+  let state
+  try {
+    state = JSON.parse(visual.slice(prefix.length))
+  } catch {
+    return null
+  }
+  if (!Array.isArray(state) || state.length !== 3) return null
+  const [mode, score, rows] = state
+  if (!Number.isInteger(score) || score < 0 || score > 3 || mode !== (score === 3 ? 'won' : 'play') ||
+      !Array.isArray(rows) || rows.length !== 5 ||
+      rows.some(row => typeof row !== 'string' || row.length !== 5 || !/^[.#*+@]+$/.test(row))) return null
+  const cells = rows.join('')
+  const lit = cells.split('+').length - 1
+  if (cells.split('@').length !== 2 || lit > score || lit < score - 1) return null
+  return buildPicture({mode, score, rows})
 }
 
 // The workshop's screen mesh draws this display list into its own CanvasTexture.

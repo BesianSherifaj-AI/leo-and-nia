@@ -1,4 +1,5 @@
 // Electrical state lives with the built device. Draft checks never draw power or run programs.
+import {commitEnergy} from './world/energy-live.js'
 import {layout,generate,instruments} from './machinePlant.js'
 import {broadcasts,receive} from './radio.js'
 import {hubs,modules,motors,lights,displays,sources,controls,sticks,settings} from './machineKit.js'
@@ -478,6 +479,7 @@ function power(c){
       if(d.chargeJ[id]<=0)faults.push(fault(id,'plus','empty',id+' has 0 J left'))
     }
   }
+  c.beforeChargeJ={...d.chargeJ}
   if(c.fuses.some(p=>d.damage[p.id]))c.nets=powerNets(parts,c.connected,specs,faults,d.damage)
   if(d.indicator)prepareIndicator(c)
   for(const g of c.nets){
@@ -718,6 +720,7 @@ function tick(s,sensors,world,things){
     result.drives[id]=c.drives
     result.signals[id]=c.d.signals=c.signals
     result.faults[id]=c.d.faults=c.faults
+    commitEnergy(c.d,c.beforeChargeJ)
   }
   return result
 }

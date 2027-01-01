@@ -1,3 +1,4 @@
+import {checkAssembly, isMachine} from '../circuits.js'
 import {createKit, frame, plug, setPower} from './console-kit.js'
 import {setTVInput} from './console-link.js'
 import {consoleOp, installConsoleRig, prepareConsoleAction} from './console-world.js'
@@ -91,12 +92,37 @@ function restoreActions(s) {
   }
 }
 
+// The bin keeps the owner's original thing and loose item together until expiry.
+// Validate against those records without placing anything back in the live scene.
+function includeBinnedProps(world, saved) {
+  if (!Array.isArray(world.bin) || !world.bin.length) return
+  const claimed = new Set(Object.values(saved).flatMap(row => Object.values(row?.devices ?? {})))
+  const now = Date.now()
+  world.items = {...world.items}
+  world.things = [...world.things]
+  for (const entry of world.bin) {
+    const {id, until, data} = entry ?? {}
+    if (!claimed.has(id) || typeof id !== 'string' || Object.hasOwn(Object.prototype, id) ||
+        !Number.isFinite(until) || until <= now || data?.form !== false ||
+        data.obj?.id !== id || !Array.isArray(data.obj.parts) || !data.obj.parts.length ||
+        !record(data.item) || ![data.item.x, data.item.y, data.item.z].every(Number.isFinite) ||
+        Object.hasOwn(world.items, id) || world.things.some(t => t.id === id)) continue
+    if (isMachine(data.obj)) {
+      try { checkAssembly(data.obj, world.work?.shelf) } catch { continue }
+    } else if (!data.obj.made && !data.obj.parts.every(p => [p?.at, p?.size, p?.tilt].every(
+      v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)))) continue
+    world.things.push(data.obj)
+    world.items[id] = {...data.item, hidden: true}
+  }
+}
+
 // Call once during upgrade, after the host has recovered its saved objects.
 export function restoreConsoleLinks(s) {
   const sim = s.worldSim
   if (!record(sim) || sim.version !== 1 || !Object.hasOwn(sim, 'consoleLinks')) return restoreActions(s)
   const saved = sim.consoleLinks
   const world = {...s, worldSim: {version: 1, consoleLinks: {}}}
+  if (record(saved)) includeBinnedProps(world, saved)
   if (record(saved)) for (const [name, row] of Object.entries(saved)) {
     if (!record(row)) continue
     const link = installConsoleRig(world, name, row, true)

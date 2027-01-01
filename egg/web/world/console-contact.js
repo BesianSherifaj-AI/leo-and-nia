@@ -39,6 +39,29 @@ const liveItem = (s, id) => {
   return point(item) && !item.hidden && !item.lost ? item : null
 }
 
+// Cache array locations, not props. Verify the ID at its old position on every
+// access so in-place edits, swaps and same-length replacements are visible.
+const slotCache = new WeakMap()
+export function consoleThing(s, id) {
+  const things = s.things
+  if (!Array.isArray(things)) return undefined
+  let slots = slotCache.get(things)
+  if (!slots) {
+    slots = new Map()
+    slotCache.set(things, slots)
+  }
+  const index = slots.get(id)
+  if (index !== undefined && things[index]?.id === id) return things[index]
+  const at = things.findIndex(t => t.id === id)
+  if (at < 0) {
+    slots.delete(id)
+    return undefined
+  }
+  if (slots.size >= things.length) slots.clear()
+  slots.set(id, at)
+  return things[at]
+}
+
 function site(s, link, event) {
   const {deviceId, op, port, key} = event
   const role = Object.keys(marks).find(role => link.devices[role] === deviceId)
@@ -52,7 +75,7 @@ function site(s, link, event) {
   const half = [itemWidth(deviceId, body), itemHeight(deviceId, body), itemDepth(deviceId, body)]
   if (half.some(value => !(value > 0) || !Number.isFinite(value))) return null
   const [x, y, z] = local.map((value, axis) => value * half[axis])
-  const angle = s.things?.find(thing => thing.id === deviceId)?.yaw ?? body.yaw
+  const angle = consoleThing(s, deviceId)?.yaw ?? body.yaw
   const yaw = Number.isFinite(angle) ? angle : 0
   const c = Math.cos(yaw), sn = Math.sin(yaw)
   // Workshop views rotate the placed part around +Y by negative world yaw.

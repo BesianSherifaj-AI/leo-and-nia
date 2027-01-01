@@ -75,6 +75,10 @@ function dropFutureStamps(s){
   if(s.boxOpen>s.time+1.5)delete s.boxOpen
 }
 export function upgrade(s){
+  // Keep the position of a broken queue entry so its own turn reports the failure.
+  for(const p of Object.values(s.people||{})){
+    if(Array.isArray(p.queue)&&p.queue.includes(null))p.queue=p.queue.map(step=>step??{op:'invalid-saved-step'})
+  }
   recoverSaved(s)
   restoreFasteners(s)
   dropFutureStamps(s)
@@ -152,6 +156,14 @@ export function upgrade(s){
   s.pcs.nia.layout??=planNiaDesk(s)
   deskChange(s)
   restoreConsoleLinks(s)
+  // Only active reaches need a saved motor pose. The queue gets one when it starts.
+  for(const [n,p] of Object.entries(s.people)){
+    const a=p.action
+    if(a?.op!=='take'&&!(a?.op===consoleOp&&a.event))continue
+    if([a.origin?.x,a.origin?.y,a.origin?.z,a.start?.x,a.start?.y,a.start?.z,a.t,a.bend].every(Number.isFinite))continue
+    p.action={op:a.op,target:a.target,bend:p.crouch,stage:a.stage}
+    finish(s,n,false,'Invalid saved motor pose.')
+  }
   return s
 }
 // Simulation state is plain data. No renderer, language parser or model is needed for physics.
@@ -1472,6 +1484,10 @@ const whileSeated=new Set(['sit','stand','gaze','wave','salute','raise','pose','
 const walkHolds=new WeakMap(),onFoot=new Set(['station','walk','sidestep','go','approach','follow','circle','resident-push','resident-guide','resident-lift'])
 export function setWalkHold(s,waiting){walkHolds.set(s,waiting)}
 function act(s,n,p,dt){
+  if(!p.action&&p.queue[0]?.op==='invalid-saved-step'){
+    p.action={op:'invalid'}
+    return finish(s,n,false,'Invalid saved queue entry.')
+  }
   const step=p.action||p.queue[0]
   if(step&&s.minds[n]?.orders?.length&&(onFoot.has(step.op)||step.penShortfall&&step.reachAt==null)&&walkHolds.get(s)?.(n)){
     p.walk=0

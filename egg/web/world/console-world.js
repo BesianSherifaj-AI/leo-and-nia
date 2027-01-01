@@ -1,11 +1,13 @@
 import {isMachine, partSpec} from '../circuits.js'
 import {displays} from '../machineKit.js'
 import {consoleTVFrame} from '../console-tv.js'
-import {contact, contactTarget, reconcile} from './console-contact.js'
+import {consoleThing, contact, contactTarget, reconcile} from './console-contact.js'
 import {createConsoleLink, setPower} from './console-link.js'
 
 export const consoleOp = 'console-contact'
 const cableRoles = ['powerLead1', 'powerLead2', 'controllerCable', 'videoCable']
+const cableKeys = {powerLead1: 'lead1', powerLead2: 'lead2', controllerCable: 'controller', videoCable: 'display'}
+const allRoles = ['supply', 'console', 'tv', 'controller', ...cableRoles]
 const deviceRoles = ['supply', 'console', 'tv', 'controller']
 const buttons = ['left', 'right', 'up', 'down', 'light', 'restart']
 const id = value => typeof value === 'string' && /^[\w-]{1,40}$/.test(value) && !Object.hasOwn(Object.prototype, value)
@@ -19,19 +21,29 @@ const held = (person, hand) => person[hand === 'left' ? 'heldLeft' : 'held']
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 
 function machinePart(s, objectId, partId) {
-  const thing = s.things?.find(t => t.id === objectId)
+  const thing = consoleThing(s, objectId)
   return isMachine(thing) && Array.isArray(thing.parts) ? thing.parts.find(p => p?.id === partId) : null
 }
 
-function ready(s, devices) {
-  return Object.values(devices).every(key => {
-    if (!available(item(s, key))) return false
-    const thing = s.things?.find(t => t.id === key)
-    if (key === devices.supply || key === devices.tv) {
-      return isMachine(thing) && Array.isArray(thing.parts) && thing.done >= thing.parts.length
-    }
-    return !Array.isArray(thing?.parts) || thing.done == null || thing.done >= thing.parts.length
-  })
+function propReady(s, devices, role) {
+  const key = devices[role]
+  if (!available(item(s, key))) return false
+  const thing = consoleThing(s, key)
+  if (role === 'supply' || role === 'tv') {
+    return isMachine(thing) && Array.isArray(thing.parts) && thing.done >= thing.parts.length
+  }
+  return !Array.isArray(thing?.parts) || thing.done == null || thing.done >= thing.parts.length
+}
+
+function ready(s, devices, cables) {
+  for (const role of allRoles) {
+    if (propReady(s, devices, role)) continue
+    // A spare lead has no electrical path. Either connected end makes it
+    // part of the rig again. Installation still requires all eight props.
+    const ends = cables?.[cableKeys[role]]
+    if (!(cableKeys[role] && Array.isArray(ends) && ends.length === 2 && ends[0] === null && ends[1] === null)) return false
+  }
+  return true
 }
 
 export function consoleLink(s, name) {
@@ -40,7 +52,7 @@ export function consoleLink(s, name) {
 
 // The host places the eight props before binding them, just as it does for
 // other physical assemblies. The DC terminal is a named, real machine part.
-export function installConsoleRig(s, name, {devices, sourcePart, screenPart} = {}, restoring = false) {
+export function installConsoleRig(s, name, {devices, sourcePart, screenPart, kit} = {}, restoring = false) {
   if (!id(name) || !id(sourcePart) || !id(screenPart)) return null
   if (s.worldSim !== undefined && (!record(s.worldSim) || s.worldSim.version !== 1)) return null
   const installed = rigs(s)
@@ -52,7 +64,7 @@ export function installConsoleRig(s, name, {devices, sourcePart, screenPart} = {
     const prop = item(s, key)
     return !id(key) || !record(prop) || ![prop.x, prop.y, prop.z].every(Number.isFinite)
   })) return null
-  const usable = ready(s, link.devices)
+  const usable = ready(s, link.devices, restoring ? kit?.cables : null)
   if (!usable && !restoring) return null
   link.ready = usable
   if (Object.values(installed || {}).some(other => Object.values(other?.devices ?? {}).some(key => parts.includes(key)))) return null
@@ -66,7 +78,7 @@ export function installConsoleRig(s, name, {devices, sourcePart, screenPart} = {
 
 function reconcileRig(s, link) {
   const {supply} = link.devices
-  link.ready = ready(s, link.devices)
+  link.ready = ready(s, link.devices, link.kit.cables)
   if (!link.ready) {
     setPower(link, supply, false)
     return
@@ -115,6 +127,10 @@ export function consoleWorldContact(s, name, who, event) {
   try { action = prepareConsoleAction(s, {rig: name, event}) } catch { return false }
   const link = consoleLink(s, name)
   reconcileRig(s, link)
+  if (action.event.cableId) {
+    const role = cableRoles.find(key => link.devices[key] === action.event.cableId)
+    if (!propReady(s, link.devices, role)) return false
+  }
   return link.ready && contact(s, link, who, action.event)
 }
 

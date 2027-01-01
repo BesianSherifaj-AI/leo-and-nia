@@ -1,4 +1,5 @@
 import {muscleNames} from './muscles.js'
+import {consoleTVWireFrame} from './console-tv.js'
 
 const unseen=new Set(['bag','sense','queue','action','gait','lower','seatAnchor','pass','touch','quiet','armsHeld','setDown'])
 const bulky=new Set(['playing','cells','notes','points','strokes','path','script','ops','log','next','options','moves','keys','changes','routine','now','arms','list','legs','jobs','job','state','plan','under','lines','frames','thing'])
@@ -44,7 +45,10 @@ export function worldSnapshot(s,{printer,gearFor}={}){
     sky:s.sky,locked:!!s.locked,printer,
     pot:s.pot?{at:s.pot.at,state:s.pot.state,by:s.pot.by}:null,
     scope:s.scope||null,boxOpen:s.boxOpen||0,scenery:!!s.scenery,score:s.score||null,
-    gear:Object.fromEntries(s.things.map(t=>[t.id,gearFor(t)])),spin:s.grid.spin,
+    gear:Object.fromEntries(s.things.map(t=>{
+      const gear=gearFor(t),frame=consoleTVWireFrame(gear?.display?.frame)
+      return [t.id,frame?{...gear,display:{...gear.display,frame}}:gear]
+    })),spin:s.grid.spin,
     darts:s.grid.darts.map(({id,kind,color,x,y,z,burst,rest,at})=>({id,kind,color,x,y,z,at,...(burst?{burst}:{}),...(rest?{rest}:{})}))}
 }
 
