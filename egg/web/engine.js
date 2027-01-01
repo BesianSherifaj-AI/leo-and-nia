@@ -1,3 +1,5 @@
+import {restoreConsoleLinks} from './world/console-restore.js'
+import {consoleOp,prepareConsoleAction,advanceConsoleAction,consoleHands,observeConsoleAction,stepConsoleWorld} from './world/console-world.js'
 import {benchStep,followFasteners} from './world/bench.js'
 import {restoreFasteners} from './world/fastener-store.js'
 import {recordHearing} from './mind-details.js'
@@ -148,10 +150,11 @@ export function upgrade(s){
   for(const p of Object.values(s.people||{}))if(p.seatAnchor?.desk)p.seatAnchor.pc??='leo'
   s.pcs.nia.layout??=planNiaDesk(s)
   deskChange(s)
+  restoreConsoleLinks(s)
   return s
 }
 // Simulation state is plain data. No renderer, language parser or model is needed for physics.
-export const ops=['bench-use','lie','catch','approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build','move','posture','muscle',...contactOps,...activityOps,...openOps]
+export const ops=[consoleOp,'bench-use','lie','catch','approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build','move','posture','muscle',...contactOps,...activityOps,...openOps]
 const pi=Math.PI, rad=pi/180, clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const pos=(x,y,z)=>({x,y,z}), dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z), gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z,a.y-b.y)
 const pathDistance=(from,path)=>{let d=0,at=from;for(const q of path||[]){d+=dist(at,q);at=q}return d}
@@ -514,6 +517,7 @@ export function enqueue(s,name,actions){
   const batch=[]
   for(const a of actions){
     if(!a||!ops.includes(a.op))throw Error('Unknown motor operation')
+    if(a.op===consoleOp){batch.push(prepareConsoleAction(s,a));continue}
     if(a.op==='bench-use'){
       if(typeof a.tool!=='string'||typeof a.target!=='string')throw Error('Missing tool or target')
       batch.push({op:a.op,tool:a.tool,target:a.target,hand:a.hand==='left'?'left':'right',reverse:a.reverse===true});continue
@@ -1499,6 +1503,7 @@ function act(s,n,p,dt){
   if(['draw','erase','wipe','spray','lay','write','cook','type','make'].includes(op))a.realElapsed=(a.realElapsed||0)+dt/Math.max(.05,worldSpeed(s))
   a.t+=dt
   if(carryActive(p)&&!carryAllows(a)&&a.op!=='resident-lift')return fail(String(msg('Set your passenger down first.')))
+  if(op===consoleOp)return advanceConsoleAction(s,n,p,a,dt,kit,end)
   if(op==='bench-use')return benchStep(s,n,p,a,end)
   if(contactOps.includes(op))return advanceContact(s,n,p,a,dt,kit,end)
   if(op==='muscle')return // Complete after measuring this tick's solved pose and loads.
@@ -2808,7 +2813,7 @@ export function tick(s,seconds,stage){
       stepFeet(s,n,dt,balance(s,n,dt))
       if(p.action?.state?.hands)moves.resolveGoals(p)
       if(s.arena?.match?.fighters)sportPose(s,n,p,dt,kit)
-      const hands=residentHands(p),pinch=hands?null:clothGoal(s,n,p)
+      const hands=consoleHands(p)||residentHands(p),pinch=hands?null:clothGoal(s,n,p)
       if(hands||pinch){
         const goals=p.goals
         p.goals={...goals,...(hands||{right:pinch})}
@@ -2842,6 +2847,7 @@ export function tick(s,seconds,stage){
     for(const n in s.people){
       const p=s.people[n]
       observeContact(s,n,p,dt,finish)
+      if(p.action?.op===consoleOp)observeConsoleAction(s,n,p,finish)
       const effort=!p.away&&observeMuscles(p,dt)
       if(effort)finish(s,n,true,effort)
       if(p.action?.op==='move'&&p.action.state)moves.observeMove(s,n,p,p.action)
@@ -2854,6 +2860,7 @@ export function tick(s,seconds,stage){
     }
     if(!s.practiceRoom){
       lifeStep(s,dt,kit);sweepHeat(s);advanceThermal(s,dt,placeAir(s));openTick(s,dt,kit)
+      if(s.worldSim?.consoleLinks)stepConsoleWorld(s)
       // Vehicles publish the rider's final position in openTick, after the ordinary walking pass.
       for(const n in s.people)if(s.people[n].ride)stepFeet(s,n,0)
     }

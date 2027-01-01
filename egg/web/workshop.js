@@ -1,3 +1,4 @@
+import {consoleDisplay} from './world/console-world.js'
 import {clearMessage,msg} from './lang.js'
 // One editor per resident. Only the worker commits edits and advances the devices.
 import {stepDeskPrograms,restoreProgram,endProgram,saveFile,programInfo} from './deskprogram.js'
@@ -199,7 +200,7 @@ export function gear(s,id){
   if(!isMachine(t))return {}
   const p=t.big?t:s.items?.[id]||t,d=s.work?.devices?.[id]||{}
   const display=q=>q?.displayLink?.startsWith(id+'.')&&q.monitor?{part:q.displayLink.slice(id.length+1),frame:q.monitor}:null
-  const linked=display(s)||display(s.pcs?.nia)
+  const linked=display(s)||display(s.pcs?.nia)||consoleDisplay(s,id)
   const smoke={}
   for(const [part,at] of Object.entries(d.burnedAt||{}))if(s.time-at<2)smoke[part]=s.time-at
   return {x:p.x,y:p.y,z:p.z,yaw:t.yaw||0,v:t.speedMps||0,done:t.done,on:!!t.on,pose:d.pose||{},smoke,

@@ -6,6 +6,8 @@ import {stations} from '../../web/places.js'
 import {place,middle,put} from '../../web/grid.js'
 import {startRoads} from '../../web/vehicle.js'
 import {storeAt} from '../../web/store.js'
+import {spawnThing} from '../../web/kits.js'
+import {installConsoleRig} from '../../web/world/console-world.js'
 import {god} from '../../web/god.js'
 import {fixture as arenaFixture} from './arena.mjs'
 import * as engine from '../../web/engine.js'
@@ -39,6 +41,21 @@ const seedNoise=seed=>{let rng=seed>>>0;return ()=>((rng=(Math.imul(rng,1664525)
 
 export const humanCases={
   idle:scene(1.6),
+  'console-contact':scene(2,({s})=>[act('console-contact',{rig:'study',event:{
+    op:'power',deviceId:s.worldSim.consoleLinks.study.devices.console,on:true
+  }})],({s,p})=>{
+    // Put the switch just in front of the right shoulder. The motor reaches it.
+    set(p,0,2)
+    const devices={}
+    for(const [i,role] of ['console','supply','tv','controller','powerLead1','powerLead2','controllerCable','videoCable'].entries()){
+      const kind={supply:'voltmeter',tv:'screen'}[role]
+      const design=kind?{v:2,name:role,size:'hand',parts:[{id:kind,kind,at:[0,0,0]}],links:[]}:make(role)
+      const {id}=spawnThing(s,design,{x:i?2+i*.3:.10,y:1,z:i?4:1.46})
+      Object.assign(s.items[id],{y:1,half:[.14,.05,.09],fixed:100})
+      devices[role]=id
+    }
+    installConsoleRig(s,'study',{devices,sourcePart:'voltmeter',screenPart:'screen'})
+  }),
   'bench-use':one('bench-use',{tool:'t92',target:'t91',hand:'right'},1.5,({s,p})=>{
     // Seat a held nail in a fixed board within reach of the right hand.
     for(const [id,benchKind] of [['t91','wood'],['t92','nail']])
