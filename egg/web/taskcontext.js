@@ -56,10 +56,48 @@ export function checkpoint(s,n,row,state,{status='suspended',station='',dry=fals
 // Finished: close the context, and keep the sequence if the machine confirmed every step of it.
 export function close(s,n,row,status){
   const m=s.minds[n]
+  delete row.reuse
   if(!row.ctx)return
   queueMind(m,{type:'task',id:row.id,status:'done',summary:text(row.result,300),at:Math.round(s.time)})
   delete row.ctx
 }
+
+// A plan can identify the offered sequence, but only the body's receipts can say it failed.
+// Machine steps have flat fields. The order of the fields in an answer does not matter.
+const sameStep=(a,b)=>a&&b&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>a[k]===b[k])
+export function trackReuse(m,row,offer,plan){
+  if(!row||!plan?.length||!offer&&!row.reuse)return
+  const steps=plan.filter(step=>step.do==='operate'||step.do==='wait')
+  if(!steps.length)return
+  const matches=(stored,start=0)=>stored.slice(start,start+steps.length).every((step,i)=>sameStep(step,steps[i]))
+  // A resident may decide on the rest in another turn of the same task.
+  const prior=row.reuse
+  if(prior&&prior.planned<prior.steps.length&&matches(prior.steps,prior.planned)){
+    prior.planned+=steps.length
+    return
+  }
+  delete row.reuse
+  if(!offer||!matches(offer.steps))return
+  // The job queue consumes the plan. Preserve the store's exact key, including the original waits.
+  row.reuse={machine:offer.machine,steps:offer.steps.slice(),planned:steps.length,after:m.results||0}
+}
+
+export function failedReuse(m){
+  const last=m.practice?.at(-1)
+  if(last?.ok!==false||!machineOps.has(last.op))return
+  const row=last.task?m.tasks.find(q=>q.id===last.task):top(m.doing),reuse=row?.reuse
+  if(!reuse||(m.results||0)<=reuse.after)return
+  delete row.reuse
+  if(reuse.planned<reuse.steps.length)return  // A shared prefix alone does not identify a sequence.
+  const count=m.results-reuse.after
+  if(count>m.practice.length)return  // An interrupted plan lost some of its receipts.
+  const work=m.practice.slice(-count).filter(r=>r.task===last.task&&machineOps.has(r.op))
+  const commands=reuse.steps.filter(step=>step.do==='operate')
+  if(!work.every((r,i)=>sameStep(stepOf(r),commands[i])&&(r===last||r.ok===true)))return
+  queueMind(m,{type:'skill',machine:reuse.machine,steps:reuse.steps,failed:true,result:line(last),at:Math.round(last.at)})
+  return true
+}
+
 export function skill(s,n,row){
   const m=s.minds[n],work=workOf(m,row)
   // The time that passed between two confirmed steps belongs to the sequence: a print has to finish first.

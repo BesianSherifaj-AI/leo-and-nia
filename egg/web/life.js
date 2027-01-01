@@ -45,7 +45,7 @@ import {computerReceipt,modelSeparation,printStatus,refused,unmade} from './work
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
-import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,machineOf,mindBatch,mindAck,queueMind,recallView} from './taskcontext.js'
+import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,trackReuse,failedReuse,machineOf,mindBatch,mindAck,queueMind,recallView} from './taskcontext.js'
 import {printerStatus} from './printer.js'
 import {observe,adviceFor,noteLoad,mayReflect} from './observer.js'
 import {upgradeMind,archiveBatch,archiveAck,queueArchive,reviewDue,finishReview,failReview,forgetMemory,rowText} from './keep.js'
@@ -881,10 +881,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // The quiet check. It writes down what it saw and says one sentence; it never acts for anybody.
   const watched={}
   function watch(n,now){
+    const m=s.minds[n]
+    if(mind&&failedReuse(m))void flushMind(n)
     if(!now&&(watched[n]||-Infinity)>s.time-2)return
     watched[n]=s.time
     heardTogether(n);writeTally(n)
-    const m=s.minds[n],seen=observe(s,n)
+    const seen=observe(s,n)
     if(!seen)return
     const at=Math.round(s.time)
     if(seen.advice){keepRow(m,{type:'observer',cause:seen.advice.cause,evidence:seen.advice.evidence,advice:seen.advice.advice,at});changed()}
@@ -1407,7 +1409,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       }else if(kind==='line'&&mode==='pass')t.use?.(r,c)
       else if(mode)end(mode)
       else{
-        t.use?.(r,c)
+        const ordered=t.use?.(r,c)
+        if(mind&&(kind==='hear'||kind==='act'))trackReuse(m,active||top||ordered,c.recall?.skills?.[0],r.steps)
         if(work&&source==='host'&&!r.problem)orderChangeSpent.delete(m)
       }
       let words=kind==='hear'&&!mode?r.reply:r.say
@@ -3653,7 +3656,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         // A retry loses its deadline once planning starts. An edit after an
         // interruption still replaces the plan and all evidence for its old words.
         if(row.must)row.instruction=words
-        for(const key of ['state','left','plan','goal','fin','said','soon','parts','saw','received','again','word','why','skippedWord','block','retriedBlock'])delete row[key]
+        for(const key of ['state','left','plan','reuse','goal','fin','said','soon','parts','saw','received','again','word','why','skippedWord','block','retriedBlock'])delete row[key]
       }
       row.text=words.slice(0,300)
       changed()

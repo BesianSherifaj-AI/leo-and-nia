@@ -32,7 +32,7 @@ create table if not exists skill_run (          -- a sequence the engine confirm
   id integer primary key, owner text not null, machine text not null, intent text not null,
   steps text not null check (json_valid(steps)), result text not null,
   uses integer not null default 1, at real not null, stale integer not null default 0, secret integer not null default 0,
-  failed integer not null default 0,  -- last reuse of this sequence did not work: not offered until it works again
+  failed integer not null default 0, failed_at real,  -- failures since the last success, and when the last one happened
   unique (owner, machine, steps)
 );
 create table if not exists social (
@@ -71,7 +71,7 @@ _WORD = re.compile(r"[^\W\d_]{3,}", re.UNICODE)
 _COMMON = frozenset("the and for with from that this then into your you have has are was were not but can will "
                     "its their them they she him her his our out one two all any get got make made use used".split())
 HISTORY = 8          # versions kept for one task
-SKILLS = 40          # sequences kept for one resident and machine
+HALF_LIFE = 1200     # world seconds, also the window for a recent failed reuse
 SOCIAL_OPEN = 200    # social rows kept in all for one resident
 EVENTS = 400         # observer rows kept for one resident
 
@@ -140,8 +140,17 @@ class Store:
     @staticmethod
     def _migrate(db):
         cols = {row[1] for row in db.execute("pragma table_info(skill_run)")}
+        if "secret" not in cols:
+            # The earliest stores did not record which orders were private.
+            db.execute("alter table skill_run add column secret integer not null default 1")
+            if "secret" not in {row[1] for row in db.execute("pragma table_info(task_context)")}:
+                db.execute("alter table task_context add column secret integer not null default 1")
         if "failed" not in cols:
             db.execute("alter table skill_run add column failed integer not null default 0")
+        if "failed_at" not in cols:
+            db.execute("alter table skill_run add column failed_at real")
+            # Previously a failure overwrote the time of the last success.
+            db.execute("update skill_run set failed_at = at where failed > 0")
 
     @contextmanager
     def session(self):
@@ -184,6 +193,7 @@ class Store:
         with self.session():
             self.db.execute("begin")
             self.db.execute("delete from applied where at > ?", (time,))
+            self.db.execute("update skill_run set failed = 0, failed_at = null where failed_at > ?", (time,))
             count = 0
             for table in ("task_context", "skill_run", "social", "observer_event"):
                 count += self.db.execute(f"update {table} set stale = 1 where stale = 0 and at > ?", (time,)).rowcount
@@ -316,24 +326,16 @@ class Mind:
             raise ValueError("Invalid skill record.")
         raw = _json(steps, 2400)
         at = _number(row.get("at"))
-        failed = 1 if row.get("failed") or row.get("ok") is False else 0
-        if failed:
-            # A reuse that did not work: keep the sequence, mark the last reuse, do not count another success.
-            changed = db.execute("update skill_run set failed = 1, at = ?, stale = 0 where owner = ? and machine = ? and steps = ?",
-                                 (at, self.owner, machine, raw)).rowcount
-            if not changed:
-                db.execute("insert into skill_run (owner, machine, intent, steps, result, uses, at, secret, failed) "
-                           "values (?,?,?,?,?,0,?,?,1)",
-                           (self.owner, machine, _text(row.get("intent"), 240), raw, _text(row.get("result"), 240), at,
-                            1 if row.get("secret") else 0))
-        else:
-            db.execute("insert into skill_run (owner, machine, intent, steps, result, at, secret, failed) values (?,?,?,?,?,?,?,0) "
-                       "on conflict (owner, machine, steps) do update set uses = uses + 1, at = excluded.at, "
-                       "result = excluded.result, intent = excluded.intent, secret = excluded.secret, stale = 0, failed = 0",
-                       (self.owner, machine, _text(row.get("intent"), 240), raw, _text(row.get("result"), 240), at, 1 if row.get("secret") else 0))
-        db.execute("delete from skill_run where owner = ? and machine = ? and id not in "
-                   "(select id from skill_run where owner = ? and machine = ? order by at desc limit ?)",
-                   (self.owner, machine, self.owner, machine, SKILLS))
+        if row.get("failed") or row.get("ok") is False:
+            # A refusal can only count against an existing success, without refreshing it.
+            db.execute("update skill_run set failed = failed + 1, failed_at = ? "
+                       "where owner = ? and machine = ? and steps = ? and stale = 0 and uses > 0",
+                       (at, self.owner, machine, raw))
+            return
+        db.execute("insert into skill_run (owner, machine, intent, steps, result, at, secret) values (?,?,?,?,?,?,?) "
+                   "on conflict (owner, machine, steps) do update set uses = uses + 1, at = excluded.at, "
+                   "result = excluded.result, intent = excluded.intent, secret = excluded.secret, stale = 0, failed = 0, failed_at = null",
+                   (self.owner, machine, _text(row.get("intent"), 240), raw, _text(row.get("result"), 240), at, 1 if row.get("secret") else 0))
 
     def _social(self, db, row):
         ident, kind = _text(row.get("id"), 48), row.get("kind")
@@ -411,13 +413,16 @@ class Mind:
                 "version": row["version"], "at": row["at"]}
 
     def skills(self, machine, text="", now=0.0, limit=1, private=True):
-        """Rank = relevance × recency. Relevance is shared intent words plus 0.2 for each success, at most five.
-        Recency halves after twenty minutes of world time and never reaches zero. A sequence whose last reuse
-        failed is left out until a later success clears that mark. Ties go to the more recent row."""
-        rows = self._rows("select machine, intent, steps, result, uses, at from skill_run where owner = ? and machine = ? "
-                          "and stale = 0 and failed = 0" + ("" if private else " and secret = 0"), self.owner, machine)
+        """Recent failures rank last until a success or twenty minutes of world time pass.
+        Within each group, shared intent words and up to five successes count, weighted by recency."""
+        rows = self._rows("select machine, intent, steps, result, uses, at, "
+                          "case when failed_at > ? then failed else 0 end as recent from skill_run "
+                          "where owner = ? and machine = ? and stale = 0 and uses > 0" + ("" if private else " and secret = 0"),
+                          now - HALF_LIFE, self.owner, machine)
         want = words(text)
-        ranked = sorted(rows, key=lambda r: (-_skill_rank(r, want, now), -r["at"]))
+        ranked = sorted(rows, key=lambda r: (r["recent"], -_skill_rank(r, want, now), -r["at"]))
+        if ranked and ranked[0]["recent"]:
+            return []  # Every choice just failed. Do not recommend retrying it immediately.
         return [{"machine": r["machine"], "intent": r["intent"], "steps": json.loads(r["steps"]), "result": r["result"], "uses": r["uses"]}
                 for r in ranked[:limit]]
 
@@ -454,7 +459,7 @@ class Mind:
 
 def _fresh(now, at):
     """Half as strong after twenty minutes of world time, never nothing."""
-    return 1 / (1 + max(0.0, now - at) / 1200)
+    return 1 / (1 + max(0.0, now - at) / HALF_LIFE)
 
 
 def _skill_rank(row, want, now):

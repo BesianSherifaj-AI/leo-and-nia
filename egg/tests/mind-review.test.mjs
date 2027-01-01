@@ -23,6 +23,71 @@ test('the running game hands the store to the residents',()=>{
   assert.match(worker,/createLife\(s,\{[^\n]*mind:\(op,data\)=>api\('mind',\{op,\.\.\.data\}\)/)
 })
 
+for(const split of [false,true])test('a refused collection demotes the exact recalled print before the next decision'+(split?' across turns':''),async()=>{
+  const s=world(),b=mindBridge(),m=s.minds.Leo,intent='Leo, print four oak planks.'
+  const run=seconds=>({type:'skill',machine:'printer',intent,steps:[print,{do:'wait',seconds},take],result:'Took 4 oak plank'})
+  const slow=run(16),fast=run(4),seen=[]
+  s.time=10
+  try{
+    await b.mind('event',{owner:m.residentId,rows:[{...slow,at:1},{...fast,at:2}]})
+    const life=mk(s,b.mind,async(kind,c)=>{
+      if(kind==='hear'||kind==='act')seen.push(structuredClone(c.recall?.skills?.[0]?.steps))
+      if(kind==='hear')return {kind:'order',steps:split?c.recall.skills[0].steps.slice(0,1):c.recall.skills[0].steps,finished:!split}
+      if(split&&kind==='act'&&seen.length===2)return {steps:c.recall.skills[0].steps.slice(1),then:'finished'}
+      return kind==='act'?{steps:[],then:'cannot'}:{mode:'pass'}
+    })
+    life.hear('Leo','Room',intent,'Leo')
+    for(let i=0;i<2000&&seen.length<(split?3:2);i++){tick(s,.05);life.step(.05);await pause()}
+    assert.deepEqual(seen[0],fast.steps)
+    if(split)assert.deepEqual(seen[1],fast.steps)
+    const work=m.practice.filter(r=>r.op==='operate'||r.op==='collect')
+    assert.deepEqual(work.map(r=>[r.op,r.ok]),[['operate',true],['collect',false]])
+    const failures=b.calls.filter(c=>c.op==='event'&&c.owner===m.residentId).flatMap(c=>c.rows).filter(r=>r.type==='skill'&&r.failed)
+    assert.equal(failures.length,1)
+    assert.deepEqual(failures[0].steps,fast.steps)
+    assert.equal(failures[0].result,work[1].result)
+    assert.deepEqual(seen[split?2:1],slow.steps)
+  }finally{await b.close()}
+})
+
+const offerPrint=(steps,rows)=>async(op,data)=>{
+  if(op==='recall')return {skills:[{machine:'printer',steps:structuredClone(steps)}]}
+  if(op==='event'){rows.push(...data.rows);return {stored:data.rows.length}}
+}
+
+test('a refusal on the first machine step of an act plan counts against the whole offer',async()=>{
+  const s=world(),m=s.minds.Leo,rows=[],steps=[{do:'operate',what:'printer',op:'refill'},print]
+  const life=mk(s,offerPrint(steps,rows),async(kind,c)=>{
+    if(kind==='hear')return {kind:'order',steps:[{do:'wait',seconds:1}],finished:false}
+    if(kind==='act')return {steps:[{do:'say',text:'I will try.'},{op:'refill',what:'printer',do:'operate'},c.recall.skills[0].steps[1]],then:'finished'}
+    return {mode:'pass'}
+  })
+  life.hear('Leo','Room','Leo, print four oak planks.','Leo')
+  for(let i=0;i<1500&&!rows.some(r=>r.type==='skill');i++){tick(s,.05);life.step(.05);await pause()}
+  assert.deepEqual(m.practice.filter(r=>r.op==='operate').map(r=>[r.cmd.op,r.ok]),[['refill',false]])
+  assert.deepEqual(rows.filter(r=>r.type==='skill').map(r=>[r.failed,r.steps]),[[true,steps]])
+})
+
+test('speech, a different command and a common first step alone cannot discredit an offer',async()=>{
+  const s=world(),m=s.minds.Leo,rows=[]
+  let heard=0
+  const life=mk(s,offerPrint([take,print],rows),async(kind,c)=>{
+    if(kind==='hear'&&c.recall?.skills){
+      if(!heard++)return {kind:'cannot',reply:'The print failed.',failed:true}
+      return {kind:'order',steps:heard===2?[{do:'operate',what:'printer',op:'refill'}]:[take],finished:true}
+    }
+    return kind==='act'?{steps:[],then:'cannot'}:{mode:'pass'}
+  })
+  for(let i=1;i<=3;i++){
+    life.hear('Leo','Room','Leo, print four oak planks.','Leo')
+    for(let j=0;j<1500&&m.tasks.filter(r=>r.status==='failed').length<i;j++){tick(s,.05);life.step(.05);await pause()}
+  }
+  assert.equal(heard,3)
+  assert.ok(m.practice.some(r=>r.cmd?.op==='refill'&&r.ok===false))
+  assert.ok(m.practice.some(r=>r.op==='collect'&&r.ok===false))
+  assert.deepEqual([...rows,...(m.mindPending||[])].filter(r=>r.type==='skill'),[])
+})
+
 test('what the host ordered in private does not come back in a turn the others hear',async()=>{
   const s=world(),b=mindBridge(),seen=[]
   try{
