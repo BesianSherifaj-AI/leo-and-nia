@@ -11,8 +11,12 @@ const num=(v,a,b,d)=>Number.isFinite(Number(v))?Math.max(a,Math.min(b,Number(v))
 const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 export const thingSize=t=>t.madeSize||t.printSpan||sizes[t.size]||.34
 export function checkThing(t,shelf={}){
+  // Both make and the printer pass through here. A saved custom part can
+  // survive copying or renaming even when the original thing ID does not.
+  if(t?.indicatorPart||t?.indicatorKit)throw Error('Cannot copy counted indicator parts. Print only the case.')
   if(isMachine(t)){
     const {parts,links}=checkAssembly(t,shelf)
+    if(parts.some(p=>shelf[p.ref]?.data?.indicatorStock))throw Error('Cannot build from a copy. Assemble counted indicator parts at the Egg chest.')
     if(!parts.length)throw Error('An assembly needs at least one part.')
     if(String(t.name??'').length>40)throw Error('Assembly name has '+t.name.length+' characters. Limit 40.')
     return {v:2,ref:text(t.ref,48),name:text(t.name,40)||'Assembly',what:text(t.what,90),size:t.size??'table',parts,links,does:[]}

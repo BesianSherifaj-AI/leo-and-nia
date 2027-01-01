@@ -274,7 +274,7 @@ function knowledge(s,d,query){
 }
 
 const noActions=['nothing','leave','refuse']
-const effects=['build','transfer','replace','control']
+const effects=['build','transfer','replace','control','assemble']
 const shapeOps=['box','ball','turn','pull','join','cut','round','root']
 const assemblyOps=['finish','stand','add','size','set','connect','disconnect']
 const transform=['move','rotate','resize']
@@ -575,6 +575,10 @@ export function apply(s,who,reply){
         const a=saveAsset(temp,who,{...d,name:label(q.name||d.name)})
         d.base=a.ref;d.name=a.name;d.dirty=false
         log.push('Saved '+a.ref+' “'+a.name+'” by '+who+'.')
+      }else if(op==='assemble'){
+        if(ops.length!==1||!/^t\d+$/.test(q.id))fail('Give just the printed case ID for the indicator kit.')
+        job={op,id:q.id}
+        log.push('Requested indicator assembly with '+q.id+' at the Egg chest.')
       }else if(op==='build'){
         if(d.kind!=='assembly'||d.thing)fail('Build an assembly. Use a saved solid with shape(ref,…) on the computer.')
         if(!d.base||d.dirty)fail('Save this revision before building. Save and build can share one turn.')
@@ -619,7 +623,7 @@ export function apply(s,who,reply){
   if(faults.length&&!d.thing)log.push(faults.map(f=>f.text).join('\n'))
   const text=log.join('\n')
   rejected.get(w)?.delete(who)
-  if(rows&&!physical&&(changed||job)&&!effect)keepSheet(w,who,rows)
+  if(rows&&!physical&&(changed||job)&&!effect&&job?.op!=='assemble')keepSheet(w,who,rows)
   d.rev=rev+1;w.drafts[who]=d
   if(physical)w.rev++
   else report(s,who,d,faults,text,op==='list'||!d.kind?'list':op==='profile'?'profile':null)

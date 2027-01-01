@@ -14,6 +14,11 @@ export const bagText=p=>Object.entries(p.bag||{}).filter(([,n])=>n>0).map(([k,n]
 const box=()=>({blocks:{},things:[]})
 // The chest inside the Egg has the name "egg", all others the place of their block.
 export const storeAt=(s,k)=>(s.grid.stores??={})[k]??=box()
+// Callers check capacity before releasing a hand or creating the item.
+export function storeThing(s,chest,id,name,by){
+  s.items[id].hidden=9e12
+  chest.things.push({id,name,by})
+}
 const total=q=>Object.values(q).reduce((a,n)=>a+n,0)
 const plain=v=>String(v||'').toLowerCase().trim()
 // From the bag or the hand into a chest. Returns what happened, in words.
@@ -24,7 +29,7 @@ export function putIn(s,n,k,what,count){
     const t=s.things.find(t=>t.id===id),name=t?t.name:id.replace(/\d+$/,'')
     if(w&&plain(name)!==w&&w!=='everything')continue
     if(q.things.length>=ROOM.things)return {ok:false,text:'The chest is full of things'}
-    p[hand]=null;s.items[id].hidden=9e12;q.things.push({id,name,by:n});s.heavy++;s.storeRev=(s.storeRev||0)+1
+    p[hand]=null;storeThing(s,q,id,name,n);s.heavy++;s.storeRev=(s.storeRev||0)+1
     return {ok:true,text:'Put the '+name+' into the chest'}
   }
   const bag=bagOf(p),list=w==='everything'||!w?Object.keys(bag):[resolveBlock(s,w)||w],done=[]

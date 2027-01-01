@@ -366,7 +366,7 @@ function temperature(c,p,amps,excess,reason){
 // hash and R1 belong to the binding. Read the result afresh even on a cached assembly.
 function prepareIndicator(c){
   const {d,byId,signals,inputs,nets,faults}=c
-  const {battery,switch:sw,lamp,netlistHash,rOhm,ratedA=.02,result}=d.indicator
+  const {battery,switch:sw,lamp,ratedA=.02,result}=d.indicator
   const fail=text=>faults.push(fault(lamp,'in','spice',lamp+' indicator '+text))
   const lampPart=byId.get(lamp),control=byId.get(sw)
   if(lampPart?.kind!=='lamp')return fail('needs a lamp')
@@ -381,23 +381,29 @@ function prepareIndicator(c){
   if(!supply||supply.short||![sw,lamp].every(id=>supply.pos.has(id+'.plus')&&supply.neg.has(id+'.minus')))
     return fail('needs both poles of '+sw+' and '+lamp+' wired to the single battery '+battery)
   if(inputs.get(lamp+'.in')!==sw+'.out')return fail('needs a wire from '+sw+'.out to '+lamp+'.in')
-  if(!result)return fail('is missing its ngspice result')
-  if(result.error!=null)return fail('ngspice solve failed')
-  if(typeof netlistHash!=='string'||!/^[a-f0-9]{64}$/.test(netlistHash)||result.netlistHash!==netlistHash||
-    !Number.isFinite(rOhm)||rOhm<=0||result.rOhm!==rOhm)return fail('has a stale result. Solve again with the current netlist and R1')
-  if(!Number.isFinite(ratedA)||ratedA<=0)return fail('has an invalid rated LED current')
-  if(typeof result.ngspice!=='string'||!result.ngspice.trim())return fail('is missing the ngspice version')
-  for(const state of ['open','closed']){
-    const point=result[state]
-    if(!point||![point.ledA,point.supplyA,point.n1V,point.n2V].every(v=>Number.isFinite(v)&&v>=0))
-      return fail('has a missing or invalid '+state+' current or voltage')
-  }
+  const error=indicatorError(d.indicator)
+  if(error)return fail(error)
   if(d.damage[battery]||d.damage[sw]||d.damage[lamp]||!d.chargeJ[battery])return
   // S1 follows the handle now, with the same threshold as the workshop switch.
   q.in=Number(d.controls[sw]>.5)
   const point=q.in?result.closed:result.open
   branch.ledA=point.ledA
   branch.supplyA=point.supplyA
+}
+
+// Use the same checks before spending kit stock and on every live reading.
+export function indicatorError({result,netlistHash,rOhm,ratedA=.02}){
+  if(!result)return 'is missing its ngspice result'
+  if(result.error!=null)return 'ngspice solve failed'
+  if(typeof netlistHash!=='string'||!/^[a-f0-9]{64}$/.test(netlistHash)||result.netlistHash!==netlistHash||
+    !Number.isFinite(rOhm)||rOhm<=0||result.rOhm!==rOhm)return 'has a stale result. Solve again with the current netlist and R1'
+  if(!Number.isFinite(ratedA)||ratedA<=0)return 'has an invalid rated LED current'
+  if(typeof result.ngspice!=='string'||!result.ngspice.trim())return 'is missing the ngspice version'
+  for(const state of ['open','closed']){
+    const point=result[state]
+    if(!point||![point.ledA,point.supplyA,point.n1V,point.n2V].every(v=>Number.isFinite(v)&&v>=0))
+      return 'has a missing or invalid '+state+' current or voltage'
+  }
 }
 
 const bareShaft=(c,p)=>motors.has(p.kind)&&p.kind!=='servo'&&!!c.connected&&!c.connected.has(p.id+'.shaft')

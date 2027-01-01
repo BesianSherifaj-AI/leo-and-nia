@@ -944,8 +944,8 @@ const own={
     }
     // Ask before rearranging the maker's hands for more typing.
     if(a.fabricated&&!a.next){a.fabricated=false;return {need:'code'}}
-    // A portable device can be carried to the desk for a real cable transfer.
-    if(p.held&&!p.heldLeft&&s.things.some(t=>t.id===p.held&&isMachine(t)))return act([{op:'swap'}])
+    // Leave the typing hand free while carrying a portable device or printed case.
+    if(p.held&&!p.heldLeft&&s.things.some(t=>t.id===p.held&&(isMachine(t)||t.printJob)))return act([{op:'swap'}])
     if(p.held)return act(emptyHand(p,a))
     if(down(p)&&seatPC(p)!==pc)return act([{op:'stand'}])
     const who=!down(p)&&chairUser(s,pc,n)
@@ -1043,6 +1043,11 @@ function compute(s,n,a,r){
     if(!result.ok)a.computerError=msg
     a.told=msg
     if(result.job){
+      if(result.job.op==='assemble'){
+        const ops=[...stand(s.people[n]),{op:'station',target:'chest'},result.job]
+        a.job={text:'assemble indicator',workshop:true,ops}
+        return act(ops)
+      }
       const job=a.secret?{...result.job,thing:{...result.job.thing,name:'Something new',what:''}}:result.job,ops=['hand','table'].includes(job.thing.size)?[{op:'station',target:'fabricator'},job]:[job]
       a.job={text:'build '+job.thing.name,workshop:true,ops}
       // What the check noticed belongs to the finished machine too, not only to a refusal.

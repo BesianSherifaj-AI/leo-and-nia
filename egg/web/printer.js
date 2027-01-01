@@ -4,7 +4,7 @@ import {kinds,sound,spot} from './grid.js'
 import {blockLabel,resolveBlock} from './blockkit.js'
 import {solids} from './places.js'
 import {shapes,checkThing,isMachine,sizes} from './things.js'
-import {ROOM,storeAt,formTools} from './store.js'
+import {ROOM,storeAt,storeThing,formTools} from './store.js'
 import {checkForm,whyNot} from './forms.js'
 
 const capacity=120
@@ -76,6 +76,7 @@ function design(s,{name,kind,size,count}){
   const exact=s.work?.shelf?.[name]?.data?.model
   if(exact&&wants('solid')){
     const asset=s.work.shelf[name],metres=size==null||size===''?exact.box.span/100:span
+    if(asset.data.indicatorStock)fail('print counted indicator parts. Print only the case.')
     const large=metres>.4000001
     if(asset.data.stlMM){
       if(size!=null&&size!=='')fail('resize this STL. Its scale is fixed in millimetres.')
@@ -101,11 +102,13 @@ function design(s,{name,kind,size,count}){
   const asset=assets.find(a=>a.ref===word)||assets[0]
   if(assets.length>1&&!assets.some(a=>a.ref===word))fail('choose between versions. Give the library ID.')
   if(asset?.data?.model)return design(s,{kind:'solid',name:asset.ref,size,count})
+  if(asset?.data?.indicatorStock)fail('print counted indicator parts. Print only the case.')
   if(asset?.kind==='solid')return {kind:'solid',name:asset.name,ref:asset.ref,assets:dependencies(s,[asset.ref]),span}
   if(asset?.kind==='assembly'){
     const thing=checkThing({...asset.data,v:2,ref:asset.ref,name:asset.name,does:[]},s.work.shelf)
     return {kind:'assembly',name:asset.name,thing,assets:dependencies(s,thing.parts.map(p=>p.ref)),span,model:!!size||['big','ride'].includes(thing.size)}
   }
+  if(s.things?.some(q=>q.indicatorKit&&match(q)))fail('copy a counted indicator. Print only the case.')
   const original=(s.things||[]).find(q=>!isMachine(q)&&match(q))
   if(wants('gadget')&&original){
     if(original.done<original.parts.length)fail('copy an unfinished gadget.')
@@ -163,6 +166,7 @@ function take(s,by,j){
         t.printed=a
         const model=a.assets?.[a.ref]?.data?.model
         if(model){
+          if(s.work?.shelf?.[a.ref]?.data?.stlMM)t.printJob=j.id
           // Model measures the solid in cm and kg before any print size override.
           const scale=a.span*100/model.box.span
           measures.half=model.box.size.map(v=>v*scale/200)
@@ -173,7 +177,7 @@ function take(s,by,j){
     }
     s.things.push({...t,...measures,id,by:j.by,at:s.time,done:t.parts.length,on:false,big:0,x:solids.fabricator.x,y:.74,z:solids.fabricator.z,yaw:0,v:0})
     s.items[id]={...measures,x:solids.fabricator.x-.33,y:.74,z:solids.fabricator.z,vx:0,vy:0,vz:0}
-    if(chest){s.items[id].hidden=9e12;chest.things.push({id,name:t.name,by})}
+    if(chest)storeThing(s,chest,id,t.name,by)
     else{p[hand]=id;Object.assign(s.items[id],hand==='held'?p.hand:p.left)}
     s.thingRev=(s.thingRev||0)+1
   }
@@ -244,7 +248,7 @@ export function printerCommand(s,by,cmd){
     }
     j.paused=op==='pause'
     return (j.paused?'Paused':'Resumed')+' #'+j.id+'.'
-  }catch(e){return 'Cannot '+e.message}
+  }catch(e){return e.message.startsWith('Cannot ')?e.message:'Cannot '+e.message}
 }
 export function printerStep(s,dt){
   const m=s.grid.fabricator,j=m?.queue[0]

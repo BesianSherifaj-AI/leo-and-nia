@@ -58,7 +58,7 @@ function fit(a,pinA,b,pinB){
 }
 
 // A machine sheet, whichever command it arrived with. None of this is Python.
-export const isSheet=text=>/^\s*(?:new\s+(?:assembly|solid)\b|revise\s*;|add\s+\w+\s+\w+|mount\s+\w+\s+\w+|power\s+\w+\s+\w+|wire\s+\w+\.\w+\s+\w+\.\w+)/i.test(String(text||''))
+export const isSheet=text=>/^\s*(?:assemble\s+indicator\b|new\s+(?:assembly|solid)\b|revise\s*;|add\s+\w+\s+\w+|mount\s+\w+\s+\w+|power\s+\w+\s+\w+|wire\s+\w+\.\w+\s+\w+\.\w+)/i.test(String(text||''))
 const closes=t=>/^(?:stand|test|save|build)\b/i.test(t),opens=t=>/^new\s+(?:assembly|solid)\b/i.test(t)
 const added_=r=>/^(?:add|frame|box|ball|turn)\s+([\w-]+)/i.exec(r||'')?.[1]
 // "revise; 1 new assembly car; 2 add f frame; ... build" writes every line anew.
@@ -314,6 +314,10 @@ export function sheet(rows,initial,shelf={},notices=[]){
         if(!source)throw Error('Name a file and supply its source. Use | between source lines.')
         ops.push({op,file,text:source.replace(/\s*\|\s*/g,'\n    ')})
         tokens.length=0
+      }else if(op==='assemble'){
+        if(rows.length!==1||tokens[0]!=='indicator'||!/^t\d+$/.test(tokens[1]))
+          throw Error('Use assemble indicator CASE_ID on its own, for example assemble indicator t1.')
+        word();ops.push({op,id:word()})
       }else if(op==='transfer'){
         ops.push({op,file:word(),via:word(),target:word()})
       }else if(op==='new'){

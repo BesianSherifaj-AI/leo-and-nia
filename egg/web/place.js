@@ -207,6 +207,8 @@ export function editThings(s,who,ops){
     }
     if(!['copy','move','group'].includes(what)||!at||typeof at!=='object')return reply(false,'Choose move, copy, group or remove.')
     if(what==='copy'){
+      if(t.indicatorKit||t.indicatorPart)return reply(false,'Counted indicator parts cannot be copied.')
+      delete t.printJob // A copy did not come off the tray.
       if(to.device)Object.assign(to.device,{body:{},pose:{},controls:{},signals:{},faults:[]})
       const key=to.form?'formId':'thingId',prefix=to.form?'f':'t'
       do{t.id=prefix+(s[key]=(s[key]||0)+1)}while(target(s,t.id)||s.bin?.some(e=>e.id===t.id))

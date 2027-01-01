@@ -16,6 +16,7 @@ import {seatedKeyLead,seatedTyping,seatedTypingSource,typingLength} from './desk
 import {chairUser,deskLabel,deskPC,deskSolid,deskSpot,eggDesk,pcForStation,seatPC,stationForPC} from './deskstations.js'
 import {jumpStart,jumpResult} from './movementReport.js'
 import {printerStep,onBed,collectPrint,operatePrinter} from './printer.js'
+import {assembleIndicator} from './indicatorKit.js'
 import * as bench from './workshop.js'
 import {handled} from './circuits.js'
 import {heldJoints,jointGroup,settleArms} from './heldarms.js'
@@ -50,7 +51,7 @@ import {mirrorAction,mirrorStep} from './hair-mirror.js'
 import {animalCommand,animalSpot,findAnimal} from './animals.js'
 import {fountainProblem} from './fountain.js'
 import {record} from './activities.js'
-export const openOps=['hair','arena','phone','garage','road','editor','material','control','animal','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','operate','press','make','fire','drink','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
+export const openOps=['hair','arena','phone','garage','road','editor','material','control','animal','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','operate','press','assemble','make','fire','drink','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands','shoulder touch']
 // Work that happens inside the Egg. The way there is walked first.
 const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
@@ -83,7 +84,7 @@ export function openStep(s,a){
   if(a.op==='body'&&a.relax===true)step.relax=true
   // Only the typed orders that need no model set this. The answer form of a mind has no such field.
   if(a.op==='body'&&a.host===true)step.host=true
-  if(a.op==='collect')step.id=a.id
+  if(a.op==='collect'||a.op==='assemble')step.id=a.id
   if(a.op==='operate'){
     const c=a.cmd||{};step.machine=text(a.machine,24);step.cmd={op:text(c.op,16)}
     for(const k of ['name','kind'])if(c[k]!=null)step.cmd[k]=text(c[k],96)
@@ -1052,6 +1053,10 @@ export function open(s,n,p,a,dt,end,k){
       if(u<1)return
       const said=press(s,...at);k.rest(p)
       return end(true,said)
+    }
+    case 'assemble':{
+      const r=assembleIndicator(s,n,a.id)
+      return end(r.ok,r.text)
     }
     case 'make':{
       const t=a.thing,size=thingSize(t),big=size>.7,length=clamp(2+t.parts.length*.55,3,14);a.limit=length+60
