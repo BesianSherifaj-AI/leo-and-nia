@@ -135,6 +135,7 @@ export const humanCases={
   blocks:one('blocks',{list:[[4,0,61,'wood']]},2.2,({p})=>set(p,2,31.15)),
   collect:one('collect',{id:'p1'},1.7,spot('fabricator')),
   operate:one('operate',{machine:'printer',cmd:{op:'status'}},.5,spot('fabricator')),
+  assemble:one('assemble',{id:'indicator'},.5),
   press:one('press',{at:[4,0,61]},2.2,({s,p})=>{set(p,2.25,31.2);place(s,4,0,61,'lever')}),
   make:one('make',{thing:make('Study')},3.7),
   drink:scene(3,({s})=>[act('drink',{id:s.things[0].id})],({s,p})=>{
