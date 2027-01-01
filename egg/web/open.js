@@ -655,8 +655,12 @@ export function open(s,n,p,a,dt,end,k){
         const missed=a.frames.filter(f=>f.jump).length-(a.report?.flights?.length||0)
         const heldSides=['right','left'].filter(side=>Object.keys(heldJoints(p,side)).length)
         const heldText=heldSides.length===2?' My arms stay as they are until I change them.':heldSides.length===1?' My '+heldSides[0]+' arm stays as it is until I change it.':''
-        return end(!missed,(landed||'Did the movement, '+a.frames.length+' poses.')+
-          (missed?' '+missed+' jump(s) did not take off.':'')+heldText)
+        const undone=bodyMissed(p,a)
+        // An arm that nobody asked to keep up has come down again by now.
+        const down=['right','left'].filter(side=>!p.armsHeld?.[side]&&a.frames.some(f=>!['rest','wave',undefined].includes(f.named?.[side])))
+        return end(!missed,(landed||(undone?'The movement was not complete.':'Did the movement, '+a.frames.length+' poses.'))+
+          (missed?' '+missed+' jump(s) did not take off.':'')+undone+heldText+
+          (down.length===2?' My arms are back down.':down.length?' My '+down[0]+' arm is back down.':''))
       }
       const at=a.at??=a.t
       if(!a.pose){
@@ -677,8 +681,17 @@ export function open(s,n,p,a,dt,end,k){
       if(!p.seated&&!p.ground&&!p.ride){
         p.crouch=a.pose.crouch+(f.crouch-a.pose.crouch)*u
         if(f.turn)p.yaw=wrap(a.pose.yaw+f.turn*rad*u)
-        if(f.step||f.side){const v=dt/f.time,c=Math.cos(p.yaw),q=Math.sin(p.yaw);k.move(s,n,(q*f.step+c*f.side)*v,(-c*f.step+q*f.side)*v)}
-      }
+        if(f.step||f.side){
+          const v=dt/f.time,c=Math.cos(p.yaw),q=Math.sin(p.yaw),from={x:p.x,z:p.z}
+          const moved=k.move(s,n,(q*f.step+c*f.side)*v,(-c*f.step+q*f.side)*v),r=a.stepped??={asked:0,made:0}
+          r.asked+=Math.hypot(f.step,f.side)*v;r.made+=dist(from,p)
+          if(moved===false)r.by=a.blocker
+        }
+        for(const side of ['right','left'])if(a.goal[side+'Hip']||a.goal[side+'Knee']){
+          const by=p.motor?.[side]?.legBlock
+          if(by)a.legStopped??={side,by}
+        }
+      }else if(!f.jump&&(f.keep?!f.keep.includes('legs'):f.crouch||f.turn||f.step||f.side))a.legsLeft=true
       k.rest(p)
       if(a.t-at>=f.time){a.i++;a.at=null;a.pose=null}
       return
@@ -1217,6 +1230,14 @@ export function open(s,n,p,a,dt,end,k){
     }
   }
   fail('Unknown step')
+}
+// What a body step asked for and the body did not do, measured while it ran.
+function bodyMissed(p,a){
+  const r=a.stepped,asked=Math.min(r?.asked||0,a.frames.reduce((v,f)=>v+Math.hypot(f.step,f.side),0)),name=id=>/^[A-Z]/.test(id)?id:'the '+id,out=[]
+  if(r&&r.made<asked*.8)out.push('My step went '+Math.round(100*r.made)+' of '+Math.round(100*asked)+' cm'+(r.by?', '+name(r.by)+' was in the way.':'.'))
+  if(a.legStopped)out.push('My '+a.legStopped.side+' leg was stopped by '+name(a.legStopped.by)+'.')
+  if(a.legsLeft)out.push('My legs did not do their part, '+(p.ride?'I am riding.':p.recline>.5?'I am lying.':'I am sitting.'))
+  return out.map(t=>' '+t).join('')
 }
 function nearest(s,p,test,far=14){
   let best=null,d=far

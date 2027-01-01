@@ -4,6 +4,7 @@ import {stepComplexion} from './complexion.js'
 import {createFaceMuscles,faceMuscles,muscleChannels} from './facemuscle.js'
 import {h as half} from './item-spec.js'
 import {relaxedFingers} from './limits.js'
+import {armsSeen} from './bodynow.js'
 
 // The worker and renderer use the same anatomical limits and direction conventions.
 const rad=Math.PI/180, clamp=(x,limit)=>Math.max(-limit,Math.min(limit,x))
@@ -765,6 +766,12 @@ function clearRay(s,viewer,other,a,b,d){
     }
   }
   return true
+}
+
+// The arms of a body in view, as they are. Why they are there is not to be seen.
+export function seenArms(q){
+  const text=armsSeen(q)
+  return text&&', '+text
 }
 
 export function seenText(s,viewer,other){

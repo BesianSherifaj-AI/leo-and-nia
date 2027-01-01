@@ -17,7 +17,7 @@ import {formsIn,frameOf} from './forms.js'
 import {availableControls,controlOf,gear} from './workshop.js'
 import {senses,feelIt,sightLine,eyePoint} from './senses.js'
 import {partFact} from './machineFacts.js'
-import {seenText,selfText,faceMemory,expressionStep} from './express.js'
+import {seenArms,seenText,selfText,faceMemory,expressionStep} from './express.js'
 import {outfits} from './cast.js'
 import {wardrobeView,wardrobeAction,outfitRefusal} from './garmentState.js'
 import {hairHelp} from './hair-choice.js'
@@ -27,9 +27,10 @@ import {bagText,storeAt,contents} from './store.js'
 import {chairUser,deskLabel,deskSolid,eggDesk,pcForStation,seatPC} from './deskstations.js'
 import {scheduleStep,stillScheduled,timedStep} from './together.js'
 import {animalFacts,animalNames,animalsElsewhere,animalsNear,findAnimal} from './animals.js'
-import {armsText} from './heldarms.js'
+import {armsText,armUse} from './heldarms.js'
+import {bodyNow,restNow} from './bodynow.js'
 import {isFountain,fountainProblem,fountainActions} from './fountain.js'
-import {contactPeers,carryMate,carryActive} from './resident-contact.js'
+import {contactPeers,carryMate,carryActive,borne} from './resident-contact.js'
 import {atPrinter,printerStatus} from './printer.js'
 import {msg} from './lang.js'
 import {receipt} from './taskcontext.js'
@@ -243,7 +244,7 @@ export function peopleLines(s,n){
   return Object.keys(s.people).filter(k=>k!==n&&!s.people[k].away).sort((a,b)=>dist(p,s.people[a])-dist(p,s.people[b])).slice(0,12).map(k=>{
     const q=s.people[k],d=dist(p,q),name=k==='You'?'Your host (You)':k
     if(!lens.sees(eyePoint(s,k),k))return name+': '+(s.practiceRoom?'':zone(q)==='in'?'in the Egg, ':'outside, ')+'not in view'
-    return name+': in view, '+metres(d)+', '+side(p,q)+', '+posture(s,q)+(d<10?', '+handsText(s,q):'')
+    return name+': in view, '+metres(d)+', '+side(p,q)+', '+posture(s,q)+(d<10?', '+handsText(s,q)+seenArms(q):'')
   })
 }
 function besideText(s,p){
@@ -256,15 +257,15 @@ function besideText(s,p){
 }
 export function whereText(s,n){
   const p=s.people[n],place=zone(p),t=s.sky.hour,hold=['held','heldLeft'].filter(k=>p[k]).map(k=>'the '+label(s,p[k])+' in your '+(k==='held'?'right':'left')+' hand'),away=['belt','pocket'].filter(k=>p[k]).map(k=>label(s,p[k])+' in your '+k)
-  const ride=p.ride&&byId(s,p.ride)
+  const rest=restNow(p,{carrier:borne(p)?.name,ride:p.ride&&byId(s,p.ride)?.name})
   let spot=place==='in'?'inside the Egg'+besideText(s,p):place==='deck'?'on the terrace in front of the door':'outside in the open land'
   if(place==='out'){const l=Object.entries(worldLandmarks(s)).sort((a,b)=>dist(p,a[1])-dist(p,b[1]))[0];if(dist(p,l[1])<9)spot='outside, by the '+l[0]}
   if(place==='out'&&Math.hypot(p.x,p.z)>30){
     const {metres,seconds}=homeTrip(p)
     spot+=' (home about '+metres+' m, '+seconds+' s on foot'+(s.locked?', door locked':'')+')'
   }
-  return 'You are '+(ride?'sitting on '+ride.name+', ':p.seated==='computer'?'sitting at '+deskLabel(seatPC(p))+', ':p.seated?'sitting on the bench, ':p.ground?'sitting on the ground, ':'standing ')+spot+(p.y>.6?', '+p.y.toFixed(1)+' m above the ground':'')+'. It is '+dateText(s)+', '+clockStamp(s)+' o’clock, '+season(s)+'. '+skyText(s)+' Weather outside: '+s.sky.weather+'. '+
-    (hold.length?'You hold '+hold.join(' and ')+'.':'Your hands are empty.')+(away.length?' You carry '+away.join(', ')+'.':'')+((t=>t?' '+t:'')(armsText(s,n)))
+  return 'You are '+(p.ride?rest.text+', ':p.seated==='computer'?'sitting at '+deskLabel(seatPC(p))+', ':p.seated?'sitting on the bench, ':rest.text+(['standing','crouching'].includes(rest.kind)?' ':', '))+spot+(p.y>.6?', '+p.y.toFixed(1)+' m above the ground':'')+'. It is '+dateText(s)+', '+clockStamp(s)+' o’clock, '+season(s)+'. '+skyText(s)+' Weather outside: '+s.sky.weather+'. '+
+    (hold.length?'You hold '+hold.join(' and ')+'.':'Your hands are empty.')+(away.length?' You carry '+away.join(', ')+'.':'')+((t=>t?' '+t:'')(bodyNow(p,{held:armsText(s,n),use:side=>armUse(p,side)})))
 }
 function helpState(s,n,id,around){
   const p=s.people[n],name=String(id).toLowerCase()

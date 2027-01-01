@@ -66,6 +66,10 @@ def who(c):
     return " ".join(out)
 
 
+# How a body can rest or stand, in the words of whereText in agent.js.
+_RESTS = "standing|sitting|lying|crouching|carried|falling|in the air|on the ground"
+
+
 def _stale_memory_claim(value, where):
     if not isinstance(value, str) or not isinstance(where, str) or not where:
         return False
@@ -81,8 +85,8 @@ def _stale_memory_claim(value, where):
     current_empty = bool(re.search(r"\bYour hands are empty\b", where, re.IGNORECASE))
     if row_empty and not current_empty:
         return True
-    row_place = re.match(r"^You are (standing|sitting)\b(.+?)(?:[.!?]|$)", row, re.IGNORECASE)
-    current_place = re.match(r"^You are (standing|sitting)\b(.+?)(?:\. It is |$)", where, re.IGNORECASE)
+    row_place = re.match(rf"^You are ({_RESTS})\b(.+?)(?:[.!?]|$)", row, re.IGNORECASE)
+    current_place = re.match(rf"^You are ({_RESTS})\b(.+?)(?:\. It is |$)", where, re.IGNORECASE)
     if row_place and current_place:
         old = (row_place.group(1) + row_place.group(2)).strip().casefold()
         now = (current_place.group(1) + current_place.group(2)).strip().casefold()

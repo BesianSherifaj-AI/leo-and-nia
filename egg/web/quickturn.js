@@ -5,6 +5,9 @@ import {obstacleAt} from './engine.js'
 import {whereIs} from './open.js'
 import {orderedWord} from './orderbook.js'
 import {conditionalStop} from './spoken.js'
+import {armUse} from './heldarms.js'
+import {armNow,limbsNow,restNow} from './bodynow.js'
+import {borne} from './resident-contact.js'
 
 const TALK=20,CLOSE=10,HELD=60,WRITING=6,ROOM=30,LONGEST=14,TOGETHER=4,REMEMBER=90,REACH=6,FAR=6,STRAIGHT=12
 // A begun order of his that has waited this long may go on once he has been quiet for a moment, even if he talks on later.
@@ -78,7 +81,8 @@ export function createQuick(s,{now=()=>performance.now()/1000}={}){
   function armText(p){
     const at=side=>{
       const h=p.armsHeld?.[side]
-      return h&&!h.drop&&!h.wait?'is held '+(arms[h.name]||'still')+', for '+Math.max(0,Math.floor(s.time-(h.at??s.time)))+' s now':'hangs at rest'
+      return h&&!h.drop&&!h.wait?'is held '+(arms[h.name]||'still')+', for '+Math.max(0,Math.floor(s.time-(h.at??s.time)))+' s now':armNow(p,side)&&armUse(p,side)!=='work'?'is '+armNow(p,side):
+        ['work','brief'].includes(armUse(p,side))?'is busy':'hangs at rest'
     }
     const right=at('right'),left=at('left')
     return right===left?'Both arms '+(right.startsWith('is ')?'are '+right.slice(3):'hang at rest')+'.':'Left arm '+left+'. Right arm '+right+'.'
@@ -92,8 +96,10 @@ export function createQuick(s,{now=()=>performance.now()/1000}={}){
   }
   function bodyText(n){
     const p=s.people[n],held=[p.held,p.heldLeft].filter(Boolean),act=moving(p)
-    const pose=p.ground?'Sitting on the ground':p.seated?'Sitting on the '+(p.seated==='computer'?'chair at the computer':p.seated===true?'bench':p.seated):'Standing'
-    return pose+'. '+armText(p)+' '+(held.length?(p.held?'Right':'Left')+' hand holds '+label(s,held[0])+(held[1]?', left hand holds '+label(s,held[1]):'')+'.':'Hands empty.')+' '+(act?'Now '+act:'Not moving')+'.'
+    const rest=restNow(p,{carrier:borne(p)?.name,ride:p.ride&&label(s,p.ride)}).text
+    const pose=p.seated&&!p.ride?'Sitting on the '+(p.seated==='computer'?'chair at the computer':p.seated===true?'bench':p.seated):rest[0].toUpperCase()+rest.slice(1)
+    const limbs=armUse(p,'right')==='work'&&armUse(p,'left')==='work'?[]:limbsNow(p)
+    return pose+'. '+armText(p)+' '+limbs.map(t=>t+'. ').join('')+(held.length?(p.held?'Right':'Left')+' hand holds '+label(s,held[0])+(held[1]?', left hand holds '+label(s,held[1]):'')+'.':'Hands empty.')+' '+(act?'Now '+act:'Not moving')+'.'
   }
   // Steps of ten centimetres along the ground, against the same walls that stop the body.
   function free(n,forward,right,limit=FAR){
@@ -109,7 +115,7 @@ export function createQuick(s,{now=()=>performance.now()/1000}={}){
   function isSo(n,so){
     const p=s.people[n]
     for(const [k,sides] of [['both_arms',['right','left']],['right_arm',['right']],['left_arm',['left']]])if(so?.[k])return sides.every(side=>{
-      const h=p.armsHeld?.[side],name=h&&!h.drop&&!h.wait?h.name:'rest'
+      const h=p.armsHeld?.[side],name=h&&!h.drop&&!h.wait?h.name:h?.drop||!armNow(p,side)?'rest':''
       return name===so[k]
     })
     if(so?.at){const spot=whereIs(s,n,so.at);return !!spot&&Math.hypot(p.x-spot.x,p.z-spot.z)<=(s.people[so.at]?2:Math.max(2.6,spot.near+1))}
