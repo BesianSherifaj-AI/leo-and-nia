@@ -113,6 +113,8 @@ async function run({fps=60,heights=[1.8,1.68],mode='yield',tension=.45,part='rig
           }
           if(withdraw&&!withdrew&&c.time>=.25){
             if(withdraw==='halt')halt(s,'Nia')
+            else if(withdraw==='apart')q.z+=.45 // carried or pushed out of range, stance unchanged
+            else if(withdraw==='seated')q.seated=true // no longer standing, stance unchanged
             else stance(s,'withdraw',0)
             withdrew=true
           }
@@ -185,6 +187,18 @@ test('withdrawal drops force in the next tick and the palms separate',async()=>{
   assert.match(result.result,/Contact lost \(withdrawn\).*Leo.*accept the refusal.*report/i)
   assert.ok(r.seconds>=.25&&r.seconds<.28&&releaseGap>60)
   assert.equal((await run({withdraw:'halt'})).r.reason,'withdrawn')
+})
+
+test('a physical break releases at once and is reported as an interruption, never as a refusal',async()=>{
+  for(const [how,reason] of [['apart','moved apart'],['seated','lost footing']]){
+    const {r,result}=await run({withdraw:how,skin:true})
+    assert.equal(r.reason,reason);assert.equal(r.contact,'lost')
+    // The helper has already held force at zero from the tick after the break.
+    assert.ok(r.seconds>=.25&&r.seconds<.28,how+' released after '+r.seconds)
+    assert.match(result.result,new RegExp('Contact lost \\('+reason+'\\)\\. The press was interrupted, not refused\\. Leo may try once more with consent when both stand still\\.'))
+    assert.doesNotMatch(result.result,/refusal|withdr/i)
+    assert.equal(result.ok,false)
+  }
 })
 
 test('a fixed obstacle under the arm limits motion, stops pressure and permits separation',async()=>{

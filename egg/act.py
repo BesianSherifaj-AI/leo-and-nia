@@ -867,7 +867,8 @@ def request(kind, c):
                     fields["steps"] = some(obj(do=one(["contact stance"]), who=one([sender]),
                                                mode=one(["yield", "brace", "withdraw"]), tension=fraction(0, 1)), 1, 1)
                     choice += (f'Or answer with one contact stance step toward {sender} in steps, with tension 0–1. '
-                               'Choosing yield or brace means yes to this push. Choosing withdraw means no. '
+                               'Choosing brace means yes to this one push. Choosing yield means yes and keeps allowing '
+                               f'{sender}’s touch until you later choose neutral or withdraw. Choosing withdraw means no. '
                                'You can yield to let the arm move or brace against pressure. No need to push back.')
                 else:
                     choice += ('On action turns, use contact stance to brace against pressure, '

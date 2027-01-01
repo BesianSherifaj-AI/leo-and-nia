@@ -222,6 +222,12 @@ class TurnFacts(unittest.TestCase):
                                 "stay braced", "brace against pressure", "yield", "withdraw",
                                 "Answer now", "toward Nia", "means yes", "means no"):
                         self.assertIn(cue, now)
+                    if facts.get("contactPush"):
+                        # A brace answers one push; a yield goes on allowing touch, and the way to end it is named.
+                        self.assertIn("Choosing brace means yes to this one push.", now)
+                        self.assertIn("Choosing yield means yes and keeps allowing Nia’s touch "
+                                      "until you later choose neutral or withdraw.", now)
+                        self.assertNotIn("yield or brace means yes to this push", now)
                     self.assertNotIn("yes, after this", now)
                     self.assertNotIn(question, prompt_text(messages[:-1]))
                     if room == 4096:

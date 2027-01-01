@@ -28,15 +28,42 @@ function groupWord(text){
   return !word.endsWith('s')||word.endsWith('ss')
 }
 
+// Whether the words right after a second name talk ABOUT that person ("Leo, Nia wants a hug") rather than TO them
+// ("Leo, Nia dance"). Without grammar this cannot be perfect, so it is a closed list that errs towards both hearing:
+// a missed order is worse than an extra listener. What stays ambiguous is listed in tests/spoken.test.mjs.
+const auxWords=/^(?:is|was|has|had|does|did|will|would|can|could|may|might|isn't|wasn't|hasn't|doesn't|didn't|won't|can't|couldn't|wouldn't)$/
+const aboutWords=/^(?:wants|wanted|needs|needed|holds|held|raises|raised|lifts|lifted|stands|stood|sits|sat|waits|waited|looks|looked|seems|says|said|asks|asked|likes|loves|goes|went|comes|came|takes|took|gives|gave|gets|got|makes|made|keeps|kept|feels|felt|thinks|thought|knows|knew|sees|saw|hears|heard|tells|told|tries|tried|moves|moved|drops|dropped|falls|fell|puts|lets)$/
+function describes(after){
+  if(/^['’]s(?![\p{L}\p{N}])/u.test(after))return true
+  // Speech to text drops the apostrophe: "Nia s hands".
+  if(/^\s+s\s+\p{L}/u.test(after))return true
+  const m=/^\s+([\p{L}'’]+)\s*([^]*)$/u.exec(after)
+  if(!m)return false
+  const word=m[1].replace('’',"'"),rest=m[2]
+  // An obligation tells that person what to do: "Leo, Nia has to jump and you too."
+  if(/^(?:must|should|shall|ought)$/.test(word)||/^(?:has|have|had|needs|need|got)$/.test(word)&&/^to\b/.test(rest))return false
+  if(auxWords.test(word)){
+    // "Leo, Nia can you jump?" speaks to both.
+    if(/^(?:you|we|either of you|anyone|anybody|one of you|both of you|each of you)\b/.test(rest))return false
+    // A question with its own subject, said to both with the comma lost: "Leo Nia is the lamp on?"
+    if(/^(?:the|a|an|this|that|these|those|it|there|everything|anything|everyone)\b/.test(rest)&&/^[^.!?]*\?/.test(rest))return false
+    return true
+  }
+  if(/^to\b/.test(rest)&&/^(?:needs|need)$/.test(word))return false
+  return aboutWords.test(word)||word.length>=5&&/ed$/.test(word)&&!/eed$/.test(word)
+}
+
 export function addressed(text,names){
   const found=matchingNames(text,names),lower=text.toLowerCase()
   if(!found.length)return groupWord(text)?{names:[...names],all:true}:{names:[],all:false}
-  const out=[];let end=0
+  const out=[];let end=0,lead=false
   for(const [n,i] of found){
     const gap=lower.slice(end,i)
+    // "Nia raised her hand. Look at her." opens by describing Nia. Nobody is named as the listener there.
+    if(!out.length&&!/[\p{L}\p{N}]/u.test(gap)&&describes(lower.slice(i+n.length))){lead=true;break}
     if(!/^[\W]*(?:(?:hey|hi|hello|ok|okay|so|yo|dear|please|now|just|can you|could you|will you|would you|you|all right|alright|and|&|dhe|with)[\W]*)*$/u.test(gap))break
     // In "Leo, Nia is waiting" the second name starts a description. Keep "Leo, Nia, ..." and joined names.
-    if(out.length&&!/[a-z&]/.test(gap)&&/^(?:['’]s|\s+(?:is|was|has|does))\b/.test(lower.slice(i+n.length)))break
+    if(out.length&&!/[a-z&]/.test(gap)&&describes(lower.slice(i+n.length)))break
     out.push(n);end=i+n.length
   }
   if(out.length){
@@ -46,6 +73,11 @@ export function addressed(text,names){
     return {names:out,all:false}
   }
   if(groupWord(text))return {names:[...names],all:true}
+  if(lead){
+    // A listener named later in its own sentence still counts: "Nia is waiting. Leo, go to her."
+    const later=names.filter(n=>new RegExp('[.!?;\\n]\\s*(?:(?:and|then|dhe)\\s+)?'+n.replace(/[^\p{L}\p{N} ]/gu,'.')+'\\s*[,:]','iu').test(text))
+    return {names:later,all:false}
+  }
   const last=found.at(-1)
   if(/^\W*(?:please\W*)?$/.test(lower.slice(last[1]+last[0].length))&&/(?:^|[,.!?\s])$/.test(lower.slice(0,last[1]))&&!/\b(?:about|with|to|at|for|from|of|like|is|are|and|or|than|by|around|behind|near|towards?|circle|me|follow|meet|find|hug|high ?five|fist ?bump|tell|ask|help)\s+$/.test(lower.slice(0,last[1])))return {names:[last[0]],all:false}
   return {names:[],all:false}

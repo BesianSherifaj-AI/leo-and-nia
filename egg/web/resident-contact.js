@@ -35,7 +35,7 @@ const room=(q,p)=>gap(q,p)<1.04&&Math.abs(q.y-p.y)<.22
 export const contactPeers=(s,n)=>partners.filter(who=>pair(s,n,who)&&!s.people[who].away)
 export function contactHint(s,n){
   const ask=s?.minds[n]?.asks?.find(q=>q.contact&&liveContactAsk(s,n,q)&&invitations.get(q).op==='resident-push')
-  if(ask)return line('Answer the request now or choose a contact stance toward {name}. Yield or brace means yes to this push. Withdraw means no. No need to push back.',{name:ask.from})
+  if(ask)return line('Answer the request now or choose a contact stance toward {name}. Brace means yes to this one push. Yield means yes and keeps allowing {name}’s touch until you choose neutral or withdraw. Withdraw means no. No need to push back.',{name:ask.from})
   const last=recent.get(s?.people[n])?.press
   if(last?.key&&current(s,n,last))return ''
   return line('Yield permits touch while still. Brace holds against pressure after assent. Tension sets resistance. Neutral cancels permission. Withdraw stops contact. Push a raised hand or forearm down or away with a free hand. Guide angles: yaw/pitch (head), shoulder/elbow (arm), wrist/finger curl (hand). Lift, then walk and set down.')
@@ -71,12 +71,22 @@ function note(s,p,key,text,extra){
   rows[key]={at:s.time,text,...extra}
 }
 
+// Why a press did not happen. Only a refusal is the other one's decision: a withdrawal, a no, or a
+// cancelled stance. Silence is no answer, and a break is physical (moved apart, lost footing).
+const physical=['moved apart','lost footing','interrupted']
+
 // Keep the original intent, before the motor chooses a hand. A refusal belongs to
 // that invitation and stance. A reach failure instead depends on where the arm is.
 function repeatedPush(s,n,p,q,a){
   a.pushKey=[a.to,a.part,a.direction,a.strength,a.side].join('|')
   const last=recent.get(p)?.press
   if(last?.key!==a.pushKey||!current(s,n,last))return
+  if(last.kind==='silent'||last.kind==='break'){
+    // No answer and a physical break are not a refusal: one more attempt, which asks again from the start.
+    if(last.retry)return last.reason
+    a.retry=true
+    return
+  }
   if(last.range==null)return last.stance===stance(q)?last.reason:undefined
   if(stance(q).mode==='withdraw')return
   // Measure to the requested arm, allowing a centimetre for idle motion.
@@ -84,15 +94,18 @@ function repeatedPush(s,n,p,q,a){
   a.retry=true
 }
 
-function pushFailure(s,n,p,q,a,why,measurement=''){
+function pushFailure(s,n,p,q,a,why,measurement='',silent=false){
   const reach=a.press?.reason==='out of reach',side=a.press?.side
-  const next=!reach?'{actor} should stop, accept the refusal and report it.':
+  const kind=reach?'reach':physical.includes(a.press?.reason)?'break':silent?'silent':'refusal'
+  const next=kind==='refusal'?'{actor} should stop, accept the refusal and report it.':
     a.retry?'The retry failed. {actor} should stop and report it.':
+    kind==='silent'?'{name} gave no answer, and no answer is not consent. {actor} may ask once more or report it.':
+    kind==='break'?'The press was interrupted, not refused. {actor} may try once more with consent when both stand still.':
     '{actor} should step closer to {name}’s {part} and try once with consent.'
   const reason=why+' '+line(next,{actor:n,name:a.to,part:line(a.part)})
   // A blocked repeat reuses the reason, never an old force measurement.
   const text=measurement?reason+' '+measurement:reason
-  note(s,p,'press',text,{key:a.pushKey,reason,task:s.minds[n]?.doing?.row,stance:stance(q),
+  note(s,p,'press',text,{key:a.pushKey,reason,kind,task:s.minds[n]?.doing?.row,stance:stance(q),
     side,range:reach?gap(p,palm(q,side)):undefined,retry:a.retry})
   return text
 }
@@ -254,7 +267,9 @@ export function advanceContact(s,n,p,a,dt,k,end){
   const permissionNow=permission(s,n,q,a)
   if(permissionNow!==true){
     delete a.pads;a.inContact=false
-    if(permissionNow)return end(false,a.op==='resident-push'?pushFailure(s,n,p,q,a,permissionNow):permissionNow)
+    // Nobody answered and nothing was granted: that is silence, not a refusal.
+    const silent=a.reply==null&&!a.granted&&!(stance(q).mode==='withdraw'&&stance(q).who===n)
+    if(permissionNow)return end(false,a.op==='resident-push'?pushFailure(s,n,p,q,a,permissionNow,'',silent):permissionNow)
     invite(s,n,a)
     return
   }
@@ -342,8 +357,12 @@ function excess(s,who,q,force){
 // very tick. Touch events are observations only. Apply momentum once.
 export function solvePress(s,n,p,dt,k,events){
   const a=p.action,c=a.press,q=s.people[a.to],st=stance(q)
-  if(c.tick!==s.time||!standing(p)||!standing(q)||!still(q)||!room(p,q)||permission(s,n,q,a)!==true)
-    releasePress(a,q.fall?'fall':'withdrawn')
+  // Release at once in every case, and say which it was: only a changed permission is a withdrawal.
+  if(q.fall)releasePress(a,'fall')
+  else if(permission(s,n,q,a)!==true)releasePress(a,'withdrawn')
+  else if(!standing(p)||!standing(q))releasePress(a,'lost footing')
+  else if(!still(q)||!room(p,q))releasePress(a,'moved apart')
+  else if(c.tick!==s.time)releasePress(a,'interrupted')
   if(q.away||p.fall||q.fall){c.done=true;return}
   if(!free(p,a.side)){releasePress(a,'hand occupied');c.done=true;return}
   if(!availableArm(q,c.side))releasePress(a,'hand occupied')
@@ -384,7 +403,7 @@ function observePress(s,n,p,q,a,finish){
   const values={actor:n,name:a.to,part:a.part,direction:a.direction,force:r.forceN.toFixed(1),mm:r.displacementMm.toFixed(1),body:r.bodyMm.toFixed(1),
     contact:r.contact,why:r.reason,who:r.yielded==='neither'?'Neither':r.yielded,feet:dec(r.feet),outcome:r.outcome}
   let text
-  if(r.reason==='withdrawn'||r.reason==='out of reach'){
+  if(r.reason==='withdrawn'||r.reason==='out of reach'||physical.includes(r.reason)){
     text=pushFailure(s,n,p,q,a,line('Contact {contact} ({why}).',values),
       line('{actor} tried to press {name}’s {part} {direction}. {force} N, arm {mm} mm, body {body} mm. {who} yielded. Feet {feet}/2, {outcome}.',values))
   }else{

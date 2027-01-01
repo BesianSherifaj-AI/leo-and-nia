@@ -570,7 +570,10 @@ insert into fault values
   ('pressing', 'declined contact.', 'Accept the refusal and report it. Do not push again.'),
   ('pressing', '(withdrawn).', 'Accept the refusal and report that contact stopped. Do not push again.'),
   ('pressing', '(out of reach).', 'Step closer to the raised arm and try once with consent. If that fails, stop and report it.'),
-  ('pressing', '(out of reach). The retry failed.', 'Stop and report that the arm was still out of reach.');
+  ('pressing', '(out of reach). The retry failed.', 'Stop and report that the arm was still out of reach.'),
+  ('pressing', 'gave no answer, and no answer is not consent', 'Silence is no consent and no refusal. Ask once more, or report it. Press only after a yes.'),
+  ('pressing', 'The press was interrupted, not refused', 'Try once more when both stand still, asking again first, or report it.'),
+  ('pressing', 'The retry failed.', 'Stop and report what happened.');
 
 -- ---------- Linux at the desk, then the workshop or the printer ----------
 insert into topic values

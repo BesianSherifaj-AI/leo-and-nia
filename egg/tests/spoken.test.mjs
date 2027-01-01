@@ -38,6 +38,100 @@ test('spoken targeting gives names priority over groups and private recipients',
   assert.equal(spokenTarget('Leo, sit down',{names:['Leo','Nia'],to:'Nia',secret:true}).refused,'private')
 })
 
+// Orders through the real room route. Left: who must hear it as an order.
+const routed=[
+  // A second name that is described, not spoken to.
+  ['Leo, Nia raised her hand. Look at her.',['Leo']],
+  ['Leo, Nia wants you to press her hand.',['Leo']],
+  ['Leo, Nia will hold her arm up. Press gently.',['Leo']],
+  ['Leo, Nia s hands are up. Press one down.',['Leo']],
+  ["Leo, Nia's hand is up, press it.",['Leo']],
+  ['Leo, Nia holds her hands up. Press one.',['Leo']],
+  ['Leo, Nia can go first.',['Leo']],
+  ['Leo, Nia wants a hug.',['Leo']],
+  ['Leo, Nia needs help.',['Leo']],
+  ['Leo, Nia has an apple, take it.',['Leo']],
+  ['Leo, Nia does not want that.',['Leo']],
+  ['Leo, Nia is waiting, can you see her?',['Leo']],
+  ['Nia, Leo was first. Now you jump.',['Nia']],
+  // Both are spoken to: plural address, an obligation on the second one, a question to both.
+  ['Leo, Nia, dance.',['Leo','Nia']],
+  ['Leo and Nia, dance.',['Leo','Nia']],
+  ['Leo, Nia dance.',['Leo','Nia']],
+  ['Leo, Nia hands up!',['Leo','Nia']],
+  ['Leo, Nia need to stop.',['Leo','Nia']],
+  ['Leo, Nia feed the cat.',['Leo','Nia']],
+  ['Leo, Nia focus on me.',['Leo','Nia']],
+  ['Leo, Nia has to jump and you too.',['Leo','Nia']],
+  ['Leo, Nia must wait here.',['Leo','Nia']],
+  ['Leo Nia is the lamp on?',['Leo','Nia']],
+  ['Leo, Nia, is the lamp on?',['Leo','Nia']],
+  ['Leo, Nia are you ready?',['Leo','Nia']],
+  ['Leo, Nia can you jump?',['Leo','Nia']],
+  ['Leo, Nia, has anyone seen the apple?',['Leo','Nia']],
+  ['Leo, Nia and you should dance.',['Leo','Nia']],
+  ['Leo, Nia raised her hand. Nia, keep it up.',['Leo','Nia']]
+]
+// Not decidable from the words once punctuation is lost. Recorded as what the parser does today, not as correct.
+const ambiguous=[
+  ['Leo, Nia is the tallest, right?',['Leo','Nia'],'reads as a question to both; may be a remark to Leo about Nia'],
+  ['Leo, Nia is your turn to jump.',['Leo'],'garbled; may have meant Nia'],
+  ['Leo, Nia left foot forward.',['Leo','Nia'],'"left" may be a verb about Nia or a side for both'],
+  ['Leo, Nia jumps first.',['Leo','Nia'],'a verb outside the closed list still reaches both']
+]
+
+test('a second name is an addressee only when it is spoken to, through the real room route',async()=>{
+  for(const [text,who,why] of [...routed,...ambiguous]){
+    const {host,seen,run}=rig()
+    host.chat('Room',text,'anyone',true,false,'order')
+    await run(.4)
+    const heard=seen.filter(([kind])=>kind==='hear').map(([,c])=>[c.name,c.source,c.must,c.text])
+    assert.deepEqual(heard,who.map(n=>[n,'host',true,text]),text+(why?' ('+why+')':''))
+  }
+  for(const [text,who] of [...routed,...ambiguous])assert.deepEqual(addressed(text,['Leo','Nia']).names,who,text)
+})
+
+test('a description never takes an order from the chosen, private, group or later-named listener',async()=>{
+  // [channel, chosen recipient, words, who hears it (p = in private)]
+  for(const [channel,to,text,who] of [
+    // The host chose the listener by hand; the sentence opens by describing the other one.
+    ['Room','Leo','Nia raised her hand. Look at her.',['Leo']],
+    ['Room','Leo','Nia wants you to press her hand.',['Leo']],
+    ['Room','Leo','Nia s hands are up. Press one down.',['Leo']],
+    // A private box stays private and with its owner.
+    ['Nia','Nia','Leo is waiting. Go to him.',['Nia p']],
+    ['Nia','Nia','Nia, Leo is waiting. Go to him.',['Nia p']],
+    // Group forms reach both, whoever is described after them.
+    ['Room','anyone','You two, Nia has the ball, pass it around.',['Leo','Nia']],
+    ['Room','anyone','Everyone, Leo is holding the door. Go through.',['Leo','Nia']],
+    ['Room','anyone','Both of you, Nia wants to dance.',['Leo','Nia']],
+    // A listener named later in a sentence of their own is added, or is the only one.
+    ['Room','anyone','Leo, Nia wants a hug. Then Nia, hug him back.',['Leo','Nia']],
+    ['Room','anyone','Nia is waiting. Leo, go to her.',['Leo']],
+    // An explicit name still wins over the box the host had open (rule from before this change).
+    ['Room','Nia','Leo, Nia raised her hand. Look at her.',['Leo']]
+  ]){
+    const {host,seen,run}=rig()
+    host.chat(channel,text,to,true,false,'order')
+    await run(.4)
+    const heard=seen.filter(([kind])=>kind==='hear').map(([,c])=>c.name+(c.private?' p':''))
+    assert.deepEqual(heard,who,text)
+  }
+})
+
+test('a Stop that mentions the other resident halts only the one it names',()=>{
+  const names=['Leo','Nia']
+  for(const text of ['Leo, stop. Nia is not ready.','Leo, stop pressing Nia.','Leo stop, Nia wants to rest.']){
+    const stop=stopping(text,names)
+    assert.ok(stop,text)
+    assert.deepEqual(stopTargets(text,names,stop),{names:['Leo'],all:false},text)
+  }
+  // Characterization, not a settled rule: with the name behind the Stop and a second sentence about the other
+  // one, no name is taken today. Recorded so that a change is noticed.
+  const text='Stop, Leo. Nia wants to rest.'
+  assert.deepEqual(stopTargets(text,names,stopping(text,names)),{names:[],all:false})
+})
+
 test('a room order can describe another resident without addressing them',async()=>{
   for(const [text,who] of [
     ['Leo, Nia is holding both hands up in front of you. Gently press one of Nia s hands down with your hand.',['Leo']],

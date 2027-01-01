@@ -230,13 +230,13 @@ test('order retries count identical results, but a successful intervening step c
   }
 })
 
-test('withdrawal and an unanswered press both stop an immediate repeat before any new invitation',async()=>{
-  for(const mode of ['withdraw','timeout']){
+test('a withdrawal stops an immediate repeat before any new invitation',async()=>{
+  for(const mode of ['withdraw']){
     const {s,p,run,asks,acts}=bracedPress(()=>({mode:'pass'}))
     await run(.5)
-    if(mode==='withdraw')stance(s,'withdraw')
-    await run(mode==='withdraw'?1:21)
-    const why=mode==='withdraw'?/Nia withdrew/ : /Nia did not yield/
+    stance(s,'withdraw')
+    await run(1)
+    const why=/Nia withdrew/
     const first=result(s),count=asks.length
     assert.match(first.result,why)
     assert.match(first.result,/accept the refusal.*report/i)
@@ -248,6 +248,167 @@ test('withdrawal and an unanswered press both stop an immediate repeat before an
     assert.match(result(s).result,why)
     assert.equal(asks.length,count)
     assert.ok(!invite(s))
+  }
+})
+
+// Runs in half seconds and collects every distinct contact invitation that was ever live.
+async function watch(s,run,seconds,seen){
+  for(let i=0;i<seconds*2;i++){await run(.5);const q=invite(s);if(q)seen.add(q)}
+}
+
+test('silence is no answer and never consent: nothing is pressed, nothing is re-asked by itself, one retry through a fresh invitation, then a stop',async()=>{
+  const {s,p,q,run}=bracedPress(()=>({mode:'pass'})),seen=new Set(),hand={...q.hand}
+  const unmoved=()=>assert.ok(Math.hypot(q.hand.x-hand.x,q.hand.y-hand.y,q.hand.z-hand.z)<.005,'no force without a yes')
+  await watch(s,run,21.5,seen)
+  const first=result(s)
+  assert.equal(first.ok,false)
+  assert.ok(!first.press);unmoved()
+  assert.equal(seen.size,1,'one invitation for one attempt')
+  assert.match(first.result,/Nia did not yield\. Nia gave no answer, and no answer is not consent\. Leo may ask once more or report it\./)
+  assert.doesNotMatch(first.result,/refus/i)
+  // Left alone, nothing happens: no automatic second invitation and no action.
+  await watch(s,run,6,seen)
+  assert.equal(seen.size,1);assert.equal(p.action,null);assert.ok(!invite(s));assert.equal(result(s),first)
+  // The one retry is the presser's own new step and starts from a fresh permission check.
+  step(s,'Leo',pressHand);await watch(s,run,3,seen)
+  assert.equal(seen.size,2,'the retry asked again, once')
+  assert.ok(p.action&&!p.action.press&&!p.action.inContact);unmoved()
+  await watch(s,run,20,seen)
+  const second=result(s)
+  assert.notEqual(second,first)
+  assert.equal(second.ok,false)
+  assert.ok(!second.press);unmoved()
+  assert.match(second.result,/Nia did not yield\. The retry failed\. Leo should stop and report it\./)
+  // Bounded: a third identical attempt is stopped before any new invitation.
+  step(s,'Leo',pressHand);await watch(s,run,1,seen)
+  assert.equal(p.action,null)
+  assert.notEqual(result(s),second)
+  assert.equal(result(s).ok,false)
+  assert.match(result(s).result,/The retry failed/)
+  assert.equal(seen.size,2);assert.ok(!invite(s));unmoved()
+})
+
+test('an explicit no is a refusal: no force, and an identical press is blocked without a new invitation',async()=>{
+  const {s,p,q,run,asks}=bracedPress(()=>({answer:'no'})),seen=new Set(),hand={...q.hand}
+  await watch(s,run,4,seen)
+  const refused=result(s)
+  assert.equal(refused.ok,false);assert.ok(!refused.press)
+  assert.match(refused.result,/Nia declined contact\. Leo should stop, accept the refusal and report it\./)
+  assert.doesNotMatch(refused.result,/no answer|once more/i)
+  for(let i=0;i<3;i++){
+    step(s,'Leo',pressHand);await watch(s,run,1,seen)
+    assert.equal(p.action,null)
+    assert.match(result(s).result,/declined contact.*accept the refusal/)
+  }
+  // Answered at the first prompt, so the count of prompts is the count of invitations.
+  assert.equal(asks.length,1,'a refusal is never asked again');assert.ok(!invite(s))
+  assert.ok(Math.hypot(q.hand.x-hand.x,q.hand.y-hand.y,q.hand.z-hand.z)<.005)
+})
+
+test('the retry after silence still needs a yes: a no to it is a refusal and ends it',async()=>{
+  let answer={mode:'pass'}
+  const {s,p,run,asks}=bracedPress(()=>answer),seen=new Set()
+  await watch(s,run,21.5,seen)
+  assert.match(result(s).result,/gave no answer/)
+  answer={answer:'no'}
+  const before=asks.length
+  step(s,'Leo',pressHand);await watch(s,run,4,seen)
+  const refused=result(s)
+  assert.equal(asks.length,before+1,'the retry asked once and was answered')
+  assert.ok(!refused.press)
+  assert.match(refused.result,/Nia declined contact\. Leo should stop, accept the refusal and report it\./)
+  step(s,'Leo',pressHand);await watch(s,run,1,seen)
+  assert.equal(p.action,null)
+  assert.match(result(s).result,/declined contact.*accept the refusal/)
+  assert.equal(asks.length,before+1);assert.ok(!invite(s))
+})
+
+test('the retry after silence goes ahead only on a yes, and then it is a real press',async()=>{
+  let answer={mode:'pass'}
+  const {s,run,asks}=bracedPress(()=>answer),seen=new Set()
+  await watch(s,run,21.5,seen)
+  assert.match(result(s).result,/gave no answer/)
+  answer={answer:'yes, now'}
+  const before=asks.length
+  step(s,'Leo',pressHand);await watch(s,run,8,seen)
+  assert.equal(asks.length,before+1,'the yes was given to a fresh invitation')
+  assert.equal(result(s).ok,true)
+  assert.match(result(s).result,/Contact kept \(complete\)/)
+})
+
+test('after a physical break one retry asks again; a second break ends it, and a third attempt is stopped',async()=>{
+  const {s,p,q,run,asks}=bracedPress(()=>({answer:'yes, now'}))
+  const untilContact=async()=>{for(let i=0;i<600&&!p.action?.inContact;i++)await run(dt);assert.ok(p.action?.inContact,'pressing')}
+  const home=q.z
+  await untilContact();q.z+=.45;await run(1)
+  const first=result(s),before=asks.length
+  assert.equal(first.ok,false)
+  assert.match(first.result,/Contact lost \(moved apart\)\. The press was interrupted, not refused\. Leo may try once more/)
+  q.z=home;snapPose(s,'Nia');await run(.5)
+  step(s,'Leo',pressHand)
+  await untilContact()
+  assert.equal(asks.length,before+1,'the retry was pressed only after a fresh yes')
+  q.z+=.45;await run(1)
+  const second=result(s),asked=asks.length
+  assert.notEqual(second,first)
+  assert.match(second.result,/Contact lost \(moved apart\)\. The retry failed\. Leo should stop and report it\./)
+  q.z=home;snapPose(s,'Nia');await run(.5)
+  step(s,'Leo',pressHand);await run(.5)
+  assert.equal(p.action,null)
+  assert.match(result(s).result,/The retry failed/)
+  assert.equal(asks.length,asked)
+  assert.ok(!invite(s))
+})
+
+// The four tests below are CHARACTERIZATIONS of how the boundaries behave today. They pin the behaviour so a
+// change is noticed. They do not claim the policy is settled; each names the open question.
+
+test('characterization: a yield keeps allowing later touch of any kind until the stance changes (open: should it end with the push it answered?)',()=>{
+  const {s}=setup()
+  stance(s,'yield')
+  guide(s,'head',24,-5);advance(s,4)
+  assert.equal(result(s).ok,true,result(s).result)
+  assert.ok(!s.minds.Nia.asks?.some(q=>q.contact),'no invitation was needed under a yield')
+  const first=result(s)
+  push(s,.1);advance(s,4)
+  assert.notEqual(result(s),first)
+  assert.equal(result(s).ok,true,result(s).result)
+  assert.ok(!s.minds.Nia.asks?.some(q=>q.contact))
+  // Neutral ends it: the next contact has to ask.
+  stance(s,'neutral',.25)
+  const second=result(s)
+  guide(s,'head',10,0);advance(s,.5)
+  assert.ok(invite(s),'asked again after neutral')
+  assert.equal(result(s),second)
+})
+
+test('characterization: after a spoken no, a press with another strength is a new request and asks again, never pressing (open: should a no cover every strength and hand?)',async()=>{
+  const {s,p,q,run,asks}=bracedPress(()=>({answer:'no'})),seen=new Set(),hand={...q.hand}
+  await watch(s,run,4,seen)
+  assert.match(result(s).result,/declined contact.*accept the refusal/)
+  const refused=result(s),before=asks.length
+  step(s,'Leo',{...pressHand,strength:.05});await watch(s,run,4,seen)
+  assert.equal(asks.length,before+1,'the varied press asked once more')
+  assert.notEqual(result(s),refused)
+  assert.equal(result(s).ok,false)
+  assert.ok(!result(s).press)
+  assert.match(result(s).result,/declined contact.*accept the refusal/)
+  assert.ok(Math.hypot(q.hand.x-hand.x,q.hand.y-hand.y,q.hand.z-hand.z)<.005,'no force without a yes')
+  assert.equal(p.action,null)
+})
+
+test('characterization: a stance chosen while another kind of contact is asked follows the stance rules, not a blanket yes (open: the request is marked answered either way)',()=>{
+  for(const [mode,ok,why] of [['brace',false,/Nia is bracing/],['withdraw',false,/Nia withdrew/],['yield',true,null]]){
+    const {s,q}=setup(),head={...q.joints}
+    guide(s,'head',24,-5);advance(s,.3)
+    assert.ok(invite(s),'the guide asked first')
+    stance(s,mode);advance(s,4)
+    assert.equal(result(s).ok,ok,mode+': '+result(s).result)
+    if(why){
+      assert.match(result(s).result,why)
+      assert.equal(q.joints.headYaw,head.headYaw,'a refused guide moved nothing')
+    }
+    assert.ok(!s.minds.Nia.asks.some(q=>liveContactAsk(s,'Nia',q)),'no request is left live')
   }
 })
 
@@ -352,7 +513,7 @@ test('a stance chosen during a live hand press answers it before a late reply ar
     await run(4)
     assert.equal(asks.length,1)
     assert.ok(!s.chat.some(row=>row.text==='Too late.'))
-    assert.match(asks[0].c.contactHint,/contact stance .*Leo.*yield.*brace.*yes.*withdraw.*no/i)
+    assert.match(asks[0].c.contactHint,/contact stance toward Leo\. Brace means yes to this one push\. Yield means yes and keeps allowing Leo’s touch until you choose neutral or withdraw\. Withdraw means no\./)
     assert.doesNotMatch(asks[0].c.contactHint,/Push a raised hand/)
     assert.match(life.facts('Nia').contactHint,/Push a raised hand/)
     assert.doesNotMatch(facts(s,'Nia'),/requests contact/)
