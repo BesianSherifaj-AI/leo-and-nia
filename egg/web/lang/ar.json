@@ -2544,5 +2544,8 @@
   "AI World": "AI World",
   "The microphone was disconnected.": "تم فصل الميكروفون.",
   "Director could not open. Close this window and try again.": "تعذّر فتح Director. أغلق هذه النافذة وحاول مرة أخرى.",
-  "Voice note audio unavailable. The text is saved.": "صوت الرسالة الصوتية غير متاح. النص محفوظ."
+  "Voice note audio unavailable. The text is saved.": "صوت الرسالة الصوتية غير متاح. النص محفوظ.",
+  "Search all controls": "ابحث في كل عناصر التحكم",
+  "Time and weather": "الوقت والطقس",
+  "Door and lights": "الباب والأضواء"
 }

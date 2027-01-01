@@ -2528,5 +2528,8 @@
   "AI World": "AI World",
   "The microphone was disconnected.": "Mikrofoni u shkëput.",
   "Director could not open. Close this window and try again.": "Director nuk u hap dot. Mbylleni këtë dritare dhe provoni përsëri.",
-  "Voice note audio unavailable. The text is saved.": "Zëri i mesazhit zanor nuk është i disponueshëm. Teksti është ruajtur."
+  "Voice note audio unavailable. The text is saved.": "Zëri i mesazhit zanor nuk është i disponueshëm. Teksti është ruajtur.",
+  "Search all controls": "Kërko të gjitha kontrollet",
+  "Time and weather": "Ora dhe moti",
+  "Door and lights": "Dera dhe dritat"
 }

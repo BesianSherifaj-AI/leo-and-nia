@@ -2,6 +2,7 @@ import {localize,msg,msg as localeMessage} from './lang.js'
 // The studio only operates the controls. The worker owns every pose and the
 // server owns the moderation queue, even across studio reconnects.
 import {$,h,text,button as uiButton,group,row,note,cap,small,sure,icon} from './ui.js'
+import {onReveal} from './subpages.js'
 import {stageMoves} from './stage.js'
 import {jointLimits} from './engine.js'
 
@@ -456,6 +457,7 @@ export function stagePanel(c,app){
     const info=names(draft.who).map(n=>person(n).limit?n+' · '+person(n).limit:'').filter(Boolean).join(' · ')
     limits.hidden=!info;text(limits,info)
   })
+  for(const [id,pane] of Object.entries(panes))onReveal(pane,()=>{show(id);app.refresh?.()})
   root.append(heading,tabs,targets,...Object.values(panes));show(draft.tab)
   return [root]
 }

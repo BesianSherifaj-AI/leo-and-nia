@@ -2524,5 +2524,8 @@
   "AI World": "AI World",
   "The microphone was disconnected.": "Mic đã bị ngắt kết nối.",
   "Director could not open. Close this window and try again.": "Không mở được Director. Hãy đóng cửa sổ này và thử lại.",
-  "Voice note audio unavailable. The text is saved.": "Không có âm thanh của tin nhắn thoại. Văn bản đã được lưu."
+  "Voice note audio unavailable. The text is saved.": "Không có âm thanh của tin nhắn thoại. Văn bản đã được lưu.",
+  "Search all controls": "Tìm mọi mục điều khiển",
+  "Time and weather": "Thời gian và thời tiết",
+  "Door and lights": "Cửa và đèn"
 }

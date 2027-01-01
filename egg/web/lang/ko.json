@@ -2524,5 +2524,8 @@
   "AI World": "AI World",
   "The microphone was disconnected.": "마이크 연결이 끊어졌습니다.",
   "Director could not open. Close this window and try again.": "Director를 열 수 없습니다. 이 창을 닫고 다시 시도하세요.",
-  "Voice note audio unavailable. The text is saved.": "음성 메시지의 소리를 재생할 수 없습니다. 텍스트는 저장되어 있습니다."
+  "Voice note audio unavailable. The text is saved.": "음성 메시지의 소리를 재생할 수 없습니다. 텍스트는 저장되어 있습니다.",
+  "Search all controls": "모든 컨트롤 검색",
+  "Time and weather": "시간과 날씨",
+  "Door and lights": "문과 조명"
 }

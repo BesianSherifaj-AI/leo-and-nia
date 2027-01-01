@@ -2528,5 +2528,8 @@
   "AI World": "AI World",
   "The microphone was disconnected.": "माइक डिस्कनेक्ट हो गया।",
   "Director could not open. Close this window and try again.": "Director नहीं खुल सका। यह विंडो बंद करें और फिर कोशिश करें।",
-  "Voice note audio unavailable. The text is saved.": "आवाज़ संदेश का ऑडियो उपलब्ध नहीं है। टेक्स्ट सहेजा गया है।"
+  "Voice note audio unavailable. The text is saved.": "आवाज़ संदेश का ऑडियो उपलब्ध नहीं है। टेक्स्ट सहेजा गया है।",
+  "Search all controls": "सभी नियंत्रणों में खोजें",
+  "Time and weather": "समय और मौसम",
+  "Door and lights": "दरवाज़ा और रोशनी"
 }
