@@ -44566,7 +44566,7 @@
       "reason": "The Director keeps its saved layouts, the subpage last opened and whether the tour was finished in this browser. They are remembered state, not controls of their own.",
       "aliases": [],
       "sources": [
-        ""
+        "egg/web/panels.js"
       ],
       "effect": "unknown",
       "scope": "unknown",
