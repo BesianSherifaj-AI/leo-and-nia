@@ -1,6 +1,7 @@
 import {isMessage,localize,msg} from './lang.js'
 // Studio-only navigation. Every command reuses a control or the same worker message.
 import {$,h,text,button,icon,group,note,row,sure} from './ui.js'
+import {uncover} from './subpages.js'
 import {landmarks,stations,boardSpots,lots} from './places.js'
 import {nameOf} from './panels.js'
 import {kinds} from './grid.js'
@@ -107,7 +108,7 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
   function jump(id,title){
     show(id)
     const g=[...$('panel').querySelectorAll('h3[data-en-label]')].find(n=>norm(n.dataset.enLabel).startsWith(norm(title)))?.parentElement
-    if(g){g.scrollIntoView({block:'start'});g.tabIndex=-1;g.focus({preventScroll:true})}
+    if(g){uncover(g);g.scrollIntoView({block:'start'});g.tabIndex=-1;g.focus({preventScroll:true})}
   }
   function commands(){
     const items=[],s=room.s
@@ -134,6 +135,8 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
         if(label&&b.checkVisibility())add(label,kind,()=>b.click(),b.title)
       }
     }
+    for(const entry of panels.controls?.({person:'Resident'})||[])
+      add(entry.section?entry.label+' · '+entry.section:entry.label,entry.panelLabel,()=>panels.openControl(entry,show),entry.index)
     for(const n of Object.keys(s.minds||{})){
       add(n,'Resident',()=>app.select(n),'inspect')
       add(msg('Follow {name}',{name:n}),'Camera',()=>app.follow(n))

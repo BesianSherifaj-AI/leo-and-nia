@@ -21,13 +21,17 @@
   <button id="messages" type="button" data-i18n="text">Messages</button>
   <span id="phone-place"></span>
   <button id="quit" type="button" data-i18n="text">Save and close</button>
-  <div id="meters"><div class="meter" data-i18n="title" title="Graphics memory used on this PC in GB"><span>GPU</span><b id="vramText">–</b><i><u id="vram"></u></i></div><div class="meter" data-i18n="title" title="Memory used by this app in GB"><span>RAM</span><b id="ramText">–</b><i><u id="ram"></u></i></div></div>
 </header>
-<div id="stage-line"><span id="stage-state" data-i18n="text">Game screen not open</span><button id="open-stage" type="button" data-i18n="text">Open the game screen</button></div>
+<div id="stage-line"><span id="stage-state" data-i18n="text">Game screen not open</span><div id="meters"><div class="meter" data-i18n="title" title="Graphics memory used on this PC in GB"><span>GPU</span><b id="vramText">–</b><i><u id="vram"></u></i></div><div class="meter" data-i18n="title" title="Memory used by this app in GB"><span>RAM</span><b id="ramText">–</b><i><u id="ram"></u></i></div></div><button id="open-stage" type="button" data-i18n="text">Open the game screen</button></div>
 <div id="alert" role="alert" hidden></div>
 <div id="cards"><button id="join" type="button" data-i18n="text">Add</button></div>
-<nav id="tabs" role="tablist" data-i18n="aria-label" aria-label="Controls"></nav>
-<div id="panel-scroll"><main id="panel" role="tabpanel"></main></div>
+<div id="work">
+  <div id="sidebar">
+    <div id="finder"><input id="find" type="search" role="combobox" aria-expanded="false" aria-controls="found" maxlength="80" autocomplete="off" data-i18n="placeholder aria-label" placeholder="Search all controls" aria-label="Search all controls"><kbd>Ctrl K</kbd><div id="found" role="listbox" data-i18n="aria-label" aria-label="Controls" hidden></div></div>
+    <nav id="tabs" data-i18n="aria-label" aria-label="Controls"></nav>
+  </div>
+  <div id="panel-scroll"><main id="panel"></main></div>
+</div>
 <form id="command">
   <p id="kept" role="status" hidden></p>
   <p id="route"><b id="route-mark" hidden></b><span id="route-text"></span></p>

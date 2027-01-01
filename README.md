@@ -136,6 +136,8 @@ For example: “Leo, walk around the piano twice, then point at Nia”, “follo
 
 Both side panels can be made wider, opened to the full window or hidden.
 
+Long panels are split into subpages. `Ctrl K` finds any control by its name and opens the page it is on, without pressing it. The private Director window has the same panels in categories at its side.
+
 | Tab | What you control |
 | --- | --- |
 | Chat | Everything said and done, quick orders, private messages |

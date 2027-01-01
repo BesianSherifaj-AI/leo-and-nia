@@ -5,6 +5,7 @@ import {faceMuscles,createFaceMuscles} from './facemuscle.js'
 import {jointLimits} from './joints.js'
 import {dressingRoom} from './wearpanel.js'
 import {fixedFace,lifelike} from './bodies.js'
+import {onReveal} from './subpages.js'
 
 const faceMode=(s,n)=>!lifelike(s)?'simple':fixedFace(s,n)?'fixed':'shaped'
 const simpleMuscle='orbicularisOculiLid'
@@ -203,6 +204,10 @@ export function residentInspector(app,root,base){
   }
   more.onchange=()=>{if(more.value)pick(more.value)}
   tabs.append(more)
+  for(const g of groups){
+    const section=Object.keys(sections).find(k=>sections[k].some(t=>labels.get(g).startsWith(t)))
+    if(section)onReveal(g,()=>pick(section))
+  }
   root.append(extra);pick('Now')
   return {
     pick(title){pick(Object.keys(sections).find(k=>k===title||sections[k].includes(title))||'Now')},

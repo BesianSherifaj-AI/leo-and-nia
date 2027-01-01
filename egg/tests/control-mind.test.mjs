@@ -687,12 +687,13 @@ test('9. Card actions name their resident and stop everyone targets everyone',as
 
 // Enumerate the real panel catalog, then use the page's own navigation.
 async function visitPanels(p,visit=noop){
-  const tabs=p.$('tabs').querySelectorAll('[role=tab]').map(b=>b.value)
-  assert.deepEqual(tabs,['person','mind','chat','world','stream','settings','more'])
+  // Every panel has a page of its own under one of the categories.
+  const tabs=p.$('tabs').querySelectorAll('button').map(b=>b.value).filter(Boolean)
+  assert.deepEqual([...tabs].sort(),Object.keys(p.entry.panels.make).filter(id=>!['phone','materials'].includes(id)).sort())
   const {panels,show}=p.entry,unreachable=[]
   // Visit the resident last. Changing their name schedules a delayed select
   // which would otherwise change panels in the middle of the walk.
-  const ids=new Set([...tabs,...panels.list.map(([id])=>id)])
+  const ids=new Set(['more',...panels.list.map(([id])=>id)])
   ids.delete('person')
   for(const id of [...ids,'person']){
     if(tabs.includes(id))tab(p,id)
@@ -1896,4 +1897,60 @@ test('the PRIVATE Director clock uses the sun even at 16:44',async()=>{
   p.callbacks.change('world',p.room.s)
   await p.tick()
   assert.match(p.$('clock').textContent,/Night.*16:44/)
+})
+
+test('Categories open their last page and show only their own pages',async()=>{
+  const p=await openDirector(),heads=()=>p.$('tabs').querySelectorAll('.nav-category')
+  const shown=()=>p.$('tabs').querySelectorAll('.nav-pages').filter(list=>!list.hidden).length
+  const head=label=>heads().find(b=>says(b,label))
+  press(head('World'));assert.equal(p.$('panel').dataset.id,'world');assert.equal(shown(),1)
+  tab(p,'vehicles')
+  press(head('Mind'));assert.equal(p.$('panel').dataset.id,'mind');assert.equal(shown(),0)
+  press(head('World'));assert.equal(p.$('panel').dataset.id,'vehicles')
+  assert.equal(p.$('tabs').querySelectorAll('button').filter(b=>b.getAttribute('aria-current')==='page').length,1)
+  for(let n=1;n<=heads().length;n++){
+    dispatch(document.body,'keydown',{key:String(n),code:'Digit'+n,altKey:true})
+    assert.ok(heads()[n-1].getAttribute('data-open')!==null,'Alt+'+n)
+  }
+})
+
+test('Subpages keep every section of a panel and show each on exactly one page',async()=>{
+  const {topics}=await import('../web/subpages.js')
+  const p=await openDirector()
+  for(const id of Object.keys(topics)){
+    p.entry.show(id)
+    const panel=p.$('panel'),nav=panel.querySelector('.subpages')
+    assert.ok(nav,id+' has no subpages')
+    const sections=panel.children.filter(n=>n.matches('.group')),seen=new Map(sections.map(n=>[n,0]))
+    const labels=nav.querySelectorAll('button').map(b=>b.textContent)
+    assert.deepEqual(labels.filter(label=>!topics[id].some(([name])=>name===label)),[],id+' has a section without a topic')
+    for(const pick of nav.querySelectorAll('button')){
+      press(pick)
+      const open=sections.filter(n=>n.getAttribute('data-off')===null)
+      assert.ok(open.length,id+' has an empty page')
+      for(const n of open)seen.set(n,seen.get(n)+1)
+    }
+    assert.ok([...seen.values()].every(n=>n===1),id+' loses or repeats a section')
+  }
+})
+
+test('The search finds a control, opens its panel and subpage, and the page stays chosen',async()=>{
+  const p=await openDirector(),find=p.$('find')
+  tab(p,'chat')
+  for(const [words,panel,page,label] of [['spotlight','stage',null,'Spotlight'],['rain','world','Time and weather','Rain'],
+    ['start over','settings','Save','Start over'],['notebook','person',null,'Notebook'],['latitude','world','Time and weather','Latitude']]){
+    type(find,words)
+    const row=p.$('found').querySelectorAll('button').find(b=>says(b.querySelector('b'),label))
+    assert.ok(row,words)
+    press(row)
+    assert.equal(p.$('panel').dataset.id,panel,words)
+    const hit=p.$('panel').querySelector('.control-hit')
+    assert.ok(hit,'nothing marked for '+words)
+    for(let n=hit;n;n=n.parentElement)assert.ok(!n.hidden&&n.getAttribute('data-off')===null,words+' is out of sight')
+    if(page)assert.equal(p.$('panel').querySelector('.subpages').querySelectorAll('button').find(b=>b.getAttribute('aria-pressed')==='true').textContent,page)
+    assert.equal(p.$('found').hidden,true)
+  }
+  assert.deepEqual(p.sent,[],'searching must not operate anything')
+  tab(p,'chat');tab(p,'world')
+  assert.equal(p.$('panel').querySelector('.subpages').querySelectorAll('button').find(b=>b.getAttribute('aria-pressed')==='true').textContent,'Time and weather')
 })

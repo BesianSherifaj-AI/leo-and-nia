@@ -2524,5 +2524,8 @@
   "AI World": "AI World",
   "The microphone was disconnected.": "麦克风已断开连接。",
   "Director could not open. Close this window and try again.": "无法打开 Director。请关闭此窗口后重试。",
-  "Voice note audio unavailable. The text is saved.": "语音留言的音频不可用。文字已保存。"
+  "Voice note audio unavailable. The text is saved.": "语音留言的音频不可用。文字已保存。",
+  "Search all controls": "搜索所有控件",
+  "Time and weather": "时间和天气",
+  "Door and lights": "门和灯光"
 }

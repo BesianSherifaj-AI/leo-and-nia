@@ -886,3 +886,13 @@ body.clean #stage #dock{margin-bottom:0}
   :root:not([data-gui="2"]) body:not(.clean,.layout-empty):has(#body:not([hidden])) #top{max-height:104px}
   :root:not([data-gui="2"]) body.layout-side-normal .layout-edge.side,:root:not([data-gui="2"]) body.layout-side-normal #side{--step-panel-gap:262px}
 }
+
+/* Subpages of a long panel, and the mark on a control that the search found. */
+#panel:not(.settings-full)>[data-off]{display:none!important}
+#panel.settings-full .subpages{display:none}
+#panel>.subpages{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;gap:4px;margin:0 0 12px;padding:6px 0;border-bottom:1px solid var(--line);background:var(--bg)}
+html:not(.director) #panel>.subpages{top:-16px}
+#panel>.subpages button{flex:0 1 auto;min-height:30px;padding:5px 11px;border-radius:999px;background:var(--card);color:var(--soft);font-size:.92em;overflow-wrap:normal}
+#panel>.subpages button:hover{color:var(--ink)}
+#panel>.subpages button[aria-pressed=true]{background:#213934;color:var(--sun)}
+.control-hit{outline:2px solid var(--sun)!important;outline-offset:3px;border-radius:6px}

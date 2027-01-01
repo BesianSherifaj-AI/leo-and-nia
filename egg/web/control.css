@@ -15,10 +15,10 @@ html.director body #brand{display:flex;align-items:center;gap:6px;margin-inline-
 html.director body #clock{min-width:0}
 html.director body #mind{max-width:min(300px,100%);min-width:32px}
 html.director body #phone-place{display:contents}
-html.director body #meters{display:flex;gap:10px;flex:none}
+html.director body #meters{display:flex;gap:10px;flex:none;margin-inline-start:auto}
 html.director body #meters .meter{display:grid;width:92px;font-size:11px}
 html.director body #stage-line{display:flex;flex:none;align-items:center;gap:10px;padding:4px 10px;color:var(--soft);font-size:13px}
-html.director body #stage-line button{margin-inline-start:auto}
+html.director body #stage-line button{margin-inline-start:0}
 html.director body #alert{flex:none;margin:4px 10px;padding:7px 10px;border:1px solid #d0604f;border-radius:8px;background:#4a1f1a;color:#ffe1da;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 
 /* Leo and Nia, always in sight */
@@ -35,13 +35,30 @@ html.director body .resident-pick>.resident-status{display:-webkit-box;-webkit-b
 html.director body .resident-pick>:nth-child(5){grid-area:tasks;font-weight:400;color:var(--soft)}
 html.director body .resident-pick[aria-pressed=true]{background:#213934;color:var(--ink)}
 
-/* Sections: one line of tabs, two columns where there is room */
-html.director body #tabs{order:0;display:flex;flex:none;flex-flow:row wrap;gap:4px;padding:4px 10px;border:0;border-bottom:1px solid var(--line);background:none;overflow:visible}
-html.director body #tabs button{display:block;flex:0 1 auto;width:auto;min-width:0;height:auto;min-height:34px;margin:0;padding:5px 12px;font-size:13px}
-html.director body #tabs button[aria-selected=true]{color:#fff;background:#285b50}
-html.director body #panel-scroll{flex:1 1 auto;min-height:120px;overflow:auto}
-html.director body #panel{order:0;display:block;width:auto;height:auto;min-height:0;max-height:none;overflow:visible;padding:10px;visibility:visible}
-html.director body #panel>h2,html.director body #panel>.segments{column-span:all}
+/* Categories at the side with the pages of the open one, the panel beside them */
+html.director body #work{display:grid;flex:1 1 auto;grid-template-columns:212px minmax(0,1fr);min-height:120px;border-top:1px solid var(--line)}
+html.director body #sidebar{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;padding:10px;border-inline-end:1px solid var(--line)}
+html.director body #finder{position:relative;flex:none}
+html.director body #find{width:100%;min-height:36px;padding-inline-end:54px}
+html.director body #finder kbd{position:absolute;inset-inline-end:8px;top:9px;color:var(--soft);font-size:11px;pointer-events:none}
+html.director body #find:focus+kbd{display:none}
+html.director body #found{position:absolute;z-index:20;inset-inline-start:0;top:calc(100% + 4px);display:grid;gap:2px;width:min(440px,calc(100vw - 20px));max-height:min(420px,50dvh);overflow:auto;padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--card);box-shadow:0 14px 40px #000a}
+html.director body #found button{display:grid;gap:1px;width:100%;padding:6px 9px;background:none;text-align:start}
+html.director body #found button small{color:var(--soft);font-weight:400}
+html.director body #found button:is(:hover,[aria-selected=true]){background:#213934}
+html.director body #tabs{display:flex;flex:1 1 auto;flex-flow:column nowrap;gap:2px;width:auto;min-height:0;margin:0;padding:0;border:0;background:none;overflow:auto}
+html.director body #tabs .nav-group{display:block;margin:0;padding:0;border:0}
+html.director body #tabs button{display:block;width:100%;height:auto;min-height:32px;margin:0;padding:5px 11px;background:none;font-size:14px;text-align:start}
+html.director body #tabs .nav-category{font-weight:600}
+html.director body #tabs .nav-category[data-open]{color:var(--sun)}
+html.director body #tabs .nav-pages{display:grid;gap:1px;margin:1px 0 5px;margin-inline-start:12px;padding-inline-start:6px;border-inline-start:1px solid var(--line)}
+html.director body #tabs .nav-page{min-height:28px;padding:3px 9px;font-size:13px;font-weight:400}
+html.director body #tabs button:hover{background:var(--card)}
+html.director body #tabs button[aria-current=page]{color:#fff;background:#285b50}
+html.director body #panel-scroll{min-width:0;min-height:0;overflow:auto}
+html.director body #panel{order:0;display:block;width:auto;height:auto;min-height:0;max-height:none;overflow:visible;padding:0 10px 10px;visibility:visible}
+html.director body #panel>h2{margin:10px 0 6px}
+html.director body #panel>:is(h2,.segments,.subpages,.section-list){column-span:all}
 html.director body #panel>.group{min-width:0;break-inside:avoid}
 html.director body #panel[data-id=chat]{display:flex;flex-direction:column;height:100%;min-height:260px}
 html.director body #panel .old-only,html.director body .beside,html.director body #panel .viewer-note,html.director body #panel .mic-note,html.director body #panel .kept-row{display:block;font-size:12px;font-weight:400}
@@ -76,8 +93,22 @@ html.director body dialog{max-width:min(560px,calc(100vw - 20px));max-height:85d
 @media(min-width:900px){
   html.director body #panel:not([data-id=chat],[data-id=computers],[data-id=editor],[data-id=code],[data-id=more],[data-id=recorder],.settings-full){columns:2;column-gap:14px}
 }
-/* Below 800 the words get a line of their own. */
+/* The two tall sections use the whole width, their picture and their controls side by side. */
+@media(min-width:900px){
+  html.director body #panel:is([data-id=things],[data-id=code])>.group:has(canvas){column-span:all}
+  html.director body #panel[data-id=code]>.group:has(>canvas),html.director body #panel[data-id=things]>.group:has(>div>canvas)>div{display:block!important;columns:2;column-gap:18px}
+  html.director body #panel[data-id=things]>.group:has(>div>canvas)>div>div:not(.row){display:block!important}
+  html.director body #panel[data-id=code]>.group:has(>canvas)>*,html.director body #panel[data-id=things]>.group:has(>div>canvas)>div>*,html.director body #panel[data-id=things]>.group:has(>div>canvas)>div>div:not(.row)>*{margin-bottom:9px}
+  html.director body #panel:is([data-id=things],[data-id=code]) :is(canvas,.row,.field){break-inside:avoid}
+}
+/* Below 800 the words get a line of their own, and the categories move above the panel. */
 @media(max-width:800px){
+  html.director body #work{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  html.director body #sidebar{gap:5px;padding:5px 8px;border:0;border-bottom:1px solid var(--line)}
+  html.director body #tabs{flex-flow:row wrap;overflow:visible}
+  html.director body #tabs .nav-group{display:contents}
+  html.director body #tabs button{width:auto;padding:4px 8px;font-size:12px}
+  html.director body #tabs .nav-pages{display:flex;flex:1 1 100%;flex-wrap:wrap;order:1;margin:0;padding:3px 0 0;border:0;border-top:1px solid var(--line)}
   html.director body #command{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:5px 8px 7px}
   html.director body #command>#manner{grid-column:1/3}
   html.director body #command>#to{grid-column:3/5}
@@ -98,14 +129,13 @@ html.director body dialog{max-width:min(560px,calc(100vw - 20px));max-height:85d
   html.director body .resident-card>.resident-pick{grid-template-columns:30px auto minmax(0,1fr) auto;grid-template-areas:"face name doing tasks" "face mood mood mood";padding:2px 6px}
   html.director body .resident-pick>:first-child{width:28px;height:28px}
   html.director body #join{flex:1 1 100%;min-height:28px;padding:2px}
-  html.director body #tabs{gap:2px;padding:3px 8px}
-  html.director body #tabs button{padding:4px 6px;min-height:32px;font-size:12px}
 }
 /* A low window scrolls as a whole, so nothing can fall off its edge. */
 @media(max-height:640px),(max-width:620px) and (max-height:820px){
   html.director{height:auto;overflow:auto}
   html.director body{height:auto;min-height:100dvh;overflow:visible}
   html.director body #cards{max-height:none}
-  html.director body #panel-scroll{flex:none;min-height:260px;max-height:none}
+  html.director body #work{flex:none;min-height:0}
+  html.director body #panel-scroll{min-height:260px;max-height:none}
   html.director body #command#command{position:sticky;inset:auto 0 0}
 }

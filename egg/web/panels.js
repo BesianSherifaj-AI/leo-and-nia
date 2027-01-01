@@ -29,6 +29,7 @@ import {boardSegment,boardView} from './board.js'
 import {layers,visibleInk} from './strokes.js'
 import {recorderPanel} from './recorderpanel.js'
 import {panelPages} from './panel-pages.js'
+import {subpages,findControls,reveal} from './subpages.js'
 
 const metres=n=>(Math.round(n*10)/10)+' m',clock=t=>String(Math.floor(t)).padStart(2,'0')+':'+String(Math.floor(t%1*60)).padStart(2,'0')
 const assign=(node,key,value)=>{if(node[key]!==value)node[key]=value}
@@ -604,9 +605,25 @@ export function createPanels(app){
     const refreshers=[],start=[],stop=[]
     const c={...controls(refreshers),onOpen:f=>start.push(f),onClose:f=>stop.push(f)}
     const run=tasks=>{for(const f of tasks)try{f()}catch(e){console.error(e)}}
-    return {nodes:make[id](c).flat(2),enter:()=>run(start),leave:()=>run(stop),refresh:()=>run(refreshers)}
+    return {nodes:subpages(id,make[id](c).flat(2),app.prefs?app.prefs.subpages??={}:{}),enter:()=>run(start),leave:()=>run(stop),refresh:()=>run(refreshers)}
   },id=>id==='mind'?app.mindMode+':'+app.mindEpoch:id==='person'?(H().minds?.[app.who]?app.who:null):id==='code'?(app.eggPc||'leo'):null,
   {available:()=>room.live&&!document.hidden&&!navigator.scheduling?.isInputPending?.()})
-  return {list,make,...pages,
+  // Every control of every panel, for the search. Panels that were never opened are built for it.
+  const allControls=(names={})=>{
+    const labels={...Object.fromEntries([...list,...api.extra||[]].map(([id,label])=>[id,label])),...names}
+    return Object.keys(make).filter(id=>!['phone','materials','more'].includes(id)).flatMap(id=>{
+      try{return findControls(pages.nodes(id),id,String(id==='person'&&app.who||msg(labels[id]||cap(id))))}
+      catch(e){console.error(e);return []}
+    })
+  }
+  // A panel may have been rebuilt since the search, so the control is looked up again by its name.
+  const openControl=(entry,show)=>{
+    show(entry.panel)
+    const now=entry.node.isConnected?entry:findControls(pages.nodes(entry.panel),entry.panel,entry.panelLabel)
+      .find(other=>other.label===entry.label&&other.section===entry.section)
+    if(now)reveal(now.node)
+  }
+  const api={list,make,...pages,controls:allControls,openControl,
     ran(r){const pc=r.pc==='nia'?'nia':'leo',desk=desks[pc];desk.out=r.text||'It ran without printing anything.';desk.bad=!!r.bad;desk.show?.();if(r.at)app.goTo(r.at.x,r.at.z,26)}}
+  return api
 }

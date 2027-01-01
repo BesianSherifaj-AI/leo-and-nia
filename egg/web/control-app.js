@@ -4,6 +4,7 @@ import {connect} from './remote.js'
 import {graphicsPanel} from './graphicspanel.js'
 import {readGraphics,stepOf} from './graphics.js'
 import {createPanels} from './panels.js'
+import {controlNav,pageNames} from './control-nav.js'
 import {extendPanels} from './inspectorpanel.js'
 import {directorPanel} from './director-panel.js'
 import {studioPhone} from './phonepanel.js'
@@ -32,7 +33,7 @@ history.replaceState(null,'',location.pathname)
 const volumeKeys=['master','voice','piano','effects','music']
 const defaults={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,speech:'',sayNow:true,liveMic:false,
   liveMicDelay:3000,guiRepair:false,private:false,section:'person',who:null}
-let storageFailed=false,store, prefs={...defaults}, room, state={}, panels, talk, mind, phonePanel, app, brush, form, link, lease, refreshGate
+let storageFailed=false,store, prefs={...defaults}, room, state={}, panels, nav, talk, mind, phonePanel, app, brush, form, link, lease, refreshGate
 let current='person', panelsDue=false, readyOnce=false, firstState=true, leaveStarted=false, roomIsClosed=false, storeWritable=true, quitPressed=false
 let toastTimer, placeTimer, notes=[], seenCount=0, cards=new Map(), lastPressed=null, pending=[], keptTexts={}, knownPicture={...prefs}, speaking=false, peerClosed=false, personWaits=false
 const restoredCode=new WeakSet(), textValues=new WeakMap()
@@ -329,11 +330,7 @@ function show(id){
   current=id
   prefs.section=id
   keep()
-  for(const tab of $('tabs').querySelectorAll('[role=tab]')){
-    const selected=tab.value===id||tab.value==='more'&&
-      !['person','mind','chat','world','stream','settings'].includes(id)
-    tab.setAttribute('aria-selected',String(selected))
-  }
+  nav?.mark(id)
   $('panel').dataset.id=id
   // The world comes before the minds. A resident's page opened in between shows only the list and is opened again.
   personWaits=id==='person'&&!!app.who&&!room?.h?.minds?.[app.who]
@@ -426,10 +423,6 @@ function joinBox(){
 }
 
 // messages
-function addTab(id,label){
-  $('tabs').append(button(msg(label),()=>show(id),'',
-    {value:id,role:'tab','aria-selected':'false'}))
-}
 function openOld(){window.open('/?screen=old#'+key,'egg-old','noopener,width=1500,height=940')}
 
 // room
@@ -549,7 +542,9 @@ panels.make.computers=c=>{
   c.bind(view.sync)
   return [h('p.note',null,msg('Egg workshop screen'),' · ',msg('Viewers see this screen.')),view.root]
 }
-for(const [id,label] of [['person','Leo and Nia'],['mind','Mind'],['chat','Chat'],['world','World'],['stream','Stream'],['settings','Settings'],['more','More']])addTab(id,label)
+nav=controlNav({tabs:$('tabs'),input:$('find'),results:$('found'),show,signal:listeners.signal,
+  controls:()=>room?.live?panels.controls(pageNames):[],
+  open:entry=>{panels.openControl(entry,show);marks()}})
 phonePanel=studioPhone(room,key,$('phone-place'),{note:msg('Viewers hear what residents say on a call.')})
 
 function renderRefresh(updatePanels=true){
@@ -776,16 +771,16 @@ function keys(event){
     if(app.tool.kind!=='select')ask('disarm',{})
     return
   }
+  if(event.ctrlKey&&event.code==='KeyK'&&!event.defaultPrevented&&!dialog&&room?.live){event.preventDefault();nav.focus();return}
   if(event.defaultPrevented||dialog||event.target?.shadowRoot||!room?.live||typing)return
-  if(event.ctrlKey&&event.code==='KeyK'){event.preventDefault();show('more');return}
   const replay=blockReplayShortcut(event)
   if(replay&&current==='editor'&&app.editorReplay){
     event.preventDefault()
     return app.editorReplay(replay)
   }
-  if(event.altKey&&!event.ctrlKey&&!event.metaKey&&/^Digit[1-7]$/.test(event.code)){
+  if(event.altKey&&!event.ctrlKey&&!event.metaKey&&/^Digit[1-8]$/.test(event.code)){
     event.preventDefault()
-    show(['person','mind','chat','world','stream','settings','more'][Number(event.code.slice(-1))-1])
+    nav.category(Number(event.code.slice(-1)))
     return
   }
   if(event.code==='KeyV'&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.repeat){
@@ -815,9 +810,9 @@ function keys(event){
 function openHelp(){
   const d=$('help-box')
   const shortcuts=[
-    ['Alt 1–7','Open a panel'],['Enter','Write a message'],['V','Hold to talk'],
+    ['Alt 1–8','Open a panel'],['Enter','Write a message'],['V','Hold to talk'],
     ['Space','Pause or go on'],['F','Follow a resident'],['G','Open vehicles'],
-    ['Ctrl Z','Undo in World editor'],['Ctrl Y',msg('Redo in World editor').english],['Ctrl K','Open More'],['Escape','Close or disarm']
+    ['Ctrl Z','Undo in World editor'],['Ctrl Y',msg('Redo in World editor').english],['Ctrl K','Search all controls'],['Escape','Close or disarm']
   ]
   const rows=shortcuts.map(([key,label])=>
     h('tr',null,h('th',null,key),h('td',null,msg(label))))

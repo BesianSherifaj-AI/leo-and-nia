@@ -1,6 +1,7 @@
 import {mindState,orderHelp} from './mind-picker.js'
 import {msg,msg as localeMessage} from './lang.js'
 import {h,text,group,note,button,row,icon,sure} from './ui.js'
+import {uncover} from './subpages.js'
 import {glyph,portrait} from './studiopanel.js'
 import {residentInspector} from './residentpanel.js'
 import {dressingRoom} from './wearpanel.js'
@@ -100,7 +101,7 @@ export function extendPanels(base,app,actions){
     voices:c=>{
       const voices=voicePanel(c,app)
       c.onClose(()=>voices.stop())
-      return [voices.body,group(localeMessage('Studio sound'),button(localeMessage('Volume controls'),()=>{show('settings');document.querySelector('#panel .range')?.scrollIntoView({block:'center'})}))]
+      return [voices.body,group(localeMessage('Studio sound'),button(localeMessage('Volume controls'),()=>{show('settings');const range=document.querySelector('#panel .range');if(range){uncover(range);range.scrollIntoView({block:'center'})}}))]
     },
     editor:c=>{
       app.editorReplay=op=>editor?.replay(op)
@@ -113,7 +114,7 @@ export function extendPanels(base,app,actions){
     recorder:c=>recorderPanel(c,room),
     phone:()=>group(localeMessage('Messages'),button(localeMessage('Open phone'),actions.phone,'main')),
     materials:()=>group(localeMessage('Surface library'),button(localeMessage('Open materials'),actions.materials,'main')),
-    machines:()=>[group(localeMessage('Workshop'),note(localeMessage('Connect parts and test machines on the workbench.')),row(button(localeMessage('Open workbench'),()=>show('things'),'main'),button(localeMessage('Ready machines'),()=>{show('build');document.querySelector('#panel h3[data-panel-id="ready-machines"]')?.scrollIntoView()}))),
+    machines:()=>[group(localeMessage('Workshop'),note(localeMessage('Connect parts and test machines on the workbench.')),row(button(localeMessage('Open workbench'),()=>show('things'),'main'),button(localeMessage('Ready machines'),()=>{show('build');const ready=document.querySelector('#panel h3[data-panel-id="ready-machines"]');if(ready){uncover(ready);ready.scrollIntoView()}}))),
       group(localeMessage('Radio'),note(localeMessage('No radio controls are connected to this studio yet.')))],
     arena:c=>[...arenaPanel(c,app,()=>{
       show('editor')

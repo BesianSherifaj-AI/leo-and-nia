@@ -1,4 +1,5 @@
 import {msg} from '../lang.js'
+import {uncover} from '../subpages.js'
 
 const rings = new WeakMap()
 
@@ -11,11 +12,13 @@ export function showCommand(place, studio) {
     : place.control ? Array.from(root.querySelectorAll('[data-dock-control]')).filter(node => node.getAttribute('data-dock-control') === place.control)
     : Array.from(
     root.querySelectorAll('button, select, input, label, [role=button]')).filter(node => {
+      if (node.closest?.('.subpages')) return false
       return [node.getAttribute('data-en-label'), node.getAttribute('aria-label'),
         node.getAttribute('title'), node.textContent?.trim()].some(label => labels.includes(label))
     })
   if (matches.length !== 1 || matches[0].closest?.('[hidden]')) return false
   const node = matches[0]
+  uncover(node)
   for (let group = node.closest?.('details'); group; group = group.parentElement?.closest('details')) group.open = true
   rings.get(node)?.()
   const outline = node.style.outline, offset = node.style.outlineOffset

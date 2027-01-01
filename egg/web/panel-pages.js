@@ -40,6 +40,7 @@ export function panelPages(build,key,{schedule=idle,available=()=>true}={}){
     next()
   }
   return {warm,
+    nodes:id=>prepare(id).nodes,
     open(id,root){
       const page=prepare(id)
       if(page!==shown){

@@ -2532,5 +2532,8 @@
   "AI World": "AI World",
   "The microphone was disconnected.": "Le microphone a été déconnecté.",
   "Director could not open. Close this window and try again.": "Impossible d’ouvrir Director. Fermez cette fenêtre et réessayez.",
-  "Voice note audio unavailable. The text is saved.": "Le son de la note vocale est indisponible. Le texte est enregistré."
+  "Voice note audio unavailable. The text is saved.": "Le son de la note vocale est indisponible. Le texte est enregistré.",
+  "Search all controls": "Rechercher parmi toutes les commandes",
+  "Time and weather": "Heure et météo",
+  "Door and lights": "Porte et lumières"
 }
