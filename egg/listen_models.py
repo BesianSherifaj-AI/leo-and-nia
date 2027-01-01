@@ -12,7 +12,7 @@ WINDOW_SAMPLES = 240000
 # Mean log probability of a live sentence. Set with 74 computer-voice clips: below UNSURE lay all
 # 18 wrong ones and 6 of 56 right ones, below POOR only wrong ones. Set again with real speech.
 UNSURE, POOR = -0.65, -1.2
-LANGUAGES = frozenset("en sq de it es fr pt tr pl ru zh ja ko ar hi".split())
+LANGUAGES = frozenset("en sq de it es fr pt tr pl ru zh ja ko ar hi nl ro el uk id vi".split())
 ITEMS = frozenset("apple orange block ball pen eraser spray cube".split())
 
 

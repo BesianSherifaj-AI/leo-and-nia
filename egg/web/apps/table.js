@@ -30,11 +30,16 @@ export function sheet(text){
           const v=[]
           for(let y=+i;y<=+j;y++)for(let x=columns.indexOf(a);x<=columns.indexOf(b);x++){
             if(--budget<0)throw Error('LIMIT')
-            v.push(numeric(columns[x]+y))
+            // As in any spreadsheet, blanks and words in a range do not count. A failed formula does.
+            const k=columns[x]+y,n=read(k)
+            if(typeof n==='number'||String(n).trim()&&Number.isFinite(+n)||rows[y-1]?.[x]?.startsWith('='))v.push(numeric(k))
           }
+          if(!v.length){if(fn==='AVG')throw Error('DIV');v.push(0)}
           const sum=v.reduce((a,b)=>a+b,0)
           return '('+({SUM:sum,AVG:sum/v.length,MIN:Math.min(...v),MAX:Math.max(...v)})[fn]+')'
         }).replace(/\b[A-H]\d+\b/g,k=>'('+numeric(k)+')')
+          // 50% is a half. With a number behind it the sign stays the remainder, as in 10%3.
+          .replace(/(\(-?[\d.]+\)|\d+(?:\.\d+)?|\.\d+)\s*%(?!\s*[\d.(])/g,'($1/100)')
         if(!/^[\d. +*/()%\-]+$/.test(expr)||expr.includes('**')||expr.length>512)throw Error('FORMULA')
         value=+calculator(expr).answer
         if(!Number.isFinite(value))throw Error('NUMBER')
