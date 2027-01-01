@@ -1,3 +1,4 @@
+import {isBenchTool} from './world/bench.js'
 import {homeTrip} from './nav.js'
 import {isMachine,handled} from './circuits.js'
 // From a decision to a moving body, and back to plain facts. A mind names small steps
@@ -183,6 +184,7 @@ export function doingText(s,n){
   return a.kind==='task'?(idea?'busy: '+idea:'busy'):label+(idea?' “'+text(idea,60)+'”':'')
 }
 // The names a decision may use, and the lines that describe them.
+const toolNames=(id,b)=>b.benchKind==='driver'?[id,'reverse '+id]:[id]
 export function surroundings(s,n){
   const p=s.people[n],place=zone(p),near=[],names={people:[],places:[],small:[],rides:[],usable:[],animals:[]},parts=nearParts(s,p)
   const behind=[]
@@ -191,7 +193,10 @@ export function surroundings(s,n){
   const items={}
   for(const [id,b] of Object.entries(s.items)){
     const kind=kindOf(id),who=carrier(s,id)
+    if(!b.hidden&&isBenchTool(b)&&(holding(id)||!who&&dist(p,b)<2))names.usable.push(...toolNames(id,b))
     if(b.hidden||who===n)continue
+    if(b.benchKind==='wood'||s.fasteners&&Object.hasOwn(s.fasteners,id)){names.places.push(id);add(id,b);continue}
+    if(isBenchTool(b)){names.small.push(id);add(id,b);continue}
     const label=kind==='thing'?thingName(s,byId(s,id)||{name:id,id}):kind==='ball'?'basketball':kind
     if(who&&!s.people[who].away){if(dist(p,b)<14)near.push([dist(p,b)+1,label+': '+who+' has it']);continue}
     if(!items[label]||dist(p,b)<dist(p,items[label]))items[label]=b
@@ -357,11 +362,14 @@ export function scene(s,n,attention,helpId){
         ...readings,...(g.faults||[]).slice(0,2).map(f=>f.text)].filter(Boolean).join(', ')
     })
     const names=things.filter(t=>t.v!==2).map(t=>thingName(s,t))
+    for(const id of held)if(isBenchTool(s.items[id]))names.push(...toolNames(id,s.items[id]))
     const small=new Set(),foodNames=[]
     // A maker can try to retrieve a device by its known name, including one
     // just set down at their feet. This supplies no current location or state.
     for(const t of things)if(t.by===n&&!t.big&&!held.includes(t.id))small.add(thingName(s,t))
     for(const [id,b] of Object.entries(s.items))if(!b.hidden&&!carrier(s,id)&&visible(b)){
+      if(b.benchKind==='wood'||s.fasteners&&Object.hasOwn(s.fasteners,id)){places.add(id);continue}
+      if(isBenchTool(b)){names.push(...toolNames(id,b));small.add(id);continue}
       const name=kindOf(id)==='thing'&&byId(s,id)?thingName(s,byId(s,id)):label(s,id)
       small.add(name)
       if(edible(s,id))foodNames.push(name)
@@ -510,7 +518,13 @@ export function compile(s,n,step){
       if(water||drink){const id=(water||drink).at(-1).toLowerCase(),t=s.things.find(t=>t.id===id&&isFountain(t));if(!t)return {text:'use fountain',ops:[],result:'The fountain is gone',bad:true};const why=fountainProblem(t,!!water);if(why&&t.on)return {text:'use fountain',ops:[],result:why,bad:true};if(!why)up();return water?job('water bed '+water[1]+' from fountain',[{op:'go',to:id,source:id},{op:'go',to:stations.garden[water[1]-1],source:id},{op:'water',amount:Number(water[1]),target:id}]):job('drink from fountain',[{op:'drink',id}])}
       if(/^(display|shelve) [0-9]+$/.test(step.what))return job(step.what,[{op:'ship',target:step.what}])
       if(/^made [0-9a-f]{12}$/i.test(step.what))return job(step.what,[{op:'fire',to:step.what}])
-      const f=find(step.what),aim=step.at&&step.at!=='nothing'?ref(step.at):'',at=aim===f.id?'':aim
+      const backward=typeof step.what==='string'&&step.what.startsWith('reverse ')&&s.items[step.what.slice(8)]?.benchKind==='driver'
+      const f=find(backward?step.what.slice(8):step.what),aim=step.at&&step.at!=='nothing'?ref(step.at):'',at=aim===f.id?'':aim
+      if(f.id&&isBenchTool(s.items[f.id])&&typeof at==='string'&&at){
+        up()
+        const hand=p.heldLeft===f.id?'left':p.held===f.id?'right':p.held?'left':'right'
+        return job('use '+f.id+' on '+at,[...take(f.id),{op:'bench-use',tool:f.id,target:at,hand,reverse:backward||step.reverse===true}])
+      }
       if(f.part){up();return job('use '+step.what,[{op:'press',at:f.part.at}])}
       if(!f.thing)return {text:'use '+step.what,ops:[],result:'There is nothing like that here',bad:true}
       const small=!f.thing.big&&at&&![p.held,p.heldLeft].includes(f.id);if(!p.ride)up()

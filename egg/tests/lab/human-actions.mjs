@@ -39,6 +39,12 @@ const seedNoise=seed=>{let rng=seed>>>0;return ()=>((rng=(Math.imul(rng,1664525)
 
 export const humanCases={
   idle:scene(1.6),
+  'bench-use':one('bench-use',{tool:'t92',target:'t91',hand:'right'},1.5,({s,p})=>{
+    // Seat a held nail in a fixed board within reach of the right hand.
+    for(const [id,benchKind] of [['t91','wood'],['t92','nail']])
+      s.items[id]={benchKind,x:p.x+.28,y:1.04,z:p.z+.24,vx:0,vy:0,vz:0,kg:.5,half:[.03,.03,.03],fixed:100}
+    p.held='t92'
+  }),
   lie:scene(4.5,[act('sitdown'),act('lie'),act('getup')]),
   catch:one('catch',{target:'ball',amount:1},1.7,({s})=>mark(s,'ball',.24,1.25,.85,{vz:2.8,vy:1.6})),
   approach:one('approach',{target:'center'},2.3),

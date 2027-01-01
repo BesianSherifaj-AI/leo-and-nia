@@ -1,3 +1,5 @@
+import {benchStep,followFasteners} from './world/bench.js'
+import {restoreFasteners} from './world/fastener-store.js'
 import {recordHearing} from './mind-details.js'
 import {feelIt,eyePoint,sightLine} from './senses.js'
 import {resolveArena,siteAt} from './arenaSite.js'
@@ -70,6 +72,7 @@ function dropFutureStamps(s){
 }
 export function upgrade(s){
   recoverSaved(s)
+  restoreFasteners(s)
   dropFutureStamps(s)
   let serial=s.drawSerial||0
   for(const page of [s,...Object.values(s.boards||{}),...(s.album||[]),...(s.gallery||[])])
@@ -147,7 +150,7 @@ export function upgrade(s){
   return s
 }
 // Simulation state is plain data. No renderer, language parser or model is needed for physics.
-export const ops=['lie','catch','approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build','move','posture','muscle',...contactOps,...activityOps,...openOps]
+export const ops=['bench-use','lie','catch','approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build','move','posture','muscle',...contactOps,...activityOps,...openOps]
 const pi=Math.PI, rad=pi/180, clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const pos=(x,y,z)=>({x,y,z}), dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z), gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z,a.y-b.y)
 const pathDistance=(from,path)=>{let d=0,at=from;for(const q of path||[]){d+=dist(at,q);at=q}return d}
@@ -510,6 +513,10 @@ export function enqueue(s,name,actions){
   const batch=[]
   for(const a of actions){
     if(!a||!ops.includes(a.op))throw Error('Unknown motor operation')
+    if(a.op==='bench-use'){
+      if(typeof a.tool!=='string'||typeof a.target!=='string')throw Error('Missing tool or target')
+      batch.push({op:a.op,tool:a.tool,target:a.target,hand:a.hand==='left'?'left':'right',reverse:a.reverse===true});continue
+    }
     if(contactOps.includes(a.op)){batch.push(contactAction(s,name,a));continue}
     if(a.op==='muscle'){batch.push(muscleAction(a));continue}
     if(moves.isScore(a)){batch.push(moves.moveAction(a));continue}
@@ -1489,6 +1496,7 @@ function act(s,n,p,dt){
   if(['draw','erase','wipe','spray','lay','write','cook','type','make'].includes(op))a.realElapsed=(a.realElapsed||0)+dt/Math.max(.05,worldSpeed(s))
   a.t+=dt
   if(carryActive(p)&&!carryAllows(a)&&a.op!=='resident-lift')return fail(String(msg('Set your passenger down first.')))
+  if(op==='bench-use')return benchStep(s,n,p,a,end)
   if(contactOps.includes(op))return advanceContact(s,n,p,a,dt,kit,end)
   if(op==='muscle')return // Complete after measuring this tick's solved pose and loads.
   const f=clamp(a.t/.55,0,1)
@@ -1883,6 +1891,8 @@ function act(s,n,p,dt){
     return
   }
   if(op==='take'){
+    if(b?.benchKind==='wood'&&b.fixed>s.time)return fail('Workpiece clamped')
+    if(s.fasteners&&Object.hasOwn(s.fasteners,id))return fail('Attached to wood')
     if(id==='cube')return takeCube(s,n,p,a,b,dt,end)
     if(!b)return fail('Not graspable')
     const assessment=liftFacts(s,n,id,{both:!!a.both})
@@ -2594,6 +2604,7 @@ function physics(s,dt,events){
   const movedDesk=deskChange(s)
   for(const id in s.items){
     const b=s.items[id]
+    if(s.fasteners&&Object.hasOwn(s.fasteners,id))continue
     if(b.hidden||b.fixed>s.time||held.has(id)||id[0]==='t'&&owns(s,id))continue
     followFurniture(id,b,movedDesk)
     let row=rows.get(b)
@@ -2824,6 +2835,7 @@ export function tick(s,seconds,stage){
     }
     if(s.settings?.powers?.carry===false)setDownHeavyLoads(s)
     physics(s,dt,events)
+    followFasteners(s)
     stepCloth(s,dt)
     stepTouch(s,dt,events)
     for(const n in s.people){
