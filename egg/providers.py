@@ -516,6 +516,9 @@ class Borrowed(inf._Studio):
             body["response_format"] = payload["response_format"]
         if self.choice.provider == "vast":
             body["reasoning_effort"] = "high" if turn.kind == "deepthink" and payload.get("_allow_thinking") is True else "none"
+        elif turn.kind == "deepthink" and payload.get("_allow_thinking") is False:
+            # Leave the short step's budget for its visible note or answer.
+            body["reasoning_effort"] = "none"
         raw = json.dumps(body, allow_nan=False).encode()
         require(len(raw) <= 24_000_000)
         try:

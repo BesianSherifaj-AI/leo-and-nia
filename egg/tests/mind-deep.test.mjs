@@ -18,7 +18,7 @@ function rig(settings={}){
   const m=s.minds.Leo,told=[],done=[],sends=[]
   let now=1000
   const thoughts=createDeepThoughts({s,model:()=>({ready:true,sees:false,provider:'local'}),canSee:()=>false,capture:async()=>null,busy:()=>[],
-    send:(name,req,image,timeout,started,signal)=>new Promise((resolve,reject)=>{sends.push({req,resolve,reject});started?.(true);signal?.addEventListener('abort',()=>reject(Error('aborted')))}),
+    send:(name,req,image,timeout,started,signal,session)=>new Promise((resolve,reject)=>{sends.push({req,timeout,session,resolve,reject});started?.(true);signal?.addEventListener('abort',()=>reject(Error('aborted')))}),
     spend,refund,done:(n,row)=>done.push(row),failed:(n,req,error)=>told.push(error),changed(){},deep:{settings:()=>deepSettings(s)},now:()=>now})
   rigs.push(thoughts)
   return {s,m,thoughts,told,done,sends,clock:ms=>{now+=ms}}
@@ -82,6 +82,85 @@ test('an interruption keeps the charge and the same question goes on for free',a
   // Another question is a new session and is refused for want of energy.
   s.time+=700
   assert.equal(thoughts.submit('Leo',{...ask,question:'Something else?'}),false);assert.equal(m.mood.energy,10)
+})
+
+test('each step shares the deadline, progress and charge, and only the final answer is delivered',async()=>{
+  const {s,m,thoughts,done,sends,clock}=rig()
+  m.mood.energy=90
+  thoughts.submit('Leo',ask);await wait()
+  const notes=[]
+  for(let i=0;i<5;i++){
+    assert.deepEqual(sends[i].session.notes,notes)
+    assert.equal(sends[i].timeout,300000-i*10000)
+    s.time+=10;clock(10000)
+    sends[i].resolve({partial:'<think>hidden</think> Note '+i+'.'});await wait()
+    notes.push('Note '+i+'.')
+    assert.deepEqual(m.deep.notes,notes)
+    assert.deepEqual(thoughts.progress('Leo'),{state:'thinking',elapsed:s.time-m.deep.started,limit:300})
+    assert.equal(thoughts.progress('Leo').elapsed,(i+1)*10)
+    assert.equal(m.mood.energy,20)
+    assert.equal(done.length,0)
+  }
+  assert.deepEqual(sends[5].session.notes,notes)
+  assert.equal(sends[5].timeout,250000)
+  sends[5].resolve({answer:'<think>hidden</think> Test the switch.'});await wait()
+  assert.deepEqual(done,[{...ask,answer:'Test the switch.',at:51000}])
+  assert.equal(m.mood.energy,20)
+  assert.deepEqual(thoughts.progress('Leo'),{state:'cooling',left:600})
+  assert.equal(m.deep.notes,undefined)
+})
+
+test('cancel or reload keeps the finished notes and ignores the in-flight reply',async()=>{
+  const {m,thoughts,sends,done}=rig()
+  m.mood.energy=80
+  thoughts.submit('Leo',ask);await wait()
+  sends[0].resolve({partial:'The wire is loose.'});await wait()
+  const saved=structuredClone({deep:m.deep,mood:m.mood})
+  thoughts.cancel('Leo');sends[1].resolve({answer:'Stale.'});await wait()
+  assert.equal(done.length,0)
+  assert.deepEqual(m.deep.notes,['The wire is loose.'])
+  assert.deepEqual(thoughts.progress('Leo'),{state:'interrupted',question:ask.question})
+  assert.equal(thoughts.submit('Leo',ask),true);await wait()
+  assert.deepEqual(sends[2].session.notes,['The wire is loose.'])
+  assert.equal(m.mood.energy,10)
+  sends[2].resolve({answer:'Reconnect the wire.'});await wait()
+  assert.equal(done.length,1)
+  for(const checkProgress of [true,false]){
+    const later=rig()
+    Object.assign(later.m,structuredClone(saved))
+    if(checkProgress)assert.equal(later.thoughts.progress('Leo').state,'interrupted')
+    assert.equal(later.thoughts.submit('Leo',ask),true);await wait()
+    assert.deepEqual(later.sends[0].session.notes,['The wire is loose.'])
+    assert.equal(later.m.mood.energy,10)
+    later.sends[0].reject(Error('Model failed.'));await wait()
+    assert.equal(later.m.mood.energy,80)
+    assert.deepEqual(later.thoughts.progress('Leo'),{state:'cooling',left:60})
+  }
+})
+
+test('a step finishing out of time cannot buy a new deadline',async()=>{
+  const {m,thoughts,sends,clock,done,told}=rig({deepSeconds:30})
+  m.mood.energy=90
+  thoughts.submit('Leo',ask);await wait()
+  clock(30000)
+  sends[0].resolve({partial:'First note.'});await wait()
+  assert.equal(sends.length,1)
+  assert.equal(done.length,0)
+  assert.match(told.at(-1),/30 second limit.*energy was given back/)
+  assert.equal(m.mood.energy,90)
+})
+
+test('a resumed picture note keeps its source without another capture',async()=>{
+  const {s,m,thoughts,sends,done}=rig()
+  m.mood.energy=10
+  m.deep={state:'thinking',question:ask.question,picture:'eyes',notes:['A loose wire.'],started:s.time,limit:300,paid:70}
+  assert.equal(thoughts.progress('Leo').state,'interrupted')
+  assert.equal(thoughts.submit('Leo',ask),true);await wait()
+  assert.equal(sends[0].req.picture,'none')
+  assert.deepEqual(sends[0].session.notes,['A loose wire.'])
+  sends[0].resolve({answer:'Connect the wire.'});await wait()
+  assert.equal(done[0].picture,'eyes')
+  assert.equal(m.mood.energy,10)
 })
 
 test('a model that returns nothing gives the energy back, and a game closed mid-thought can go on',async()=>{

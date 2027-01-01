@@ -79,6 +79,7 @@ function options(payload, signal) {
   check(payload.stream === false && Number.isInteger(maxTokens) && maxTokens > 0 && maxTokens <= 4096);
   check(Number.isFinite(temperature) && temperature >= 0 && temperature <= 2);
   const opts = {signal, maxTokens, temperature, draftModel: '', contextOverflowPolicy: 'stopAtLimit'};
+  if (payload.reasoning_effort === 'none') opts.enableThinking = false;
   if (format !== undefined) {
     let schema = format?.json_schema?.schema;
     // togetherReply is an object union. Add only the redundant decoder hint.

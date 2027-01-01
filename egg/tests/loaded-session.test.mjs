@@ -26,6 +26,17 @@ const stats = updates => ({stopReason: 'eosFound', predictedTokensCount: 3, prom
 const signal = {throwIfAborted() {}};
 const generate = (sdkValue, structured = false) => run({op: 'generate', instance: handle, payload: payload(structured)}, sdkValue, signal);
 
+test('bounded free-text steps can disable hidden thinking without changing ordinary free text', async () => {
+  const seen = [];
+  const fake = sdk({respond: async (_, opts) => {
+    seen.push([opts.enableThinking, opts.maxTokens, opts.structured]);
+    return {modelInfo: info(), stats: stats(), nonReasoningContent: 'A note.'};
+  }});
+  await generate(fake);
+  await run({op: 'generate', instance: handle, payload: {...payload(false), reasoning_effort: 'none'}}, fake, signal);
+  assert.deepEqual(seen, [[undefined, 64, undefined], [false, 64, undefined]]);
+});
+
 test('limits are turn errors for free text and structured answers, without partial text', async () => {
   for (const stopReason of ['maxPredictedTokensReached', 'contextLengthReached']) {
     for (const structured of [false, true]) {

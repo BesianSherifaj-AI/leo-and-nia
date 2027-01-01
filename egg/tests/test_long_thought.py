@@ -145,6 +145,15 @@ class LongThought(Local):
         self.assertEqual(good[2]["answer"], "A clear answer.")
         self.assertIsNone(good[3])
 
+    def test_local_deep_step_spends_its_budget_on_a_visible_note(self):
+        context = dict(self.context("Leo", "deepthink"), mode="deep")
+        with patch.object(self, "context", return_value=context):
+            _, sent = self.run_turn("Leo", result=local_reply("<think>Hidden.</think> One note."))
+        self.assertEqual(sent[2:], [{"partial": "One note."}, None])
+        body = self.exchange.call_args.args[0]["payload"]
+        self.assertEqual((body["max_tokens"], body["reasoning_effort"]), (256, "none"))
+        self.assertNotIn("response_format", body)
+
     def test_late_changed_reply_disconnects_but_late_same_model_times_out(self):
         for changed, expected in [(True, None), (False, "The model took too long.")]:
             self.select()

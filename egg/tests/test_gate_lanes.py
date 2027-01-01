@@ -68,6 +68,35 @@ class Lanes(unittest.TestCase):
                 t.join(1)
             self.assertEqual(order, [name, "plan"])
 
+    def test_due_deep_step_waits_for_queued_order_or_talk(self):
+        for rank in (-3, 0):
+            with self.subTest(rank=rank):
+                gate = self.gate(rotate=0)
+                gate.enter(9, 4, 1, long=True)
+                for other in (2, 2, 0):
+                    gate.enter(other, 4, 1)
+                queued, started = threading.Event(), threading.Event()
+
+                def urgent():
+                    with gate.ready:
+                        queued.set()
+                        gate.enter(rank, 4, 5)
+                    started.set()
+                    gate.leave(rank)
+
+                thread = threading.Thread(target=urgent, daemon=True)
+                thread.start()
+                self.assertTrue(queued.wait(1))
+                # Hold the lock so the next step tries before the notified waiter can wake.
+                with gate.ready:
+                    self.assertEqual(len(gate.line), 1)
+                    gate.leave(9, long=True)
+                    with self.assertRaises(RuntimeError):
+                        gate.enter(9, 4, 0, long=True)
+                thread.join(1)
+                self.assertTrue(started.is_set())
+                self.assertEqual((gate.busy, gate.urgent, gate.long, gate.line), (3, 1, 0, []))
+
     def test_one_background_turn_per_rotation(self):
         gate, order = self.gate(rotate=.3), []
         self.fill(gate, 4)

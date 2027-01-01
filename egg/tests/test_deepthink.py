@@ -2,7 +2,7 @@
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import deepthink
@@ -81,6 +81,56 @@ class DeepThinkTests(unittest.TestCase):
         with patch.object(deepthink.inference, "complete", return_value="A clear answer.") as complete:
             deepthink.think(context)
         self.assertEqual(complete.call_args.kwargs["timeout"], 18.5)
+
+    def test_deep_steps_reenter_the_gate_and_carry_only_finished_notes(self):
+        inf = deepthink.inference
+        gate = inf._Gate()
+        server = Mock(engine="private", slots=4, sees=True)
+        notes = []
+        context = dict(self.context(), mode="deep", notes=notes, task="Check the lamp.")
+
+        def reply(path, payload, timeout):
+            self.assertEqual((gate.busy, gate.long), (1, 1))
+            self.assertEqual(payload["max_tokens"], 256)
+            self.assertFalse(payload["_allow_thinking"])
+            self.assertFalse(payload["chat_template_kwargs"]["enable_thinking"])
+            self.assertLessEqual(timeout, context["timeout"])
+            prompt = self.text(payload["messages"])
+            self.assertIn("Check the lamp.", prompt)
+            self.assertIn(deepthink.STEPS[len(notes)], prompt)
+            for note in notes:
+                self.assertIn(note, prompt)
+            self.assertNotIn("hidden", prompt)
+            text = f"<think>hidden</think> Result {len(notes) + 1}."
+            return {"choices": [{"message": {"content": text}, "finish_reason": "stop"}]}
+
+        server.request.side_effect = reply
+        with patch.object(inf, "_server", server), patch.object(inf, "_gate", gate), \
+                patch.object(gate, "enter", wraps=gate.enter) as enter:
+            for step in range(1, 7):
+                context["timeout"] = 150 - step
+                result = deepthink.think(context)
+                self.assertEqual(enter.call_args.args[:2], (9, 4))
+                self.assertEqual((gate.count, gate.busy, gate.long, gate.line), (step, 0, 0, []))
+                if step < 6:
+                    self.assertEqual(result, {"partial": f"Result {step}."})
+                    notes.append(result["partial"])
+            self.assertEqual(result, {"answer": "Result 6."})
+            self.assertEqual(server.request.call_count, 6)
+
+    def test_deep_notes_are_bounded_and_cannot_bypass_the_final_step(self):
+        context = dict(self.context(), mode="deep")
+        with patch.object(deepthink.inference, "complete", return_value="X" * 1000) as complete:
+            for notes in ("abc", [None], ["<think>hidden"], ["a" * 481], ["note"] * 6):
+                with self.subTest(notes=notes), self.assertRaises(ValueError):
+                    deepthink.think(dict(context, notes=notes))
+            complete.assert_not_called()
+            self.assertEqual(len(deepthink.think(context)["partial"]), 480)
+            complete.return_value = "X" * 3000
+            self.assertEqual(len(deepthink.think(dict(context, notes=["note"] * 5))["answer"]), 2600)
+            complete.return_value = "<think>only hidden text</think>"
+            with self.assertRaisesRegex(ValueError, "no longer thought"):
+                deepthink.think(context)
 
     def test_inference_completion_is_free_text_bounded_and_uses_the_loaded_model(self):
         seen = {}

@@ -4,6 +4,47 @@ import {createWorld} from '../web/engine.js'
 import {createLife} from '../web/life.js'
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve))
+test('a queued conversation gets the single place between deep steps, without replaying eyes',async t=>{
+  const s=createWorld(),calls=[],steps=[],first=Promise.withResolvers(),talk=Promise.withResolvers()
+  const model={provider:'vast',ready:true,sees:true,room:48000,generation:1}
+  s.minds.Leo.mood.energy=90
+  const life=createLife(s,{model:()=>model,ready:()=>true,engaged:()=>false,changed(){},speak(){},
+    eyes:n=>{calls.push('eyes '+n);return 'one frame'},
+    brain:async(kind,c,preview,timeout,generation,stamp)=>{
+      calls.push(kind+' '+c.name)
+      if(kind==='reply'&&c.name==='Leo')return {say:'',deepThink:{question:'What changed?',picture:'eyes',mode:'deep'}}
+      if(kind==='reply')return talk.promise
+      if(kind==='deepthink'){
+        steps.push({c,stamp})
+        return steps.length===1?first.promise:{answer:'The lamp is lit.'}
+      }
+      return {mode:'pass'}
+    }})
+  t.after(()=>life.reset())
+  life.converse('Leo','Room','Look around')
+  await flush()
+  assert.deepEqual(calls,['reply Leo','eyes Leo','deepthink Leo'])
+  assert.equal(steps[0].c.image,'one frame')
+  assert.ok(steps[0].stamp)
+  life.converse('Nia','Room','Hello?')
+  first.resolve({partial:'The light turned on.'})
+  await flush()
+  assert.deepEqual(calls.slice(3),['reply Nia'])
+  assert.equal(s.minds.Leo.longThoughts.length,0)
+  assert.equal(life.modelState('Leo'),'waiting')
+  talk.resolve({say:''})
+  await flush()
+  assert.deepEqual(calls.slice(3),['reply Nia','deepthink Leo'])
+  assert.deepEqual(steps[1].c.notes,['The light turned on.'])
+  assert.equal(steps[1].c.picture,'none')
+  assert.equal(steps[1].c.image,null)
+  assert.equal(steps[1].stamp,undefined)
+  assert.equal(s.minds.Leo.mood.energy,20)
+  assert.equal(s.minds.Leo.longThoughts.length,1)
+  assert.equal(s.minds.Leo.longThoughts[0].answer,'The lamp is lit.')
+  assert.equal(s.minds.Leo.longThoughts[0].picture,'eyes')
+})
+
 for(const picture of ['eyes','none'])test('Vast serializes '+picture+' thought before the next hear capture',async t=>{
   const s=createWorld(),events=[],prior=Promise.withResolvers(),capture=Promise.withResolvers(),answer=Promise.withResolvers()
   const model={provider:'vast',ready:true,sees:true,room:48000,generation:1}

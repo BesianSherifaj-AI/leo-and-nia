@@ -281,8 +281,8 @@ class _Gate:
     and one slot in five stays free for the host, so an order never waits behind a daydream.
     Thinking for oneself (rank 5 and later) gets a turn too: once such a question has waited ROTATE
     seconds, and none of its kind began in that time, the next free place is kept for the one that
-    waited longest. Orders and conversation still go first. A long thought, which holds a place
-    for a minute, runs one at a time, so short questions keep moving."""
+    waited longest. Orders and conversation still go first. With three or more places, only one
+    long request runs at a time. Each step of a deep thought queues again."""
     ROTATE = 8.0
 
     def __init__(self):
@@ -336,7 +336,9 @@ class _Gate:
                     # It keeps to the places ordinary work may have. What it may take is the place
                     # that is otherwise held back for a second order while one order or talk runs.
                     if turn_of == me:
-                        return self.busy < slots and self.busy - self.urgent < ordinary and not (me[1] in self.longs and self.long)
+                        # An eligible order or conversation may still be waking up after a release.
+                        return (self.busy < slots and self.busy - self.urgent < ordinary
+                                and not any(r[2] < 1 and eligible(r) for r in self.line))
                     # Everything but an order or conversation leaves the last ordinary place to it.
                     if rank >= 1 and self.busy - self.urgent >= ordinary - 1:
                         return False

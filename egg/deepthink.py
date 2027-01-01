@@ -11,6 +11,19 @@ import safety
 
 PICTURES = {"none", "eyes", "board", "easel", "phone", "screen"}
 
+# The providers discard truncated replies. Each turn asks for one complete, visible
+# note, or the final answer. No private reasoning or unfinished text is carried over.
+STEP_TOKENS = 256
+NOTE_LIMIT = 480
+STEPS = (
+    "Record the key facts for the question. If a picture is supplied, include its relevant details now.",
+    "Propose a concrete solution using those facts.",
+    "Check the proposal against the task, recent results and any manual. Identify the biggest risk.",
+    "Suggest a correction or an alternative that addresses that risk.",
+    "Choose the best approach and give a practical way to verify it.",
+    "Answer the original question with a self-contained plan or solution you can carry out next. Use at most 100 words.",
+)
+
 
 def request(value):
     if not isinstance(value, dict):
@@ -65,8 +78,12 @@ def messages(context):
     deep = context.get("mode") == "deep"
     if deep:
         # A deep session reads its own task at length: where it stands, the last results, the source and the manual.
-        system += ("\n\nThis is deep thinking about one task. Work it through step by step, test your idea against the facts below, "
-                   "and end with a concrete plan or solution you can carry out next.")
+        notes = context.get("notes", [])
+        if not isinstance(notes, list) or len(notes) >= len(STEPS):
+            raise ValueError("Invalid deep thinking step.")
+        system += "\n\nThis is deep thinking about one task. " + STEPS[len(notes)]
+        if len(notes) < len(STEPS) - 1:
+            system += " Write just one short note of at most 60 words."
         # These lines are the engine's own receipts. Job numbers such as #1 stay as they are.
         for label, key, limit in (("Task", "task", 400), ("Where the work stands", "standing", 900)):
             if text := mind.clip(str(context.get(key) or ""), limit):
@@ -81,6 +98,12 @@ def messages(context):
         for row in [r for r in context.get("skills") or [] if isinstance(r, dict)][:3]:
             steps = json.dumps(row.get("steps") or [], ensure_ascii=False, separators=(",", ":"))
             facts.append(mind.clip("Worked before (“" + safety.speech(row.get("intent", ""), 100) + "”): " + steps, 600))
+        if notes:
+            facts.append("Your earlier notes on this question, to check against the facts:")
+            for i, note in enumerate(notes, 1):
+                if not isinstance(note, str) or len(note) > NOTE_LIMIT or not (text := finish(note, NOTE_LIMIT)):
+                    raise ValueError("Invalid deep thinking note.")
+                facts.append(f"{i}. {text}")
     facts.append("Question: " + question)
     facts.append("Picture: " + picture + (". Use the inline picture." if image else ". No picture was supplied."))
     user = [{"type": "text", "text": "\n".join(facts)}]
@@ -109,8 +132,10 @@ def think(context):
     deep = context.get("mode") == "deep"
     timeout = context.get("timeout", 150)
     timeout = max(.001, min(600 if deep else 300, float(timeout))) if isinstance(timeout, (int, float)) else 150
-    answer = inference.complete(prompt, temperature=.65, tokens=4000 if deep else 2500, timeout=timeout, rank=9, thinking=True)
-    result = finish(answer, 2600 if deep else 1100)
+    partial = deep and len(context.get("notes", [])) < len(STEPS) - 1
+    answer = inference.complete(prompt, temperature=.65, tokens=STEP_TOKENS if deep else 2500,
+                                timeout=timeout, rank=9, thinking=not deep)
+    result = finish(answer, NOTE_LIMIT if partial else 2600 if deep else 1100)
     if not result:
         raise ValueError("The local model returned no longer thought.")
-    return {"answer": result}
+    return {"partial": result} if partial else {"answer": result}

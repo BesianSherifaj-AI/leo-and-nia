@@ -767,14 +767,13 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   const deepThoughts=createDeepThoughts({s,model,ready,canSee:(n,current)=>!!current?.ready&&current.sees!==false&&s.minds[n]?.vision!==false,
     defer:(n,resumeThought)=>(waiting[n]??=[]).push({resumeThought}),
-    capture:thoughtPicture,reserve:reserveThought,deep:{settings:()=>deepSettings(s)},
-    send:async(n,request,image,timeout,onRequest,signal)=>{
+    capture:thoughtPicture,reserve:reserveThought,deep:{settings:()=>deepSettings(s),context:deepContext},
+    send:(n,request,image,timeout,onRequest,signal,session)=>{
       const m=s.minds[n],base=facts(n)
       const view=request.picture==='eyes'?image:null
-      const result=await brain('deepthink',{name:n,persona:base.persona,cast:base.cast,language:base.language,where:base.where,powerFacts:base.powerFacts,private:true,timeout:Math.max(.001,timeout/1000),
-        question:request.question,picture:request.picture,image:view?.image??image,canSee:!!model()?.sees&&m?.vision!==false,...(request.mode==='deep'?await deepContext(n):{}),
+      return brain('deepthink',{name:n,persona:base.persona,cast:base.cast,language:base.language,where:base.where,powerFacts:base.powerFacts,private:true,timeout:Math.max(.001,timeout/1000),
+        question:request.question,picture:request.picture,image:view?.image??image,canSee:!!model()?.sees&&m?.vision!==false,...session,
         mood:Object.fromEntries(Object.entries(m?.mood||{}).filter(([key,value])=>['energy','focus','fun','social','create'].includes(key)&&Number.isFinite(value)))},undefined,timeout,undefined,view?.capturedAt,onRequest,signal)
-      return result?.answer
     },
     busy:()=>Object.values(thinking).map(q=>q.realAt).filter(Number.isFinite),spend,refund,
     done:(n,row)=>{
