@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import {performance} from 'node:perf_hooks'
 import test from 'node:test'
 import * as E from '../web/engine.js'
+import {createStage} from '../web/stage.js'
 import {bodyStep,freshBody} from '../web/senses.js'
 import {physiologyOff,stepPhysiology} from '../web/world/physiology-live.js'
 
@@ -125,6 +126,38 @@ test('state of a newer version is left alone, and the practice room has none',t=
 })
 test('free energy is not touched',t=>{
   day(t);const s=world();s.settings.freeEnergy=true;put(s,'Leo',0,24);run(s,20);near(energy(s,'Leo'),energy(s,'Nia'),1e-9)
+})
+// The host's stage stands outdoors. Leo is on it, and Nia stands beside it in the same winter air.
+function onStage(){
+  const s=world();let now=0;const stage=createStage(s,null,()=>{},()=>now)
+  const command=(op,data={})=>stage.command(op,{who:'Leo',...data})
+  command('bring');put(s,'Nia',3,24);run(s,2)
+  const go=(seconds,each)=>{for(let i=0;i<seconds*60;i++){
+    now+=1/60;each?.(i)
+    if(stage.active()){stage.before(1/60);E.tick(s,1/60,stage);stepPhysiology(s,1/60,stage);stage.step(1/60)}
+    else{E.tick(s,1/60);stepPhysiology(s,1/60)}
+  }}
+  return {s,stage,command,go}
+}
+test('whatever the host does with a body on the Stage takes no energy, and the cold still counts in food',t=>{
+  day(t)
+  const cases={keep:()=>{},freeze:()=>{},dance:(c,i)=>{if(!c.stage.public().people.Leo.move)c.command('move',{move:'dance'})},
+    drive:(c,i)=>{if(i%6===0)c.command('drive',{x:i%240<120?1:-1,z:0,turn:0})},pull:(c,i)=>{if(i%12===0)c.command('pull',{part:'rightHand',x:-.2,y:.4,z:.1})}}
+  const used={}
+  for(const [name,each] of Object.entries(cases)){
+    const c=onStage(),{s,go}=c;if(name==='keep'||name==='freeze')c.command(name)
+    const e=energy(s,'Leo'),f=food(s,'Leo'),other=energy(s,'Nia');go(12,i=>each(c,i))
+    near(energy(s,'Leo'),e+12*.25,1e-8,name);assert.ok(energy(s,'Nia')<other+12*.25-.2,'Nia outside is still cold')
+    used[name]=f-food(s,'Leo');assert.ok(used[name]>.006*12*1.1,name+' cold '+used[name])
+  }
+  for(const name of ['dance','drive','pull','freeze'])near(used[name],used.keep,.012,'food for '+name)
+})
+test('a second in which the host held the body only for a moment is free, and the next own second is not',t=>{
+  day(t);const c=onStage(),{s,go,command}=c
+  while(s.bodyAt!==0)go(1/60)
+  let e=energy(s,'Leo');go(.2);command('freeze');go(.2);command('thaw');go(.55);while(s.bodyAt!==0)go(1/60)
+  near(energy(s,'Leo'),e+(s.time-c.s.worldSim.physiology.at)*.25+.25,.006)
+  e=energy(s,'Leo');go(2.1);assert.ok(energy(s,'Leo')<e+2.1*.25-.03)
 })
 test('two residents cost under 0.05 ms a call on average',()=>{
   const s=world();put(s,'Leo',0,24);run(s,2);let worst=0,spent=0;const calls=6000

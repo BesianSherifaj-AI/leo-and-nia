@@ -7,6 +7,9 @@
 // - mood.energy: cold, heat and hard effort take back up to half of what stepPowers gave. Running,
 //   flying and heavy loads have their own price in powers.js, which stays the only one meanwhile.
 //   Somebody who recovers always keeps recovering.
+// What the host does with a body on the Stage costs the resident nothing: a second with any host
+// control in it, Keep included, leaves energy alone, and movement by the host's hand is no work.
+// Only the cold of the place still counts there, in food.
 // sense.warm stays with bodyStep, and the temperature of a place with surroundingHeat. New state
 // is water and sleep pressure alone, in s.worldSim.physiology: {version:1,people,at}. Both are
 // kept and told to nobody, and nothing follows from them yet. No action is chosen, ended or
@@ -69,7 +72,19 @@ const off=new WeakMap()
 // Why physiology stands still in this world, or ''. Not saved: a world loaded anew tries again.
 export const physiologyOff=s=>off.get(s)||''
 
-function advance(s){
+// The Stage puts a resident's own action back before this step runs, so the mark on a host action
+// is gone by then. The Stage itself says whom it holds and moves; kept until the second is settled.
+const held=new WeakMap()
+function watchStage(s,stage){
+  if(!stage?.active?.())return
+  const now=stage.public().people
+  for(const n in now)if(now[n].override||now[n].pull){
+    const q=now[n],seen=held.get(s)||held.set(s,{}).get(s)
+    seen[n]={moved:!!(seen[n]?.moved||q.frozen||q.mirror||q.pull||q.move)}
+  }
+}
+
+function advance(s,hosts){
   const sim=s.worldSim
   if(sim!=null&&(typeof sim!=='object'||Array.isArray(sim)))throw RangeError('Invalid worldSim')
   const saved=sim?.physiology
@@ -87,10 +102,10 @@ function advance(s){
   for(const [n,m] of Object.entries(s.minds||{})){
     const p=s.people?.[n],b=p?.sense
     if(!b||p.away||!m.mood||people.length>=MAX_PEOPLE)continue
-    const busy=busyBody(p),effort=effortOf(s,n,p),indoors=zone(p)==='in'
+    const host=hosts?.[n],moved=!!host?.moved,busy=busyBody(p),effort=moved?0:effortOf(s,n,p),indoors=zone(p)==='in'
     const carried=p.ride||p.air||p.flying,running=!!p.action?.run&&p.motor?.drive>.9
     const met=activityMet({asleep:!!p.asleep,reclining:!!p.recline,seated:!!(p.seated||p.ground||p.ride),busy,effort,
-      speedMps:carried?0:running?RUN_MPS:clamp(p.motor?.drive||0,0,1)*DRIVE_MPS,loadKg:b.body?.loadKg||0})
+      speedMps:carried||moved?0:running?RUN_MPS:clamp(p.motor?.drive||0,0,1)*DRIVE_MPS,loadKg:moved?0:b.body?.loadKg||0})
     const place={airC:surroundingHeat(s,p),windMps:indoors?0:air.windMps*(roofed(s,p)?ROOF_WIND:OPEN_WIND),
       humidity:indoors?INDOOR_HUMIDITY:air.humidity,wet:b.wet,clo:clothing(s,n)}
     // Whoever sits or sleeps makes themselves comfortable, so rest alone never counts as cold.
@@ -99,7 +114,7 @@ function advance(s){
     const rate=s.sky.sync?1:clamp((s.sky.rate??1)*60,0,86400)
     people.push({name:n,asleep:!!p.asleep,met:Math.min(12,met+shiver),...place,food:b.food,energy:m.mood.energy,
       hour:s.sky.hour,clockRate:rate,drunkL:drunk(m,since,now)})
-    const paid=running||p.flying||heavyLoad(s,n)
+    const paid=!!host||running||p.flying||heavyLoad(s,n)
     // The heat of one's own work is part of that work. Only a hot place tires by itself.
     const hot=!paid&&felt>HEAT[0]?comfort({...place,met:STANDING}).balanceWm2:0
     const strain=paid?0:part(-felt,COLD)+part(hot,HEAT)+effort
@@ -119,7 +134,13 @@ function advance(s){
 
 // bodyStep runs about once a second and then sets s.bodyAt to 0. Following it gives both the same
 // second and the same action, without a second counter.
-export function stepPhysiology(s,dt){
-  if(!(dt>0)||s.bodyAt!==0||s.practiceRoom||off.has(s))return
-  try{advance(s)}catch(e){off.set(s,String(e?.message||e))}
+// stage is the one tick() was given, if any.
+export function stepPhysiology(s,dt,stage){
+  if(!(dt>0)||s.practiceRoom||off.has(s))return
+  try{
+    watchStage(s,stage)
+    if(s.bodyAt!==0)return
+    const hosts=held.get(s);held.delete(s)
+    advance(s,hosts)
+  }catch(e){off.set(s,String(e?.message||e))}
 }
