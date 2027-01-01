@@ -39,6 +39,7 @@ from computers import Computers
 from pc_routes import computer_get, computer_post
 from stagechat import StageChat
 from guard import Guard
+from hostfiles import HostFiles
 from runtime import CHROME, Runtime
 from safety import allowed, speech, tidy
 from voice import Voice
@@ -117,7 +118,10 @@ class Room(ThreadingHTTPServer):
         self.demo = False
         self.providers = providers.Router(supervision, again=self._again()) if routed else None
         self.runtime = Runtime(self)
+        self.host_files = HostFiles(self.settings, protected=(self.data, self.settings, ROOT / "data"),
+                                    local=self.model_is_local, changed=self._tell_files)
         self.computers = Computers(self.data)
+        self.computers.private = self.host_files.used_by
         self.made = None
 
     # The stream address stays the same between runs, so OBS needs one setup only.
@@ -218,6 +222,14 @@ class Room(ThreadingHTTPServer):
                 self.runtime.push("model", self.mind())  # Always the newest state, so the order stays right.
             except Exception as exc:
                 print(f"The engine was not told about the model ({type(exc).__name__}: {str(exc)[:160]}).", flush=True)
+
+    def model_is_local(self):
+        """The owner's files never leave this PC inside a question to a rented model."""
+        return not getattr(self, "providers", None) or self.providers.status().get("provider") != "vast"
+
+    def _tell_files(self):
+        """The engine learns who may ask for which folder name. The place on the disk stays here."""
+        self.runtime.push("hostFiles", self.host_files.shared())
 
     def mind(self, guard=None):
         if getattr(self, "providers", None):

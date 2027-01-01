@@ -2560,5 +2560,15 @@
   "Choose a placed prop for each role.": "Pilih benda yang sudah diletakkan untuk setiap peran.",
   "Choose a different prop for each role.": "Pilih benda yang berbeda untuk setiap peran.",
   "Choose a part on the selected prop.": "Pilih bagian pada benda yang dipilih.",
-  "Place console props": "Letakkan perlengkapan konsol"
+  "Place console props": "Letakkan perlengkapan konsol",
+  "Files for residents": "Berkas untuk penghuni",
+  "Share my files": "Bagikan berkas saya",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "Tidak ada yang bisa membuka berkas Anda sebelum Anda mengizinkan satu folder. Pembacaan berakhir setelah 10 menit.",
+  "Full path of a folder": "Jalur lengkap folder",
+  "Add folder": "Tambah folder",
+  "Allow {name}": "Izinkan {name}",
+  "{name} can read {folder} for {time}": "{name} dapat membaca {folder} selama {time}",
+  "No folder is open.": "Tidak ada folder yang terbuka.",
+  "Stop reading": "Hentikan pembacaan",
+  "Opened files": "Berkas yang dibuka"
 }

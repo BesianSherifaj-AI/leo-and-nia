@@ -58,7 +58,8 @@ function project(rule,v,wire){
     if(!rule.length)return []
     return v.map(item=>{const value=project(rule[0],item,wire);return wire&&typeof value==='number'?tidy(value):value}).filter(item=>item!==undefined)
   }
-  if(typeof v!=='object'||Array.isArray(v))return
+  // Words about the owner's own files never leave his window.
+  if(typeof v!=='object'||Array.isArray(v)||v.hostFile)return
   const out={},rest=rule['*']
   for(const key of Object.keys(v)){
     if(key==='__proto__'||key==='[]'||key==='?string'||key==='?number')continue

@@ -18,6 +18,10 @@ KEEP_DAYS = 14
 EVENTS = {"question", "action", "speech", "meter", "pose", "hold", "limit", "viewer", "error", "host"}
 
 
+# An answer that asks for the owner's files, or names one, is private even if its turn began in the Room.
+_HOST_FILES = re.compile(r"\bhost[\s_-]?(?:files|read)\b|/host/", re.I)
+
+
 def _text(value, limit=48):
     value = str(value or "")
     if re.search(r"\s", value) or len(value) > limit:
@@ -50,7 +54,8 @@ def _row(source):
         row["id"] = source["id"]
     if kind == "question":
         row.update(phase=_text(source.get("phase"), 12), name=_text(source.get("name"), 20),
-                   kind=_text(source.get("kind"), 24), private=bool(source.get("private")))
+                   kind=_text(source.get("kind"), 24),
+                   private=bool(source.get("private")) or bool(_HOST_FILES.search(str(source.get("answer") or ""))))
         for key, high in (("promptChars", 1_000_000), ("answerChars", 1_000_000), ("waitMs", 86_400_000)):
             value = _number(source.get(key), 0, high)
             if value is not None:

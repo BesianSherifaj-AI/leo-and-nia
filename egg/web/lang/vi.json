@@ -2560,5 +2560,15 @@
   "Choose a placed prop for each role.": "Chọn một đồ vật đã đặt cho mỗi vai trò.",
   "Choose a different prop for each role.": "Chọn đồ vật khác nhau cho mỗi vai trò.",
   "Choose a part on the selected prop.": "Chọn một phần của đồ vật đã chọn.",
-  "Place console props": "Đặt các phần của máy chơi game"
+  "Place console props": "Đặt các phần của máy chơi game",
+  "Files for residents": "Tệp cho cư dân",
+  "Share my files": "Chia sẻ tệp của tôi",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "Không ai mở được tệp của bạn cho đến khi bạn cho phép một thư mục. Việc đọc kết thúc sau 10 phút.",
+  "Full path of a folder": "Đường dẫn đầy đủ của thư mục",
+  "Add folder": "Thêm thư mục",
+  "Allow {name}": "Cho phép {name}",
+  "{name} can read {folder} for {time}": "{name} có thể đọc {folder} trong {time}",
+  "No folder is open.": "Không có thư mục nào đang mở.",
+  "Stop reading": "Dừng đọc",
+  "Opened files": "Tệp đã mở"
 }

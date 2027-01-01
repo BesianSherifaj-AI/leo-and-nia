@@ -2560,5 +2560,15 @@
   "Choose a placed prop for each role.": "请为每个角色选择一个已放置的物品。",
   "Choose a different prop for each role.": "请为每个角色选择不同的物品。",
   "Choose a part on the selected prop.": "请选择所选物品上的一个部件。",
-  "Place console props": "放置游戏机部件"
+  "Place console props": "放置游戏机部件",
+  "Files for residents": "居民可读的文件",
+  "Share my files": "共享我的文件",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "在你允许一个文件夹之前，没有人能打开你的文件。读取会在10分钟后结束。",
+  "Full path of a folder": "文件夹的完整路径",
+  "Add folder": "添加文件夹",
+  "Allow {name}": "允许 {name}",
+  "{name} can read {folder} for {time}": "{name} 可在 {time} 内读取 {folder}",
+  "No folder is open.": "没有打开的文件夹。",
+  "Stop reading": "停止读取",
+  "Opened files": "已打开的文件"
 }

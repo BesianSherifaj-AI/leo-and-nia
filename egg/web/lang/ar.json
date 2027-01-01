@@ -2580,5 +2580,15 @@
   "Choose a placed prop for each role.": "اختر غرضًا موضوعًا لكل دور.",
   "Choose a different prop for each role.": "اختر غرضًا مختلفًا لكل دور.",
   "Choose a part on the selected prop.": "اختر جزءًا من الغرض المحدد.",
-  "Place console props": "وضع قطع جهاز الألعاب"
+  "Place console props": "وضع قطع جهاز الألعاب",
+  "Files for residents": "ملفات للسكان",
+  "Share my files": "مشاركة ملفاتي",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "لا يمكن لأحد فتح ملفاتك حتى تسمح بمجلد واحد. تنتهي القراءة بعد 10 دقائق.",
+  "Full path of a folder": "المسار الكامل لمجلد",
+  "Add folder": "إضافة مجلد",
+  "Allow {name}": "السماح لـ {name}",
+  "{name} can read {folder} for {time}": "يمكن لـ {name} قراءة {folder} لمدة {time}",
+  "No folder is open.": "لا يوجد مجلد مفتوح.",
+  "Stop reading": "إيقاف القراءة",
+  "Opened files": "الملفات المفتوحة"
 }

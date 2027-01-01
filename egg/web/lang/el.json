@@ -2564,5 +2564,15 @@
   "Choose a placed prop for each role.": "Επιλέξτε ένα τοποθετημένο αντικείμενο για κάθε ρόλο.",
   "Choose a different prop for each role.": "Επιλέξτε διαφορετικό αντικείμενο για κάθε ρόλο.",
   "Choose a part on the selected prop.": "Επιλέξτε ένα τμήμα του επιλεγμένου αντικειμένου.",
-  "Place console props": "Τοποθέτηση εξαρτημάτων κονσόλας"
+  "Place console props": "Τοποθέτηση εξαρτημάτων κονσόλας",
+  "Files for residents": "Αρχεία για τους κατοίκους",
+  "Share my files": "Κοινή χρήση των αρχείων μου",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "Κανείς δεν ανοίγει τα αρχεία σου πριν επιτρέψεις έναν φάκελο. Η ανάγνωση λήγει σε 10 λεπτά.",
+  "Full path of a folder": "Πλήρης διαδρομή φακέλου",
+  "Add folder": "Προσθήκη φακέλου",
+  "Allow {name}": "Άδεια: {name}",
+  "{name} can read {folder} for {time}": "{name}: ανάγνωση του {folder} για {time}",
+  "No folder is open.": "Κανένας φάκελος δεν είναι ανοιχτός.",
+  "Stop reading": "Τέλος ανάγνωσης",
+  "Opened files": "Ανοιγμένα αρχεία"
 }

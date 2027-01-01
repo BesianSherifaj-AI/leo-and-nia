@@ -2572,5 +2572,15 @@
   "Choose a placed prop for each role.": "Wybierz ustawiony rekwizyt dla każdej roli.",
   "Choose a different prop for each role.": "Wybierz inny rekwizyt dla każdej roli.",
   "Choose a part on the selected prop.": "Wybierz część wybranego rekwizytu.",
-  "Place console props": "Ustaw części konsoli"
+  "Place console props": "Ustaw części konsoli",
+  "Files for residents": "Pliki dla mieszkańców",
+  "Share my files": "Udostępnij moje pliki",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "Nikt nie otworzy twoich plików, dopóki nie zezwolisz na jeden folder. Czytanie kończy się po 10 minutach.",
+  "Full path of a folder": "Pełna ścieżka folderu",
+  "Add folder": "Dodaj folder",
+  "Allow {name}": "Zezwól: {name}",
+  "{name} can read {folder} for {time}": "{name} może czytać {folder} przez {time}",
+  "No folder is open.": "Żaden folder nie jest otwarty.",
+  "Stop reading": "Zatrzymaj czytanie",
+  "Opened files": "Otwarte pliki"
 }

@@ -2560,5 +2560,15 @@
   "Choose a placed prop for each role.": "역할마다 놓인 물건을 선택하세요.",
   "Choose a different prop for each role.": "역할마다 다른 물건을 선택하세요.",
   "Choose a part on the selected prop.": "선택한 물건의 부품을 선택하세요.",
-  "Place console props": "게임기 부품 놓기"
+  "Place console props": "게임기 부품 놓기",
+  "Files for residents": "주민용 파일",
+  "Share my files": "내 파일 공유",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "폴더 하나를 허용하기 전에는 아무도 파일을 열 수 없습니다. 읽기는 10분 후 끝납니다.",
+  "Full path of a folder": "폴더의 전체 경로",
+  "Add folder": "폴더 추가",
+  "Allow {name}": "{name} 허용",
+  "{name} can read {folder} for {time}": "{name} 님이 {time} 동안 {folder} 읽기 가능",
+  "No folder is open.": "열린 폴더가 없습니다.",
+  "Stop reading": "읽기 중지",
+  "Opened files": "열린 파일"
 }

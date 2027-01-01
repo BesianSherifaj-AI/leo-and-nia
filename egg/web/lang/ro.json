@@ -2568,5 +2568,15 @@
   "Choose a placed prop for each role.": "Alege un obiect așezat pentru fiecare rol.",
   "Choose a different prop for each role.": "Alege un obiect diferit pentru fiecare rol.",
   "Choose a part on the selected prop.": "Alege o piesă a obiectului selectat.",
-  "Place console props": "Așază piesele consolei"
+  "Place console props": "Așază piesele consolei",
+  "Files for residents": "Fișiere pentru rezidenți",
+  "Share my files": "Partajează fișierele mele",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "Nimeni nu îți poate deschide fișierele până nu permiți un dosar. Citirea se termină după 10 minute.",
+  "Full path of a folder": "Calea completă a unui dosar",
+  "Add folder": "Adaugă dosar",
+  "Allow {name}": "Permite: {name}",
+  "{name} can read {folder} for {time}": "{name} poate citi {folder} timp de {time}",
+  "No folder is open.": "Niciun dosar nu este deschis.",
+  "Stop reading": "Oprește citirea",
+  "Opened files": "Fișiere deschise"
 }

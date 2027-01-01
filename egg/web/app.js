@@ -23,6 +23,7 @@ import {carrySpot} from './item-placement.js'
 import {blockReplayShortcut} from './block-history.js'
 import {mindState,orderHelp} from './mind-picker.js'
 import {createPanels,nameOf} from './panels.js'
+import {hostFilesPanel} from './hostfilespanel.js'
 import {computerView} from './computerview.js'
 import {$,h,text,button,icon,cap,field,fill} from './ui.js'
 import {blockLabel} from './blockkit.js'
@@ -1026,7 +1027,7 @@ panels.visible(false)
 panels.make.computers=c=>{
   const computers=computerView(app,key,pc=>app.pickEggPc(pc,false))
   c.onOpen(()=>computers.setOpen(true));c.onClose(()=>computers.setOpen(false));c.bind(computers.sync)
-  return [computers.root]
+  return [computers.root,hostFilesPanel(c,room)]
 }
 panels.make.graphics=c=>{
   const root=h('div.graphics')

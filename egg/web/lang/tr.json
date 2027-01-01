@@ -2564,5 +2564,15 @@
   "Choose a placed prop for each role.": "Her rol için yerleştirilmiş bir nesne seç.",
   "Choose a different prop for each role.": "Her rol için farklı bir nesne seç.",
   "Choose a part on the selected prop.": "Seçilen nesnenin bir parçasını seç.",
-  "Place console props": "Konsol parçalarını yerleştir"
+  "Place console props": "Konsol parçalarını yerleştir",
+  "Files for residents": "Sakinler için dosyalar",
+  "Share my files": "Dosyalarımı paylaş",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "Bir klasöre izin verene kadar kimse dosyalarınızı açamaz. Okuma 10 dakika sonra biter.",
+  "Full path of a folder": "Bir klasörün tam yolu",
+  "Add folder": "Klasör ekle",
+  "Allow {name}": "{name} için izin ver",
+  "{name} can read {folder} for {time}": "{name}, {folder} klasörünü {time} okuyabilir",
+  "No folder is open.": "Açık klasör yok.",
+  "Stop reading": "Okumayı durdur",
+  "Opened files": "Açılan dosyalar"
 }

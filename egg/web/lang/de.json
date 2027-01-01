@@ -2564,5 +2564,15 @@
   "Choose a placed prop for each role.": "Wähle für jede Rolle eine platzierte Requisite.",
   "Choose a different prop for each role.": "Wähle für jede Rolle eine andere Requisite.",
   "Choose a part on the selected prop.": "Wähle ein Teil der gewählten Requisite.",
-  "Place console props": "Konsolenteile aufstellen"
+  "Place console props": "Konsolenteile aufstellen",
+  "Files for residents": "Dateien für Bewohner",
+  "Share my files": "Meine Dateien freigeben",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "Niemand kann deine Dateien öffnen, bis du einen Ordner erlaubst. Das Lesen endet nach 10 Minuten.",
+  "Full path of a folder": "Vollständiger Pfad eines Ordners",
+  "Add folder": "Ordner hinzufügen",
+  "Allow {name}": "{name} erlauben",
+  "{name} can read {folder} for {time}": "{name} kann {folder} noch {time} lesen",
+  "No folder is open.": "Kein Ordner ist offen.",
+  "Stop reading": "Lesen beenden",
+  "Opened files": "Geöffnete Dateien"
 }

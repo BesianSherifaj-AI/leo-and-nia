@@ -2568,5 +2568,15 @@
   "Choose a placed prop for each role.": "Scegli un oggetto collocato per ogni ruolo.",
   "Choose a different prop for each role.": "Scegli un oggetto diverso per ogni ruolo.",
   "Choose a part on the selected prop.": "Scegli una parte dell’oggetto selezionato.",
-  "Place console props": "Colloca i pezzi della console"
+  "Place console props": "Colloca i pezzi della console",
+  "Files for residents": "File per i residenti",
+  "Share my files": "Condividi i miei file",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "Nessuno può aprire i tuoi file finché non autorizzi una cartella. La lettura termina dopo 10 minuti.",
+  "Full path of a folder": "Percorso completo di una cartella",
+  "Add folder": "Aggiungi cartella",
+  "Allow {name}": "Autorizza {name}",
+  "{name} can read {folder} for {time}": "{name} può leggere {folder} per {time}",
+  "No folder is open.": "Nessuna cartella è aperta.",
+  "Stop reading": "Interrompi lettura",
+  "Opened files": "File aperti"
 }

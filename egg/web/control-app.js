@@ -13,6 +13,7 @@ import {createTalk,guardSend} from './control-talk.js'
 import {saveMessage} from './save-status.js'
 import {voiceOffer} from './voiceoffer.js'
 import {carKey} from './vehiclehost.js'
+import {hostFilesPanel} from './hostfilespanel.js'
 import {computerView} from './computerview.js'
 import {kinds} from './grid.js'
 import {spawnable,machines} from './kits.js'
@@ -540,7 +541,7 @@ panels.make.computers=c=>{
   c.onOpen(()=>view.setOpen(true))
   c.onClose(()=>view.setOpen(false))
   c.bind(view.sync)
-  return [h('p.note',null,msg('Egg workshop screen'),' · ',msg('Viewers see this screen.')),view.root]
+  return [h('p.note',null,msg('Egg workshop screen'),' · ',msg('Viewers see this screen.')),view.root,hostFilesPanel(c,room)]
 }
 nav=controlNav({tabs:$('tabs'),input:$('find'),results:$('found'),show,signal:listeners.signal,
   controls:()=>room?.live?panels.controls(pageNames):[],

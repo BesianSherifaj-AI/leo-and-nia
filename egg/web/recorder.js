@@ -56,7 +56,8 @@ export function createRecorder(api,state){
     const row=pending.get(id)
     if(!row)return
     pending.delete(id)
-    const failed=value instanceof Error,answer=failed?'':serialize(value),sealed=row.private||value?.together?.secret===true
+    const failed=value instanceof Error,answer=failed?'':serialize(value),sealed=row.private||value?.together?.secret===true||
+      /\bhost[\s_-]?(?:files|read)\b|\/host\//i.test(answer)
     add('question',{phase:'end',id,name:row.name,kind:row.kind,private:sealed,waitMs:performance.now()-row.at,
       answerChars:failed?0:answer.length,refused:!sealed&&(value?.kind==='cannot'||value?.kind==='no'||value?.then==='cannot'||value?.mode==='decline'),
       outcome:failed?'error':'answered',...(!failed&&!sealed?{answer:safeAnswer(answer,state())}:{}),...(failed?{errorType:questionErrors.get(value.message)||value.name||'Error'}:{})})

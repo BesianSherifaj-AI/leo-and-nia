@@ -62,8 +62,8 @@ def _project(rule, value):
         if not isinstance(value, list):
             return _SKIP
         return [item for v in value if (item := _project(rule[0], v)) is not _SKIP] if rule else []
-    if not isinstance(value, dict):
-        return _SKIP
+    if not isinstance(value, dict) or value.get("hostFile"):
+        return _SKIP  # Words about the owner's own files never leave his window.
     result = {}
     for key, child in value.items():
         if key in ("__proto__", "[]", "?string", "?number"):

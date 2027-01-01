@@ -2572,5 +2572,15 @@
   "Choose a placed prop for each role.": "Виберіть розміщений предмет для кожної ролі.",
   "Choose a different prop for each role.": "Виберіть різні предмети для кожної ролі.",
   "Choose a part on the selected prop.": "Виберіть частину вибраного предмета.",
-  "Place console props": "Розмістити частини приставки"
+  "Place console props": "Розмістити частини приставки",
+  "Files for residents": "Файли для мешканців",
+  "Share my files": "Поділитися моїми файлами",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "Ніхто не відкриє ваші файли, доки ви не дозволите одну теку. Читання закінчується через 10 хвилин.",
+  "Full path of a folder": "Повний шлях до теки",
+  "Add folder": "Додати теку",
+  "Allow {name}": "Дозволити: {name}",
+  "{name} can read {folder} for {time}": "{name} може читати {folder} ще {time}",
+  "No folder is open.": "Немає відкритої теки.",
+  "Stop reading": "Зупинити читання",
+  "Opened files": "Відкриті файли"
 }

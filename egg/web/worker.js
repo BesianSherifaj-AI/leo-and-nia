@@ -300,7 +300,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     stops[n]=++stopRevision
     post('D',{host:{stops}})
   }
-  const life=createLife(s,{desktop,stopped,archive:(op,data)=>api('archive',{op,...data}),mind:(op,data)=>api('mind',{op,...data}),model:()=>model,ready,demo:()=>!model.ready&&!!model.demo,changed:touch,hostHeard:directorFacts.hear,
+  const life=createLife(s,{desktop,stopped,hostApi:api,archive:(op,data)=>api('archive',{op,...data}),mind:(op,data)=>api('mind',{op,...data}),model:()=>model,ready,demo:()=>!model.ready&&!!model.demo,changed:touch,hostHeard:directorFacts.hear,
     // On the graphics card they look at their own work. On the processor they remember it.
     picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,...rest)=>model.sees?eyes(n,...rest):null,
     phonePicture:(n,context)=>phone.crop(n,context),modelImage:piece=>modelPicture(paper,piece),
@@ -369,7 +369,8 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     }
   })
   let writeId
-  function saveState(){const {voiceCut,...state}=s;return state}
+  // A private answer about the owner's files is never written to the disk.
+  function saveState(){const {voiceCut,...state}=s;return state.chat?.some(row=>row.hostFile)?{...state,chat:state.chat.filter(row=>!row.hostFile)}:state}
   async function writeSnapshot(){
     writeId??=crypto.randomUUID()
     let reply=await api('save',{revision,writeId,state:saveState()})
@@ -679,6 +680,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     'settings.apply':(...args)=>settingsOwner().apply(...args),
     'settings.read':(...args)=>settingsOwner().read(...args),
     studio:opening.studio,
+    hostFiles(v){life.hostFiles(v)},
     pcInput(pc,input){
       desktop.switchInput(pc,input)
       s.pcs[pc].screenChosen=true

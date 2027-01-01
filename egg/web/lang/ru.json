@@ -2572,5 +2572,15 @@
   "Choose a placed prop for each role.": "Выберите размещённый предмет для каждой роли.",
   "Choose a different prop for each role.": "Выберите разные предметы для каждой роли.",
   "Choose a part on the selected prop.": "Выберите часть выбранного предмета.",
-  "Place console props": "Разместить части приставки"
+  "Place console props": "Разместить части приставки",
+  "Files for residents": "Файлы для жителей",
+  "Share my files": "Поделиться моими файлами",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "Никто не откроет ваши файлы, пока вы не разрешите одну папку. Чтение заканчивается через 10 минут.",
+  "Full path of a folder": "Полный путь к папке",
+  "Add folder": "Добавить папку",
+  "Allow {name}": "Разрешить: {name}",
+  "{name} can read {folder} for {time}": "{name} может читать {folder} ещё {time}",
+  "No folder is open.": "Нет открытой папки.",
+  "Stop reading": "Остановить чтение",
+  "Opened files": "Открытые файлы"
 }

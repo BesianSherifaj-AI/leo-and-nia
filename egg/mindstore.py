@@ -422,10 +422,11 @@ class Mind:
                    (self.owner, task, old["version"] - HISTORY))
         old = self._inherited(db, old)
         db.execute("update task_context set status = ?, summary = ?, checkpoint = ?, results = ?, machine = ?, title = ?, "
-                   "version = version + 1, at = ?, stale = 0 where owner = ? and task = ?",
+                   # A task that became private on the way, as one that used the host's files does, stays private.
+                   "version = version + 1, at = ?, stale = 0, secret = max(secret, ?) where owner = ? and task = ?",
                    (status, summary or old["summary"], checkpoint if "checkpoint" in row else old["checkpoint"],
                     results if "results" in row else old["results"], _text(row.get("machine"), 24) or old["machine"],
-                    _text(row.get("title"), 160) or old["title"], at, self.owner, task))
+                    _text(row.get("title"), 160) or old["title"], at, 1 if row.get("secret") else 0, self.owner, task))
 
     def _inherited(self, db, old):
         """What a later row of this task may carry on. Words let go in the meantime stay behind with the earlier version,
@@ -448,6 +449,8 @@ class Mind:
             if not machine:
                 return  # "Bring it there" worked once, but says nothing about the next time.
         raw = _json(steps, 2400)
+        if re.search(r'"host(?:files|read)"|/host/', raw):
+            return  # The host's files are opened by him each time. They are no habit to remember.
         at = _number(row.get("at"))
         if row.get("failed") or row.get("ok") is False:
             # A refusal can only count against an existing success, without refreshing it.

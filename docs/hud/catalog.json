@@ -28217,6 +28217,106 @@
       }
     },
     {
+      "id": "hostFiles.allow",
+      "label": "Allow a resident to read a folder",
+      "category": "Computers",
+      "trigger": "Director > Computers > Files for residents",
+      "message": "unknown",
+      "handler": "unknown",
+      "arguments": "unknown",
+      "effect": "Lets one resident list and read text files of one listed folder for 10 minutes. The answer stays private.",
+      "undo": "unknown",
+      "permission": "owner only",
+      "risk": "consequential",
+      "confidence": "unknown",
+      "note": "unknown",
+      "aliases": [],
+      "sources": [
+        "egg/pc_routes.py:owner_files",
+        "egg/web/hostfilespanel.js:hostFilesPanel"
+      ],
+      "scope": "world",
+      "menu_path": "Director > Computers > Files for residents",
+      "message_types": [
+        "/api/computer"
+      ]
+    },
+    {
+      "id": "hostFiles.folder",
+      "label": "Add or remove a shared folder",
+      "category": "Computers",
+      "trigger": "Director > Computers > Files for residents",
+      "message": "unknown",
+      "handler": "unknown",
+      "arguments": "unknown",
+      "effect": "Changes the list of folders that can be opened for a resident. The list starts empty. Secret places, links and network folders are refused.",
+      "undo": "unknown",
+      "permission": "owner only",
+      "risk": "consequential",
+      "confidence": "unknown",
+      "note": "unknown",
+      "aliases": [],
+      "sources": [
+        "egg/pc_routes.py:owner_files",
+        "egg/web/hostfilespanel.js:hostFilesPanel"
+      ],
+      "scope": "world",
+      "menu_path": "Director > Computers > Files for residents",
+      "message_types": [
+        "/api/computer"
+      ]
+    },
+    {
+      "id": "hostFiles.share",
+      "label": "Share my files",
+      "category": "Computers",
+      "trigger": "Director > Computers > Files for residents",
+      "message": "unknown",
+      "handler": "unknown",
+      "arguments": "unknown",
+      "effect": "Turns reading of the listed folders on or off. It starts off. Turning it off also ends an open grant at once.",
+      "undo": "unknown",
+      "permission": "owner only",
+      "risk": "consequential",
+      "confidence": "unknown",
+      "note": "unknown",
+      "aliases": [],
+      "sources": [
+        "egg/pc_routes.py:owner_files",
+        "egg/web/hostfilespanel.js:hostFilesPanel"
+      ],
+      "scope": "world",
+      "menu_path": "Director > Computers > Files for residents",
+      "message_types": [
+        "/api/computer"
+      ]
+    },
+    {
+      "id": "hostFiles.stop",
+      "label": "Stop reading my files",
+      "category": "Computers",
+      "trigger": "Director > Computers > Files for residents",
+      "message": "unknown",
+      "handler": "unknown",
+      "arguments": "unknown",
+      "effect": "Ends the open grant at once.",
+      "undo": "unknown",
+      "permission": "owner only",
+      "risk": "reversible",
+      "confidence": "unknown",
+      "note": "unknown",
+      "aliases": [],
+      "sources": [
+        "egg/pc_routes.py:owner_files",
+        "egg/web/hostfilespanel.js:hostFilesPanel"
+      ],
+      "scope": "world",
+      "menu_path": "Director > Computers > Files for residents",
+      "message_types": [
+        "/api/computer"
+      ]
+    },
+    {
       "id": "http.blackbox-diagnose",
       "label": "Rule based diagnosis",
       "category": "Recorder",
@@ -44619,6 +44719,22 @@
       "message": {
         "op": "hello"
       }
+    },
+    {
+      "id": "internal.hostFiles",
+      "label": "Open folder of the owner",
+      "category": "Computers",
+      "kind": "internal",
+      "reason": "The server tells the engine which resident may read which folder name, and for how long. The owner controls it under Files for residents, and the server checks every step again.",
+      "aliases": [],
+      "sources": [
+        "egg/web/worker.js:hostFiles"
+      ],
+      "effect": "unknown",
+      "scope": "unknown",
+      "message_types": [
+        "hostFiles"
+      ]
     },
     {
       "id": "internal.hud.dynamicDispatch",

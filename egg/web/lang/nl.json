@@ -2564,5 +2564,15 @@
   "Choose a placed prop for each role.": "Kies voor elke rol een geplaatst voorwerp.",
   "Choose a different prop for each role.": "Kies voor elke rol een ander voorwerp.",
   "Choose a part on the selected prop.": "Kies een onderdeel van het gekozen voorwerp.",
-  "Place console props": "Onderdelen van de spelcomputer plaatsen"
+  "Place console props": "Onderdelen van de spelcomputer plaatsen",
+  "Files for residents": "Bestanden voor bewoners",
+  "Share my files": "Mijn bestanden delen",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "Niemand kan je bestanden openen tot je één map toestaat. Lezen stopt na 10 minuten.",
+  "Full path of a folder": "Volledig pad van een map",
+  "Add folder": "Map toevoegen",
+  "Allow {name}": "{name} toestaan",
+  "{name} can read {folder} for {time}": "{name} kan {folder} nog {time} lezen",
+  "No folder is open.": "Er is geen map open.",
+  "Stop reading": "Lezen stoppen",
+  "Opened files": "Geopende bestanden"
 }

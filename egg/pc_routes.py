@@ -8,10 +8,13 @@ import re
 from urllib.parse import parse_qs
 
 from computers import MAX_FILE, ComputerError, drive_path, failure, file_bytes
+from hostfiles import HostFileError
 
 
 MAX_BODY = 4 * ((MAX_FILE + 2) // 3) + 4096
 HEX = re.compile(r'[0-9a-f]{64}')
+OWNER_FILES = ('filesStatus', 'filesSwitch', 'filesAdd', 'filesRemove', 'filesAllow', 'filesStop')  # the owner's own window only
+RESIDENT_FILES = ('hostfiles', 'hostread', 'hostend')
 LIBRARY = Path(__file__).resolve().parents[1] / 'library'
 
 
@@ -85,6 +88,33 @@ def used_made(room, live):
     return used
 
 
+def owner_files(files, op, data):
+    """The folder list, the switch and the ten-minute grants. computer_post has checked the owner's key and window."""
+    try:
+        if op == 'filesSwitch':
+            return files.switch(data.get('on'))
+        if op == 'filesAdd':
+            return files.add(data.get('path'))
+        if op == 'filesRemove':
+            return files.remove(data.get('label'))
+        if op == 'filesAllow':
+            return files.allow(data.get('resident'), data.get('label'))
+        return files.end('stopped by the owner') if op == 'filesStop' else files.status()
+    except HostFileError as exc:
+        return failure(str(exc))
+
+
+def resident_files(files, op, data):
+    """List or read under a live grant. The engine can end a grant, never make or lengthen one."""
+    pc = data.get('pc')
+    if op == 'hostend':
+        files.end('stopped with the order', resident=pc if isinstance(pc, str) else '')
+        return {'ok': True}
+    if data.get('guest') is not False:
+        return failure('Use your own computer for the files of your host.')
+    return files.request(pc, data)
+
+
 def computer_get(handler, url):
     role = handler._key(handler.headers.get('X-Room-Key'))
     if role is None:
@@ -135,6 +165,13 @@ def computer_post(handler, size, resident):
                 {key: model[key] for key in ('id', 'name', 'triangles')} for model in library_models()]})
         if op == 'library' and not resident:
             return handler.respond(failure('This computer request is private.'), 403)
+        if op in OWNER_FILES or op in RESIDENT_FILES:
+            files = getattr(room, 'host_files', None)
+            if resident != (op in RESIDENT_FILES):
+                return handler.respond(failure('This computer request is private.'), 403)
+            if files is None:
+                return handler.respond(failure('Shared files are unavailable.'))
+            return handler.respond((resident_files if resident else owner_files)(files, op, data))
         if resident and op in ('bring', 'export', 'library'):
             result = computer_transfer(room, op, data)
         else:

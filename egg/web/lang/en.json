@@ -2564,5 +2564,15 @@
   "Choose a placed prop for each role.": "Choose a placed prop for each role.",
   "Choose a different prop for each role.": "Choose a different prop for each role.",
   "Choose a part on the selected prop.": "Choose a part on the selected prop.",
-  "Place console props": "Place console props"
+  "Place console props": "Place console props",
+  "Files for residents": "Files for residents",
+  "Share my files": "Share my files",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.",
+  "Full path of a folder": "Full path of a folder",
+  "Add folder": "Add folder",
+  "Allow {name}": "Allow {name}",
+  "{name} can read {folder} for {time}": "{name} can read {folder} for {time}",
+  "No folder is open.": "No folder is open.",
+  "Stop reading": "Stop reading",
+  "Opened files": "Opened files"
 }

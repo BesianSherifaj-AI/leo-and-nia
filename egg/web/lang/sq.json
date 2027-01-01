@@ -2564,5 +2564,15 @@
   "Choose a placed prop for each role.": "Zgjidh një objekt të vendosur për çdo rol.",
   "Choose a different prop for each role.": "Zgjidh një objekt tjetër për çdo rol.",
   "Choose a part on the selected prop.": "Zgjidh një pjesë të objektit të zgjedhur.",
-  "Place console props": "Vendos pjesët e konsolës"
+  "Place console props": "Vendos pjesët e konsolës",
+  "Files for residents": "Skedarë për banorët",
+  "Share my files": "Ndaj skedarët e mi",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "Askush nuk mund t’i hapë skedarët e tu derisa të lejosh një dosje. Leximi mbaron pas 10 minutash.",
+  "Full path of a folder": "Shtegu i plotë i një dosjeje",
+  "Add folder": "Shto dosje",
+  "Allow {name}": "Lejo {name}",
+  "{name} can read {folder} for {time}": "{name} mund të lexojë {folder} për {time}",
+  "No folder is open.": "Asnjë dosje nuk është e hapur.",
+  "Stop reading": "Ndalo leximin",
+  "Opened files": "Skedarët e hapur"
 }

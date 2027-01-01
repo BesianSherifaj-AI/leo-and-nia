@@ -624,6 +624,9 @@ class Computers:
         self.state = {pc: _pc_state(pc) for pc in PCS}
         self.epoch = dict.fromkeys(PCS, 0)
         self.applied = dict.fromkeys(PCS)
+        # While a resident uses the owner's files their desk is hidden, whatever the owner's own choice is.
+        self.private = lambda pc: False
+        self.holding = dict.fromkeys(PCS, False)
         self.hidden = {pc: self.profile.get(pc, {}).get('hidden', False) for pc in PCS}
         self.privacy_epoch = dict.fromkeys(PCS, 0)
         self.screens = dict.fromkeys(PCS)
@@ -717,6 +720,16 @@ class Computers:
                     self.watching[pc] = 0
         self.wake.set()
 
+    def screen_hidden(self, pc):
+        """The owner's choice, or the hold of an open file grant. A new hold drops the pictures taken before."""
+        held = bool(self.private(pc))
+        with self.lock:
+            if held != self.holding[pc]:
+                self.holding[pc] = held
+                self.privacy_epoch[pc] += 1
+                self.screens[pc] = None
+            return held or self.hidden[pc]
+
     def _new_epoch(self, pc):
         self.epoch[pc] += 1
         self.screens[pc] = self.shots[pc] = self.applied[pc] = None
@@ -793,7 +806,7 @@ class Computers:
             if row['event'] == 'state':
                 self._update(pc, row)
                 self.wake.set()
-            if (row['event'] == 'screen' and self.state[pc]['state'] == 'on' and not self.hidden[pc]
+            if (row['event'] == 'screen' and self.state[pc]['state'] == 'on' and not self.screen_hidden(pc)
                     and _picture(row, raw)):
                 now = self.screens[pc]
                 if now is None or now[3] != raw:
@@ -820,7 +833,7 @@ class Computers:
             for pc in PCS:
                 with self.lock:
                     leases = self.leases[pc] = {fps: end for fps, end in self.leases[pc].items() if end > stamp}
-                    want = max(leases, default=0) if self.state[pc]['state'] == 'on' and not self.hidden[pc] else 0
+                    want = max(leases, default=0) if self.state[pc]['state'] == 'on' and not self.screen_hidden(pc) else 0
                     if leases:
                         until = min(until or min(leases.values()), min(leases.values()))
                     have, generation = self.watching[pc], self.epoch[pc]
@@ -837,13 +850,13 @@ class Computers:
 
     def monitor(self, pc, fps=3):
         with self.lock:
-            if fps and not self.hidden[pc]:
+            if fps and not self.screen_hidden(pc):
                 self.leases[pc][fps] = time.monotonic() + self.lease_seconds
             frame = self.screens[pc]
             n, w, h = frame[:3] if frame else (0, 0, 0)
             status = self.state[pc]['state']
             installed = self.state[pc].get('installed', self.bridge.available)
-            hidden = self.hidden[pc]
+            hidden = self.screen_hidden(pc)
         if self.off:
             return {'n': 0, 'w': 0, 'h': 0, 'epoch': self.epoch[pc], 'state': 'off', 'hidden': hidden, 'installed': False, 'setup': None, 'why': self.off}
         self._wake()
@@ -853,7 +866,7 @@ class Computers:
     def jpeg(self, pc, serial):
         with self.lock:
             frame = self.screens[pc]
-            return frame[3] if not self.hidden[pc] and frame and frame[0] == serial else None
+            return frame[3] if not self.screen_hidden(pc) and frame and frame[0] == serial else None
 
     def _privacy(self, pc, hide):
         with self.lock:
@@ -869,7 +882,7 @@ class Computers:
         pc = option(pc, 'Computer', PCS)
         with self.lock:
             epoch = self.privacy_epoch[pc]
-            if self.hidden[pc] or since is not None and since != epoch:
+            if self.screen_hidden(pc) or since is not None and since != epoch:
                 raise ComputerError('The owner has a private screen.')
             return epoch
 
@@ -942,7 +955,7 @@ class Computers:
     def _context(self, proc, pc, guest=False, resident=False):
         with self.lock:
             state = dict(self.state[pc])
-            hidden = self.hidden[pc]
+            hidden = self.screen_hidden(pc)
         answer = {'ok': True, 'pc': pc, 'installed': self.bridge.available, **state, 'hidden': hidden, 'freeDisk': None}
         password = self.credentials.get(pc, {}).get('password')
         if not guest:
@@ -967,7 +980,7 @@ class Computers:
         if type(prior) is not int or not 0 <= prior < 2 ** 53:
             raise ComputerError('The picture serial must be a non-negative integer.')
         with self.lock:
-            if self.hidden[pc] and not can_see_hidden:
+            if self.screen_hidden(pc) and not can_see_hidden:
                 return {'ok': True, 'n': 0, 'changed': False, 'hidden': True}
             privacy = self.privacy_epoch[pc]
         result, raw = self._call(proc, req)
@@ -980,7 +993,7 @@ class Computers:
         with self.lock:
             if proc is not self.connection:
                 return failure('The bridge disconnected while taking the picture.')
-            if not can_see_hidden and (self.hidden[pc] or self.privacy_epoch[pc] != privacy):
+            if not can_see_hidden and (self.screen_hidden(pc) or self.privacy_epoch[pc] != privacy):
                 return {'ok': True, 'n': 0, 'changed': False, 'hidden': True}
             old = self.shots[pc]
             if old is None or old[3] != raw:
@@ -1072,11 +1085,11 @@ class Computers:
         req = request(data, resident)
         op, pc = req.get('op'), req.get('pc')
         if op == 'hello':
-            pcs = {name: {**_pc_state(name), 'installed': False, 'hidden': self.hidden[name]} for name in PCS}
+            pcs = {name: {**_pc_state(name), 'installed': False, 'hidden': self.screen_hidden(name)} for name in PCS}
             return {'ok': True, 'version': 1, 'pcs': pcs, 'why': self.off, 'installed': False, 'setup': None,
                     'startWithEgg': False, 'maxFileBytes': MAX_FILE}
         if op == 'context':
-            return {'ok': True, 'pc': pc, 'installed': False, **_pc_state(pc), 'hidden': self.hidden[pc], 'why': self.off, 'freeDisk': None}
+            return {'ok': True, 'pc': pc, 'installed': False, **_pc_state(pc), 'hidden': self.screen_hidden(pc), 'why': self.off, 'freeDisk': None}
         return failure(self.off)
 
     def _handle(self, data, resident):
@@ -1109,13 +1122,13 @@ class Computers:
                 proc, why = None, str(exc)
             if op == 'hello':
                 with self.lock:
-                    pcs = {name: {**row, 'hidden': self.hidden[name]} for name, row in self.state.items()}
+                    pcs = {name: {**row, 'hidden': self.screen_hidden(name)} for name, row in self.state.items()}
                 return {'ok': True, 'version': 1, 'pcs': pcs, 'why': why, 'installed': self.bridge.available,
                         'setup': SETUP, 'startWithEgg': self.profile.get('startWithEgg', False), 'maxFileBytes': MAX_FILE}
             if proc is None:
                 with self.lock:
                     return {'ok': True, 'pc': pc, 'installed': self.bridge.available,
-                            **self.state[pc], 'hidden': self.hidden[pc], 'why': why, 'freeDisk': None}
+                            **self.state[pc], 'hidden': self.screen_hidden(pc), 'why': why, 'freeDisk': None}
             return self._context(proc, pc, guest=guest, resident=resident)
         proc = self._ready()
         if op == 'shot':

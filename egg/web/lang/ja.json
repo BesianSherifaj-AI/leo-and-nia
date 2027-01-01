@@ -2560,5 +2560,15 @@
   "Choose a placed prop for each role.": "役割ごとに置いてある物を選んでください。",
   "Choose a different prop for each role.": "役割ごとに別の物を選んでください。",
   "Choose a part on the selected prop.": "選んだ物の部品を選んでください。",
-  "Place console props": "ゲーム機の部品を置く"
+  "Place console props": "ゲーム機の部品を置く",
+  "Files for residents": "住人向けファイル",
+  "Share my files": "自分のファイルを共有",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "フォルダーを一つ許可するまで、誰もファイルを開けません。読み取りは10分で終わります。",
+  "Full path of a folder": "フォルダーの完全なパス",
+  "Add folder": "フォルダーを追加",
+  "Allow {name}": "{name}に許可",
+  "{name} can read {folder} for {time}": "{name}は{folder}をあと{time}読めます",
+  "No folder is open.": "開いているフォルダーはありません。",
+  "Stop reading": "読み取りを停止",
+  "Opened files": "開いたファイル"
 }

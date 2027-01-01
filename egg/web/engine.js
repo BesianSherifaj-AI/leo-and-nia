@@ -506,7 +506,7 @@ export function context(s,n,channel){
   if(!s.minds[n]||!['Room',n].includes(channel))throw Error('Channel not accessible')
   sense(s)
   const p=s.people[n],m=s.minds[n],req=m.requests[channel],personal=channel===n
-  const recent=s.chat.filter(x=>x.channel===channel).slice(-12)
+  const recent=s.chat.filter(x=>x.channel===channel&&!x.hostFile).slice(-12)
   if(personal){
     if(req&&!recent.some(x=>x.id===req.id))recent.unshift(req)
     recent.push(...s.chat.filter(x=>x.channel==='Room').slice(-3))

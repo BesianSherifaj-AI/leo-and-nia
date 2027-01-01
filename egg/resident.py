@@ -508,10 +508,15 @@ def turn(kind, c, voice, ask, said, identity=""):
                       and linux.get("installed") is not False and linux.get("hasPassword") is True
                       and c["name"].lower() == linux.get("pc"))
         fields.update(do=one(list(dict.fromkeys([*fields["do"]["enum"], *ability_computer.SCREEN_ACTIONS, "pc"]))),
-                      steps=ability_computer.steps_schema(credential=credential), then=one(["keep going", "finished"]))
+                      steps=ability_computer.steps_schema(credential=credential, files=bool(c.get("hostFiles"))), then=one(["keep going", "finished"]))
         if linux.get("installed") is not False and linux.get("input") != "linux":
             task += ('\n' + ability_computer.LINUX_FROM_EGG +
                      '\nWhen Linux is installed, open app terminal, browser or files-of-linux opens its Linux app. Egg files remain in the files app.')
+    if kind in ("hear", "act", "code") and (c.get("hostFiles") or c.get("hostText")):
+        if kind == "code" and "steps" in fields and ((c.get("hostFiles") or {}).get("private") or c.get("hostText")):
+            task = task.replace("\n" + ability_computer.LINUX_MENU, "")  # A task with his files does nothing else there.
+            fields["do"] = one(["pc", "leave"])
+        task += "\n" + ability_computer.host_file_facts(c.get("hostFiles"), kind, str(c.get("hostText") or ""), act.compact(c))
     if v2 and kind == "stroke" and "note" in fields:
         fields["sketchNote"] = fields.pop("note")
         rules = rules.replace("note and series", "sketchNote and series")

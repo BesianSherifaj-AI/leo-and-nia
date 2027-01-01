@@ -12,6 +12,7 @@ import {meetViewer,viewerFacts,viewerBrief,chatNews} from './viewers.js'
 // engine. The scripted demo with its built-in library runs only when the host picks
 // it or when there is no model on this PC, and it is labelled.
 import {enqueue,halt,setWalkHold,say as post} from './engine.js'
+import {createHostFiles,isHostStep,narrow} from './hostfiles.js'
 import {catalog,boardFor,possible,begin,finishDoing,next,pauseProgress,freeWork,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar,noteSteps,drawSurfaceText,sleeping,drawingIntent,drawingStatus,drawingStands} from './agenda.js'
 import {freeDrawingRoom,fitDrawingOps,drawingBase,freshSheet} from './board.js'
 import {advanceWorkSession,sessionLimit,renewWorkSession} from './work-session.js'
@@ -212,7 +213,7 @@ const privateRoomView=new Set([...roomView,'line','reply','answer','asked','rema
 // This hint only budgets extra captures. It never decides or carries out an order.
 const asksForView=text=>/\b(?:(?:what|can|could|do) you see|what (?:are you|you are) looking at|look around|describe (?:the (?:scene|view|room)|your surroundings)|what(?:'s| is) in front of you)\b/i.test(text)
 
-export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,sampleEyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,archive,mind,hostHeard,random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000,archiveNow=()=>Date.now()}){
+export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,sampleEyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,hostApi,archive,mind,hostHeard,random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000,archiveNow=()=>Date.now()}){
   const thinking={},hold={},rest={},epoch={},waiting={},heard={},saidSleep={},toldSleep={}
   const quick=createQuick(s,{now:monotonic})
   const places=createPlaces({size:()=>placesOf(model()),now:monotonic,spare:quick.spare})
@@ -222,6 +223,20 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     openApp:(n,pc,app)=>withDesk(s,pc,()=>openApp(s,n,app)),
     meter:(n,op)=>refusal(spend(s,n,op))
   })
+  const hostFiles=hostApi&&createHostFiles({now:monotonic,api:hostApi})
+  // Only work that the host himself ordered may open his files. Free time, viewers and the other resident may not.
+  const mayRead=(n,a)=>{
+    if(!hostFiles||!a)return false
+    const top=root(a),row=s.minds[n].tasks.find(q=>q.id===top.row)
+    return !!row&&ownerRow(row)&&!a.with
+  }
+  // From its first file step an order is private for good, with everything that is still to come.
+  function sealFiles(n,a){
+    const top=root(a),row=s.minds[n].tasks.find(q=>q.id===top.row)
+    for(let q=a;q;q=q.under)q.secret=true
+    top.filed=true
+    if(row)row.secret=true
+  }
   // Scene observations stay local. A saved walk keeps only its starting pose.
   const events=createEvents(s)
   const memory=sampleEyes?createPrivateEyeMemory(s,sampleEyes,{now:()=>monotonic()*1000}):createEyeMemory(s,eyes)
@@ -545,6 +560,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       live(s,k,what);restoreFocus(s,k,'talk',.5)
     }
   }
+  // An answer about the host's files. He reads it in his own window, and it is in no save and no later question.
+  function deliverFile(n,text){
+    if(!plain_(text))return
+    Object.assign(post(s,n,n,plain_(text)),{hostFile:true})
+    live(s,n,'You answered your host, private: about his files.',420,true);changed()
+  }
   function deliver(n,channel,text,by={},viewer){
     if(channel==='Room')return tell(n,text,viewer,by)
     if(channel!==n||!plain_(text))return
@@ -620,7 +641,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // Conversation that needs no eyes or hands. The current activity continues.
   const canned=(n,kind,data)=>line(kind,n,data,random)
   function history(n,channel){
-    return s.chat.filter(c=>c.channel===channel&&(c.from==='You'||c.from===n)).slice(-8,-1)
+    return s.chat.filter(c=>!c.hostFile&&c.channel===channel&&(c.from==='You'||c.from===n)).slice(-8,-1)
       .map(c=>[c.clock,(c.from==='You'?'Host':n)+': '+c.text.slice(0,200)].filter(Boolean).join(' '))
   }
   function converse(n,channel,text,thread){
@@ -985,7 +1006,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(kind==='act'||kind==='choose'&&decisionFailures.get(m)?.kind==='choose')decisionFailures.delete(m)
   }
   function dispatch(n,t){
-    const m=s.minds[n],{kind,data,channel,source,work,thread}=t
+    const m=s.minds[n],{kind,data,source,work,thread}=t
+    let {channel}=t
     const previousAside=lastAside.get(m)
     lastAside.delete(m)
     const hearing=kind==='hear'&&t.must&&!t.viewer&&t.item
@@ -1069,6 +1091,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(orderFeedback.has(m))c.orderFeedback=orderFeedback.get(m)
       if(kind==='hear'&&t.item)c.item=t.item.id
       if(t.must&&source==='viewer')c.streamOrder=true
+      if(hostFiles&&model()?.provider!=='vast'&&(kind==='hear'?source==='host'&&!t.viewer&&!!t.item:['act','code'].includes(kind)&&mayRead(n,work))){
+        const top=root(work),open=hostFiles.facts(n,top?.filed),page=top?.filed&&hostFiles.page(n,top)
+        if(open)c.hostFiles=open
+        if(page)c.hostText=page
+      }
       if(t.blind){delete c.image;c.eyeLine='No current eye picture is available. Do not claim to see the scene or guess visual details.'}
       if(computer?.linux)c.linux=computer.linux
       if(linux){
@@ -1306,6 +1333,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         return
       }
       if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Invalid decision')
+      if(kind==='code'&&r.steps?.some?.(isHostStep)){
+        if(mayRead(n,work)){sealFiles(n,work);channel=n;c.private=true}
+        else r={do:'pc',steps:[{op:'error',why:'Only an order of your host can open his files.'}]}
+      }
+      const filed=!!root(work)?.filed
+      if(filed)r=narrow(kind,r)
       if(kind==='hear'&&data.orderObstacle&&(r.kind!=='cannot'||!plain_(r.reply)||r.steps?.length||r.together||r.timed||r.mode))throw Error('Invalid decision')
       if((kind==='choose'||kind==='act')&&Object.hasOwn(r,'orderChange')){
         if(work)work.pending=false
@@ -1490,7 +1523,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(aside&&previousAside?.work===work&&previousAside.row===s.chat.at(-1)&&
          previousAside.row.text===words&&previousAside.epoch===epoch[n]&&previousAside.generation===generation)
         words=''
-      if(work)voicedAtWork(work,words,r)
+      if(work)voicedAtWork(work,filed&&words?'an answer for your host alone':words,r)
       if(opening){
         if(!words?.startsWith(opening)){m.error='The final speech differed from the opening. Only the opening was sent.';return}
         words=words.slice(opening.length).trimStart()
@@ -1505,7 +1538,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
           if(Array.isArray(r.tone))r.tone=r.tone.map(offset)
         }
       }
-      deliver(n,channel,words,r,t.viewer)
+      if(filed)deliverFile(n,words)
+      else deliver(n,channel,words,r,t.viewer)
       if(aside){
         const row=s.chat.at(-1)
         if(row?.channel==='Room'&&row.from===n&&row.text===r.say)
@@ -1956,8 +1990,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         delete r.steps;delete r.then
         if(leaves){a.next={do:'leave'};return}
         a.pending=true
-        Promise.resolve().then(()=>{
-          if(valid())return screens.run(n,decision,valid)
+        Promise.resolve().then(async()=>{
+          if(!valid())return
+          if(!root(a).filed)return screens.run(n,decision,valid)
+          const pc=deskPC(s,n),done=await hostFiles?.run(n,pc,pc!==n.toLowerCase(),root(a),decision.steps?.[0],valid)
+          if(done)(a.log??=[]).push('- '+done.told)
+          return done
         }).then(done=>{
           if(!valid()||!done)return
           noteSteps(linuxDone,root(a),pcs.clean(n,done.rows||[]))
@@ -2738,7 +2776,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   // The current thought is dropped. The body and the activity stay.
   function preempt(n){
-    desktop?.cancel(n);screens?.forget(n)
+    desktop?.cancel(n);screens?.forget(n);hostFiles?.forget(n)
     clearEyes(n)
     epoch[n]++;delete thinking[n];deepThoughts.cancel(n);cancelBrain?.(n)
     if(s.plot?.asking===n)delete s.plot.asking
@@ -3562,6 +3600,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     together.reset(n)
     leaveBand(s,n)
     const a=s.minds[n].doing
+    if(root(a)?.filed)hostFiles?.end(n)
     preempt(n);waiting[n]=[];cancelVoice(n)
     s.minds[n].pending=s.minds[n].pending.filter(hostOrder)
     if(s.minds[n].pair)leavePair(n,'Stopped')
@@ -3586,7 +3625,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   // Stop also retires queued orders. Removing one row leaves the others intact.
   function stop(n,seconds=45){
-    quick.clear(n)
+    quick.clear(n);hostFiles?.end(n)
     stopCurrent(n,seconds);dropArms(s.people[n])
     s.minds[n].asks=[];s.minds[n].pending=[]
     for(const r of s.minds[n].tasks)if(ripe(r)&&r.from)closeRow(n,r.id,'stopped','Stopped')
@@ -3601,6 +3640,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // The host lets go of everything he ordered. Work of their own goes on, and a sleeper sleeps on.
   function releaseOrders(n){
     const m=s.minds[n],why='Released by your host'
+    hostFiles?.end(n)
     const mine=row=>ownerRow(row)&&(row.status==='active'||ripe(row))
     for(const item of m.orders.filter(ownerRow)){
       const row=addRow(n,{text:item.wish||item.text,...hearingFrom(item),must:true,secret:item.secret,given:item.given})
@@ -3801,7 +3841,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     together.reset(n)
     deepThoughts.cancel(n);thoughtNotices.delete(n)
     epoch[n]=(epoch[n]||0)+1;cancelVoice(n);cancelBrain?.(n)
-    desktop?.cancel(n);screens?.forget(n);pcs.forget(n)
+    desktop?.cancel(n);screens?.forget(n);pcs.forget(n);hostFiles?.end(n)
     if(s.minds[n])s.minds[n].orders=[]
     memory.clear(n);events.forget(n);previous.delete(n)
     for(const box of [thinking,hold,rest,heard,waiting,saidSleep,toldSleep])delete box[n]
@@ -3863,7 +3903,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const row=suspend(n)
     if(row)live(s,n,'The world was started again. What you were doing waits: '+row.text+'. You can go on with it or not.')
   })
-  return {step,reset:resetLife,modelLost,pause,hasOrders:()=>!!s.timedOrders?.length||crew().some(n=>s.minds[n].orders.some(q=>q.must)||s.minds[n].pending.some(hostOrder)),clearEyes,request,drop,keepHeld,approve,vote,openPoll,thank,overhear,cancel,direct,tell:(n,text,ask,by)=>tell(n,text,ask,{...by,again:true}),facts,
+  return {step,reset:resetLife,modelLost,hostFiles:v=>hostFiles?.set(v),pause,hasOrders:()=>!!s.timedOrders?.length||crew().some(n=>s.minds[n].orders.some(q=>q.must)||s.minds[n].pending.some(hostOrder)),clearEyes,request,drop,keepHeld,approve,vote,openPoll,thank,overhear,cancel,direct,tell:(n,text,ask,by)=>tell(n,text,ask,{...by,again:true}),facts,
     thinking:n=>thinking[n]&&!thinking[n].queued?thinking[n].key||(s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null):s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null,
     modelState:n=>thinking[n]?.sent||deepThoughts.state(n)==='thinking'?'thinking':thinking[n]||deepThoughts.state(n)==='waiting'?'waiting':'idle',
     nextMindOrder,

@@ -2564,5 +2564,15 @@
   "Choose a placed prop for each role.": "हर भूमिका के लिए रखी हुई एक चीज़ चुनें।",
   "Choose a different prop for each role.": "हर भूमिका के लिए अलग चीज़ चुनें।",
   "Choose a part on the selected prop.": "चुनी हुई चीज़ का एक भाग चुनें।",
-  "Place console props": "कंसोल की चीज़ें रखें"
+  "Place console props": "कंसोल की चीज़ें रखें",
+  "Files for residents": "निवासियों के लिए फ़ाइलें",
+  "Share my files": "मेरी फ़ाइलें साझा करें",
+  "Nobody can open your files until you allow one folder. Reading ends after 10 minutes.": "जब तक आप एक फ़ोल्डर की अनुमति नहीं देते, कोई आपकी फ़ाइलें नहीं खोल सकता। पढ़ना 10 मिनट बाद समाप्त होता है।",
+  "Full path of a folder": "फ़ोल्डर का पूरा पथ",
+  "Add folder": "फ़ोल्डर जोड़ें",
+  "Allow {name}": "{name} को अनुमति दें",
+  "{name} can read {folder} for {time}": "{name} {time} तक {folder} पढ़ सकते हैं",
+  "No folder is open.": "कोई फ़ोल्डर खुला नहीं है।",
+  "Stop reading": "पढ़ना रोकें",
+  "Opened files": "खोली गई फ़ाइलें"
 }
