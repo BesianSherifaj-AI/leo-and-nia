@@ -12,6 +12,7 @@ EGG = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(EGG))
 with patch.dict(sys.modules, inference=SimpleNamespace()):
     import life
+import knowledge
 
 FIXTURE = EGG / "tests" / "fixtures" / "turn_facts_before.json"
 JPG = "data:image/jpeg;base64,AA=="
@@ -175,12 +176,78 @@ class TurnFacts(unittest.TestCase):
                         self.assertRegex(now, r"Accept the refusal.*report")
                         self.assertNotIn("Step closer", now)
                     self.assertNotIn(result, prompt_text(messages[:-1]))
-                    self.assertNotIn("After that refusal", prompt_text(prompt_for(
-                        "act", room, **facts, done=[last, "- look at Nia: Looked at Nia"])))
+                    # The advice belongs to the failed press only. It was there, and is gone after another step.
+                    advice = knowledge.after("pressing", last)
+                    self.assertIn("After that result: " + advice, now)
+                    later = prompt_text(prompt_for("act", room, **facts, done=[last, "- look at Nia: Looked at Nia"]))
+                    self.assertNotIn(advice, later)
+                    self.assertNotIn("After that re", later)
             retry = "- push Nia: did not work. Contact missed (out of reach). The retry failed."
             now = prompt_text(prompt_for("act", room, **facts, done=[retry]))
             self.assertIn("Stop and report", now)
             self.assertNotIn("Step closer", now)
+
+    def test_a_failed_press_is_headed_as_a_result_and_only_a_refusal_is_called_one(self):
+        order = "Leo, press down on Nia's hand."
+        facts = dict(source="host", must=True, task=order, instruction=order, controls=[],
+                     orderRows=[dict(id="j1", text=order, status="active", sourceKind="owner")],
+                     explicitPause=True, stepSucceeded=False, contactPeers=["Nia"])
+        refused = "Leo should stop, accept the refusal and report it."
+        # The engine's whole sentence, the catalogue advice that must follow it, and whether somebody refused.
+        cases = (
+            ("silence", "Nia did not yield. Nia gave no answer, and no answer is not consent. Leo may ask once more or report it.",
+             "Silence is no consent and no refusal. Ask once more, or report it. Press only after a yes.", False),
+            ("retry after silence", "Nia did not yield. The retry failed. Leo should stop and report it.",
+             "Stop and report what happened.", False),
+            ("break", "Contact lost (moved apart). The press was interrupted, not refused. "
+                      "Leo may try once more with consent when both stand still.",
+             "Try once more when both stand still, asking again first, or report it.", False),
+            ("retry after a break", "Contact lost (lost footing). The retry failed. Leo should stop and report it.",
+             "Stop and report what happened.", False),
+            ("reach", "Contact missed (out of reach). Leo should step closer to Nia’s right hand and try once with consent.",
+             "Step closer to the raised arm and try once with consent. If that fails, stop and report it.", False),
+            ("retry after reach", "Contact missed (out of reach). The retry failed. Leo should stop and report it.",
+             "Stop and report that the arm was still out of reach.", False),
+            ("refusal", "Nia declined contact. " + refused, "Accept the refusal and report it. Do not push again.", True),
+            ("no consent", "Nia did not yield. " + refused,
+             "Accept the refusal and report that you had no consent. Do not push again.", True),
+            ("withdrawal", "Nia withdrew. " + refused, "Accept the refusal and report it. Do not push again.", True),
+            ("withdrawal in contact", "Contact lost (withdrawn). " + refused,
+             "Accept the refusal and report that contact stopped. Do not push again.", True),
+        )
+        advices = {advice for _, _, advice, _ in cases}
+        for room in (4096, 48000):
+            for name, sentence, advice, is_refusal in cases:
+                with self.subTest(room=room, case=name):
+                    last = "- push Nia: did not work. " + sentence
+                    messages = prompt_for("act", room, **facts, done=[last], feedback=last)
+                    now, whole = prompt_text(messages[-1:]), prompt_text(messages)
+                    self.assertIn(last, now)
+                    self.assertIn("After that result: " + advice, now)
+                    self.assertEqual(whole.count("After that result: "), 1)
+                    # Never called a refusal by the heading, and no other case's advice beside its own.
+                    self.assertNotIn("After that refusal", whole)
+                    for other in advices - {advice}:
+                        self.assertNotIn(other, whole, other)
+                    if is_refusal:
+                        self.assertIn("Accept the refusal", now.split("After that result: ")[1])
+                        self.assertIn("Do not push again.", now)
+                    else:
+                        self.assertNotIn("Accept the refusal", whole)
+                        self.assertNotIn("accept the refusal", whole)
+                        self.assertNotIn("Do not push again", whole)
+                    # The order to press is not repeated as an instruction beside the advice.
+                    self.assertNotIn('Example {"do":"push resident"', now)
+                    self.assertNotIn("For this order, the pressing", now)
+                    self.assertNotIn("About the pressing", now)
+                    self.assertLessEqual(len(now), 7000)
+                    if room == 4096:
+                        self.assertLess(len(whole), 7000)
+            # Control: without a failed press the same order does bring the topic, so the absences above mean something.
+            plain = prompt_text(prompt_for("act", room, **facts))
+            self.assertIn("pressing", plain)
+            self.assertNotIn("After that result", plain)
+            self.assertNotIn("After that refusal", plain)
 
     def check_completed_contact(self, order, completed, cue, *other_results):
         row = dict(id="j1", text=order, status="active", sourceKind="owner", sourceName="You")

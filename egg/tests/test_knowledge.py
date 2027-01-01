@@ -59,6 +59,71 @@ class Knowledge(unittest.TestCase):
         self.assertLess(len(knowledge.guide(NEAR)), 850)
         self.assertLess(len(knowledge.guide(NEAR, small=True)), 520)
 
+    def test_a_failed_press_picks_the_most_specific_advice_under_a_neutral_heading(self):
+        failed = "- push Nia: did not work. "
+        stop = "Leo should stop, accept the refusal and report it."
+        for sentence, advice in (
+                # Overlapping texts: the longest matching row wins.
+                ("Contact missed (out of reach). The retry failed. Leo should stop and report it.",
+                 "Stop and report that the arm was still out of reach."),
+                ("Contact missed (out of reach). Leo should step closer to Nia’s right hand and try once with consent.",
+                 "Step closer to the raised arm and try once with consent. If that fails, stop and report it."),
+                ("Nia did not yield. The retry failed. Leo should stop and report it.", "Stop and report what happened."),
+                ("Contact lost (moved apart). The retry failed. Leo should stop and report it.", "Stop and report what happened."),
+                ("Nia did not yield. Nia gave no answer, and no answer is not consent. Leo may ask once more or report it.",
+                 "Silence is no consent and no refusal. Ask once more, or report it. Press only after a yes."),
+                ("Contact lost (moved apart). The press was interrupted, not refused. Leo may try once more with consent when both stand still.",
+                 "Try once more when both stand still, asking again first, or report it."),
+                # The sentences from before silence and breaks were told apart still find their rows.
+                ("Nia did not yield.", "Accept the refusal and report that you had no consent. Do not push again."),
+                ("Nia did not yield. " + stop, "Accept the refusal and report that you had no consent. Do not push again."),
+                ("Nia withdrew.", "Accept the refusal and report it. Do not push again."),
+                ("Nia declined contact. " + stop, "Accept the refusal and report it. Do not push again."),
+                ("Leo pressed Nia’s right hand down. Contact lost (withdrawn).",
+                 "Accept the refusal and report that contact stopped. Do not push again.")):
+            with self.subTest(sentence=sentence):
+                self.assertEqual(knowledge.after("pressing", failed + sentence), advice)
+                for small in (False, True):
+                    told = knowledge.guide({**AWAY, "done": [failed + sentence]}, small)
+                    self.assertEqual(told, "After that result: " + advice)
+                    self.assertLessEqual(len(told), knowledge.MACHINE[small])
+        # Every pressing row is reachable under the neutral heading, and none is headed as a refusal.
+        for row in knowledge.dump()["fault"]:
+            if row["machine"] == "pressing":
+                told = knowledge.guide({**AWAY, "done": [failed + "Nia " + row["says"]]})
+                self.assertTrue(told.startswith("After that result: "), row["says"])
+                self.assertNotIn("After that refusal", told)
+        # A completed press or a later step brings no advice at all.
+        self.assertEqual(knowledge.guide({**AWAY, "done": ["- push Nia: Leo pressed Nia’s right hand down. Contact kept (complete)."]}), "")
+        self.assertEqual(knowledge.guide({**AWAY, "done": [failed + "Nia withdrew.", "- look at Nia: Looked at Nia"]}), "")
+
+    def test_a_named_topic_and_a_machine_remedy_decide_what_a_failed_press_adds(self):
+        failed = "- push Nia: did not work. Nia did not yield. Nia gave no answer, and no answer is not consent. Leo may ask once more or report it."
+        advice = "After that result: Silence is no consent and no refusal. Ask once more, or report it. Press only after a yes."
+        named = {**AWAY, "text": "Leo, press down on Nia's hand."}
+        for small in (False, True):
+            with self.subTest(small=small):
+                # Named and not failed: the topic itself. Named and failed: the advice alone, not the instruction to press.
+                self.assertIn("About the pressing:", knowledge.guide(named, small))
+                self.assertEqual(knowledge.guide({**named, "done": [failed]}, small), advice)
+                # At the printer a failed press keeps the printer's block and adds the press advice once.
+                both = knowledge.guide({**NEAR, "done": [failed]}, small)
+                self.assertIn("How to use the printer:", both)
+                self.assertTrue(both.endswith("\n" + advice), both)
+                self.assertNotIn("After that refusal", both)
+                self.assertLessEqual(len(both), knowledge.TOTAL)
+                # The printer's own refusal is still called one, and then no topic adds a second advice,
+                # whatever the order names.
+                full = {**NEAR, "text": named["text"], "done": ["Cannot take it. Both hands are full."]}
+                machine = knowledge.guide(full, small)
+                self.assertIn("After that refusal: ", machine)
+                self.assertIn("Put something down first", machine)
+                self.assertNotIn("After that result", machine)
+                self.assertNotIn("About the pressing", machine)
+                self.assertEqual(machine.count("After that re"), 1)
+                # Without that refusal the named topic does come beside the printer, so the gate is what kept it out.
+                self.assertIn("About the pressing:", knowledge.guide({**full, "done": []}, small))
+
     def test_a_refusal_brings_its_remedy(self):
         full = {**NEAR, "done": ["Cannot take it. Both hands are full."]}
         self.assertIn("Put something down first", knowledge.guide(full))

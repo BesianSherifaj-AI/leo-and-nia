@@ -137,6 +137,11 @@ def _linux_remedy(receipt):
     return fixes[0]["remedy"] if fixes else ""
 
 
+# A failed press is not always a refusal: silence, a break, a missed reach and a failed retry are results too.
+# The remedy itself says "Accept the refusal" where somebody did refuse.
+HEADING = {"pressing": "After that result: "}
+
+
 def _topics(c, order, result, small):
     """A topic called by name, its open editor while that is empty, or one line after its refusal."""
     named, out = mentioned(order, 1), []
@@ -154,7 +159,7 @@ def _topics(c, order, result, small):
         if editor is not None and (c.get("app") or id) != id:
             continue
         if fix := after(id, result):
-            return ["After that refusal: " + fix]
+            return [HEADING.get(id, "After that refusal: ") + fix]
         if help_key.startswith(id) or manual_id == id:
             continue
         if editor is not None:
@@ -179,7 +184,7 @@ def guide(c, small=False):
     order = " ".join(str(c.get(key) or "") for key in ("text", "task", "instruction"))
     asked = mentioned(order)
     result = (c.get("done") or [""])[-1] or c.get("feedback")
-    out = []
+    out, told = [], False  # told: a machine's remedy is in this turn, so no topic adds a second advice.
     for machine, station in here(c).items():
         if not station.get("near") and machine not in asked:
             continue
@@ -195,11 +200,12 @@ def guide(c, small=False):
         fix = remedy(machine, result)
         if fix:
             lines.append("After that refusal: " + fix)
+            told = True
         if station.get("near") and station.get("state"):
             room = MACHINE[small] - len("\n".join(lines)) - len("\nNow: ")
             lines.insert(-1 if fix else len(lines), "Now: " + str(station["state"])[:max(0, min(room, 200 if small else 500))])
         out.append("\n".join(lines))
-    if not any("After that refusal: " in text for text in out):
+    if not told:
         out += _topics(c, order, result, small)
     kept = ""
     for text in out:  # A whole block or none, half an instruction misleads.
