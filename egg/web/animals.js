@@ -54,7 +54,7 @@ const posClear=(s,x,z,who,skip)=>{
 const ringPos=(cx,cz,i,r=.8)=>({x:cx+Math.sin(i*2.399)*r,z:cz+Math.cos(i*2.399)*r})
 function cleanAnimal(id,kind,name,x,z,phase=0){
   return {id,kind,name,x,y:kind==='fish'?.18:0,z,yaw:phase,phase,hunger:kind==='fish'?18:24,sleep:0,curiosity:28,
-    mode:kind==='fish'?'swim':'stand',target:null,headYaw:0,trust:{},learned:kind==='dog'?['sit','down','stay','come','fetch','drop','paw','speak']:[],
+    mode:kind==='fish'?'swim':'stand',target:null,headYaw:0,trust:{},learned:kind==='dog'?[...knownWords]:[],
     laidDay:-1,at:0,lastActionAt:-999,lastAction:'',cue:'',calling:null,fetching:null,carrying:null,walk:0,rest:0}
 }
 export function initAnimals(s){
@@ -66,8 +66,16 @@ export function initAnimals(s){
     const food=foodStarts.map(([kind,x,z],i)=>({id:'wild'+(i+1),kind,x,y:kind==='butterfly'?.45:0,z,home:{x,z},available:true,regrowAt:0}))
     s.wildlife={version:1,enabled:true,list,food,feed:[],safe:[],relocated:0,events:[],nextEvent:0,heard:[],eggs:0,updated:s.time||0,rev:0}
   }
-  trimAnimals(s.wildlife);oldFowl(s);s.wildlife.list=s.wildlife.list.slice(0,40)
+  trimAnimals(s.wildlife);oldFowl(s);s.wildlife.list.forEach(dogWords);s.wildlife.list=s.wildlife.list.slice(0,40)
   return s.wildlife
+}
+// A hold has no end by time, so a cue that is no word he knows would keep him for good: it is skipped.
+const knownWords=['sit','down','stay','come','fetch','drop','paw','speak']
+function dogWords(a){
+  if(a.kind!=='dog')return
+  if(!Array.isArray(a.learned))a.learned=[...knownWords]
+  else if(a.learned.some(v=>typeof v!=='string'||!key(v)))a.learned=a.learned.filter(v=>typeof v==='string'&&key(v))
+  if(a.cue!==undefined&&a.cue!==''&&(typeof a.cue!=='string'||key(a.cue)!=='come'&&!a.learned.some(v=>key(v)===key(a.cue))))a.cue=''
 }
 // Hens and cocks from any older save: one animal per id, and whatever a jointed bird needs is filled in.
 // A value the save holds is never replaced. Doing this again changes nothing.
@@ -158,13 +166,15 @@ export function animalCommand(s,by,command={}){
     addTrust(.06)
     target.calling={by,at:s.time,word:word||target.name,from:{x:person.x,z:person.z}}
     // A call with a word is "come", unless he was told not to move.
-    if(target.kind==='dog'&&word&&key(word)!==key(target.name)&&target.trust[by]>=1&&!posture(target.cue))target.cue='come'
+    if(target.trust[by]>=1&&releases(target,word))target.cue=comeWords.has(key(word))?'come':''
+    else if(target.kind==='dog'&&word&&key(word)!==key(target.name)&&target.trust[by]>=1&&!posture(target.cue))target.cue='come'
     if(target.kind==='dog')event(s,'bark',target)
     return {ok:true,text:target.name+' heard '+by+' at '+distance.toFixed(1)+' m; trust '+target.trust[by].toFixed(1)+'/10.'}
   }
   if(action==='tell'){
     if(target.kind!=='dog')return {ok:false,text:target.name+' is not a dog.'}
     if(!word)return {ok:false,text:'Say one word to '+target.name+'.'}
+    if(trust>=1&&releases(target,word)){addTrust(.06);release(s,target,by,word);return {ok:true,text:target.name+' heard “'+word+'” and '+(target.cue?'comes':'is free')+'; trust '+target.trust[by].toFixed(1)+'/10.'}}
     const cue=target.learned?.find(v=>key(v)===key(word))
     if(cue&&trust>=1){addTrust(.06);target.cue=cue;target.calling={by,at:s.time,word:cue,from:{x:person.x,z:person.z}};if(cue==='speak')event(s,'bark',target);return {ok:true,text:target.name+' heard “'+cue+'”; trust '+target.trust[by].toFixed(1)+'/10.'}}
     return {ok:false,text:cue?'Trust '+trust.toFixed(1)+'/10; 1.0 is needed to respond.':'“'+word+'” is not learned; praise or food within 3 s after an action teaches a word.'}
@@ -330,6 +340,25 @@ const CALLED=10,TRICK=60,COME=180
 const holdWords=new Set(['sit','down','stay','wait','hold','still','freeze','halt','lie down','stand still','sitz','platz','bleib','warte'])
 const comeWords=new Set(['come','here','come here','heel','follow','komm','hier','ven','eja'])
 const posture=cue=>cue==='fetch'||holdWords.has(key(cue))
+// A hold has no end by time, so these words end it. After them he is free; after a word for "come" he comes.
+const freeWords=new Set(['okay','ok','go','go on','go ahead','go play','off you go','free','release','break','at ease','all done','lauf','los','frei'])
+const freeTalk=new RegExp('^(?: (?:'+[...freeWords].join('|')+')(?= ))+ $')
+const releases=(a,word)=>a.kind==='dog'&&a.cue!=='fetch'&&posture(a.cue)&&(freeWords.has(key(word))||comeWords.has(key(word)))
+function release(s,a,by,word){
+  const p=s.people[by],come=comeWords.has(key(word))
+  a.cue=come?'come':''
+  // What he is fetching still goes to whoever it was for.
+  if(come)a.calling={by,at:s.time,word:'come',from:{x:p.x,z:p.z}}
+  else if(!a.fetching&&!a.carrying)a.calling=null
+}
+// The release in a spoken line, if the line is nothing else. People say "okay" to each other all the time, so without
+// his name it counts only from whoever gave the hold.
+function spokenRelease(a,who,text){
+  const plain=v=>' '+key(v).replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ',line=plain(text),name=plain(a.name)
+  if(!line.includes(name))return a.calling?.by===who&&freeTalk.test(line)?'okay':''
+  const rest=line.replace(name,' ').replace(/ (?:good (?:boy|dog)|you (?:re|are|can)|now)(?= )/g,'')
+  return freeTalk.test(rest)?'okay':comeWords.has(rest.trim())?'come':''
+}
 function endCue(s,a){
   if(a.kind!=='dog'||!a.cue||posture(a.cue))return
   const age=t=>Number.isFinite(t)?Math.abs(s.time-t):Infinity,c=a.calling
@@ -534,7 +563,9 @@ function doSpeech(s){
     const spoken=key(row.text);if(!spoken)continue
     for(const a of data.list){if(a.kind!=='dog'||!alive(a))continue
       const p=s.people?.[row.who],word=(a.learned||[]).find(v=>spoken===key(v)||new RegExp('(^|[^\\p{L}])'+key(v).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'([^\\p{L}]|$)','iu').test(spoken))
-      if(!p||p.away||!word||dist(p,a)>12||!visibleLine(s,p,a)||((a.trust?.[row.who]||0)<1))continue
+      const ends=a.cue&&!word?spokenRelease(a,row.who,row.text):''
+      if(!p||p.away||!word&&!releases(a,ends)||dist(p,a)>12||!visibleLine(s,p,a)||((a.trust?.[row.who]||0)<1))continue
+      if(!word){release(s,a,row.who,ends);continue}
       a.cue=word;a.calling={by:row.who,at:s.time,word,from:{x:p.x,z:p.z}}
       if(word==='speak')event(s,'bark',a)
     }
