@@ -58,8 +58,8 @@ def _usage(row, target=None):
 def help_for(c, target):
     """Unknown names never fall through to a different target or to execution."""
     key = str(target or "").strip()
-    if key in ("linux", "linux blender", "linux page"):
-        return manual.linux_help(key)
+    if text := manual.linux_help(key):
+        return text
     if key == "python screen":
         return manual.CODE.partition("Design example:")[0].strip()
     if key in ("workshop machine", "workshop solid"):

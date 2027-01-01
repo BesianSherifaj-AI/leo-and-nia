@@ -64,7 +64,7 @@ click x y · 0–1000 from the top left
 type text · into the focused window
 key keys · Return, ctrl+s
 bring path place · from /drive/world into the room, or place "printer" for STL in mm (material pla by default, abs or petg)
-Use wait "help linux" for the other steps or "help linux blender" to make and import a 3D model.'''
+Use wait "help linux" (all steps), "help linux tools", "help linux cad" or "help linux blender".'''
 
 
 def _output(text, limit):

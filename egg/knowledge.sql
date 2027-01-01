@@ -1152,6 +1152,34 @@ insert into console_help values
   ('light a game console beacon',1,'At an unlit beacon, press light on the controller.','controller',null,'{"op":"button","key":"light","down":true}'),
   ('light a game console beacon',2,'Release light with the same hand.','controller',null,'{"op":"button","key":"light","down":false}');
 
+-- ---------- Extra Linux tools, only if installed ----------
+-- These rows stand after the last fill of the search index on purpose: only the phrases below find them, so no other subject changes its rank.
+-- The pages are in manual.py. linux files has no row here, because its steps exist only with a grant of the owner.
+insert into topic values
+  ('linux tools', 'tool', 'Extra Linux tools, if installed. For what there is wait "help linux tools".',
+   'egg-tools check says what is there. egg-tools cad, egg-tools garycad and egg-tools blood each install one kit under /drive/tools. '
+   || 'An install is a large download: ask the owner first and install one at a time.',
+   '{"do": "linux", "steps": [{"op": "run", "command": "egg-tools check"}]}', 'computer'),
+  ('linux cad', 'tool', 'Exact solid parts in Python with build123d, if installed. For the file wait "help linux cad".',
+   'Check first. In /drive/world edit part.py in millimetres, run it, then bring world/part.stl place printer once. Omit size. '
+   || 'Without the kit use OpenSCAD.',
+   '{"do": "linux", "steps": [{"op": "run", "command": "egg-tools check"}]}', 'computer');
+
+insert into alias values
+  ('linux tools', 'linux tools', 1), ('egg-tools', 'linux tools', 1), ('garycad', 'linux tools', 1),
+  ('blood compiler', 'linux tools', 1), ('blood language', 'linux tools', 1), ('blood programming language', 'linux tools', 1),
+  ('linux cad', 'linux cad', 1), ('build123d', 'linux cad', 1), ('python cad', 'linux cad', 1), ('cad in python', 'linux cad', 1);
+
+insert into prerequisite values
+  ('linux tools', 1, 'A free desk with Linux.', '{"do":"start","activity":"computer","screen":"linux"}', null),
+  ('linux cad', 1, 'A free desk with Linux.', '{"do":"start","activity":"computer","screen":"linux"}', null);
+
+-- The second command writes the file of the help page if there is none and keeps any edits.
+insert into procedure select id, 1, example, 'Terminal exit code 0', null from topic where id in ('linux tools', 'linux cad');
+insert into procedure values
+  ('linux cad', 2, '{"do": "linux", "steps": [{"op": "run", "command": "cd /drive/world && (test -e part.py || cat > part.py <<''E''\nfrom build123d import Box, Cylinder, export_gltf, export_stl\n\npart = Box(40, 30, 6) - Cylinder(4, 8)\nexport_stl(part, \"part.stl\")\nexport_gltf(part, \"part.glb\", binary=True)\nE\n) && . /drive/tools/cad/bin/activate && python part.py", "wait": 60}]}', 'Terminal exit code 0', null),
+  ('linux cad', 3, '{"do": "linux", "steps": [{"op": "bring", "path": "world/part.stl", "place": "printer"}]}', 'Queued #', null);
+
 -- ---------- Activities with the step start ----------
 -- These rows stand after the last fill of the search index on purpose. Their words (dance, walk, build, watch) are everyday
 -- words, so only the phrases below find them, and no other subject changes its rank. A phrase with names 0 never wins
