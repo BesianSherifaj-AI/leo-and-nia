@@ -4,7 +4,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {loadHuman} from '../web/human.js'
-import {Group,MeshStandardMaterial,Box3,Ray,Triangle,Vector3} from '../web/vendor/three.module.min.js'
+import {Group,MeshStandardMaterial,Vector3} from '../web/vendor/three.module.min.js'
 import {bodyPose,bodyOf,residentLook,createBodies} from '../web/bodies.js'
 
 import {createWorld,snapPose,enqueue,tick} from '../web/engine.js'
@@ -330,81 +330,7 @@ test('a seated document type finishes at the last key, with the whole document v
   assert.ok(s.minds.Leo.result?.ok)
 })
 
-for(const [distance,heading,offset] of [[.58,Math.PI/2,0],[.86,Math.PI/2,0],[.94,-.76,.42]])test('handshake at '+distance+' m brings the fitted right palms together without interpenetrating fingers',async t=>{
-  const s=createWorld(),names=['Leo','Nia'],dt=1/60,r=[]
-  for(const [i,name] of names.entries()){
-    const along=(i-.5)*distance
-    Object.assign(s.people[name],{x:along*Math.sin(heading),z:-along*Math.cos(heading),yaw:heading+i*Math.PI+(i?offset:-offset)})
-    snapPose(s,name)
-    enqueue(s,name,[{op:'greet',kind:'handshake',to:names[1-i]}])
-    const b=await loadHuman(name.toLowerCase(),{},fallback),mesh=find(b,'Near_Arms')
-    const {skinIndex,skinWeight}=mesh.geometry.attributes,faces=[],finger=[],hand=new Set(),points=[]
-    for(let j=0;j<skinIndex.count;j++){
-      const bone=mesh.skeleton.bones[skinIndex.getX(j)].name
-      if(skinWeight.getX(j)<.45||!(/^(hand|(thumb|index|middle|ring|pinky)_\d\d)_r$/.test(bone)))continue
-      hand.add(j);points[j]=new Vector3()
-      if(bone!=='hand_r')finger.push(j)
-    }
-    const ix=mesh.geometry.index
-    for(let j=0;j<ix.count;j+=3){
-      const a=ix.getX(j),b=ix.getX(j+1),c=ix.getX(j+2)
-      if(hand.has(a)&&hand.has(b)&&hand.has(c))faces.push(new Triangle(points[a],points[b],points[c]))
-    }
-    const palm=new Set(fittedSurface(b,mesh,'hand_r','palm_r',.040)),palmFaces=[]
-    for(let j=0;j<ix.count;j+=3){
-      const a=ix.getX(j),b=ix.getX(j+1),c=ix.getX(j+2)
-      if(palm.has(a)&&palm.has(b)&&palm.has(c))palmFaces.push(new Triangle(points[a],points[b],points[c]))
-    }
-    assert.ok(palm.size&&palmFaces.length&&faces.length&&finger.length)
-    r.push({b,mesh,faces,finger,palm,palmFaces,hand,points,bounds:new Box3(),motion:createMotion(b)})
-  }
-  const close=new Vector3(),norm=new Vector3(),delta=new Vector3()
-  const rays=[[.2,.9,.4],[-.4,-.3,1],[.3,.6,-.7]].map(v=>new Ray(new Vector3(),new Vector3(...v).normalize()))
-  let palmGap=0,penetration=0,frames=0
-  for(let frame=0;frame<157;frame++){
-    tick(s,dt)
-    for(const [i,{b,motion}] of r.entries()){
-      const name=names[i]
-      poseFitted(b,motion,s.people[name],{name,s,dt,t:s.time,alive:true})
-    }
-    const joined=s.people.Leo.action?.joinAt
-    if(joined==null||s.time-joined<.55||s.time-joined>1.78)continue
-    frames++
-    for(const {mesh,hand,points,bounds} of r){
-      bounds.makeEmpty()
-      for(const id of hand)bounds.expandByPoint(mesh.getVertexPosition(id,points[id]).applyMatrix4(mesh.matrixWorld))
-    }
-    let gap=Infinity
-    for(const [i,{palm,points}] of r.entries())for(const id of palm)for(const triangle of r[1-i].palmFaces){
-      triangle.closestPointToPoint(points[id],close)
-      gap=Math.min(gap,points[id].distanceToSquared(close))
-    }
-    palmGap=Math.max(palmGap,Math.sqrt(gap))
-    for(const [i,a] of r.entries())for(const id of a.finger){
-      const point=a.points[id]
-      if(!r[1-i].bounds.containsPoint(point))continue
-      let squared=Infinity,signed=0
-      for(const triangle of r[1-i].faces){
-        triangle.closestPointToPoint(point,close)
-        const d=point.distanceToSquared(close)
-        if(d>=squared)continue
-        squared=d;signed=triangle.getNormal(norm).dot(delta.subVectors(point,close))
-      }
-      if(signed>=0||squared<=penetration**2||squared>.0036)continue
-      // Reject a nearest-triangle sign on an edge or at the open wrist.
-      const inside=rays.filter(ray=>{
-        ray.origin.copy(point)
-        let hits=0
-        for(const {a,b,c} of r[1-i].faces)if(ray.intersectTriangle(a,b,c,false,close))hits++
-        return hits%2
-      }).length
-      if(inside>=2)penetration=Math.max(penetration,Math.sqrt(squared))
-    }
-  }
-  for(const {b} of r)b.dispose()
-  t.diagnostic('max palm gap '+(palmGap*1000).toFixed(1)+' mm, finger penetration '+(penetration*1000).toFixed(1)+' mm')
-  assert.ok(frames>=65&&palmGap<=.005&&penetration<=.005)
-})
+// The handshake is fitted to the figures the game draws for Leo and Nia; tests/contact-handshake.test.mjs measures it there.
 test('the live dressed silhouettes keep adult proportions and a soft elbow at rest',async()=>{
   for(const name of ['Leo','Nia']){
     const leo=name==='Leo',s=createWorld(),p=s.people[name],dt=1/60

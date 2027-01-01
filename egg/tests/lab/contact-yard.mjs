@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises'
 const E=new URL('../../web/',import.meta.url).href
 const {loadHuman}=await import(E+'human.js'),{createWorld,enqueue,snapPose,tick}=await import(E+'engine.js')
 const {createMotion}=await import(E+'motion.js'),{createSoft}=await import(E+'soft.js'),{bodyPose,looseHands,residentSize}=await import(E+'bodies.js')
-const {Vector3}=await import(E+'vendor/three.module.min.js')
+const {Vector3,Triangle}=await import(E+'vendor/three.module.min.js')
 globalThis.fetch=async path=>{const url=new URL(path);url.search='';return new Response(await readFile(url))}
 const names=['Leo','Nia']
 export async function figures(){
@@ -93,6 +93,155 @@ export function run(figs,kind,d,{fps=60,angle=0,side='right',heights}={}){
   }
   return {kind,d,angle,fps,side,heights:heights?heights.join('/'):'',joined,contactFlag:flag,deepestMm:+(worst*1000).toFixed(1),atSecond:+when.toFixed(2),whileTouchingMm:+(hold*1000).toFixed(1),where,palmToSurfaceMm:palmGap<1?+(palmGap*1000).toFixed(1):null,poseMsPerFrame:+(ms/frames).toFixed(2)}
 }
+// The handshake, hand against hand. The joint probes above cannot tell a wrapped finger from one that cuts through,
+// so here the drawn skin of each right hand and forearm is measured against the drawn skin of the other. What the
+// other's nearest vertices hang on (hand and finger bones, forearm, anything else) says which part was entered.
+const digits=['index','middle','ring','pinky','thumb']
+function limbs(f){
+  if(f.limbs)return f.limbs
+  const arm={points:[],faces:[]},rest={points:[],faces:[]},tips=Object.fromEntries(digits.map(d=>[d,[]]))
+  for(const [k,m] of f.meshes.entries()){
+    if(m.name==='Near_Head')continue // the same vertices as Near_Skin
+    const at=m.geometry.attributes.skinIndex,weight=m.geometry.attributes.skinWeight,seen=new Map()
+    for(const i of f.pick[k]){
+      const sum={};let own=0
+      for(let j=0;j<4;j++){
+        const name=m.skeleton.bones[at.getComponent(i,j)].name,x=weight.getComponent(i,j)
+        sum[name]=(sum[name]||0)+x
+        if(/^(hand|index|middle|ring|pinky|thumb|lowerarm).*_r$/.test(name))own+=x
+      }
+      const mine=m.name==='Near_Skin'&&own>.5,fore=(sum.lowerarm_r||0)+(sum.lowerarm_twist_r||0)>.5
+      const vertex={m,i,part:mine?fore?'forearm':'hand':'body',p:new Vector3(),faces:[]}
+      seen.set(i,vertex);(mine?arm:rest).points.push(vertex)
+      if(mine)for(const d of digits)if((sum[d+'_02_r']||0)+(sum[d+'_03_r']||0)>.35)tips[d].push(vertex)
+      vertex.palm=mine&&(sum.hand_r||0)>.5
+    }
+    const ix=m.geometry.index
+    for(let i=0;i<ix.count;i+=3){
+      const face=[0,1,2].map(j=>seen.get(ix.getX(i+j)))
+      if(!face.every(Boolean))continue
+      ;(face.some(q=>q.part!=='body')?arm:rest).faces.push(face)
+      for(const q of face)q.faces.push(face)
+    }
+  }
+  return f.limbs={arm,rest,tips}
+}
+const place=set=>{for(const q of set.points)q.m.getVertexPosition(q.i,q.p).applyMatrix4(q.m.matrixWorld)}
+// A closed skin is left exactly once in every direction by a line that starts inside it. Count along both ways of
+// the line across the two residents, so the open edge of a sleeve or the cut at the elbow cannot pass for an inside.
+const cell=.008
+function sheets(set,centre,reach){
+  const map=new Map()
+  for(const [a,b,c] of set.faces){
+    if(a.p.distanceTo(centre)>reach)continue
+    const A=a.p,B=b.p,C=c.p,area=(B.x-A.x)*(C.y-A.y)-(B.y-A.y)*(C.x-A.x)
+    if(Math.abs(area)<1e-12)continue
+    const face=[A,B,C,area]
+    for(let i=Math.floor(Math.min(A.x,B.x,C.x)/cell);i<=Math.floor(Math.max(A.x,B.x,C.x)/cell);i++)
+      for(let j=Math.floor(Math.min(A.y,B.y,C.y)/cell);j<=Math.floor(Math.max(A.y,B.y,C.y)/cell);j++){
+        const key=i*100003+j;if(map.has(key))map.get(key).push(face);else map.set(key,[face])
+      }
+  }
+  return map
+}
+function within(p,map){
+  let ahead=0,behind=0
+  for(const [A,B,C,area] of map.get(Math.floor(p.x/cell)*100003+Math.floor(p.y/cell))||[]){
+    const u=((B.x-p.x)*(C.y-p.y)-(B.y-p.y)*(C.x-p.x))/area,k=((C.x-p.x)*(A.y-p.y)-(C.y-p.y)*(A.x-p.x))/area,l=1-u-k
+    if(u<0||k<0||l<0)continue
+    if(u*A.z+k*B.z+l*C.z>p.z)ahead+=Math.sign(area);else behind-=Math.sign(area)
+  }
+  return ahead>0&&behind>0
+}
+const triangle=new Triangle()
+function nearest(p,points){
+  let best=Infinity,hit=null
+  for(const q of points){const x=p.x-q.p.x,y=p.y-q.p.y,z=p.z-q.p.z,d=x*x+y*y+z*z;if(d<best){best=d;hit=q}}
+  let gap=Math.sqrt(best)
+  for(const [a,b,c] of hit?.faces||[])gap=Math.min(gap,triangle.set(a.p,b.p,c.p).closestPointToPoint(p,w).distanceTo(p))
+  return {gap,hit}
+}
+function facing(q){ // outward direction of the skin at a vertex
+  const out=new Vector3()
+  for(const [a,b,c] of q.faces)out.add(triangle.set(a.p,b.p,c.p).getNormal(w))
+  return out.normalize()
+}
+// The steps of the game's own drawing loop (bodies.js), on the copy of the state the drawing side gets.
+function draw(figs,s,sizes,dt){
+  for(const [i,g] of figs.entries()){
+    const p=s.people[g.n],info={s,name:g.n,dt,t:s.time,alive:true}
+    let q=looseHands(bodyPose(structuredClone(p),sizes[i]))
+    q=g.body.stand(q,info);g.body.root.scale.setScalar(sizes[i]);g.motion.update(q,info);g.body.settle(q);g.motion.finish(q,info);g.soft.update(dt,q,info);g.body.update(dt,q,info)
+    g.body.root.updateMatrixWorld(true)
+  }
+}
+export function clasp(figs,d,{fps=60,angle=0,both=0,heights,only,until}={}){
+  const s=createWorld(),dt=1/fps,mm=x=>Number.isFinite(x)?+(x*1000).toFixed(1):null
+  for(const [i,n] of names.entries()){Object.assign(s.people[n],{x:(i-.5)*d,z:0,yaw:(.5-i)*Math.PI+(i?angle+both:-both)});snapPose(s,n)
+    enqueue(s,n,[{op:'greet',kind:'handshake',to:names[1-i]}])}
+  const sizes=names.map((n,i)=>{if(heights)s.cast[n].look.height=heights[i];return residentSize(n.toLowerCase(),s.cast[n].look,1)})
+  const deep={in:0,hold:0,out:0},part={hand:0,forearm:0,body:0},palm=[Infinity,0],web=[Infinity,-Infinity],faces=[Infinity,0],patch=[Infinity,Infinity]
+  const gaps=names.map(()=>Object.fromEntries(digits.map(x=>[x,{near:Infinity,far:-Infinity,back:0,all:0}])))
+  let joined=false,held=0,after=0,worst=0,where='',t=0
+  for(let f=0;f<fps*12;f++){
+    tick(s,dt);draw(figs,s,sizes,dt)
+    const acts=names.map(n=>s.people[n].action),hold=acts.every(a=>a?.gripContact)
+    if(acts.some(a=>a?.joined!=null))joined=true
+    if(joined&&acts.every(a=>!a)){if(++after>.75*fps)break}
+    else if(!acts.every(a=>a?.op==='greet'&&a.joined!=null))continue
+    t+=dt
+    if(hold)held++
+    if(only&&t>only+dt||until&&t>until)break
+    if(only?t<only:f%Math.round(fps/30))continue
+    const at=figs.map(g=>new Vector3().setFromMatrixPosition(g.body.bones.hand_r.matrixWorld))
+    for(const g of figs){place(limbs(g).arm);place(limbs(g).rest)}
+    const hands=figs.map((g,i)=>limbs(g).arm.points.filter(q=>q.p.distanceTo(at[i])<.3))
+    const marks=figs.map(g=>new Vector3(...g.body.marks.palm_r).applyMatrix4(g.body.bones.hand_r.matrixWorld))
+    const normals=figs.map(g=>new Vector3(...g.body.marks.palmNormal_r).transformDirection(g.body.bones.hand_r.matrixWorld))
+    if(hold){
+      const gap=marks[0].distanceTo(marks[1]),turn=180-normals[0].angleTo(normals[1])*180/Math.PI
+      palm[0]=Math.min(palm[0],gap);palm[1]=Math.max(palm[1],gap);faces[0]=Math.min(faces[0],turn);faces[1]=Math.max(faces[1],turn)
+    }
+    let closest=Infinity
+    for(const i of [0,1]){
+      const other=hands[1-i],{arm,rest,tips}=limbs(figs[1-i]),map=sheets(arm,at[1-i],.33),trunk=sheets(rest,at[i],.45)
+      const body=rest.points.filter(q=>q.p.distanceTo(at[i])<.35),near=new Map()
+      const note=(q,r)=>{
+        part[r.hit.part]=Math.max(part[r.hit.part],r.gap)
+        const phase=hold?'hold':held?'out':'in';deep[phase]=Math.max(deep[phase],r.gap)
+        if(r.gap>worst){worst=r.gap;where=names[i]+' '+q.part+' in '+names[1-i]+' '+r.hit.part+' at '+t.toFixed(2)+' s'}
+      }
+      for(const q of hands[i]){
+        const inside=q.p.distanceTo(at[1-i])<.3&&within(q.p,map)
+        if(inside||hold&&q.p.distanceTo(at[1-i])<.2){
+          const r=nearest(q.p,other);r.gap*=inside?-1:1;near.set(q,r);closest=Math.min(closest,r.gap)
+          if(inside)note(q,{...r,gap:-r.gap})
+        }
+        if(within(q.p,trunk))note(q,nearest(q.p,body))
+      }
+      if(hold){
+        // The part of the palm's own skin that lies within 5 mm of the other hand.
+        let all=0,on=0
+        for(const q of hands[i])if(q.palm&&facing(q).dot(normals[i])>.5){all++;if(Math.abs(near.get(q)?.gap??1)<.005)on++}
+        patch[i]=Math.min(patch[i],on/all)
+      }
+      if(hold)for(const x of digits){
+        const g=gaps[i][x];let best=null
+        for(const q of limbs(figs[i]).tips[x]){const r=near.get(q);if(r&&(!best||r.gap<best.gap))best=r}
+        if(!best)continue
+        g.near=Math.min(g.near,best.gap);g.far=Math.max(g.far,best.gap);g.all++
+        // The back of the other hand looks away from its palm.
+        if(best.gap<.012&&facing(best.hit).dot(normals[1-i])<-.2)g.back++
+      }
+    }
+    if(hold){web[0]=Math.min(web[0],closest);web[1]=Math.max(web[1],closest)}
+  }
+  const fingers=names.map((n,i)=>digits.map(x=>x+' '+mm(gaps[i][x].near)+'..'+mm(gaps[i][x].far)+(gaps[i][x].all&&gaps[i][x].back>=.5*gaps[i][x].all?' back':'')).join(', '))
+  return {d,angle:both||angle,fps,heights:heights?heights.join('/'):'',joined,holdFrames:held,intoHandMm:mm(part.hand),intoForearmMm:mm(part.forearm),intoBodyMm:mm(part.body),
+    wayInMm:mm(deep.in),holdMm:mm(deep.hold),wayOutMm:mm(deep.out),palmMarksMm:palm.map(mm),skinGapMm:web.map(mm),palmTouchPercent:patch.map(x=>x<=1?Math.round(x*100):null),palmsTurnedDeg:faces.map(x=>+x.toFixed(0)),where,
+    fingers:{Leo:fingers[0],Nia:fingers[1]},gaps,backs:names.map((n,i)=>digits.filter(x=>gaps[i][x].all&&gaps[i][x].back>=.5*gaps[i][x].all))}
+}
+export const claspCases=[[.7],[.86],[1.0],[.86,{angle:.15}],[.86,{fps:30}],[.86,{heights:[1.55,1.95]}],[.86,{heights:[1.95,1.55]}],[.58],[.94,{both:.42}]]
 if(process.argv[1].endsWith('contact-yard.mjs')){
   const figs=await figures(),rows=[]
   console.log(figs.map(f=>f.n+': '+f.meshes.map(m=>m.name+' '+f.pick[f.meshes.indexOf(m)].length).join(', ')).join('\n'))
@@ -103,5 +252,10 @@ if(process.argv[1].endsWith('contact-yard.mjs')){
     ['handshake',.7],['handshake',.86],['handshake',1.0],['handshake',.86,{angle:.15}],['handshake',.86,{fps:30}]]
   for(const [kind,d,o] of cases)if(!only||kind===only)rows.push(run(figs,kind,d,o))
   console.table(rows)
+  if(!only||only==='handshake'){
+    const grips=claspCases.map(([d,o])=>clasp(figs,d,o))
+    console.log('Hand against hand, drawn skin in drawn skin, millimetres. A finger with "back" lies within 12 mm of the back of the other hand for half of the hold.')
+    for(const {fingers,backs,gaps,...r} of grips){console.log(JSON.stringify(r));console.log('   Leo: '+fingers.Leo+'\n   Nia: '+fingers.Nia)}
+  }
   process.exit(0)
 }
