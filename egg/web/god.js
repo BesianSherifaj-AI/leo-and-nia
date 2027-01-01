@@ -1,7 +1,8 @@
 import {undoSession} from './block-history.js'
 import {retireAddresses} from './messages.js'
-import {furnitureHit,handPlacement} from './item-placement.js'
-import {itemHeight} from './item-spec.js'
+import {furnitureHit,furnitureTop,handPlacement} from './item-placement.js'
+import {itemDepth,itemHeight,itemWidth} from './item-spec.js'
+import {clampWood,freePiece,releaseWood} from './world/bench.js'
 import {arenaSpace} from './arenaSite.js'
 import {isMachine} from './circuits.js'
 import {printLines} from './garmentState.js'
@@ -15,7 +16,7 @@ import {quick} from './orders.js'
 import {hostStop} from './orderbook.js'
 import {bounds,denied,bump} from './locks.js'
 import {recordCells,cellLock,kinds,place,dig,digCells,press,put,cell,floorAt,canPlace,freshGrid,B,middle} from './grid.js'
-import {gadgets,machines,stamp,spawnThing,characters} from './kits.js'
+import {gadgets,sets,machines,stamp,spawnSet,spawnThing,characters} from './kits.js'
 import {removeThing,useThing,whereIs} from './open.js'
 import {landmarks,land,weathers,moods,homes,onArena} from './places.js'
 import {addForm,dropForm,checkForm} from './forms.js'
@@ -360,7 +361,7 @@ export function god(s,life){
   function give(n,id){
     const p=s.people[n==='You'?n:need(n)],b=s.items[id];if(!b)throw Error('That cannot be held.')
     if(id==='cube'&&p.heldLeft&&p.heldLeft!==id)throw Error('The cube needs both hands free.')
-    releaseItem(id)
+    releaseItem(id);freePiece(s,id)
     if(p.held){const old=ungrip(s,p);if(old)Object.assign(old,{vx:0,vy:0,vz:0})}
     p.held=id
     if(id==='cube')p.brace='left'
@@ -484,8 +485,43 @@ export function god(s,life){
     else if(what==='press')return press(s,x,y,z)
     else if(what==='tune'){const c=cell(s,x,y,z);if(c){const next=[...c];if(dir!==undefined&&dir!==null)next[1]=num(dir,0,5,c[1]);if(data!==undefined&&data!==null)next[3]=num(data,0,99,c[3]);put(s,x,y,z,next)}}
   }
+  // Lays a small thing on the furniture top under `p`, at the free spot nearest to where it was wanted.
+  function layOn(t,p,dx,dz){
+    const {box}=furnitureTop(s,p,.014),b=s.items[t.id],w=box.rx-itemWidth(t.id,b),d=box.rz-itemDepth(t.id,b),spots=[],gap=.04
+    const nx=Math.floor(w/gap),nz=Math.floor(d/gap),inside=(v,m,r)=>Math.max(m-r,Math.min(m+r,v))
+    if(w>=0&&d>=0){
+      spots.push([inside(p.x+dx,box.x,w),inside(p.z+dz,box.z,d)])
+      for(let i=-nx;i<=nx;i++)for(let k=-nz;k<=nz;k++)spots.push([box.x+i*gap,box.z+k*gap])
+    }
+    // Tall things that stand close together hide each other from the eyes of a resident.
+    const crowded=(x,z)=>Object.entries(s.items).some(([id,q])=>id!==t.id&&!q.hidden&&Math.abs(q.y-box.top)<.4&&
+      Math.hypot(q.x-x,q.z-z)<.05+.87*Math.max(itemHeight(id,q)??.12,itemHeight(t.id,b)))
+    const far=([x,z])=>Math.hypot(x-p.x-dx,z-p.z-dz)
+    for(const [x,z] of spots.sort((a,b)=>far(a)-far(b))){
+      if(crowded(x,z))continue
+      try{handPlacement(s,t.id,b,{x,y:box.top,z},true)}catch{continue}
+      Object.assign(t,{x,y:box.top,z});return t
+    }
+    throw Error('There is not enough free room on top for the '+t.name+'. Clear some space or choose a bigger table.')
+  }
+  function spawnOnTop(design,at){
+    const p=spotIn(at),top=at?.support&&furnitureHit(s,p,{y:1})
+    if(!top&&design.pieces)throw Error('Click the top of a table for the '+design.name.toLowerCase()+'.')
+    if(!top)return null
+    const lock=denied(s,'You',bounds({},{...gadgets.block,...p}));if(lock)throw Error(lock)
+    const drop=id=>removeThing(s,id)
+    if(!design.pieces){
+      const t=spawnThing(s,design,p)
+      try{return layOn(t,top,0,0)}catch(e){drop(t.id);throw e}
+    }
+    // The block first, then the tools beside where it really lies.
+    let base
+    return spawnSet(s,design,(t,dx,dz)=>{layOn(t,base||top,dx,dz);base??={x:t.x,y:t.y,z:t.z}},drop)
+  }
   function thing(what,a,at){
     if(what==='spawn'){
+      const own=(o,k)=>typeof k==='string'&&Object.hasOwn(o,k)?o[k]:null,piece=own(sets,a)||own(gadgets,a)||s.things.find(t=>t.id===a)
+      if(piece?.pieces||piece?.benchKind){const done=spawnOnTop(piece,at);if(done)return done}
       const design=typeof a==='string'?gadgets[a]||s.things.find(t=>t.id===a):a
       if(!design)throw Error('There is no such gadget.')
       const lock=denied(s,'You',bounds({},{...design,...spotIn(at)}));if(lock)throw Error(lock)
@@ -495,7 +531,8 @@ export function god(s,life){
     }
     const t=s.things.find(t=>t.id===a);if(!t)throw Error('That gadget is gone.')
     if(['move','drop'].includes(what))checkLock(t)
-    if(what==='drop'){for(const n of Object.keys(s.people))if(s.people[n].ride===a)halt(s,n);removeThing(s,a)}
+    if(what==='clamp'||what==='unclamp'){const why=(what==='clamp'?clampWood:releaseWood)(s,a);if(why)throw Error(why)}
+    else if(what==='drop'){for(const n of Object.keys(s.people))if(s.people[n].ride===a)halt(s,n);removeThing(s,a)}
     else if(what==='use')return useThing(s,t,'You',null,{random:()=>Math.random()})
     else if(what==='move'){
       const p=spotIn(at),machine=isMachine(t)
@@ -504,6 +541,7 @@ export function god(s,life){
       const y=support?support.y:floorAt(s,p.x,p.z,p.y||0)
       if(s.items[a])handPlacement(s,a,s.items[a],{...p,y},!!support,.25,()=>releaseItem(a))
       else releaseItem(a)
+      freePiece(s,a)
       Object.assign(t,{x:p.x,z:p.z,y,...(machine?{v:2,speedMps:0}:{v:0})})
       resetPose(a)
       s.thingRev=(s.thingRev||0)+1
@@ -520,6 +558,7 @@ export function god(s,life){
     const home=at==='home'
     if(home){const h=homes[id];if(!h)return;at={x:h[0],y:h[1],z:h[2]}}
     handPlacement(s,id,b,spotIn(at),at?.support,home?0:.3,()=>releaseItem(id))
+    freePiece(s,id)
     if(home)delete b.handPlaced
     resetPose(id)
   }

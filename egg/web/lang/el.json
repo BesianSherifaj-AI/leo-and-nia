@@ -2531,5 +2531,7 @@
   "Voice note audio unavailable. The text is saved.": "Ο ήχος του φωνητικού μηνύματος δεν είναι διαθέσιμος. Το κείμενο έχει αποθηκευτεί.",
   "Search all controls": "Αναζήτηση σε όλα τα χειριστήρια",
   "Time and weather": "Ώρα και καιρός",
-  "Door and lights": "Πόρτα και φώτα"
+  "Door and lights": "Πόρτα και φώτα",
+  "Clamp": "Σφίξιμο",
+  "Release the clamp": "Άνοιγμα σφιγκτήρα"
 }

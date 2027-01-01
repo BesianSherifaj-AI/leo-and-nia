@@ -27,7 +27,7 @@ import {computerView} from './computerview.js'
 import {$,h,text,button,icon,cap,field,fill} from './ui.js'
 import {blockLabel} from './blockkit.js'
 import {kinds,dirs,B} from './grid.js'
-import {gadgets,machines,machineSize} from './kits.js'
+import {spawnable,machines,machineSize,standsOnTop} from './kits.js'
 import {boardSpots} from './places.js'
 import {createHud} from './hud.js'
 import {createObserver,observerError} from './hud/index.js'
@@ -532,7 +532,7 @@ function hint(more){
   const t=app.tool,b=app.brush,n=cap(blockLabel(b.block))
   const carry=t.what&&(t.what.kind==='resident'?t.what.id:t.what.kind==='thing'?room.s.things?.find(q=>q.id===t.what.id)?.name||'it':nameOf(t.what.id))
   const line=(more??({build:b.shape==='box'?(b.corner?msg('Now click the opposite corner. Esc starts again.'):msg('Click the first corner of the box of {name}.',{name:n})):kinds[b.block]?.dir?msg('{name}, facing {direction}. Click to place, right-click to take away.',{name:n,direction:faceWord[b.face]}):msg('{name}. Click to place, right-click to take away.',{name:n}),dig:b.shape==='box'?(b.corner?msg('Now click the opposite corner.'):msg('Click the first corner of what should go.')):msg('Click a block or a gadget to take it away.'),
-    move:msg('Click somebody or something to pick it up.'),use:msg('Click a switch, a door or a gadget.'),stamp:msg('Place {name} by clicking where it should stand.',{name:cap(t.name||'')}),spawn:msg('Place {name} by clicking where it should appear.',{name:gadgets[t.name]?.name||''}),carry:carry&&msg('Click where {name} should go.',{name:carry}),
+    move:msg('Click somebody or something to pick it up.'),use:msg('Click a switch, a door or a gadget.'),stamp:msg('Place {name} by clicking where it should stand.',{name:cap(t.name||'')}),spawn:msg('Place {name} by clicking where it should appear.',{name:spawnable[t.name]?.name||''}),carry:carry&&msg('Click where {name} should go.',{name:carry}),
     send:msg('{name} walks to where you click.',{name:t.who}),flag:msg('Click where the flag should stand.'),form:msg('Click where the {shape} should stand. Hold Shift for exact places. Right-click takes a shape away.',{shape:app.form.shape})})[t.kind])||''
   text($('hint'),line);$('hint').hidden=!line
 }
@@ -574,7 +574,7 @@ function picked(hit,{button:which,x,y,shift}){
   if(which===2)return menu(x,y,...menuFor(hit))
   const at=hit.point?spot(hit):null
   if(t.kind==='stamp')return send('stamp',t.name,at)
-  if(t.kind==='spawn')return send('thing','spawn',t.name,at)
+  if(t.kind==='spawn')return send('thing','spawn',t.name,standsOnTop(t.name)?carrySpot(hit,at):at)
   if(t.kind==='flag'){send('flag',at);return app.arm({kind:'select'})}
   if(t.kind==='send'){send('walk',t.who,at,shift);return app.arm({kind:'select'})}
   if(t.kind==='carry'){const {kind,id}=t.what,place=kind==='resident'?at:carrySpot(hit,at);if(kind==='resident')send('resident','teleport',id,at);else if(kind==='thing')send('thing','move',id,place);else send('item',id,place);return app.arm({kind:t.back||'select'})}
@@ -608,7 +608,7 @@ function planned(hit,exact){
 function menuFor(hit){
   if(hit.kind==='form'){const f=hit.form;return [cap(f.shape)+(f.by?' by '+(f.by==='You'?'you':f.by):''),[[msg('Take away'),()=>room.send('form','drop',hit.id)],[msg('Build with this one'),()=>{for(const k of ['shape','w','h','d','turn','tilt','roll','color','mat'])app.form[k]=f[k];show('build');app.arm({kind:'form'})}],...groundMenu(hit)[1].slice(0,2)]]}
   if(hit.kind==='resident')return residentMenu(hit.name)
-  if(hit.kind==='thing'){const t=room.s.things.find(q=>q.id===hit.id);return [t?.name||msg('Gadget'),[[msg('Use'),()=>room.send('thing','use',hit.id)],[msg('Pick up'),()=>app.carry({kind:'thing',id:hit.id})],[t?.keep?msg('Do not keep'):msg('Always keep'),()=>room.send('thing','keep',hit.id,!t?.keep)],...(app.who&&!t?.big?[[msg('Give it to {name}',{name:app.who}),()=>room.send('resident','give',app.who,hit.id)]]:[]),[msg('Remove'),()=>room.send('thing','drop',hit.id)]]]}
+  if(hit.kind==='thing'){const t=room.s.things.find(q=>q.id===hit.id);return [t?.name||msg('Gadget'),[[msg('Use'),()=>room.send('thing','use',hit.id)],[msg('Pick up'),()=>app.carry({kind:'thing',id:hit.id})],[t?.keep?msg('Do not keep'):msg('Always keep'),()=>room.send('thing','keep',hit.id,!t?.keep)],...(app.who&&!t?.big?[[msg('Give it to {name}',{name:app.who}),()=>room.send('resident','give',app.who,hit.id)]]:[]),...(t?.benchKind==='wood'?[[t.clamped?msg('Release the clamp'):msg('Clamp'),()=>room.send('thing',t.clamped?'unclamp':'clamp',hit.id)]]:[]),[msg('Remove'),()=>room.send('thing','drop',hit.id)]]]}
   if(hit.kind==='item')return [nameOf(hit.id),[[msg('Pick up'),()=>app.carry({kind:'item',id:hit.id})],...(app.who?[[msg('Give it to {name}',{name:app.who}),()=>room.send('resident','give',app.who,hit.id)]]:[]),[msg('Put back'),()=>room.send('item',hit.id,'home')]]]
   if(hit.kind==='board')return [boardSpots.find(b=>b.id===hit.id)?.name||msg('Board'),[[msg('Open'),()=>{panels.make.boards.pick(hit.id);show('boards')}],[msg('Keep the drawing in the album'),()=>room.send('board','keep',hit.id)],[msg('Wipe'),()=>room.send('board','wipe',hit.id)]]]
   if(hit.kind==='block'){

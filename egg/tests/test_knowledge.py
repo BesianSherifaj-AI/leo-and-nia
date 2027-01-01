@@ -27,7 +27,7 @@ def operate(**fields):
     return dict(do="operate", what="printer", **fields)
 
 
-HANDY = dict(agency=2, targetsByActivity={"snack": ["apple", "orange"]}, holding="apple", food=True, phone=True, labels=["sign 1"], usable=["lever 1", "drink from fountain t1", "water bed 1 from fountain t1"], places=[*NEAR["places"], "kitchen", "table", "pitch", "red goal"], clock=True, ball=True)
+HANDY = dict(agency=2, targetsByActivity={"snack": ["apple", "orange"]}, holding="apple", food=True, phone=True, labels=["sign 1"], usable=["lever 1", "drink from fountain t1", "water bed 1 from fountain t1", "nail 1", "hammer", "screw 1", "screwdriver"], places=[*NEAR["places"], "kitchen", "table", "pitch", "red goal", "wooden block", "nail 1", "screw 1"], clock=True, ball=True)
 DESK = {"run", "build it", "save it", "open app", "put it on the chip", "open a file", "edit lines", "replace", "test", "undo", "key", "mouse", "display", "leave", "linux", "egg"}
 
 

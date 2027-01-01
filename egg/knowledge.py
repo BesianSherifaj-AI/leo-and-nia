@@ -57,9 +57,10 @@ def mentioned(text, names=0):
             if re.search(r"(?<!\w)" + re.escape(row["word"]) + r"(?!\w|\s*\()", text)}
 
 
-def lookup(text, here=(), limit=3):
+def lookup(text, here=(), limit=3, tools=False):
     """The machines and topics that fit these words, best first. A name counts most, then a word for its work,
-    then words in the instructions. What is in here, by id, wins between equals."""
+    then words in the instructions. What is in here, by id, wins between equals. A topic about tools that must lie
+    nearby counts only with tools=True, so that it takes no other row's place in a turn without them."""
     text = str(text or "")
     score = {id: 1 for id in mentioned(text)} | {id: 2 for id in mentioned(text, 1)}
     words = [w for w in re.findall(r"\w+(?!\w|\s*\()", text.lower()) if w not in IDLE and len(w) > 1][:40]
@@ -69,7 +70,14 @@ def lookup(text, here=(), limit=3):
                 score[row["id"]] = score.get(row["id"], 0) + row["fits"] / (1 + row["fits"])
     known = {row["id"]: row for row in rows("select id, 'machine' as kind, purpose from machine union all select id, kind, purpose from topic")}
     found = [{**known[id], "score": round(n + (.5 if id in here else 0), 3)} for id, n in score.items()]
+    if not tools:
+        found = [row for row in found if not needs_tools(row["id"])]
     return sorted(found, key=lambda row: (-row["score"], row["id"]))[:max(0, limit)]
+
+
+def needs_tools(id):
+    """Whether this topic is about tools, told only where the turn has them."""
+    return bool(rows("select 1 from scene where subject = ? and place = 'tools'", id))
 
 
 def prerequisites(id):
@@ -114,6 +122,25 @@ def _input(c, order):
     return _said(do="control", thing=found[0]["thing"], part=found[0]["part"], value=values[found[0]["kind"]]) if found else None
 
 
+def _bench(c, order):
+    """The next step with the bench pieces that are here now, by their real names. None when nothing fits together."""
+    bench = c.get("bench") or {}
+
+    def first(key, kind):
+        return next((row["name"] for row in bench.get(key) or [] if row.get("kind") == kind and not row.get("full")), "")
+
+    block = next((row["name"] for row in bench.get("blocks") or [] if row.get("clamped")), "")
+    pairs = [("nail", "hammer"), ("screw", "driver")]
+    if re.search(r"screw|schraub|vidë", str(order).lower()):
+        pairs.reverse()
+    for piece, tool in pairs:
+        if (at := first("seated", piece)) and (what := first("tools", tool)):
+            return _said(do="use", what=what, at=at)
+        if block and (what := first("tools", piece)):
+            return _said(do="use", what=what, at=block)
+    return None
+
+
 def for_reader(step, c):
     """The examples speak of Nia. Nia herself reads the name of somebody else who is here."""
     people = c.get("people") or []
@@ -130,6 +157,8 @@ def first_step(id, c, order=""):
         return ""
     if "controls" in places:
         return _input(c, order)
+    if "tools" in places:
+        return None if c.get("riding") else _bench(c, order)
     if not c.get("riding"):
         return "parked" in places and _boarding(id, c, order) or places.get("foot")
     if "aboard" not in places:  # Somebody aboard has a seat already. Other steps of the ground stay told.

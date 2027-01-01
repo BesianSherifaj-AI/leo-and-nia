@@ -6,7 +6,7 @@ import {landmarks,stations,boardSpots,lots} from './places.js'
 import {nameOf} from './panels.js'
 import {kinds} from './grid.js'
 import {blockLabel} from './blockkit.js'
-import {machines,gadgets} from './kits.js'
+import {machines,spawnable} from './kits.js'
 import {commandTarget,filterCommands} from './panel-nav.js'
 
 const strokes={
@@ -165,7 +165,7 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     }
     for(const [name,op] of [[msg('Undo world edit'),'undo'],[msg('Redo world edit'),'redo']])add(name,'World editor',()=>{show('editor');app.editorReplay?.(op)})
     for(const k in kinds)add(blockLabel(k),'Block',()=>{app.brush.block=k;app.brush.data=0;show('build');app.arm({kind:'build'})})
-    for(const k in gadgets)add(gadgets[k].name||k,'Gadget',()=>app.arm({kind:'spawn',name:k}))
+    for(const k in spawnable)add(spawnable[k].name||k,'Gadget',()=>app.arm({kind:'spawn',name:k}))
     for(const k in machines)add(machines[k].name||k,'Machine',()=>app.arm({kind:'stamp',name:k}))
     return items
   }

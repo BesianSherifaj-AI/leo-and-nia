@@ -1,4 +1,4 @@
-import {isBenchTool} from './world/bench.js'
+import {isBenchPiece,isBenchTool} from './world/bench.js'
 import {homeTrip} from './nav.js'
 import {isMachine,handled} from './circuits.js'
 // From a decision to a moving body, and back to plain facts. A mind names small steps
@@ -187,7 +187,22 @@ export function doingText(s,n){
   return a.kind==='task'?(idea?'busy: '+idea:'busy'):label+(idea?' “'+text(idea,60)+'”':'')
 }
 // The names a decision may use, and the lines that describe them.
-const toolNames=(id,b)=>b.benchKind==='driver'?[id,'reverse '+id]:[id]
+const toolName=(s,id)=>{const t=byId(s,id);return t?thingName(s,t):id}
+const toolNames=(s,id,b)=>{const name=toolName(s,id);return b.benchKind==='driver'?[name,'reverse '+name]:[name]}
+// What of the bench is here, for the guide of that subject. A turn without bench pieces has no such field.
+function benchFacts(s,here){
+  const out={tools:[],seated:[],blocks:[]}
+  for(const [id,b] of Object.entries(s.items)){
+    if(!isBenchPiece(b)||b.hidden||!here(id,b))continue
+    const name=toolName(s,id)
+    if(b.benchKind==='wood')out.blocks.push({name,clamped:b.fixed>s.time})
+    else{
+      const row=s.fasteners&&Object.hasOwn(s.fasteners,id)?s.fasteners[id]:null
+      ;(row?out.seated:out.tools).push({name,kind:b.benchKind,...(row?.depthM>=row?.lengthM?{full:true}:{})})
+    }
+  }
+  return out.tools.length||out.seated.length||out.blocks.length?{bench:out}:{}
+}
 export function surroundings(s,n){
   const p=s.people[n],place=zone(p),near=[],names={people:[],places:[],small:[],rides:[],usable:[],animals:[]},parts=nearParts(s,p)
   const behind=[]
@@ -196,10 +211,15 @@ export function surroundings(s,n){
   const items={}
   for(const [id,b] of Object.entries(s.items)){
     const kind=kindOf(id),who=carrier(s,id)
-    if(!b.hidden&&isBenchTool(b)&&(holding(id)||!who&&dist(p,b)<2))names.usable.push(...toolNames(id,b))
+    if(!b.hidden&&isBenchTool(b)&&!(s.fasteners&&Object.hasOwn(s.fasteners,id))&&(holding(id)||!who&&dist(p,b)<2))names.usable.push(...toolNames(s,id,b))
     if(b.hidden||who===n)continue
-    if(b.benchKind==='wood'||s.fasteners&&Object.hasOwn(s.fasteners,id)){names.places.push(id);add(id,b);continue}
-    if(isBenchTool(b)){names.small.push(id);add(id,b);continue}
+    if((b.benchKind==='wood'||isBenchTool(b))&&who&&!s.people[who].away){if(dist(p,b)<14)near.push([dist(p,b)+1,toolName(s,id)+': '+who+' has it']);continue}
+    if(b.benchKind==='wood'||s.fasteners&&Object.hasOwn(s.fasteners,id)){
+      const name=toolName(s,id),loose=b.benchKind==='wood'&&!(b.fixed>s.time)
+      names.places.push(name);if(loose)names.small.push(name)
+      add(name,b,b.benchKind==='wood'?loose?', not clamped':', clamped':', in the wood');continue
+    }
+    if(isBenchTool(b)){const name=toolName(s,id);names.small.push(name);add(name,b,liesOn(b,s)?', on '+liesOn(b,s):'');continue}
     const label=kind==='thing'?thingName(s,byId(s,id)||{name:id,id}):kind==='ball'?'basketball':kind
     if(who&&!s.people[who].away){if(dist(p,b)<14)near.push([dist(p,b)+1,label+': '+who+' has it']);continue}
     if(!items[label]||dist(p,b)<dist(p,items[label]))items[label]=b
@@ -211,7 +231,7 @@ export function surroundings(s,n){
   for(const [id,b] of Object.entries(s.items))if(b.hidden&&b.hidden<1e12&&b.hidden>s.time&&['apple','orange'].includes(id))near.push([6,id+': eaten, there is a new one on the table in '+Math.ceil(b.hidden-s.time)+' seconds'])
   for(const t of s.things)if(t.big){const label=thingName(s,t);names[t.does?.some(d=>d==='drive'||d==='fly')?'rides':'places'].push(label);if(dist(p,t)<40)add(label+(t.rider&&t.rider!==n?' with '+t.rider+' on it':''),t,isFountain(t)?(t.on?', on':', off'):'')}
   names.usable.push(...modelActions(s,n))
-  for(const t of s.things)if(t.big||holding(t.id)||dist(p,placeOf(s,t))<16)names.usable.push(thingName(s,t),...fountainActions(s,p,t))
+  for(const t of s.things)if(!isBenchPiece(t)&&(t.big||holding(t.id)||dist(p,placeOf(s,t))<16))names.usable.push(thingName(s,t),...fountainActions(s,p,t))
   for(const [label,[x,z]] of Object.entries(indoors)){
     const pc=pcForStation(label),desk=pc&&deskSolid(pc,s)
     if(pc&&!desk)continue
@@ -330,6 +350,8 @@ export function scene(s,n,attention,helpId){
     // A roster and fixed destinations are known even in the dark. Don't read
     // the unrestricted HUD or reveal the names of unseen new constructions.
     const lens=sightLine(s,n),visible=q=>q&&lens.sees({x:q.x,y:q.y??.85,z:q.z})
+    // Somebody at work knows where the bench pieces lie that they saw there a moment ago, also while looking up.
+    const onBench=(id,b)=>visible(b)||isBenchPiece(b)&&dist(p,b)<3&&!!m.map?.[id]&&dist(m.map[id],b)<.3
     const held=[p.held,p.heldLeft].filter(Boolean),parts=nearParts(s,p,16,Infinity).filter(o=>lens.sees(o.q,null,true))
     const help=helpId&&helpState(s,n,helpId,{parts})
     const people=Object.keys(s.people).filter(k=>k!==n&&!s.people[k].away),animals=animalsNear(s,n,12).filter(visible)
@@ -374,20 +396,20 @@ export function scene(s,n,attention,helpId){
       return [known,held.includes(t.id)?'held':metres(dist(p,spot))+' '+side(p,spot),g.physics==='running'?(g.v||0).toFixed(2)+' m/s':'',
         ...readings,...(g.faults||[]).slice(0,2).map(f=>f.text)].filter(Boolean).join(', ')
     })
-    const names=things.filter(t=>t.v!==2).map(t=>thingName(s,t))
-    for(const id of held)if(isBenchTool(s.items[id]))names.push(...toolNames(id,s.items[id]))
+    const names=things.filter(t=>t.v!==2&&!isBenchPiece(t)).map(t=>thingName(s,t))
+    for(const id of held)if(isBenchTool(s.items[id]))names.push(...toolNames(s,id,s.items[id]))
     const small=new Set(),foodNames=[]
     // A maker can try to retrieve a device by its known name, including one
     // just set down at their feet. This supplies no current location or state.
     for(const t of things)if(t.by===n&&!t.big&&!held.includes(t.id))small.add(thingName(s,t))
-    for(const [id,b] of Object.entries(s.items))if(!b.hidden&&!carrier(s,id)&&visible(b)){
-      if(b.benchKind==='wood'||s.fasteners&&Object.hasOwn(s.fasteners,id)){places.add(id);continue}
-      if(isBenchTool(b)){names.push(...toolNames(id,b));small.add(id);continue}
+    for(const [id,b] of Object.entries(s.items))if(!b.hidden&&!carrier(s,id)&&onBench(id,b)){
+      if(b.benchKind==='wood'||s.fasteners&&Object.hasOwn(s.fasteners,id)){places.add(toolName(s,id));if(b.benchKind==='wood'&&!(b.fixed>s.time))small.add(toolName(s,id));continue}
+      if(isBenchTool(b)){names.push(...toolNames(s,id,b));small.add(toolName(s,id));continue}
       const name=kindOf(id)==='thing'&&byId(s,id)?thingName(s,byId(s,id)):label(s,id)
       small.add(name)
       if(edible(s,id))foodNames.push(name)
     }
-    return {...wardrobeView(s,n),...stationsOf(s,p),controls,attention,arena:arenaInfo(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',
+    return {...wardrobeView(s,n),...stationsOf(s,p),...benchFacts(s,(id,b)=>held.includes(id)||!carrier(s,id)&&onBench(id,b)),controls,attention,arena:arenaInfo(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',
       feeling:m.feeling||'',goal:m.goal||'',thought:attention.focus?'':m.thought||'',book:(m.book||[]).map(r=>r.text),
       heldNames:held.map(id=>label(s,id)),helpName:attention.targets?.find(t=>t.id===helpId)?.label||helpId,
        people,contactPeers:contactPeers(s,n),...(m.vision===false?{}:{others:peopleLines(s,n)}),places:[...places],small:[...small],rides,machines,animals:animals.map(a=>a.name),animalFacts:animalFacts(s,n),animalNames:animalNames(s),animalsElsewhere:animalsElsewhere(s,n),
@@ -397,7 +419,7 @@ export function scene(s,n,attention,helpId){
       atVehicle:!!p.ride||things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,...known,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
   }
   const around=surroundings(s,n)
-  return {...wardrobeView(s,n),...stationsOf(s,p),arena:arenaInfo(s,n),controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>edible(s,id)),
+  return {...wardrobeView(s,n),...stationsOf(s,p),...benchFacts(s,(id,b)=>[p.held,p.heldLeft].includes(id)||!carrier(s,id)&&dist(p,b)<16),arena:arenaInfo(s,n),controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>edible(s,id)),
      feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',others:around.others,things:around.things,people:around.people,contactPeers:contactPeers(s,n),places:around.places,small:around.small,rides:around.rides,usable:around.usable,animals:around.animals,animalFacts:around.animalFacts,animalNames:around.animalNames,animalsElsewhere:around.animalsElsewhere,
     heard:m.hearing===false?[]:m.heard.filter(h=>s.time-h.at<25&&!/^picked up/.test(h.what)).slice(-5).map(h=>h.what),
     holding:!!(p.held||p.heldLeft),full:!!(p.held&&p.heldLeft),atVehicle:!!p.ride||s.things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,...seating(s,n),ball:!!s.items.football&&zone(p)!=='in',
@@ -448,7 +470,7 @@ export function compile(s,n,step){
     const who=carrier(s,id)
     if(who===n){const at=slots.find(k=>p[k]===id);return at==='held'||at==='heldLeft'?[]:[{op:'retrieve',target:at}]}
     if(id==='cube')return [{op:'approach',target:id},{op:'take',target:id}]
-    const hand=p.held&&!p.heldLeft?'left':'right',b=s.items[id],room=zone(b)==='in'&&kindOf(id)!=='thing'
+    const hand=p.held&&!p.heldLeft?'left':'right',b=s.items[id],room=zone(b)==='in'&&(kindOf(id)!=='thing'||isBenchPiece(b))
     // From far away they walk around whoever stands in between. The last step to it goes by eye.
     return [...(room?[...(dist(p,b)>1.3?[{op:'go',to:id}]:[]),{op:'approach',target:id}]:[{op:'go',to:id,near:.7}]),{op:'take',target:id,hand}]
   }
@@ -531,12 +553,15 @@ export function compile(s,n,step){
       if(water||drink){const id=(water||drink).at(-1).toLowerCase(),t=s.things.find(t=>t.id===id&&isFountain(t));if(!t)return {text:'use fountain',ops:[],result:'The fountain is gone',bad:true};const why=fountainProblem(t,!!water);if(why&&t.on)return {text:'use fountain',ops:[],result:why,bad:true};if(!why)up();return water?job('water bed '+water[1]+' from fountain',[{op:'go',to:id,source:id},{op:'go',to:stations.garden[water[1]-1],source:id},{op:'water',amount:Number(water[1]),target:id}]):job('drink from fountain',[{op:'drink',id}])}
       if(/^(display|shelve) [0-9]+$/.test(step.what))return job(step.what,[{op:'ship',target:step.what}])
       if(/^made [0-9a-f]{12}$/i.test(step.what))return job(step.what,[{op:'fire',to:step.what}])
-      const backward=typeof step.what==='string'&&step.what.startsWith('reverse ')&&s.items[step.what.slice(8)]?.benchKind==='driver'
-      const f=find(backward?step.what.slice(8):step.what),aim=step.at&&step.at!=='nothing'?ref(step.at):'',at=aim===f.id?'':aim
+      const turned=typeof step.what==='string'&&/^reverse /i.test(step.what)?find(step.what.slice(8)):{},backward=s.items[turned.id]?.benchKind==='driver'
+      const f=backward?turned:find(step.what),aim=step.at&&step.at!=='nothing'?ref(step.at):'',at=aim===f.id?'':aim
       if(f.id&&isBenchTool(s.items[f.id])&&typeof at==='string'&&at){
         up()
         const hand=p.heldLeft===f.id?'left':p.held===f.id?'right':p.held?'left':'right'
-        return job('use '+f.id+' on '+at,[...take(f.id),{op:'bench-use',tool:f.id,target:at,hand,reverse:backward||step.reverse===true}])
+        // The block may lie out of reach from where the tool is, such as on the other side of a table.
+        const wood=s.fasteners?.[at]?.woodId||at,b=s.items[wood]
+        const walk=b?.benchKind==='wood'&&byId(s,wood)&&(carrier(s,f.id)!==n||dist(p,b)>.7)
+        return job('use '+(backward?'reverse ':'')+toolName(s,f.id)+' on '+toolName(s,at),[...take(f.id),...(walk?[{op:'approach',target:wood}]:[]),{op:'bench-use',tool:f.id,target:at,hand,reverse:backward||step.reverse===true}])
       }
       if(f.part){up();return job('use '+step.what,[{op:'press',at:f.part.at}])}
       if(!f.thing)return {text:'use '+step.what,ops:[],result:'There is nothing like that here',bad:true}

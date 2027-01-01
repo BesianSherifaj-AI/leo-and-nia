@@ -19,7 +19,7 @@ import {createDirector,lensOf} from './director.js'
 import {stageShot} from './stagecast.js'
 import {arenaShot} from './arenaStream.js'
 import {kinds,dirs,B} from './grid.js'
-import {gadgets,machines,machineSize} from './kits.js'
+import {spawnable,machines,machineSize,standsOnTop} from './kits.js'
 import {blockLabel} from './blockkit.js'
 import {blockReplayShortcut} from './block-history.js'
 import {carrySpot} from './item-placement.js'
@@ -76,7 +76,7 @@ function known(kind,id){
   if(!s?.minds)return true
   if(kind==='who')return own(s.minds,id)
   if(kind==='thing')return !!s.things?.some(t=>t.id===id)
-  return own({item:s.items,block:kinds,gadget:gadgets,machine:machines}[kind],id)
+  return own({item:s.items,block:kinds,gadget:spawnable,machine:machines}[kind],id)
 }
 
 // ---------- Short sentences ----------
@@ -192,7 +192,7 @@ function picked(hit,{button:which,x,y,shift}){
   if(which===2)return chosen(hit,x,y)
   const at=hit.point?spot(hit):null
   if(t.kind==='stamp')return send('stamp',t.name,at)
-  if(t.kind==='spawn')return send('thing','spawn',t.name,at)
+  if(t.kind==='spawn')return send('thing','spawn',t.name,standsOnTop(t.name)?carrySpot(hit,at):at)
   if(t.kind==='flag'){send('flag',at);return disarm()}
   if(t.kind==='send'){send('walk',t.who,at,!!shift);return disarm()}
   if(t.kind==='carry'){
@@ -227,7 +227,7 @@ function menuFor(hit){
   if(hit.kind==='form')return [msg('Shape'),[[msg('Take away'),()=>send('form','drop',hit.id)],[msg('Build with this one'),()=>{for(const k of Object.keys(form.value))if(own(hit.form,k))form.value[k]=hit.form[k];arm({kind:'form'})}]]]
   if(hit.kind==='thing'){
     const t=gate.s.things?.find(q=>q.id===hit.id)
-    return [t?.name||msg('Gadget'),[[msg('Use'),()=>send('thing','use',hit.id)],[msg('Pick up'),()=>pickUp('thing',hit.id)],[t?.keep?msg('Do not keep'):msg('Always keep'),()=>send('thing','keep',hit.id,!t?.keep)],[msg('Remove'),()=>send('thing','drop',hit.id)]]]
+    return [t?.name||msg('Gadget'),[[msg('Use'),()=>send('thing','use',hit.id)],[msg('Pick up'),()=>pickUp('thing',hit.id)],[t?.keep?msg('Do not keep'):msg('Always keep'),()=>send('thing','keep',hit.id,!t?.keep)],...(t?.benchKind==='wood'?[[t.clamped?msg('Release the clamp'):msg('Clamp'),()=>send('thing',t.clamped?'unclamp':'clamp',hit.id)]]:[]),[msg('Remove'),()=>send('thing','drop',hit.id)]]]
   }
   if(hit.kind==='item')return [cap(hit.id.replace(/\d+$/,'')),[[msg('Pick up'),()=>pickUp('item',hit.id)],[msg('Put back'),()=>send('item',hit.id,'home')]]]
   const c=hit.kind==='block'&&gate.s.blocks?.[hit.cell.join()]

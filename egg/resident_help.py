@@ -135,7 +135,7 @@ def help_for(c, target):
         lines.append("Available for focus. No other operation confirmed.")
     if lines:
         return key + ": " + "\n".join(lines)
-    if machine and knowledge.rows("select 1 from topic where id = ?", machine):
+    if machine and knowledge.rows("select 1 from topic where id = ?", machine) and (c.get("bench") or not knowledge.needs_tools(machine)):
         return knowledge.manual(machine)
     if deeper := _catalogue(key, c):
         return deeper
@@ -145,7 +145,7 @@ def help_for(c, target):
 def _catalogue(key, c):
     """help WORDS that names no known manual: the catalogue entry those words mean, or a short list of names."""
     here = tuple(knowledge.here(c))
-    found = [row for row in knowledge.lookup(key, here=here, limit=3) if row["score"] >= 1.0]
+    found = [row for row in knowledge.lookup(key, here=here, limit=3, tools=bool(c.get("bench"))) if row["score"] >= 1.0]
     if not found:
         return ""
     if len(found) >= 2 and found[1]["score"] >= found[0]["score"] * 0.85:

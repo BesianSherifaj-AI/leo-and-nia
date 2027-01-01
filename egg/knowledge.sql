@@ -84,10 +84,10 @@ create table procedure (
 
 -- A topic without rows here may be told anywhere. One with rows is told only in the scenes it names, and position
 -- is the step of its procedure that comes first there. foot also serves beside a vehicle when parked has no row.
--- controls stands for any place where a machine input is listed. Which vehicle, seat or input it is comes from the turn (knowledge.first_step).
+-- controls stands for any place where a machine input is listed, tools for any where bench pieces lie. Which vehicle, seat or input it is comes from the turn (knowledge.first_step).
 create table scene (
   subject text not null,
-  place text not null check (place in ('foot', 'parked', 'aboard', 'controls')),
+  place text not null check (place in ('foot', 'parked', 'aboard', 'controls', 'tools')),
   position integer not null,
   primary key (subject, place),
   foreign key (subject, position) references procedure (subject, position)
@@ -1097,3 +1097,28 @@ insert into fault values
 insert into search
   select id, (select group_concat(word, ' ') from alias where machine = topic.id), purpose, basics
   from topic where id not in (select id from search);
+
+-- ---------- The bench tools ----------
+-- This row stands after the last insert into search on purpose: it is found by its names alone, so the full-text scores
+-- of every other row stay as they are. It is told only where bench pieces lie (scene tools, knowledge._bench).
+insert into topic values ('bench tools', 'tool', 'Put a nail or a screw in a clamped wooden block and drive it in.',
+  'Use the nail at the wooden block to set it, then the hammer at the nail. A screw works the same with the screwdriver. One use is one blow or half a turn, a millimetre or two, so repeat it. Use "reverse screwdriver" to turn a screw out. Only the host can clamp a block.',
+  '{"do":"use","what":"hammer","at":"nail 1"}', null);
+insert into alias values
+  ('bench tools', 'bench tools', 1), ('hammer', 'bench tools', 1), ('nail', 'bench tools', 1), ('nails', 'bench tools', 1),
+  ('screw', 'bench tools', 1), ('screws', 'bench tools', 1), ('screwdriver', 'bench tools', 1),
+  ('nagel', 'bench tools', 1), ('schraube', 'bench tools', 1), ('schraubenzieher', 'bench tools', 1), ('schraubendreher', 'bench tools', 1),
+  ('çekiç', 'bench tools', 1), ('çekiçin', 'bench tools', 1), ('gozhdë', 'bench tools', 1), ('gozhdën', 'bench tools', 1),
+  ('vidë', 'bench tools', 1), ('vidën', 'bench tools', 1), ('kaçavidë', 'bench tools', 1), ('kaçavidën', 'bench tools', 1);
+insert into procedure values
+  ('bench tools', 1, '{"do":"use","what":"nail 1","at":"wooden block"}', 'Seated nail 1', null),
+  ('bench tools', 2, '{"do":"use","what":"hammer","at":"nail 1"}', 'Nail depth', null),
+  ('bench tools', 3, '{"do":"drop"}', 'Released', null),
+  ('bench tools', 4, '{"do":"use","what":"screw 1","at":"wooden block"}', 'Seated screw 1', null),
+  ('bench tools', 5, '{"do":"use","what":"screwdriver","at":"screw 1"}', 'Screw depth', null);
+insert into scene values ('bench tools', 'tools', 1);
+insert into fault values
+  ('bench tools', 'is not clamped and would slip', 'Ask your host to clamp the block, then use the nail or screw again.'),
+  ('bench tools', 'Need a fixed wooden workpiece.', 'Put the nail or screw in the clamped wooden block first. The small block is a toy.'),
+  ('bench tools', 'Wrong tool for this fastening.', 'A hammer drives a nail that is in the block, a screwdriver a screw that is in the block.'),
+  ('bench tools', 'Workpiece occupied.', 'Wait until nobody holds the block, the nail or the screw, then try again.');

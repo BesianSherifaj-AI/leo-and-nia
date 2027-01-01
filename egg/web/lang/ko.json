@@ -2527,5 +2527,7 @@
   "Voice note audio unavailable. The text is saved.": "음성 메시지의 소리를 재생할 수 없습니다. 텍스트는 저장되어 있습니다.",
   "Search all controls": "모든 컨트롤 검색",
   "Time and weather": "시간과 날씨",
-  "Door and lights": "문과 조명"
+  "Door and lights": "문과 조명",
+  "Clamp": "클램프로 고정",
+  "Release the clamp": "클램프 풀기"
 }

@@ -2539,5 +2539,7 @@
   "Voice note audio unavailable. The text is saved.": "Звук голосової нотатки недоступний. Текст збережено.",
   "Search all controls": "Пошук серед усіх елементів керування",
   "Time and weather": "Час і погода",
-  "Door and lights": "Двері та світло"
+  "Door and lights": "Двері та світло",
+  "Clamp": "Затиснути",
+  "Release the clamp": "Послабити затискач"
 }

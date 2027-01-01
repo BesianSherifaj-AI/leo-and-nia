@@ -17,7 +17,7 @@ import {activityText,drawingText} from './activitylabels.js'
 import {kinds,palette,B} from './grid.js'
 import {studioBlocks} from './blockstudio.js'
 import {blockLabel} from './blockkit.js'
-import {gadgets,machines} from './kits.js'
+import {spawnable,machines} from './kits.js'
 import {styles,outfits,MOST} from './cast.js'
 import {weathers,moods,landmarks,lots} from './places.js'
 import {shapes,materials,colours,about as shapeAbout} from './forms.js'
@@ -356,12 +356,12 @@ export function createPanels(app){
 
   // ---------- Gadgets and loose things ----------
   make.things=c=>{
-    const cards=h('div.cards',null,Object.entries(gadgets).map(([k,g])=>{const b=button('',()=>app.arm({kind:'spawn',name:k}));b.append(g.name,h('small',null,k==='fountain'?msg(g.what):cap(g.what)));c.bind(()=>ariaPress(b,app.tool.kind==='spawn'&&app.tool.name===k));return b}))
+    const cards=h('div.cards',null,Object.entries(spawnable).map(([k,g])=>{const b=button('',()=>app.arm({kind:'spawn',name:k}));b.append(g.name,h('small',null,k==='fountain'?msg(g.what):cap(g.what)));c.bind(()=>ariaPress(b,app.tool.kind==='spawn'&&app.tool.name===k));return b}))
     const who=h('select',{'aria-label':msg('Inventor')}),idea=h('input',{placeholder:msg('A flying lamp, a robot dog, a catapult…'),maxLength:160,'aria-label':msg('Idea')}),wish=h('form.row',null,idea,h('button.main',null,msg('Invent')));let names=''
     c.bind(()=>{if(names!==crew().join()){names=crew().join();who.replaceChildren(...crew().map(n=>h('option',{value:n},n)))}})
     wish.onsubmit=e=>{e.preventDefault();if(who.value)return submitOrder(idea,'direct',who.value,'invent',idea.value)}
     const list=c.list(()=>{const all=[...s().things||[]].reverse();return all.length?all.map(t=>h('li',null,h('div',null,t.name,h('small',null,'by '+(t.by==='You'?'you':t.by)+', '+(t.does?.includes('drive')?'legacy drive':t.does?.join(' and ')||'workshop parts')+(t.rider?', '+t.rider+' is on it':'')+(t.keep?', kept':''))),
-      small('eye',()=>{const q=t.big?s().gear?.[t.id]:s().items?.[t.id];if(q)app.goTo(q.x,q.z,6)},msg('Show')),small('play',()=>send('thing','use',t.id),msg('Use')),small('move',()=>app.carry({kind:'thing',id:t.id}),msg('Pick up')),small('flag',()=>send('thing','keep',t.id,!t.keep),t.keep?msg('Do not keep'):msg('Always keep')),small('close',()=>send('thing','drop',t.id),msg('Remove')))):h('li.empty',null,msg('No gadgets yet. Drop one in, or let somebody invent one.'))},()=>JSON.stringify((s().things||[]).map(t=>[t.id,t.name,t.on,t.rider,t.keep,t.done])))
+      small('eye',()=>{const q=t.big?s().gear?.[t.id]:s().items?.[t.id];if(q)app.goTo(q.x,q.z,6)},msg('Show')),small('play',()=>send('thing','use',t.id),msg('Use')),small('move',()=>app.carry({kind:'thing',id:t.id}),msg('Pick up')),small('flag',()=>send('thing','keep',t.id,!t.keep),t.keep?msg('Do not keep'):msg('Always keep')),t.benchKind==='wood'&&button(t.clamped?msg('Release the clamp'):msg('Clamp'),()=>send('thing',t.clamped?'unclamp':'clamp',t.id),'quiet'),small('close',()=>send('thing','drop',t.id),msg('Remove')))):h('li.empty',null,msg('No gadgets yet. Drop one in, or let somebody invent one.'))},()=>JSON.stringify((s().things||[]).map(t=>[t.id,t.name,t.on,t.rider,t.keep,t.done,...(t.clamped?[true]:[])])))
     const loose=h('ul.rows',null,things_.map(id=>h('li',null,h('div',null,nameOf(id)),small('eye',()=>{const q=s().items?.[id];if(q)app.goTo(q.x,q.z,5)},msg('Show')),small('move',()=>app.carry({kind:'item',id}),msg('Pick up')),button(msg('Put back'),()=>send('item',id,'home'),'quiet'))))
     return [h('h2',null,msg('Things')),editor(c,room),hostPanel(c,room),group(msg('Host override · Invent a gadget'),note(msg('They design it from basic parts with wheels, motors, lights, sounds and more, and then build it.')),who,wish),
       group(msg('Drop a gadget into the world'),note(msg('Choose one, then click where it should appear.')),cards),group(msg('Gadgets in the world'),list),group(msg('Loose things'),loose),group(msg('Chests'),c.list(()=>{const all=Object.entries(H().stores||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,k==='egg'?'The chest in the Egg':'Chest at '+k.split(',').map(v=>Math.round(v*B)).filter((v,i)=>i!==1).join(', '),h('small',null,[...Object.entries(q.blocks).map(([b,n])=>n+' '+b),...q.things].join(', ')||'empty')))):h('li.empty',null,msg('Nothing is stored yet.'))},()=>JSON.stringify(H().stores||{}))),

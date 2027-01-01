@@ -1,6 +1,6 @@
 import {restoreConsoleLinks} from './world/console-restore.js'
 import {consoleOp,prepareConsoleAction,advanceConsoleAction,consoleHands,observeConsoleAction,stepConsoleWorld} from './world/console-world.js'
-import {benchStep,followFasteners} from './world/bench.js'
+import {benchItem,benchStep,followFasteners,isBenchPiece} from './world/bench.js'
 import {restoreFasteners} from './world/fastener-store.js'
 import {recordHearing} from './mind-details.js'
 import {feelIt,eyePoint,sightLine} from './senses.js'
@@ -409,7 +409,7 @@ export function reset(s,kind){
     for(const d of Object.values(s.phones||{}))Object.assign(d,{pocket:d.owner,on:false,torch:false,charge:false})
     s.calls=[];s.phoneRev++;s.mailRev=(s.mailRev||0)+1
     for(const key of ['people','items','paint','plot','game','sky','tune','clothPanel'])s[key]=fresh[key]
-    again();s.boards=fresh.boards;s.soccer=fresh.soccer;for(const t of s.things){t.rider=null;if(!t.big)s.items[t.id]??={...pos(t.x,t.y+(t.half?.[1]??.12),t.z),...(t.half?{half:t.half,kg:t.kg}:{})}}
+    again();s.boards=fresh.boards;s.soccer=fresh.soccer;for(const t of s.things){t.rider=null;if(!t.big)s.items[t.id]??={...pos(t.x,t.y+(t.half?.[1]??.12),t.z),...(t.half?{half:t.half,kg:t.kg}:{}),...(isBenchPiece(t)?{y:t.y+benchItem(t).half[1],...benchItem(t)}:{})}}
     clearDrawing(s);s.heavy++
     for(const n of Object.keys(s.minds)){let m=s.minds[n];m.map={};m.heard=[];m.rev++; for(const r of Object.values(m.requests))if(['waiting','active','thinking','executing'].includes(r.status))r.status='interrupted'}
     for(const m of Object.values(s.minds))delete m.fixation
@@ -1812,7 +1812,7 @@ function act(s,n,p,dt){
       let point=goal,near=id==='center'?centerTolerance-.02:q?1.09:id==='wall'?.82:id==='rug'?plot.half+.5:.62
       // Route to observed positions. Invalidate an old edge when the remembered
       // item moves. Never navigate to an unseen item's real coordinates.
-      const surface=b?surfaceForItem(id,goal,s):null
+      const surface=b?surfaceForItem(id,isBenchPiece(b)?{...goal,half:b.half}:goal,s):null // What was seen is only a position.
       const tray=op==='approach'&&b&&id!=='cube'&&penTray(s,id,goal)
       if(b&&a.edgeItem&&dist(a.edgeItem,goal)>.035){
         delete a.edge;delete a.path;delete a.edgeItem

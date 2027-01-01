@@ -15,7 +15,7 @@ import {voiceOffer} from './voiceoffer.js'
 import {carKey} from './vehiclehost.js'
 import {computerView} from './computerview.js'
 import {kinds} from './grid.js'
-import {gadgets,machines} from './kits.js'
+import {spawnable,machines} from './kits.js'
 import {createRefreshGate} from './layout.js'
 import {portrait} from './studiopanel.js'
 import {blockReplayShortcut} from './block-history.js'
@@ -95,7 +95,7 @@ function known(kind,id){
   if(kind==='thing')return !!room?.s?.things?.some(t=>t.id===id)
   if(kind==='item')return Object.hasOwn(room?.s?.items||{},id)
   if(kind==='block')return Object.hasOwn(kinds,id)
-  if(kind==='gadget')return Object.hasOwn(gadgets,id)
+  if(kind==='gadget')return Object.hasOwn(spawnable,id)
   if(kind==='machine')return Object.hasOwn(machines,id)
   return false
 }

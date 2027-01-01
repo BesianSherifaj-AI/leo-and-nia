@@ -125,7 +125,7 @@ def intent(c, small=False):
     order = _order(c)
     if not order.strip():
         return ""
-    found = knowledge.lookup(order, here=_stations(c), limit=3)
+    found = knowledge.lookup(order, here=_stations(c), limit=3, tools=bool(c.get("bench")))
     if not found or found[0]["score"] < STRONG:
         return ""
     best = found[0]

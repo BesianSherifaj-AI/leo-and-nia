@@ -6,6 +6,7 @@ import {isMachine} from './circuits.js'
 // base of an own idea. Everything here uses the same parts that the residents have.
 import {checkThing} from './things.js'
 import {bindTypes,resolveBlock} from './blockkit.js'
+import {benchItem,benchName,clampWood,isBenchPiece} from './world/bench.js'
 import {place,dig,kinds,cell,put,reserved,B,cellOf,TOP,palette} from './grid.js'
 
 const part=(name,shape,at,size,color,more)=>({name,shape,at,size,color,...more})
@@ -21,8 +22,22 @@ export const gadgets={
   lantern:{name:'Warm Lantern',what:'a light to carry around',size:'hand',does:['light'],speed:3,parts:[part('base','tube',[5,1,5],[4,1,4],'#5b3626'),part('flame','ball',[5,4.4,5],[2.6,4,2.6],'#ffb347',{moves:'bob',glow:true}),part('cap','cone',[5,7.8,5],[4.2,2,4.2],'#5b3626'),part('handle','ring',[5,9.2,5],[2.2,2.2,.4],'#d9a93a')]},
   robot:{name:'Bolt',what:'a little robot that rolls around on its own',size:'table',does:['drive','light','tone'],speed:4,tone:12,parts:[part('body','box',[5,3.8,5],[4,4,3.4],'#8b949a'),part('head','box',[5,7.2,5],[3.2,2.4,3],'#b9c1c7',{moves:'swing',axis:'y'}),part('eye','ball',[4.2,7.4,3.4],[.8,.8,.4],'#2f74c9',{glow:true}),part('eye','ball',[5.8,7.4,3.4],[.8,.8,.4],'#2f74c9',{glow:true}),part('antenna','tube',[5,9,5],[.3,1.6,.3],'#2b2f36'),part('wheel','wheel',[2.6,1,5],[.8,2,2],'#2b2f36',{moves:'roll',axis:'x'}),part('wheel','wheel',[7.4,1,5],[.8,2,2],'#2b2f36',{moves:'roll',axis:'x'})]},
   plane:{name:'Paper Swift',what:'a small plane you can ride',size:'ride',does:['fly','drive','motor'],speed:8,parts:[part('body','tube',[5,3.6,5],[1.9,9.4,1.9],'#f4efe4',{tilt:[90,0,0]}),part('wing','box',[5,4,4.4],[10,.3,2.2],'#2f74c9'),part('tail','box',[5,4.4,9.1],[4.4,.3,1.2],'#2f74c9'),part('fin','box',[5,5.5,9.1],[.3,2,1.2],'#c8402f'),part('seat','box',[5,4.8,5.6],[1.4,.5,1.6],'#5b3626'),part('propeller','box',[5,3.6,.2],[.5,4.4,.2],'#5b3626',{moves:'spin',axis:'z'}),part('wheel','wheel',[3.9,1.2,3],[.4,1.2,1.2],'#2b2f36',{moves:'roll',axis:'x'}),part('wheel','wheel',[6.1,1.2,3],[.4,1.2,1.2],'#2b2f36',{moves:'roll',axis:'x'})]},
-  fountain:{name:'Water Fountain',what:msg('When switched on, residents can drink from it and water the garden if the fountain is nearby.').english,size:'big',does:['water','light'],speed:5,parts:[part('basin','tube',[5,1,5],[9,2,9],'#9a9b98'),part('water','tube',[5,1.9,5],[8,.5,8],'#6bb7d6'),part('column','tube',[5,3.6,5],[1.4,4,1.4],'#9a9b98'),part('bowl','cone',[5,5.8,5],[4,1.4,4],'#9a9b98',{tilt:[180,0,0]}),part('drop','ball',[5,7,5],[1.2,1.2,1.2],'#6bb7d6',{moves:'bob',glow:true})]}
+  fountain:{name:'Water Fountain',what:msg('When switched on, residents can drink from it and water the garden if the fountain is nearby.').english,size:'big',does:['water','light'],speed:5,parts:[part('basin','tube',[5,1,5],[9,2,9],'#9a9b98'),part('water','tube',[5,1.9,5],[8,.5,8],'#6bb7d6'),part('column','tube',[5,3.6,5],[1.4,4,1.4],'#9a9b98'),part('bowl','cone',[5,5.8,5],[4,1.4,4],'#9a9b98',{tilt:[180,0,0]}),part('drop','ball',[5,7,5],[1.2,1.2,1.2],'#6bb7d6',{moves:'bob',glow:true})]},
+  // Bench pieces. 3.53 is the height of the middle of a thing in the hand size: what lies above and below it is measured from there.
+  block:{name:'Wooden Block',what:'wood for nails and screws, needs a clamp to work on',size:'hand',benchKind:'wood',parts:[part('wood','box',[5,3.53,5],[8.82,1.76,5.88],'#c79a62')]},
+  nail:{name:'Nail',what:'goes into a clamped wooden block',size:'hand',benchKind:'nail',parts:[part('head','tube',[5,3.43,5],[.5,.2,.5],'#8b949a'),part('pin','tube',[5,2.75,5],[.22,1.2,.22],'#8b949a'),part('point','cone',[5,2.11,5],[.22,.2,.22],'#8b949a',{tilt:[180,0,0]})]},
+  hammer:{name:'Hammer',what:'drives a nail that stands in a clamped block',size:'hand',benchKind:'hammer',parts:[part('head','tube',[5,3.53,5],[1.1,2.64,1.1],'#4c555c'),part('shaft','tube',[5,3.7,7.95],[.7,5.85,.7],'#a8743f',{tilt:[90,0,0]})]},
+  screw:{name:'Screw',what:'goes into a clamped wooden block',size:'hand',benchKind:'screw',parts:[part('head','cone',[5,3.4,5],[.6,.26,.6],'#d9a93a',{tilt:[180,0,0]}),part('thread','tube',[5,2.72,5],[.28,1.14,.28],'#d9a93a'),part('point','cone',[5,2.11,5],[.28,.2,.28],'#d9a93a',{tilt:[180,0,0]})]},
+  screwdriver:{name:'Screwdriver',what:'turns a screw that stands in a clamped block',size:'hand',benchKind:'driver',parts:[part('knob','tube',[5,5.7,5],[1,2.7,1],'#c8402f'),part('blade','tube',[5,2.2,5],[.3,4.4,.3],'#8b949a')]}
 }
+// Several pieces at once, laid out on one furniture top. Each has its place beside the block, in metres.
+export const sets={
+  'bench tool set':{name:'Bench Tool Set',what:'a clamped wooden block with nail, hammer, screw and screwdriver, for a table',onTop:true,
+    pieces:[['block',0,0],['nail',-.24,.08],['screw',-.24,-.08],['hammer',.26,0],['screwdriver',.5,0]]}
+}
+export const spawnable={...gadgets,...sets}
+// What a click on a table puts on the table instead of beside it.
+export const standsOnTop=key=>!!(spawnable[key]?.onTop||spawnable[key]?.benchKind)
 for(const g of Object.values(gadgets))for(const q of g.parts)q.tilt??=[0,0,0]
 
 // Working machines and small buildings out of blocks. A row is [x,y,z,kind,facing,data] or a box of them.
@@ -66,9 +81,21 @@ export function spawnThing(s,design,at,yaw=0,by='You'){
   const t=checkThing(design,s.work?.shelf),big={big:1.5,ride:2.4}[t.size]||0,id='t'+(s.thingId=(s.thingId||0)+1)
   if(big&&onArena(s,at.x,at.z,big/2))throw Error(arenaSpace(s,big))
   const thing={...t,id,by,at:Math.round(s.time*100)/100,on:false,done:t.parts.length,big,x:at.x,y:at.y||0,z:at.z,yaw,...(isMachine(t)?{speedMps:0}:{v:0})}
-  s.things.push(thing);if(!big)s.items[id]={x:at.x,y:(at.y||0)+.2,z:at.z,vx:0,vy:0,vz:0}
+  const tool=isBenchPiece(design)
+  if(tool){Object.assign(thing,{name:benchName(s,design.benchKind),benchKind:design.benchKind});if(thing.parts.some(p=>p.name==='clamp')){thing.parts=thing.parts.filter(p=>p.name!=='clamp');thing.done=thing.parts.length}}
+  s.things.push(thing);if(!big)s.items[id]={x:at.x,y:(at.y||0)+.2,z:at.z,vx:0,vy:0,vz:0,...(tool?benchItem(thing):{})}
   s.thingRev=(s.thingRev||0)+1
   return thing
+}
+
+// A whole set stands where the host clicked, or nothing does. `put` lays one piece down and throws when it does not fit.
+export function spawnSet(s,set,put,remove){
+  const made=[]
+  try{
+    for(const [key,x,z] of set.pieces){const t=spawnThing(s,gadgets[key],{x:0,y:0,z:0});made.push(t);put(t,x,z)}
+    const why=clampWood(s,made[0].id);if(why)throw Error(why)
+  }catch(e){for(const t of made)remove(t.id);throw e}
+  return made
 }
 
 // Characters to start with. Names and natures only, what they become is up to them.

@@ -1,3 +1,4 @@
+import {isBenchPiece} from './world/bench.js'
 import {handshakeAligned,handshakeAvailable,handshakeObstruction,handshakeRange,hugDuration,shoulderDuration} from './motion/partner.js'
 import {recordHearing} from './mind-details.js'
 import {pianoReady} from './fingering.js'
@@ -508,7 +509,8 @@ export function open(s,n,p,a,dt,end,k){
     case 'garage':case 'road':return fitting(s,n,a,end)
     case 'go':{
       if(a.source){const why=fountainProblem(byId(s,a.source),true);if(why)return fail(why)}
-      const t=whereIs(s,n,a.to);if(!t)return fail('I do not know where “'+(a.to.x?'that':a.to)+'” is')
+      const found=whereIs(s,n,a.to),t=found?.kind==='thing'&&isBenchPiece(s.items[found.id])?{...found,kind:'item',near:liesOn(s.items[found.id],s)?.86:.62}:found // Bench pieces are reached over a table edge, like every small thing of the room.
+      if(!t)return fail('I do not know where “'+(a.to.x?'that':a.to)+'” is')
       if(t.who===n)return fail('That is me')
       if(a.how==='teleport')return teleportGo(s,n,p,a,dt,end,k,t)
       if(a.how==='fly'){const result=flightGo(s,n,p,a,dt,end,k,t);if(a.how==='fly')return result}
