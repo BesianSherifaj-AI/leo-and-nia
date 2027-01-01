@@ -1122,3 +1122,96 @@ insert into fault values
   ('bench tools', 'Need a fixed wooden workpiece.', 'Put the nail or screw in the clamped wooden block first. The small block is a toy.'),
   ('bench tools', 'Wrong tool for this fastening.', 'A hammer drives a nail that is in the block, a screwdriver a screw that is in the block.'),
   ('bench tools', 'Workpiece occupied.', 'Wait until nobody holds the block, the nail or the screw, then try again.');
+
+-- ---------- Activities with the step start ----------
+-- These rows stand after the last fill of the search index on purpose. Their words (dance, walk, build, watch) are everyday
+-- words, so only the phrases below find them, and no other subject changes its rank. A phrase with names 0 never wins
+-- against another subject that an order names. activity is the engine's own key for it (act.activity_key).
+-- Minutes and a place to draw come from the form of the turn (knowledge.startable).
+insert into topic values
+  ('drawing activity', 'activity', 'Draw or paint a picture of your own, stroke by stroke.',
+   'target is the place: whiteboard, easel, table, floor, tablet or garden wall. Put what it shows in idea. You fetch a pen, walk there and choose strokes in several turns. It needs a free right hand. A finished picture is kept in the album.',
+   '{"do":"start","activity":"draw"}', 'draw'),
+  ('rug building', 'activity', 'Build a small block model on the rug indoors.',
+   'Put what it is in idea. You walk to the rug and place blocks over several turns, each on the ground or beside another block. A finished model is carried outside. It needs a free right hand. For a full-size house use outside build.',
+   '{"do":"start","activity":"build"}', 'build'),
+  ('outside building', 'activity', 'Build something full size on free ground outside.',
+   'Put what it is in idea. You walk to free ground and place blocks and shapes over several turns. target opens one of your own buildings again, new ground starts another. It needs a free right hand. An empty site does not count as finished.',
+   '{"do":"start","activity":"outside build"}', 'site'),
+  ('inventing a gadget', 'activity', 'Make a quick gadget from simple parts.',
+   'Put what it should do in idea. You walk to the machine in the Egg and choose its name, size, parts and powers in one turn. It needs a free right hand. For a machine with wiring use the workshop at the computer.',
+   '{"do":"start","activity":"invent"}', 'invent'),
+  ('football game', 'activity', 'Play football on the pitch outside, alone or with others.',
+   'You run to the pitch and get a team. Each turn is one move: shoot, dribble, defend, run or pass to a team mate. The game goes on until you choose finished. To kick the ball once use kick.',
+   '{"do":"start","activity":"football"}', 'football'),
+  ('making music', 'activity', 'Make up and play your own music, beginning at the piano.',
+   'Put the mood or the title in idea. You walk to the piano and choose notes phrase by phrase. It needs a free right hand. Finished without a phrase does not count as music.',
+   '{"do":"start","activity":"music"}', 'music'),
+  ('dance activity', 'activity', 'Dance, make up a move, save it or teach it.',
+   'Put the kind of dance in idea. Each turn you choose joint movements and then read what your body really did. keep saves a move under a name. You dance where you are.',
+   '{"do":"start","activity":"dance"}', 'dance'),
+  ('shooting hoops', 'activity', 'Throw the ball at the hoop.',
+   'You fetch the ball and walk to the hoop. Each turn sets power 0 to 100, arc 30 to 75 and aim -20 to 20 for one throw, and you read where it went. One person at a time.',
+   '{"do":"start","activity":"hoops"}', 'hoops'),
+  ('tic-tac-toe', 'activity', 'Play tic-tac-toe at the game table with another resident.',
+   'Name the other player in together. They decide if they want to play. Both walk to the table and take turns with a free square from 1 to 9. It needs a free right hand.',
+   '{"do":"start","activity":"tic-tac-toe","together":"Nia"}', 'game'),
+  ('using the telescope', 'activity', 'Look at the real sky or the land through the telescope.',
+   'You walk to the telescope. Each turn you choose what to look at and a zoom, read what is really seen, then look again or leave. It needs a free right hand. One person at a time.',
+   '{"do":"start","activity":"telescope"}', 'stargaze'),
+  ('talking face to face', 'activity', 'Talk face to face with another resident.',
+   'Name them in together and the subject in idea. They decide if they want to talk. You walk over and speak in turns until one of you ends it. For one line use say, for one question ask.',
+   '{"do":"start","activity":"talk","together":"Nia"}', 'talk'),
+  ('sleep activity', 'activity', 'Real sleep with your eyes shut, for minutes you choose.',
+   'minutes is 1 to 30. target is bench, floor or here. Without it you take the free bench, else the floor. Your minutes, Stop or an order wake you. To stay awake use rest awake.',
+   '{"do":"start","activity":"sleep"}', 'nap'),
+  ('gallery visit', 'activity', 'Walk to a picture in the gallery and look at it.',
+   'target is a listed picture. Without it you choose from the list next. It is there only once a picture hangs in the gallery.',
+   '{"do":"start","activity":"gallery"}', 'gallery'),
+  ('room lights', 'activity', 'Change the light in the Egg at the lamp.',
+   'target is day, cozy, party, ocean, sunset or stars. Without it you choose from the list next. You walk to the lamp and set it.',
+   '{"do":"start","activity":"lights"}', 'lights'),
+  ('outdoor walk', 'activity', 'Go for a walk to a place outside and look around there.',
+   'target is a listed place. Without it you choose from the list next. To go to a place without looking around use go.',
+   '{"do":"start","activity":"walk"}', 'outside'),
+  ('resting awake', 'activity', 'Rest with your eyes open, for minutes you choose.',
+   'minutes is 1 to 30, or 0 to stay until something else comes. posture can be sit or stand. You do not sleep. For real sleep use sleep.',
+   '{"do":"start","activity":"rest awake"}', 'rest'),
+  ('watching somebody', 'activity', 'Stay near another resident and watch what they do.',
+   'target is their name. Without it you choose from the list next. You walk up if they are far, look, and decide each time if you stay. It is there only while somebody else is at work on something.',
+   '{"do":"start","activity":"watch"}', 'watch');
+
+insert into alias values
+  ('drawing activity', 'drawing activity', 1), ('draw a picture', 'drawing activity', 1), ('paint a picture', 'drawing activity', 1),
+  ('draw a', 'drawing activity', 0), ('draw an', 'drawing activity', 0), ('draw me', 'drawing activity', 0), ('draw something', 'drawing activity', 0),
+  ('rug building', 'rug building', 1), ('build on the rug', 'rug building', 1), ('build a small model', 'rug building', 1), ('build a model', 'rug building', 0),
+  ('outside building', 'outside building', 1), ('outside build', 'outside building', 1), ('build outside', 'outside building', 1),
+  ('build a house', 'outside building', 0), ('build a tower', 'outside building', 0), ('build a castle', 'outside building', 0), ('build a bridge', 'outside building', 0),
+  ('inventing a gadget', 'inventing a gadget', 1), ('invent a gadget', 'inventing a gadget', 1), ('invent something', 'inventing a gadget', 0),
+  ('football game', 'football game', 1), ('football match', 'football game', 1), ('game of football', 'football game', 1), ('play football with', 'football game', 0),
+  ('making music', 'making music', 1), ('play the piano', 'making music', 1), ('make music', 'making music', 0), ('play a song', 'making music', 0), ('play some music', 'making music', 0),
+  ('dance activity', 'dance activity', 1), ('dance routine', 'dance activity', 1), ('do a dance', 'dance activity', 0), ('dance for me', 'dance activity', 0), ('show me a dance', 'dance activity', 0),
+  ('shooting hoops', 'shooting hoops', 1), ('shoot hoops', 'shooting hoops', 1), ('play basketball', 'shooting hoops', 1), ('shoot some hoops', 'shooting hoops', 0),
+  ('tic-tac-toe', 'tic-tac-toe', 1), ('tic tac toe', 'tic-tac-toe', 1), ('noughts and crosses', 'tic-tac-toe', 1),
+  ('using the telescope', 'using the telescope', 1), ('through the telescope', 'using the telescope', 1), ('use the telescope', 'using the telescope', 1), ('stargazing', 'using the telescope', 1), ('watch the stars', 'using the telescope', 0),
+  ('talking face to face', 'talking face to face', 1), ('chat with nia', 'talking face to face', 0), ('chat with leo', 'talking face to face', 0), ('talk to each other', 'talking face to face', 1), ('talk with each other', 'talking face to face', 1),
+  ('talk to nia', 'talking face to face', 0), ('talk with nia', 'talking face to face', 0), ('talk to leo', 'talking face to face', 0), ('talk with leo', 'talking face to face', 0),
+  ('sleep activity', 'sleep activity', 1), ('go to sleep', 'sleep activity', 1), ('go to bed', 'sleep activity', 1), ('take a nap', 'sleep activity', 1), ('have a nap', 'sleep activity', 0),
+  ('gallery visit', 'gallery visit', 1), ('visit the gallery', 'gallery visit', 1), ('pictures in the gallery', 'gallery visit', 0),
+  ('room lights', 'room lights', 1), ('change the lights', 'room lights', 1), ('dim the lights', 'room lights', 0), ('party lights', 'room lights', 0),
+  ('outdoor walk', 'outdoor walk', 1), ('go for a walk', 'outdoor walk', 1), ('take a walk', 'outdoor walk', 1),
+  ('resting awake', 'resting awake', 1), ('rest awake', 'resting awake', 1), ('take a break', 'resting awake', 1), ('have a rest', 'resting awake', 0), ('take a rest', 'resting awake', 1),
+  ('watching somebody', 'watching somebody', 1), ('watch nia', 'watching somebody', 0), ('watch leo', 'watching somebody', 0), ('watch each other', 'watching somebody', 0), ('watch the other resident', 'watching somebody', 1);
+
+with replies(id, feedback) as (values
+  ('drawing activity', 'drawing “'), ('rug building', 'building “'), ('outside building', 'building outside “'),
+  ('inventing a gadget', 'inventing “'), ('football game', 'playing football: finished'), ('making music', 'making music “'),
+  ('dance activity', 'dancing: finished'), ('shooting hoops', 'shooting hoops: finished'), ('tic-tac-toe', 'tic-tac-toe: finished'),
+  ('using the telescope', 'at the telescope “'), ('talking face to face', 'talking: finished'), ('sleep activity', 'sleeping: finished. Slept '),
+  ('gallery visit', 'in the gallery “'), ('room lights', 'changing the lights: finished'), ('outdoor walk', 'out for a walk: finished'),
+  ('resting awake', 'doing nothing: finished. You were awake the whole time.'), ('watching somebody', 'watching: finished')
+)
+insert into procedure select id, 1, example, feedback, null from topic join replies using (id);
+
+-- On foot only, and only while the engine offers the activity.
+insert into scene select id, 'foot', 1 from topic where kind = 'activity' and id not in (select id from search);

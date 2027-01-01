@@ -145,7 +145,20 @@ def for_reader(step, c):
     """The examples speak of Nia. Nia herself reads the name of somebody else who is here."""
     people = c.get("people") or []
     other = next((who for who in people if who != "You"), "")
-    return re.sub(r"\bNia\b", lambda _: other, step) if other and "Nia" not in people else step
+    return startable(re.sub(r"\bNia\b", lambda _: other, step) if other and "Nia" not in people else step, c)
+
+
+def startable(step, c):
+    """The form of some turns asks for more than the activity: minutes for sleep and rest, a place for a drawing."""
+    fields = json.loads(step) if step.startswith('{"do":"start"') else {}
+    activity = fields.get("activity")
+    if activity in ("sleep", "rest awake") and c.get("explicitPause"):
+        return _said(**fields, minutes=10)
+    places = (c.get("targetsByActivity") or {}).get("draw") if activity == "draw" else None
+    if places:
+        text = " ".join(str(c.get(key) or "") for key in ("text", "task", "instruction")).lower()
+        return _said(**fields, target=next((p for p in places if re.search(rf"\b(?:on|at) (?:the |your )?{p}\b", text)), places[0]))
+    return step
 
 
 def first_step(id, c, order=""):
@@ -155,6 +168,9 @@ def first_step(id, c, order=""):
         "select place, step from scene join procedure using (subject, position) where subject = ?", id)}
     if not places:
         return ""
+    activity = rows("select activity from topic where id = ?", id)
+    if activity and activity[0]["activity"] and activity[0]["activity"] not in c.get("available", [activity[0]["activity"]]):
+        return None
     if "controls" in places:
         return _input(c, order)
     if "tools" in places:

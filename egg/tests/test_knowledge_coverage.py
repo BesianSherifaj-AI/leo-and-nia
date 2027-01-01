@@ -13,8 +13,7 @@ import act
 import knowledge
 
 STEPS = set()
-ACTIVITIES = set("""draw|build|outside build|invent|football|music|dance|hoops|tic-tac-toe|telescope|talk|sleep
-gallery|lights|walk|rest awake|watch""".replace("\n", "|").split("|"))
+ACTIVITIES = set()
 STATIONS = set()
 
 # Everything within reach at once, on foot and on a vehicle.
