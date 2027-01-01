@@ -12,6 +12,8 @@ import sqlite3
 import threading
 from pathlib import Path
 
+from archive import Archive
+
 SCHEMA = """
 create table if not exists task_context (
   owner text not null, task text not null,
@@ -61,6 +63,9 @@ create table if not exists metric (
 create table if not exists applied (            -- rows already taken in, so a batch sent twice counts once
   owner text not null, seq integer not null, at real not null, primary key (owner, seq, at)
 );
+create table if not exists forgotten (          -- words a resident let go: what was written up to then stays hidden from them
+  owner text not null, word text not null, at real not null, primary key (owner, word, at)
+);
 create index if not exists task_by_owner on task_context (owner, status, at);
 create index if not exists skill_by_owner on skill_run (owner, machine, at);
 create index if not exists seen_by_owner on social_seen (owner);
@@ -101,6 +106,13 @@ def _text(value, limit):
 
 def _number(value, default=0.0):
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value else default
+
+
+def _said(value):
+    """The words inside a stored value, without the names of its fields."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    return " ".join(map(_said, value)) if isinstance(value, list) else str(value)
 
 
 def _owner(value):
@@ -208,6 +220,7 @@ class Store:
         with self.session():
             self.db.execute("begin")
             self.db.execute("delete from applied where at > ?", (time,))
+            self.db.execute("delete from forgotten where at > ?", (time,))  # In this save it is not forgotten yet.
             self.db.execute("update skill_run set failed = 0, failed_at = null where failed_at > ?", (time,))
             count = 0
             for table in ("task_context", "skill_run", "social", "observer_event"):
@@ -283,7 +296,7 @@ class Mind:
                 for row in rows:
                     kind = row.get("type") if isinstance(row, dict) else None
                     write = {"task": self._task, "skill": self._skill, "social": self._social,
-                             "observer": self._observer, "metric": self._metric}.get(kind)
+                             "observer": self._observer, "metric": self._metric, "forget": self._forget}.get(kind)
                     seq, at = (row.get("seq"), _number(row.get("at"))) if write else (None, 0)
                     if not write:
                         self.refused += 1
@@ -407,6 +420,13 @@ class Mind:
         db.execute("delete from observer_event where owner = ? and id not in "
                    "(select id from observer_event where owner = ? order by id desc limit ?)", (self.owner, self.owner, EVENTS))
 
+    def _forget(self, db, row):
+        """Hides matching rows from this resident by the archive's rule: every word must occur, and later rows count again.
+        Nothing is erased: somebody who took part still recalls a shared row, and it can still be closed for them."""
+        word = _text(row.get("word"), 120)
+        if Archive._terms(word):
+            db.execute("insert or replace into forgotten values (?,?,?)", (self.owner, word, _number(row.get("at"))))
+
     def _metric(self, db, row):
         whole = lambda key: max(0, int(_number(row.get(key))))
         db.execute("insert into metric (owner, kind, calls, chars, prompt_tokens, output_tokens, model_ms, at) values (?,?,?,?,?,?,?,?)",
@@ -418,12 +438,25 @@ class Mind:
         with self.store.session() as db:
             return [dict(row) for row in db.execute(sql, values)]
 
+    def _kept(self, rows, *fields):
+        """Without the rows this resident was told to forget."""
+        gone = [(r["at"], Archive._terms(r["word"])) for r in self._rows("select word, at from forgotten where owner = ?", self.owner)]
+        if not gone:
+            return rows
+
+        def hidden(row):
+            have = Archive._terms(" ".join(_said(json.loads(row[f]) if f in ("steps", "results", "evidence") else row[f]) for f in fields))
+            return any(row["at"] <= at and terms <= have for at, terms in gone)
+        return [row for row in rows if not hidden(row)]
+
     def task(self, task, private=True):
-        found = self._rows("select * from task_context where owner = ? and task = ? and stale = 0", self.owner, str(task))
+        found = self._kept(self._rows("select * from task_context where owner = ? and task = ? and stale = 0", self.owner, str(task)),
+                           "title", "summary", "results")
         return self._shape(found[0]) if found and (private or not found[0]["secret"]) else None
 
     def tasks(self, status=None, private=True):
-        rows = self._rows("select * from task_context where owner = ? and stale = 0 and status != 'done' order by at desc limit 12", self.owner)
+        rows = self._kept(self._rows("select * from task_context where owner = ? and stale = 0 and status != 'done' order by at desc", self.owner),
+                          "title", "summary", "results")[:12]
         return [self._shape(r) for r in rows if (not status or r["status"] == status) and (private or not r["secret"])]
 
     @staticmethod
@@ -439,6 +472,7 @@ class Mind:
                           "case when failed_at > ? then failed else 0 end as recent from skill_run "
                           "where owner = ? and machine = ? and stale = 0 and uses > 0" + ("" if private else " and secret = 0"),
                           now - HALF_LIFE, self.owner, machine)
+        rows = self._kept(rows, "machine", "intent", "steps", "result")
         want = words(text)
         ranked = sorted(rows, key=lambda r: (r["recent"], -_skill_rank(r, want, now), -r["at"]))
         if ranked and ranked[0]["recent"]:
@@ -450,7 +484,8 @@ class Mind:
         """Rank = relevance × recency. Relevance is shared words, plus 1.5 while a promise or project is still open.
         Recency is the same half-life as for skills. A settled row with no shared word is left out."""
         rows = self._rows("select s.* from social s join social_seen n on n.id = s.id where n.owner = ? and s.stale = 0 "
-                          "order by s.at desc limit 120", self.owner)
+                          "order by s.at desc", self.owner)
+        rows = self._kept(rows, "text")[:120]
         want = words(text)
 
         def score(r):
@@ -461,9 +496,9 @@ class Mind:
                 for r in ranked[:limit]]
 
     def events(self, limit=20):
-        return [{**r, "evidence": json.loads(r["evidence"])} for r in
-                self._rows("select cause, evidence, advice, outcome, at from observer_event where owner = ? and stale = 0 "
-                           "order by id desc limit ?", self.owner, limit)]
+        rows = self._rows("select cause, evidence, advice, outcome, at from observer_event where owner = ? and stale = 0 "
+                          "order by id desc", self.owner)
+        return [{**r, "evidence": json.loads(r["evidence"])} for r in self._kept(rows, "evidence", "advice")[:limit]]
 
     def metrics(self):
         return self._rows("select kind, sum(calls) calls, sum(chars) chars, sum(prompt_tokens) promptTokens, "

@@ -823,7 +823,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   const patient=async(promise,ms)=>{const got=await bounded(promise,ms);if(got===late){mindQuiet=Date.now()+60000;throw new Error('store is slow')}return got}
   async function recallFor(n,c,kind,work){
     if(!mind||Date.now()<mindQuiet||!['hear','act','asked','choose'].includes(kind))return null
-    const m=s.minds[n],row=work&&m.tasks.find(q=>q.id===root(work).row),back=resuming[n]&&row?.id===resuming[n].id?resuming[n]:null
+    const m=s.minds[n],forgets=m.forgetRevision||0,row=work&&m.tasks.find(q=>q.id===root(work).row),back=resuming[n]&&row?.id===resuming[n].id?resuming[n]:null
     const words=[c.text,c.task,c.instruction,row?.text,m.goal].filter(Boolean).join(' ').slice(0,600)
     const said=kind==='hear'?c.source==='host'&&c.text:kind==='act'&&ownerRow(row)&&(row.instruction||row.text),order=said?orderWords(n,said):''
     try{
@@ -832,6 +832,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       const stations=(c.stations||[]).map(q=>q.id),near=(c.stations||[]).find(q=>q.near)?.id||''
       const found=await patient(Promise.resolve(mind('recall',{owner:m.residentId,words,stations,near,time:Math.round(s.time),private:!!c.private,...(order&&order.length<=240?{order}:{}),...(back?{task:back.id}:{})})),1500)
       if(s.minds[n]!==m||!found)return null
+      // A word to forget that the store does not have yet, or that came while it answered.
+      if((m.forgetRevision||0)!==forgets||m.mindPending?.some(r=>r.type==='forget'))return null
       if(back&&--back.turns<=0)delete resuming[n]
       return recallView(found,found.resume,Object.fromEntries(crew().map(k=>[s.minds[k].residentId,k])))
     }catch{return null}
@@ -904,6 +906,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const m=s.minds[n],removed=forgetMemory(m,word)
     m.forgetRevision=(m.forgetRevision||0)+1;m.archiveSearchRev=(m.archiveSearchRev||0)+1
     if(archive)archive('forget',{owner:m.residentId,word}).catch(e=>{if(s.minds[n]===m){m.archiveError=String(e.message||e).slice(0,120);changed()}})
+    keepRow(m,{type:'forget',word:String(word).slice(0,120),at:Math.round(s.time)})
+    void flushMind(n)
     if(removed)changed()
   }
   // One way into the mind, including narrow work turns. A delayed question
