@@ -22,7 +22,7 @@ const identityError=m=>Math.max(...m.elements.map((v,i)=>Math.abs(v-(i%5===0?1:0
 const unitY=new Vector3(0,1,0)
 const finite=p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z)
 
-function bind(skeleton,edited){
+export function bind(skeleton,edited){
   const required=edited?keys:Object.keys(joints)
   const names=new Map()
   for(const k of required){

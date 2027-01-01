@@ -278,7 +278,7 @@ export function renderedObserverPicture({items,cam,people,bodies,eye,viewport,cu
 }
 
 export function bodyPlan({eyes,people,studioBodies,quality,assetHeaders}){
-  return {factory:eyes?null:people,headers:!eyes&&studioBodies&&quality!=='low'?assetHeaders:null,
+  return {factory:eyes?null:people,headers:!eyes&&studioBodies?assetHeaders:null,
     quality:eyes||quality==='low'?'low':'high'}
 }
 export function bodiesDressed(s,people,bodies){

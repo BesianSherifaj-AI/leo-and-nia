@@ -124,17 +124,20 @@ export function mount(body,scene,update,release,hideHead){
   const {model,root}=body
   const oldHead=body.setHead,oldDispose=body.dispose,oldUpdate=model.updateMatrixWorld
   const visible=model.visible
-  check(visible&&!scene.parent,'source visibility')
+  check(visible&&!scene.parent&&!model.getObjectByProperty('isMesh',true),'expected bare controls')
   let alive=true
   function close(reason,defer=false){
     if(!alive)return
     alive=false
     scene.visible=false
-    model.visible=visible
     if(body.dispose===destroy)body.dispose=oldDispose
     if(body.setHead===setHead)body.setHead=oldHead
     if(model.updateMatrixWorld===propagate)model.updateMatrixWorld=oldUpdate
-    const cleanup=()=>{scene.removeFromParent();release(reason)}
+    const cleanup=()=>{
+      scene.removeFromParent()
+      release(reason)
+      if(reason==='pose or mesh invalid')body.invalid?.()
+    }
     // Three caches child count during traversal. Hide now and detach afterwards.
     if(defer)queueMicrotask(cleanup);else cleanup()
   }
@@ -147,13 +150,13 @@ export function mount(body,scene,update,release,hideHead){
     oldUpdate.apply(this,args)
     if(!alive)return
     try{
-      check(scene.parent===root&&model.parent===root&&!model.visible&&scene.visible,'visibility')
+      check(scene.parent===root&&model.parent===root&&scene.visible,'visibility')
       update()
     }catch{close('pose or mesh invalid',true)}
   }
   root.add(scene)
   body.dispose=destroy;body.setHead=setHead;model.updateMatrixWorld=propagate
-  model.visible=false;scene.visible=true
+  scene.visible=true
   return close
 }
 
@@ -171,7 +174,8 @@ export function studioFlex(outfit,target){
   for(const side of ['.L','.R'])for(const arm of [true,false]){
     const upper=target[(arm?'UpperArm':'Thigh')+side],joint=target[(arm?'Forearm':'Shin')+side]
     const tip=target[(arm?'Hand':'Foot')+side],id=skin.bones.indexOf(upper)
-    if(joint.parent!==upper||tip.parent!==joint||id<=0)throw Error('studio flex chain')
+    // The complete parent chain was checked at bind, before flattening.
+    if(!joint?.quaternion||!tip||id<=0)throw Error('studio flex chain')
     const root=bind(upper),axis=bind(joint).sub(root),length=axis.length()
     if(!(length>.2&&length<.65))throw Error('studio flex span')
     axis.normalize()
@@ -317,7 +321,7 @@ function counter(body,state,scene,meshes,driver,flex,hands,dress){
       if(masked){restore();return}
       const r=renderer.info.render
       if(!Number.isSafeInteger(calls)||!(r.calls>calls)||!Number.isSafeInteger(r.frame)||
-         !active(m)||body.model.visible||body.root.parent!==world||
+         !active(m)||body.root.parent!==world||
          renderer.getContext().isContextLost())return
       if(frame!==r.frame||cam!==camera){seen=0;frame=r.frame;cam=camera}
       seen|=1<<i
@@ -361,8 +365,7 @@ export async function attach(body,prepare,spec,signal,headers){
   try{
     check(headers?.['X-Room-Key']&&prepare&&spec.body.toLowerCase()===id&&body.rig?.who===id,'body')
     check(Number.isInteger(spec.bytes)&&spec.bytes>0&&spec.bytes<=maxBytes,'preview size')
-    // The body is shown with a still face when its movements cannot be read.
-    const moving=loadFace(id,signal).catch(e=>{if(!signal.aborted)console.warn('Still face for '+id+': '+e.message)})
+    const moving=loadFace(id,signal).catch(error=>({error}))
     const r=await fetch(new URL('./__ln_'+id+'.glb',import.meta.url),{headers,mode:'same-origin',cache:'no-store',credentials:'omit',redirect:'error',signal})
     check(r.ok,'asset')
     const raw=await r.arrayBuffer()
@@ -382,6 +385,7 @@ export async function attach(body,prepare,spec,signal,headers){
     stage='GPU preparation'
     check(!signal.aborted,'expired')
     const movements=await moving
+    if(movements?.error)throw movements.error
     if(movements){
       check(movements.body===spec.sha256,'face of another body')
       face=installFace(scene,movements)
@@ -413,7 +417,7 @@ export async function attach(body,prepare,spec,signal,headers){
     state.status='attached'
     if(face)body.studioFace=face
     if(dress){body.wear.join(dress);body.wear.setLook(body.look||{})}
-  }catch{release(stage);if(!signal.aborted)console.warn('Using the standard rig for '+id+' ('+stage+')')}
+  }catch(error){release(stage);throw Error(stage+': '+error.message,{cause:error})}
 }
 
 export const status=()=>Object.fromEntries([...states].map(([id,r])=>[id,structuredClone(r.state)]))

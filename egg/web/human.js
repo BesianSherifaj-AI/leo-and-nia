@@ -15,7 +15,7 @@ import {createMuscles} from './muscles.js'
 import {looks} from './cast.js'
 import {cloth,contactFolds,skinFinish} from './cloth.js'
 import {createWear} from './wardrobe.js'
-import {prepareRig,createRigWear,createRigSettle,createScopeStance,rigShape,faceSupport} from './integrated-rig.js'
+import {joints,prepareRig,createRigWear,createRigSettle,createScopeStance,rigShape,faceSupport} from './integrated-rig.js'
 import {bindScalp,hairSwatch} from './scalp-paint.js'
 
 const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=36
@@ -873,6 +873,24 @@ export function fitStature(model,fit){
   }
 }
 
+// Studio uses the fitted control coordinates, without decoding the source meshes.
+async function controlFile(who){
+  const {default:profiles}=await import('./studio-controls.mjs')
+  const {controls,marks,rig,headScale,headDrop}=profiles[who]
+  const scene=new T.Group(),bones={}
+  scene.userData={marks,integratedRig:rig,fit:{headScale,headDrop}}
+  for(const [key,parent] of Object.entries(joints)){
+    const [p,q,scale]=controls[key],b=bones[key]=new T.Bone()
+    b.name=key
+    b.position.fromArray(p)
+    b.quaternion.fromArray(q)
+    b.scale.fromArray(scale)
+    const owner=parent?bones[parent]:scene
+    owner.add(b)
+  }
+  return {scene}
+}
+
 export async function loadHuman(who,look={},options={}){
   const {quality='high',from=base,integrated=false}=options,release=[]
   const castFineShadows=options.fineShadows??fineShadows
@@ -880,7 +898,7 @@ export async function loadHuman(who,look={},options={}){
   const bodyURL=String(from).replace(/\/?$/,'/')+'body-'+who+'.glb?v='+revision
   const rigURL=String(from).replace(/\/?$/,'/')+'rig/'+who+'.glb?v='+revision
   const custom=from!==base
-  const [file,createHead,createHair,skinMaterial,swatches]=await Promise.all([
+  const [file,createHead,createHair,skinMaterial,swatches]=options.controlsOnly?[await controlFile(who)]:await Promise.all([
     // An approved figure either loads and passes its checks or the load fails. No other body replaces it.
     integrated?acquire(rigURL,quality,release,'',scene=>prepareRig(scene,who)):custom?acquire(url,quality,release):
       acquire(bodyURL,quality,release).catch(()=>acquire(url,quality,release)),
@@ -889,7 +907,7 @@ export async function loadHuman(who,look={},options={}){
     optional(options.skinMaterial,()=>import('./skin.js'),'skinMaterial'),
     options.skinMaterial!==undefined?{}:tones??=fetch(base+'tone.json').then(r=>r.json()).catch(()=>({}))
   ])
-  const model=clone(file.scene),root=new T.Group()
+  const model=options.controlsOnly?file.scene:clone(file.scene),root=new T.Group()
   // File +Z becomes Egg -Z. Bone-local landmarks are unchanged.
   model.rotation.y=Math.PI;root.add(model);root.updateMatrixWorld(true)
   // The eye bones and the hair chains inherit this once. Skin weights
@@ -919,7 +937,7 @@ export async function loadHuman(who,look={},options={}){
     }
   })
   const first=model.getObjectByProperty('isSkinnedMesh',true)
-  const skeleton=first.skeleton
+  const skeleton=options.controlsOnly?{bones:Object.values(bones)}:first.skeleton
   Object.assign(skeleton,{byName:bones,rest,marks,model,root,headScale,headDrop})
   Object.assign(current,look)
   const args={who,look:current,quality,skeleton}
@@ -1111,7 +1129,7 @@ export async function loadHuman(who,look={},options={}){
   const ribbons=rig&&parts.filter(({o})=>/^(Leo|Nia)_hair(?:_fine)?001$/.test(o.name))
     .map(({o})=>({color:o.material.color,original:o.material.color.clone()}))
   const dye=rig&&new T.Color(),defaultHair=looks[who==='nia'?'Nia':'Leo'].hair
-  if(rig)bindScalp(model.getObjectByName('Near_Head'),who,
+  if(rig&&!options.controlsOnly)bindScalp(model.getObjectByName('Near_Head'),who,
     model.getObjectByName((who==='leo'?'Leo':'Nia')+'_hair001').material.color)
   function show(){
     portrait?.setVisible?.(head)
@@ -1209,9 +1227,9 @@ export async function loadHuman(who,look={},options={}){
     const w=weights[k]*(1-(weights[opposes[k]]||0))
     for(const m of faces){const i=m.morphTargetDictionary[k];if(Number.isInteger(i))m.morphTargetInfluences[i]=w}
   }
-  const refused=rig&&rigShape(who)
+  const refused=rig&&!options.controlsOnly&&rigShape(who)
   function shape(name,value){
-    if(rig)return body.studioFace?body.studioFace.shape(name,value):refused.shape(name,value)
+    if(rig)return body.studioFace?body.studioFace.shape(name,value):refused?.shape?.(name,value)??false
     if(portrait)return portrait.shape?.(name,Number.isFinite(value)?T.MathUtils.clamp(value,0,1):0)
     if(!(name in weights))return
     weights[name]=Number.isFinite(value)?T.MathUtils.clamp(value,0,1):0

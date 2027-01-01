@@ -192,9 +192,10 @@ export async function createStudioWear({who,scene,meshes,target,body,prepare}){
   }
   // The groom was combed for the earlier heads. Carry its frame onto this skull.
   function headFrame(list){
-    const over=new T.Matrix4().fromArray(list),bones=[target.Head,target.Chest]
-    return {bone:target.Head,bones:{head:target.Head,spine_03:target.Chest,hand_l:target['Hand.L'],hand_r:target['Hand.R']},model:scene,root:body.root,
-      skeleton:{bones,boneInverses:bones.map(b=>skin.boneInverses[skin.bones.indexOf(b)].clone().multiply(over))}}
+    const over=new T.Matrix4().fromArray(list),anchor=slot=>slot.anchor||slot
+    const sources=[target.Head,target.Chest],bones=sources.map(anchor),[head,spine_03]=bones
+    return {bone:head,bones:{head,spine_03,hand_l:anchor(target['Hand.L']),hand_r:anchor(target['Hand.R'])},model:scene,root:body.root,
+      skeleton:{bones,boneInverses:sources.map(b=>skin.boneInverses[skin.bones.indexOf(b)].clone().multiply(over))}}
   }
   const dropHair=list=>{for(const h of list)h.dispose()}
   function eyes(h){

@@ -133,12 +133,13 @@ export function canShow(name,look={}){
   return {integrated:true,ok:!unsupported.length,unsupported}
 }
 export const bodyDetail=(range,many,stepBody)=>stepBody?'near':many>8||range>8?'far':many>4||range>3.6?'mid':'near'
-export function createBodies(scene,{quality='high',prepare,parallelWear=false,studioHeaders,veilLimit=45000}={}){
+export function createBodies(scene,{quality='high',prepare,parallelWear=false,studioHeaders,loadLimit=45000,onLoad}={}){
   const all=new Map()
   function drop(name){
     const o=all.get(name);if(!o)return
     if(o.real)dress(o,o.on,false,approved(name,o.look))
     o.detail?.abort()
+    o.clearNotice?.()
     if(moving.get(name)===o.body)moving.delete(name)
     o.gone=true;o.body?.dispose();all.delete(name)
   }
@@ -171,16 +172,37 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
       o.body.setLook(look)
       return o.pending=Promise.resolve()
     }
-    o.pending=loadHuman(who,look,{quality,deferWear:parallelWear,integrated:usesIntegratedRig(name,look)}).then(async body=>{
+    const headers=approved(name,look)&&studioHeaders?.()
+    const spec=headers&&studioModels[who]
+    const notify=error=>onLoad?.(name,error,()=>{if(!o.gone&&o.ticket===ticket)return wear(name,o.look)})
+    o.clearNotice?.()
+    o.clearNotice=spec?()=>onLoad?.(name):null
+    if(spec)notify()
+    o.pending=loadHuman(who,look,{controlsOnly:!!spec,quality,deferWear:parallelWear,integrated:usesIntegratedRig(name,look)}).then(async body=>{
       if(o.gone||o.ticket!==ticket)return body.dispose()
       if(o.look!==look)body.setLook(o.look)
       try{
         const motion=createMotion(body,{defer:true}),soft=createSoft(body,{firm:body.who==='leo'}),face=createFace(body,{name})
         // Soft tissue installs shader hooks. Compile the finished material.
         body.wear?.setPreparation(prepare)
-        // The wardrobe stages new meshes independently. Link skin while
-        // those files are arriving, then reveal only the complete outfit.
-        await Promise.all([prepare?.(body.root),body.wear?.ready])
+        if(spec){
+          const ctl=o.detail=new AbortController()
+          let timer
+          try{
+            const run=async()=>{
+              const [m,{studioPrepare}]=await Promise.all([import('./__ln_preview.mjs'),import('./__ln_polish5.mjs')])
+              if(ctl.signal.aborted)return
+              await m.attach(body,studioPrepare(prepare,spec,body.hairDye),spec,ctl.signal,headers)
+            }
+            await Promise.race([run(),new Promise((_,reject)=>{
+              ctl.signal.addEventListener('abort',()=>reject(Error('Studio load cancelled or timed out')),{once:true})
+              timer=setTimeout(()=>ctl.abort(),loadLimit)
+            })])
+          }finally{
+            clearTimeout(timer)
+            if(o.detail===ctl)o.detail=null
+          }
+        }else await Promise.all([prepare?.(body.root),body.wear?.ready])
         if(o.gone||o.ticket!==ticket)return body.dispose()
         if(o.look!==look)body.setLook(o.look)
         const old=o.body
@@ -190,29 +212,17 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
         Object.assign(o,{body,motion,soft,face})
         if(moving.get(name)===old)moving.delete(name)
         old?.dispose()
-        // The base rig remains playable on failure.
-        const headers=studioHeaders?.()
-        if(headers&&approved(name,o.look)&&studioModels[body.who]){
-          // Keep the validated base rig if a download, GPU preparation or pose check fails.
-          const ctl=new AbortController(),spec=studioModels[body.who]
-          o.detail=ctl
-          // A resident who was not on screen yet appears with the detailed body at once: the base rig
-          // stays out of the picture until that body is on it, or this long at the most.
-          let veil
-          if(!old){o.veil=ctl;veil=setTimeout(()=>{if(o.veil===ctl)o.veil=null},veilLimit)}
-          let timer
-          try{
-            const run=async()=>{
-              const [m,{studioPrepare}]=await Promise.all([import('./__ln_preview.mjs'),import('./__ln_polish5.mjs')])
-              if(ctl.signal.aborted||o.gone||o.ticket!==ticket)return
-              moving.set(name,body)
-              await m.attach(body,studioPrepare(prepare,spec,body.hairDye),spec,ctl.signal,headers)
-            }
-            await Promise.race([run(),new Promise(resolve=>{timer=setTimeout(()=>{ctl.abort();resolve()},360000)})])
-          }catch{ctl.abort();console.warn('Using the standard rig for '+name)}finally{
-            clearTimeout(timer);clearTimeout(veil)
-            if(o.veil===ctl)o.veil=null
-            if(o.detail===ctl)o.detail=null
+        if(spec){
+          moving.set(name,body)
+          onLoad?.(name)
+          body.invalid=()=>{
+            if(o.gone||o.body!==body)return
+            body.dispose()
+            if(moving.get(name)===body)moving.delete(name)
+            o.body=o.who=null
+            o.real=false
+            o.failure=Error('Studio pose invalid')
+            notify(o.failure)
           }
         }
       }catch(error){body.dispose();throw error}
@@ -221,6 +231,7 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
       o.who=o.body?.who
       if(approved(name,o.look)){
         o.failure=Object.assign(Error('Approved body of '+name+' did not load: '+e.message,{cause:e}),{name:'BodyLoadError',resident:name})
+        if(spec)notify(o.failure)
         console.error(o.failure.message+'. No stand-in is shown')
         return
       }
@@ -263,7 +274,7 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
       // The scene asks for a body some frames after it draws the resident.
       if(!o&&approved(name))all.set(name,o={phase:all.size%3})
       if(!o)return
-      const shown=o.body&&!o.veil
+      const shown=o.body
       dress(o,avatar,!!(on&&shown),!!(waiting||on&&!shown)&&approved(name,o.look));if(!o.real)return
       const size=residentSize(o.body.who,o.look,avatar.size||1)
       const preview=p.jointPreview||o.preview

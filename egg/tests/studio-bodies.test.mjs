@@ -17,19 +17,20 @@ globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}})
 const request=globalThis.fetch
 const headers={'X-Room-Key':'test-host-only'}
 
-function offline(t,fail=false){
+function offline(t,fail=false,viewer=false){
   const seen=[]
   t.mock.method(globalThis,'fetch',async (r,options)=>{
     const url=new URL(r.url||r)
     if(url.protocol==='blob:')return request(r)
     assert.equal(url.protocol,'file:')
     const file=url.pathname.split('/').pop()
+    if(!viewer&&!file.startsWith('__ln_'))assert.doesNotMatch(file,/\.glb(?:\.|$)/)
     if(/^__ln_\w+\.glb$/.test(file)){
       assert.equal(options.headers,headers)
       assert.equal(options.redirect,'error')
       assert.equal(options.mode,'same-origin')
       seen.push(file)
-      if(fail)return new Response(null,{status:403})
+      if(typeof fail==='function'?fail():fail)return new Response(null,{status:403})
       return new Response(await readFile(new URL('../studio05/'+file,import.meta.url)))
     }
     assert.equal(options?.headers?.['X-Room-Key'],undefined)
@@ -56,7 +57,15 @@ test('Leo and Nia wear the V4 outfits and move with their original rigs',async t
     const outfits=[]
     scene.traverse(node=>{if(node.material?.name==='Studio outfit')outfits.push(node)})
     assert.equal(outfits.length,2)
-    for(const m of outfits)assert.equal(m.skeleton.bones.length,53)
+    for(const root of scene.children){
+      const bones=[],meshes=[]
+      root.traverse(o=>{if(o.isBone)bones.push(o);if(o.isMesh)meshes.push(o)})
+      assert.equal(bones.length,55)
+      assert.equal(meshes.length,4)
+      assert.equal(new Set(meshes.map(m=>m.skeleton)).size,1)
+      assert.equal(meshes[0].skeleton.bones.length,53)
+      assert.ok(meshes[0].skeleton.bones.every(slot=>!slot.isBone))
+    }
     // No input is left that makes the first draw build a shader again, and only the joint IDs
     // take more room: the numbers of the moving face stay shorts.
     for(const m of outfits.flatMap(o=>o.parent.children.filter(m=>m.isSkinnedMesh))){
@@ -143,46 +152,54 @@ test('Leo and Nia wear the V4 outfits and move with their original rigs',async t
   for(const state of Object.values(status()))assert.equal(state.status,'disposed')
 })
 
-test('an unavailable outfit retains a usable rig and a viewer never requests a private file',async t=>{
-  const seen=offline(t,true)
-  for(const host of [false,true]){
-    const scene=new Group(),bodies=createBodies(scene,{quality:'low',prepare:async()=>{},studioHeaders:()=>host?headers:null})
-    try{
-      const result=await bodies.wear('Leo',{})
-      assert.equal(result.loaded,true)
-      assert.equal(result.error,null)
-      assert.equal(scene.children.length,1)
-      assert.equal(seen.length,host?1:0)
-    }finally{bodies.drop('Leo')}
-  }
+test('a private file failure offers retry without preparing or showing a substitute',async t=>{
+  let retry,attempts=0
+  const seen=offline(t,()=>!attempts++),scene=new Group(),prepared=[]
+  const bodies=createBodies(scene,{prepare:async root=>prepared.push(root),studioHeaders:()=>headers,
+    onLoad(name,error,again){if(error)retry=again}})
+  try{
+    const result=await bodies.wear('Leo',{})
+    assert.equal(result.loaded,false)
+    assert.equal(result.error.name,'BodyLoadError')
+    assert.equal(scene.children.length,0)
+    assert.equal(prepared.length,0)
+    assert.ok((await retry()).loaded)
+    assert.equal(scene.children.length,1)
+    assert.equal(seen.length,2)
+    const outfit=scene.getObjectByProperty('isSkinnedMesh',true)
+    outfit.material.opacity=0
+    scene.updateMatrixWorld(true)
+    await Promise.resolve()
+    assert.equal(scene.children.length,0)
+    assert.match(bodies.report('Leo').error.message,/invalid/)
+  }finally{bodies.dispose()}
 })
 
-test('a detailed body that does not arrive in time or at all gives way to the base rig',async t=>{
-  const scene=new Group(),bodies=createBodies(scene,{quality:'low',prepare:async()=>{},studioHeaders:()=>headers,veilLimit:60})
-  let stop
+test('a viewer without Studio access never requests a private file',async t=>{
+  const seen=offline(t,false,true),bodies=createBodies(new Group(),{quality:'low',studioHeaders:()=>null})
+  try{
+    assert.ok((await bodies.wear('Leo',{})).loaded)
+    assert.equal(seen.length,0)
+  }finally{bodies.dispose()}
+})
+
+test('timeout aborts the request and leaves no resident in the scene',async t=>{
+  const scene=new Group(),bodies=createBodies(scene,{prepare:async()=>{},studioHeaders:()=>headers,loadLimit:60})
+  let signal
   t.mock.method(globalThis,'fetch',async (r,options)=>{
     const url=new URL(r.url||r)
-    if(url.protocol==='blob:')return request(r)
-    if(url.pathname.endsWith('/__ln_leo.glb'))return new Promise((resolve,reject)=>{stop=()=>reject(Error('gone'));options.signal.addEventListener('abort',stop,{once:true})})
+    if(url.pathname.endsWith('/__ln_leo.glb')){
+      signal=options.signal
+      return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('gone')),{once:true}))
+    }
     return new Response(await readFile(url))
   })
-  const pending=bodies.wear('Leo',{})
   try{
-    const s=createWorld(),simple={root:new Group()}
-    tick(s,1/60)
-    const draw=()=>bodies.update('Leo',s.people.Leo,simple,{on:true,t:s.time,dt:1/60,alive:true,s})
-    for(let i=0;i<200&&!bodies.report('Leo')?.loaded;i++)await new Promise(r=>setTimeout(r,10))
-    draw()
+    const result=await bodies.wear('Leo',{})
+    assert.match(result.error.message,/timed out/)
+    assert.ok(signal.aborted)
+    assert.equal(scene.children.length,0)
     assert.equal(bodies.ready('Leo'),false)
-    await new Promise(r=>setTimeout(r,120))
-    draw()
-    // The wait is over: the base rig is shown, and the detailed body may still take its place later.
-    assert.ok(bodies.ready('Leo'))
-    assert.equal(bodies.ready('Leo',true),false)
-    stop()
-    await pending
-    draw()
-    assert.ok(bodies.ready('Leo',true))
   }finally{bodies.dispose()}
 })
 
@@ -202,7 +219,7 @@ test('the base rig stays out of the picture while the detailed body loads, and l
   const pending=bodies.wear('Leo',{})
   try{
     const signal=await Promise.race([started,pending.then(()=>assert.fail('missed detailed body loading'))])
-    assert.ok(bodies.report('Leo').loaded)
+    assert.equal(bodies.report('Leo').loaded,false)
     const s=createWorld()
     tick(s,1/60)
     const simple={root:new Group()};simple.root.add(new Group())
@@ -210,7 +227,7 @@ test('the base rig stays out of the picture while the detailed body loads, and l
     scene.updateMatrixWorld(true)
     // Neither the base rig nor the simple figure is drawn: the resident appears with the detailed body.
     assert.equal(bodies.ready('Leo'),false)
-    assert.equal(scene.children[0].visible,false)
+    assert.equal(scene.children.length,0)
     assert.equal(bodies.drawnRoot('Leo',simple.root),null)
     assert.ok(simple.root.children[0].layers.mask!==1)
     bodies.drop('Leo')
