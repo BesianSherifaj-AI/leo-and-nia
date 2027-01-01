@@ -44,14 +44,14 @@ for(const text of ['Leo, keep both arms up until I say to lower them, then walk 
 
 // ---------- What ends the pose of an order that did not say keep ----------
 const text='Raise both arms.'
-function raised(prepare){
+function raised(prepare,words=text){
   const s=createWorld(),p=s.people.Leo,m=s.minds.Leo
   s.settings={...s.settings,auto:false,voice:false}
   Object.assign(p,{x:12,z:14,yaw:0});prepare?.(s)
-  const row={id:1,text,from:'You',sourceKind:'owner',must:true,status:'active'}
+  const row={id:1,text:words,from:'You',sourceKind:'owner',must:true,status:'active'}
   m.tasks.push(row);m.doing={kind:'task',host:true,row:1}
   go(s,up)
-  assert.ok(arms(p)>1.6,'up at first');assert.ok(!p.armsHeld.right.persist)
+  assert.ok(arms(p)>1.6,'up at first');if(words===text)assert.ok(!p.armsHeld.right.persist)
   row.status='done';m.doing=null
   return s
 }
@@ -145,4 +145,72 @@ test('a stop of the host ends it',()=>{
   const s=raised(),p=s.people.Leo
   const life=createLife(s,{brain:async()=>({}),ready:()=>true,demo:()=>false,picture:()=>null,eyes:()=>null,engaged:()=>false,changed(){},speak(){}})
   life.stop('Leo');settle(s);assert.equal(p.armsHeld,undefined);assert.ok(low(p.hand)&&low(p.left))
+})
+
+// ---------- An order to keep the pose until told ----------
+const keepWords=[
+  'Keep both arms up until I say to lower them.','Keep both your arms up until I say…','Keep both of your arms up until I tell you.',
+  'Raise both arms until I say stop.','Hold your hands up high until I say so.','Put your arms up and leave them up until I say.',
+  'Raise both arms and do not lower them until I say.','Raise your arms and keep them like that.','Stay with your arms up until I say otherwise.',
+  'Keep your left and right arms up until I say.','Keep both hands in the air until I say.','Arms up, and keep them up!',
+  'Hold your arms up until I tell you to stop.','Leo, raise both arms until told otherwise.','Raise both arms. Don’t put them down.',
+  'Raise your arms and don\'t drop them.','Raise both arms and stay like that.','Hands up. Hold it!','Raise both arms and keep them there.',
+  'Put both arms up and keep them raised.','Raise your arms and don\'t move your arms.','Raise both arms, walk to Nia and don\'t lower them.',
+  'Until I say stop, raise both arms.','Keep your arms up, okay?','Keep them up until I say.','Raise your arms, you can lower them when I say.']
+const plainWords=[
+  'Raise your arms.','Hands up!','Raise your arms for a moment.','Raise your arms until you are tired.','Keep your arms up until you are tired.',
+  'Keep both arms up for ten seconds.','Did I tell you to keep your arms up until I say stop?','Are you going to keep your arms up?',
+  'Raise both arms, then walk around until I say stop.','Don\'t raise your arms until I say.','Raise your arms, then take the apple and don\'t drop it.',
+  'Raise your arms, then go to the bench and stay there until I say.','Keep your arms up, but you can lower them whenever you want.']
+
+// The order and the later free turn both go through the real life loop, as the reviewer played it.
+async function ownRest(text){
+  const s=createWorld(),p=s.people.Leo,nothing={do:'nothing',minutes:0,thought:'',feeling:'',goal:'',say:''}
+  s.settings={...s.settings,auto:false,manner:'order',voice:false}
+  Object.assign(p,{x:12,z:14,yaw:0});Object.assign(s.people.Nia,{x:12,z:11,yaw:Math.PI})
+  let free={...nothing,do:'own steps',idea:'relax'},acted=0
+  const life=createLife(s,{brain:async(kind,c)=>{
+    if(c.name!=='Leo')return kind==='choose'?nothing:{mode:'pass'}
+    if(kind==='hear')return {kind:'order',task:text,steps:[structuredClone(up)],finished:true,when:'now',reply:''}
+    if(kind==='choose'){const r=free||nothing;free=null;return r}
+    if(kind==='act'){if(free)return {steps:[],then:'finished',say:''};acted++;return {think:'',steps:acted===1?[{do:'body',poses:[{both_arms:'rest'}]}]:[],then:'finished'}}
+    return {say:'',then:'finished',stay:true}
+  },ready:()=>true,model:()=>({room:48000,slots:4,ready:true,sees:false}),demo:()=>false,engaged:()=>false,changed(){},eyes:()=>null,picture:()=>null,speak(){}})
+  const run=async t=>{for(let i=0;i<t*20;i++){tick(s,.05);life.step(.05);await new Promise(setImmediate)}}
+  life.hear('Leo','Room',text,'Leo');await run(8)
+  const first=arms(p)
+  s.settings.auto=true;s.minds.Leo.initiative=true;life.resume('Leo');await run(25)
+  return {s,p,life,first,acted}
+}
+for(const words of keepWords)test('kept until told, the own free turn cannot lower them: '+words,async()=>{
+  const {p,first,acted}=await ownRest(words)
+  assert.ok(first>1.6,'up at first '+first);assert.ok(acted>0,'the own turn was played');assert.ok(arms(p)>1.6,'palms at the end '+arms(p))
+})
+for(const words of plainWords)test('no order to keep them: '+words,()=>{
+  const s=raised(null,words),p=s.people.Leo
+  s.minds.Leo.doing={...own};go(s,{do:'body',poses:[{both_arms:'rest'}]});settle(s)
+  assert.equal(p.armsHeld,undefined);assert.ok(low(p.hand)&&low(p.left))
+})
+test('a plain raise played through the life loop is still lowered by the own choice',async()=>{
+  const {p,first,acted}=await ownRest('Raise both arms.')
+  assert.ok(first>1.6&&acted>0);assert.ok(low(p.hand)&&low(p.left))
+})
+test('only the named arm is kept',()=>{
+  for(const words of ['Raise both arms and keep your left arm up until I say.','Raise both arms, but don\'t lower your left hand.']){
+    const p=raised(null,words).people.Leo
+    assert.equal(p.armsHeld.left.persist,true,words);assert.equal(p.armsHeld.right.persist,false,words)
+  }
+})
+test('host rest, a new host pose and stop end a kept pose',()=>{
+  const words='Raise both arms until I say stop.'
+  for(const [say,pose] of [['You can lower them.','rest'],['Arms forward.','forward']]){
+    const s=raised(null,words),p=s.people.Leo,m=s.minds.Leo
+    m.tasks.push({id:2,text:say,from:'You',sourceKind:'owner',must:true,status:'active'});m.doing={kind:'task',host:true,row:2}
+    go(s,{do:'body',poses:[{both_arms:pose}]});settle(s)
+    if(pose==='rest')assert.equal(p.armsHeld,undefined)
+    else{assert.equal(p.armsHeld.right.name,pose);assert.equal(p.armsHeld.right.persist,false)}
+  }
+  const s=raised(null,words)
+  createLife(s,{brain:async()=>({}),ready:()=>true,demo:()=>false,picture:()=>null,eyes:()=>null,engaged:()=>false,changed(){},speak(){}}).stop('Leo')
+  settle(s);assert.equal(s.people.Leo.armsHeld,undefined)
 })

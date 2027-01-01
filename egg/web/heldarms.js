@@ -90,9 +90,67 @@ function orderOf(s,n){
   }
   return {}
 }
+// ---------- Did the order say to keep the pose until told? ----------
+const armWord=/\b(?:arms?|hands?|pose|position)\b/
+const ofArms='(?:(?:both|all|two|of|your|the|this|that|these|those|left|right) )*(?:arms?|hands?|pose|position)'
+const lead='^(?:(?:please|now|then|just|also|so|always|leo|nia|you|must|should|both of you|make sure(?: to)?) )*'
+const untilTold=/\b(?:until|till?|unless) (?:(?:i|we)\b(?! (?:said|told))|told\b|further notice\b|(?:you are|you're|you have been|you get) told\b|you hear\b)/
+const ownEnd=/\b(?:until|till?) you\b(?! (?:hear|are told|have been told|get told)\b)|\bas long as you\b|\b(?:if|when|whenever) you (?:want|like|wish|can)\b/
+const shortTime=/\bfor (?:just |only |about )?(?:an?|one|two|three|four|five|ten|twenty|thirty|some|\d+) (?:(?:few|short|little|couple of) )?(?:moments?|seconds?|secs?|minutes?|bit|while|hours?|time)\b/
+const placed='(?:as (?:they are|it is)|where (?:they are|it is)|there|like (?:that|this)|that way|raised|up|out|forward|still|high|in place|in the air|above|over|stretched)\\b'
+const keepArms=new RegExp(lead+'(?:keep|keeping|hold|holding|leave|maintain) '+ofArms+' '+placed)
+const keepPose=new RegExp(lead+'(?:hold|keep|maintain) (?:(?:your|the|this|that) )?(?:pose|position)$')
+const keepThem=new RegExp(lead+'(?:keep|keeping|hold|holding|leave) (?:it|them|that)(?: both)?(?: '+placed+'|$)')
+const stayLike=new RegExp(lead+'(?:stay|remain|freeze) (?:(?:just|exactly) )?(?:like (?:that|this)|(?:that|this) way|in (?:that|this|the) (?:pose|position))\\b')
+const stayPut=new RegExp(lead+'(?:stay|remain|freeze|wait|hold|don\'t move)(?: there| still| it| them)?$')
+const notDown=new RegExp(lead+'(?:don\'t|never) (?:(?:ever|you|dare|let) )*(?:lower|drop|put|take|move|relax|rest|release|bring) ('+ofArms+'|it|them)\\b')
+const taking=new RegExp('^(?:take|grab|pick|bring|carry|fetch|get|give|hold)\\b(?! (?:'+ofArms+'|it|them|that|still)\\b)')
+const asking=/^(?:(?:can|could|will|would|do|does|did|are|is|should|shall|may) (?:you|i|we|your|the)|why|how|what|who|where)\b/
+const allowed=/\byou (?:can|may|could) (?:\w+ )?(?:lower|drop|put|take|move|relax|rest|change)\b/
+const onMyWord=/\b(?:when|once|after|if|as soon as) i\b/
+
+// A plain “raise your arms”, a short time, “until you are tired” and a question ask for no keeping.
 function asksToKeep(text,side){
-  const request=/(?:^|[.!?,;]|\band)\s*(?:please\s+)?(?:keep|hold)\s+(?:(?:your|the|this)\s+)?(?:(left|right|both)\s+)?(?:arms?|hands?|pose|it|them)\s+(?:(?:as they are|there|raised|up|out|forward|still|in place)\b|(?:until|for the rest of)\s)/gi
-  return [...(text||'').matchAll(request)].some(([,which])=>!which||which.toLowerCase()!==(side==='left'?'right':'left'))
+  const words=String(text||'').toLowerCase().replace(/[’‘`]/g,"'").replace(/["“][^"”]*["”]/g,' ')
+    .replace(/\b(?:do not|dont)\b/g,"don't").replace(/…/g,'.')
+    .replace(/[, ]+(?:ok|okay|alright|right|please|understood)\s*\?+/g,'.')
+    .replace(/\b(?:left|right)(?: (?:arm|hand))? and (?:(?:your|the) )?(?:left|right)\b/g,'both')
+    .replace(/\b(?:arms and hands|hands and arms)\b/g,'arms').replace(/\bwhile (?=keeping|holding)/g,', ')
+  // What “it” and “them” mean (the order posed the arms, so those at first), the arm named last, and whether the clause just before posed the arms.
+  let about='arms',last='',posed=false,found=[]
+  for(const [sentence] of words.matchAll(/[^.!?\n]+[.!?\n]*/g)){
+    const clauses=sentence.replace(/[.!?\n]+$/,'').split(/[,;:]|\b(?:and|then|but)\b/).map(q=>q.replace(/\s+/g,' ').trim()).filter(Boolean)
+    const question=sentence.includes('?')||clauses.some(q=>asking.test(q))
+    let first=false
+    for(const clause of clauses){
+      const told=untilTold.exec(clause),head=(told?clause.slice(0,told.index):clause).trim()
+      if(!question&&!head){
+        if(posed)found.push(last)
+        else first=clause===clauses[0]
+        continue
+      }
+      if(!question&&/^(?:until|till?) you\b/.test(clause)&&ownEnd.test(clause)){found.pop();continue}
+      const arms=armWord.test(head),which=/\bboth\b/.test(head)?'':/\bleft\b/.test(head)?'left':/\bright\b/.test(head)?'right':''
+      const down=notDown.exec(head),no=/\b(?:not|don't|never|stop|wait|before|without|lower|drop|relax|rest)\b/.test(head)
+      if(!question){
+        if(allowed.test(head)){
+          // “You can lower them when I say” keeps them until then. Without that it leaves the choice open.
+          if(!onMyWord.test(head))found=[]
+          else if(about==='arms')found.push('')
+          continue
+        }
+        const keeps=down?armWord.test(down[1])||about==='arms'
+          :!shortTime.test(clause)&&(keepArms.test(head)||keepPose.test(head)||stayLike.test(head)||
+            about==='arms'&&keepThem.test(head)||arms&&!no&&(!!told||first))
+        if((keeps||told&&posed&&stayPut.test(head))&&!ownEnd.test(clause))
+          found.push(arms?which:/\bit\b/.test(head)?last:'')
+      }
+      if(taking.test(head))about='thing'
+      else if(arms){about='arms';last=which}
+      posed=about==='arms'&&(arms&&!no||keepThem.test(head))
+    }
+  }
+  return found.some(which=>!which||which===side)
 }
 
 export function keptOrder(p,id){
