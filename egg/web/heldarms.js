@@ -51,7 +51,7 @@ export function armUse(p,side){
   if(op==='pose')return String(a.joint||'').startsWith(side)?'work':''
   if([
     'go','follow','circle','walk','sidestep','turn','jump','crouch','look','face','gaze',
-    'tilt','sit','stand','sitdown','getup','approach','search','hold','station','lean',
+    'tilt','sit','stand','sitdown','getup','approach','search','hold','station','lean','contact-stance',
     'posture','animal','kick','dribble'
   ].includes(op))return ''
   if(op==='arena')return 'work'
@@ -130,6 +130,7 @@ const clear=(p,side)=>{
 
 // Release arms that a new action must use, or suspend borrowed arms briefly.
 export function beginArms(s,n,p,action){
+  if(action.op==='contact-stance')return
   for(const side of sides){
     const h=p.armsHeld?.[side]
     if(!h)continue
@@ -187,6 +188,10 @@ export function stepArms(s,n,p,dt){
       h.now=Object.fromEntries(Object.keys(h.goal).filter(key=>Number.isFinite(p.joints?.[key])).map(key=>[key,p.joints[key]]))
       continue
     }
+    // A consenting hold is the spring's rest pose. Don't also drive the
+    // same arm back to its goal until the opposing palm has let go.
+    const peer=s.people[n==='Leo'?'Nia':'Leo']?.action
+    if(!h.drop&&peer?.to===n&&peer.inContact&&peer.press?.side===side)continue
     let done=true
     const low=lowering(p,side)
     for(const key of suffixes.map(end=>side+end)){

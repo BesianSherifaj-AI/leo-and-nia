@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises'
 const E=new URL('../../web/',import.meta.url).href
 const {loadHuman}=await import(E+'human.js'),{createWorld,enqueue,snapPose,tick}=await import(E+'engine.js')
 const {createMotion}=await import(E+'motion.js'),{createSoft}=await import(E+'soft.js'),{bodyPose,looseHands,residentSize}=await import(E+'bodies.js')
-const {Vector3,Triangle}=await import(E+'vendor/three.module.min.js')
+const {Vector3,Triangle,Box3}=await import(E+'vendor/three.module.min.js')
 globalThis.fetch=async path=>{const url=new URL(path);url.search='';return new Response(await readFile(url))}
 const names=['Leo','Nia']
 export async function figures(){
@@ -99,8 +99,9 @@ export function run(figs,kind,d,{fps=60,angle=0,side='right',sides=[side,side],h
 // so here the drawn skin of each right hand and forearm is measured against the drawn skin of the other. What the
 // other's nearest vertices hang on (hand and finger bones, forearm, anything else) says which part was entered.
 const digits=['index','middle','ring','pinky','thumb']
-function limbs(f){
-  if(f.limbs)return f.limbs
+function limbs(f,side='right'){
+  const suffix=side==='right'?'_r':'_l',cache=side==='right'?'limbs':'leftLimbs'
+  if(f[cache])return f[cache]
   const arm={points:[],faces:[]},rest={points:[],faces:[]},tips=Object.fromEntries(digits.map(d=>[d,[]]))
   for(const [k,m] of f.meshes.entries()){
     if(m.name==='Near_Head')continue // the same vertices as Near_Skin
@@ -110,13 +111,13 @@ function limbs(f){
       for(let j=0;j<4;j++){
         const name=m.skeleton.bones[at.getComponent(i,j)].name,x=weight.getComponent(i,j)
         sum[name]=(sum[name]||0)+x
-        if(/^(hand|index|middle|ring|pinky|thumb|lowerarm).*_r$/.test(name))own+=x
+        if(name.endsWith(suffix)&&/^(hand|index|middle|ring|pinky|thumb|lowerarm)/.test(name))own+=x
       }
-      const mine=m.name==='Near_Skin'&&own>.5,fore=(sum.lowerarm_r||0)+(sum.lowerarm_twist_r||0)>.5
+      const mine=m.name==='Near_Skin'&&own>.5,fore=(sum['lowerarm'+suffix]||0)+(sum['lowerarm_twist'+suffix]||0)>.5
       const vertex={m,i,part:mine?fore?'forearm':'hand':'body',p:new Vector3(),faces:[]}
       seen.set(i,vertex);(mine?arm:rest).points.push(vertex)
-      if(mine)for(const d of digits)if((sum[d+'_02_r']||0)+(sum[d+'_03_r']||0)>.35)tips[d].push(vertex)
-      vertex.palm=mine&&(sum.hand_r||0)>.5
+      if(mine)for(const d of digits)if((sum[d+'_02'+suffix]||0)+(sum[d+'_03'+suffix]||0)>.35)tips[d].push(vertex)
+      vertex.palm=mine&&(sum['hand'+suffix]||0)>.5
     }
     const ix=m.geometry.index
     for(let i=0;i<ix.count;i+=3){
@@ -126,7 +127,7 @@ function limbs(f){
       for(const q of face)q.faces.push(face)
     }
   }
-  return f.limbs={arm,rest,tips}
+  return f[cache]={arm,rest,tips}
 }
 const place=set=>{for(const q of set.points)q.m.getVertexPosition(q.i,q.p).applyMatrix4(q.m.matrixWorld)}
 // A closed skin is left exactly once in every direction by a line that starts inside it. Count along both ways of
@@ -177,6 +178,65 @@ function draw(figs,s,sizes,dt){
     g.body.root.updateMatrixWorld(true)
   }
 }
+// Group nearby triangles once and refit the boxes after posing. This lets us check every
+// hand and forearm vertex in both directions without scanning every opposing face per vertex.
+function skinTree(faces){
+  const box=new Box3()
+  const fit=()=>{
+    box.makeEmpty()
+    for(const face of faces)for(const q of face)box.expandByPoint(q.p)
+    return box
+  }
+  if(faces.length<=8)return {box,fit,nearest(p,best){
+    for(const [a,b,c] of faces)best=Math.min(best,triangle.set(a.p,b.p,c.p).closestPointToPoint(p,w).distanceTo(p))
+    return best
+  }}
+  const size=fit().getSize(v),axis=size.x>size.y&&size.x>size.z?'x':size.y>size.z?'y':'z'
+  faces.sort((a,b)=>a[0].p[axis]-b[0].p[axis])
+  const mid=faces.length>>1,left=skinTree(faces.slice(0,mid)),right=skinTree(faces.slice(mid))
+  return {box,fit:()=>box.copy(left.fit()).union(right.fit()),nearest(p,best){
+    const l=left.box.distanceToPoint(p),r=right.box.distanceToPoint(p)
+    if(Math.min(l,r)<best)best=(l<r?left:right).nearest(p,best)
+    if(Math.max(l,r)<best)best=(l<r?right:left).nearest(p,best)
+    return best
+  }}
+}
+
+export function pressYard(figs,s,sides){
+  const sizes=names.map(n=>residentSize(n.toLowerCase(),s.cast[n].look,1))
+  const parts=figs.map((g,i)=>limbs(g,sides[i]))
+  const bones=figs.map((g,i)=>g.body.bones[sides[i]==='right'?'hand_r':'hand_l'])
+  const marks=figs.map((g,i)=>g.body.marks[sides[i]==='right'?'palm_r':'palm_l'])
+  return dt=>{
+    draw(figs,s,sizes,dt)
+    const wrist=bones.map(b=>new Vector3().setFromMatrixPosition(b.matrixWorld))
+    const palm=bones.map((b,i)=>new Vector3(...marks[i]).applyMatrix4(b.matrixWorld))
+    for(const {arm,rest} of parts){
+      place(arm);place(rest)
+      arm.tree??=skinTree(arm.faces.slice())
+      arm.tree.fit()
+    }
+    let armMm=0,bodyMm=0,gap=Infinity,where=''
+    for(const i of [0,1]){
+      const {arm,rest}=parts[1-i],map=sheets(arm,wrist[1-i],.45),trunk=sheets(rest,wrist[i],.5)
+      for(const {p,part} of parts[i].arm.points){
+        if(within(p,map)){
+          const depth=1000*arm.tree.nearest(p,Infinity)
+          if(depth>Math.max(armMm,bodyMm))where=names[i]+' '+part+' in '+names[1-i]+' arm'
+          armMm=Math.max(armMm,depth)
+          gap=0
+        }else if(arm.tree.box.distanceToPoint(p)<gap)gap=arm.tree.nearest(p,gap)
+        if(within(p,trunk)){
+          const depth=1000*nearest(p,rest.points).gap
+          if(depth>Math.max(armMm,bodyMm))where=names[i]+' '+part+' in '+names[1-i]+' body'
+          bodyMm=Math.max(bodyMm,depth)
+        }
+      }
+    }
+    return {penetrationMm:Math.max(armMm,bodyMm),armMm,bodyMm,gapMm:1000*gap,where,wrist,palm}
+  }
+}
+
 export function clasp(figs,d,{fps=60,angle=0,both=0,heights,only,until}={}){
   const s=createWorld(),dt=1/fps,mm=x=>Number.isFinite(x)?+(x*1000).toFixed(1):null
   for(const [i,n] of names.entries()){Object.assign(s.people[n],{x:(i-.5)*d,z:0,yaw:(.5-i)*Math.PI+(i?angle+both:-both)});snapPose(s,n)

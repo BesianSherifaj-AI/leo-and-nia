@@ -21,8 +21,8 @@ import {canTryEdge,edgeLoad,tiltedHalf,shareOverlappingTake,takeSharedGrip,poseS
 import {solveHands,restPalm} from './hands.js'
 import {markWorkProgress} from './work-session.js'
 import {balance,resolvePairs,stepTouch,requestRise} from './touch.js'
-import {contactOps,contactAction,walkingContact,advanceContact,advanceCarrier,observeContact,
-  releaseResident,borne,carryMate,carryActive,carryAllows,residentHands} from './resident-contact.js'
+import {contactOps,contactAction,walkingContact,advanceContact,advanceCarrier,solvePress,observeContact,
+  stopContact,borne,carryMate,carryActive,carryAllows,residentHands} from './resident-contact.js'
 import * as moves from './moves.js'
 import {jumpStart,jumpResult} from './movementReport.js'
 import {minDuration} from './limits.js'
@@ -218,20 +218,23 @@ function offset(origin,yaw,r,u,f){
   return pos(origin.x+Math.cos(yaw)*r+Math.sin(yaw)*f,origin.y+u,origin.z+Math.sin(yaw)*r-Math.cos(yaw)*f)
 }
 const ease=x=>x*x*(3-2*x)
+function posedArm(p,side,j){
+  const yaw=p.yaw+(j.torsoYaw||0)*rad,pitch=(j.torsoPitch||0)*rad
+  const sign=side==='left'?-1:1
+  const shoulder=offset(p,yaw,.21*sign+(p.motor?.shift||0),1.415-p.crouch+.49*(Math.cos(pitch)-1),-.49*Math.sin(pitch))
+  const lift=(j[side+'Shoulder']||0)*rad-pitch,out=(j[side+'ShoulderOut']||0)*rad
+  const reach=(from,l,a)=>offset(from,yaw,sign*l*Math.sin(out)*Math.cos(a),-l*Math.cos(out)*Math.cos(a),l*Math.sin(a))
+  const elbow=reach(shoulder,.29,lift)
+  return {shoulder,elbow,hand:reach(elbow,.29,lift+(j[side+'Elbow']||0)*rad)}
+}
 function arms(p,who=sides){
   const j=p.joints||{}
-  const yaw=p.yaw+(j.torsoYaw||0)*rad,pitch=(j.torsoPitch||0)*rad
   if(who.length===sides.length)delete p.elbows
   for(const side of who){
     if(p.elbows)delete p.elbows[side]
-    const sign=side==='left'?-1:1
     if(side==='right'&&p.offer)continue
-    if(!j[side+'Shoulder']&&!j[side+'ShoulderOut']&&!j[side+'Elbow']&&!pitch&&!j.torsoYaw)continue
-    const shoulder=offset(p,yaw,.21*sign+(p.motor?.shift||0),1.415-p.crouch+.49*(Math.cos(pitch)-1),-.49*Math.sin(pitch))
-    const lift=(j[side+'Shoulder']||0)*rad-pitch,out=(j[side+'ShoulderOut']||0)*rad
-    const reach=(from,l,a)=>offset(from,yaw,sign*l*Math.sin(out)*Math.cos(a),-l*Math.cos(out)*Math.cos(a),l*Math.sin(a))
-    const elbow=reach(shoulder,.29,lift)
-    const hand=reach(elbow,.29,lift+(j[side+'Elbow']||0)*rad)
+    if(!j[side+'Shoulder']&&!j[side+'ShoulderOut']&&!j[side+'Elbow']&&!j.torsoPitch&&!j.torsoYaw)continue
+    const {elbow,hand}=posedArm(p,side,j)
     p.elbows??={};p.elbows[side]=elbow
     p[side==='left'?'left':'hand']=hand
   }
@@ -342,12 +345,22 @@ function leaveAction(s,n,p,a,ok,stopped=false){
   if(a?.contactBend)p.crouch=a.bend
   p.walk=0;relax(s,p,a);p.action=null
   if(stopped){p.offer=null;delete p.lower}
-  moves.resolveGoals(p);rest(p);attach(s,p)
+  // Preserve the last solved palm for the ordinary hand controller's
+  // return. Otherwise rest() would show a one-frame jump on release.
+  const key=a?.press&&(a.side==='left'?'left':'hand')
+  const hand=key&&p[key],elbow=key&&p.elbows?.[a.side]
+  moves.resolveGoals(p);rest(p)
+  if(key&&elbow){
+    p[key]=hand
+    ;(p.elbows??={})[a.side]=elbow
+    delete p.motor[a.side].gripAxis
+  }
+  attach(s,p)
   if(q)finish(s,a.to,false,a.handshakeFailure||n+' ended the '+a.kind,true)
 }
 export function halt(s,name){
   const p=s.people[name];if(!p)return
-  releaseResident(p)
+  stopContact(s,name)
   if(p.sharedGrip)releaseSharedGrip(s,p)
   if(p.action?.op==='move'&&p.action.state)moves.completeMove(s,name,p,p.action,'Interrupted')
   p.queue=[];leaveAction(s,name,p,p.action,false,true)
@@ -569,7 +582,7 @@ function finish(s,n,ok,why,keepQueue=false){
     ...(a.searched?{scanned:true}:{}),...(a.release?{item:a.release.item,support:a.release.confirmed||null}:{}),
     ...(a.hand?{hand:a.hand,right:p.held,left:p.heldLeft}:{}),
     ...(a.reach?{reach:a.reach}:{}),...(!ok&&a.blocker?{blocker:a.blocker}:{}),...(a.pushed?{pushed:a.pushed}:{}),
-    ...(a.raise?{raise:a.raise}:{}),
+    ...(a.raise?{raise:a.raise}:{}),...(a.pressResult?{press:a.pressResult}:{}),
     ...(['pose','gaze','walk','turn','tilt','sidestep','crouch','raise'].includes(a.op)?{amount:a.amount}:{})}
   const r=m.requests[m.current]
   if(r&&['active','executing'].includes(r.status)){
@@ -2691,7 +2704,7 @@ function physics(s,dt,events){
   for(const dot of s.paint)if(dot.item){const t=s.items[dot.item];if(t)Object.assign(dot,pos(t.x,t.y+itemHeight(dot.item,t)+.01,t.z))}
 }
 // Everything an activity may use. It cannot bypass collision or invent a grip.
-const kit={rest,mix,local,steer,move,blocked,standingObstacle,propInWay,driveProp,owner,ungrip,noise,surface:surfaceForItem,attach,sheet,standAt,arms,limits:jointLimits,workDelta,
+const kit={rest,mix,local,steer,move,blocked,standingObstacle,propInWay,driveProp,owner,ungrip,noise,surface:surfaceForItem,attach,sheet,standAt,arms,posedArm,limits:jointLimits,workDelta,
   random(s){s.rng=(Math.imul(s.rng||20261,1664525)+1013904223)>>>0;return s.rng/4294967296}}
 export function tick(s,seconds,stage){
   let left=clamp(seconds,0,1)
@@ -2789,6 +2802,7 @@ export function tick(s,seconds,stage){
       for(const side of sides)if(m[side].blocked)events.push({name:n,part:side+' '+m[side].part,other:m[side].blocked})
     }
     resolvePairs(s,dt)
+    for(const n in s.people)if(s.people[n].action?.press)solvePress(s,n,s.people[n],dt,kit,events)
     stage?.resolve(dt)
     stepCarry(s,dt)
     for(const [n,p] of Object.entries(s.people)){

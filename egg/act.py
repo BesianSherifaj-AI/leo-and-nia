@@ -359,9 +359,13 @@ def steps_schema(c, *, listed=False):
     ability_drive.answer(c, add, one, number, some, rides, [p for p in anything if p not in rides])
     ability_animals.answer(c, add, one, words)
     if contact_peers and not c.get("riding"):
-        add("contact stance", who=one(contact_peers), mode=one(["neutral", "brace", "yield"]), tension=number(0, 1))
+        add("contact stance", who=one(contact_peers), mode=one(["neutral", "brace", "yield", "withdraw"]), tension=number(0, 1))
         add("push resident", who=one(contact_peers), part=one(["torso", "left arm", "right arm", "left shoulder", "right shoulder"]),
             direction=one(["away", "left", "right"]), strength=number(0, 1))
+        rows.append({**obj(do=one(["push resident"]), who=one(contact_peers) if listed else words(96),
+                           part=one(["left hand", "right hand", "left forearm", "right forearm"]),
+                           direction=one(["down", "away"]), strength=number(0, 1), hand=one(["left", "right"])),
+                     "required": ["do", "who", "part", "direction", "strength"]})
         add("guide resident", who=one(contact_peers), part=one(["head", "left arm", "right arm", "left hand", "right hand"]),
             angle=number(-180, 180), secondary=number(-180, 180))
         add("lift resident", who=one(contact_peers))

@@ -50,7 +50,7 @@ function trunk(p,h,r=0,f=0){
   return {x:p.x+c*r+s*f,y:p.y+.91-(p.crouch||0)-(m.drop||0)+h*Math.cos(a),z:p.z+s*r-c*f}
 }
 // Local distances in the two production binds, measured from the planted root.
-function build(s,name,fitHeight=false){
+export function build(s,name,fitHeight=false){
   const look=s.cast?.[name]?.look,small=look?.body?look.body==='woman':name==='Nia'
   const height=fitHeight&&Number(look?.height)
   const size=height?Math.min(1.95,Math.max(1.55,height))/(small?1.68:1.80):look?.size||1

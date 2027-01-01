@@ -304,7 +304,7 @@ export function stepTouch(s,dt,events=[]){
     const p=s.people[e.name]
     if(!p||p.away)continue
     const b=state(p),i=e.impulseNs
-    add(b,e.part,e.other,i?Math.hypot(i.x,i.y,i.z)/Math.max(dt,.001):null)
+    add(b,e.part,e.other,i?Math.hypot(i.x,i.y,i.z)/Math.max(dt,.001):e.forceN)
     if(i&&p.gait){
       applyImpulse(s,e.name,i)
       b.impact={part:e.part,other:e.other,forceN:b.contacts.at(-1).forceN,at:s.time}

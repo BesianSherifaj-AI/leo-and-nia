@@ -70,6 +70,7 @@ function working(p,side){
   if(p.motor?.[side]?.keyed!=null)return true
   if(p.ride&&!p.goals?.[side]&&!p.gesture?.[side]?.at)return true
   if(!a)return false
+  if(a.press)return a.side===side
   if(a.op==='phone'&&a.state?.reach)return a.state.key===(right?'hand':'left')
   if(a.op==='take'||a.op==='drop')return a.both||a.release?.item==='cube'||(a.hand||'right')===side
   if(['raise','wave','salute'].includes(a.op))return (a.target==='left'?'left':'right')===side
@@ -297,8 +298,8 @@ function elbow(f,shoulder,hand,sign,hint){
   const along=(upperLength**2-palmLength**2+distance**2)/(2*distance)
   return add(add(shoulder,axis,along),bend,Math.sqrt(Math.max(0,upperLength**2-along**2)))
 }
-function contact(s,p,f,shoulder,hand,sign,boxes,h,hint){
-  const joint=elbow(f,shoulder,hand,sign,hint),a=f.torso(hand),b=f.torso(joint)
+function contact(s,p,f,shoulder,hand,sign,boxes,h,hint,joint=elbow(f,shoulder,hand,sign,hint)){
+  const a=f.torso(hand),b=f.torso(joint)
   const blocked=(id,palm)=>{if(h)h.part=palm?'hand':'forearm';return id}
   const torso=end=>insideBody(a,end,-.105,.222,.302,.191)||insideBody(a,end,-.39,.211,.22,.185)
   if(torso(b))return blocked('torso',torso(a))
@@ -324,6 +325,32 @@ function contact(s,p,f,shoulder,hand,sign,boxes,h,hint){
     if(upper){if(h)h.part='upper arm';return upper}
   }
   return null
+}
+
+// A paired solve owns just one forearm on each side. Replace that one
+// neighbour with the pair's narrower wrist and palm proxies. Keep all
+// other clearance tests, including the two upper arms and the furniture.
+export function pressArm(s,n,side,peer,other,point,pose){
+  const p=s.people[n],f=frame(p),sign=side==='left'?-1:1
+  const boxes=obstacles(s,p)
+  boxes.bodies=neighbours(s,p).filter(b=>b.id!==peer+' '+other+' arm')
+  const sh=pose?f.local(pose.shoulder):add(f.chest,f.rotate(v(.21*sign,.11)))
+  const hand=pose?f.local(point):workingReach(shoulders(s,p,n),p,sign,f.local(point))
+  const pole=add(sh,f.rotate(v(sign,-.25,-.35)))
+  const joint=pose?f.local(pose.elbow):elbow(f,sh,hand,sign,pole)
+  return {hand:f.world(hand),elbow:f.world(joint),blocked:contact(s,p,f,sh,hand,sign,boxes,null,null,joint)}
+}
+
+// Start the ordinary hand controller's release at the solved world point.
+export function setPressHand(p,side,arm,normal,axis,dt){
+  const f=frame(p),key=side==='left'?'left':'hand',h=p.motor[side],c=histories.get(p)[side]
+  c.velocity=scale(sub(arm.hand,p[key]),1/dt)
+  c.velocity=f.turn(c.velocity)
+  c.world=p[key]=arm.hand;c.point=f.local(arm.hand)
+  ;(p.elbows??={})[side]=arm.elbow
+  h.normal=normal;c.normal=f.turn(normal)
+  h.gripAxis={...axis,weight:1};h.follow=0
+  for(const d of fingers)h.curl[d]=.02
 }
 
 function start(local,normal,curl,spread){

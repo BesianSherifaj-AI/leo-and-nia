@@ -73,10 +73,13 @@ def help_for(c, target):
         return "\n".join(map(knowledge.manual, knowledge.here(c)))
     if (machine := knowledge.find(key)) in knowledge.here(c):
         return knowledge.manual(machine)
-    if key == "wear":
-        forms = [r for r in act.steps_schema(c, listed=True)["anyOf"] if r["properties"]["do"]["enum"] == [key]]
-        return (" or ".join(map(_usage, forms)) + ". " + (c.get("helpByTarget") or {}).get(key, "")).strip()
-    rows = {row["properties"]["do"]["enum"][0]: row for row in act.steps_schema(c, listed=True)["anyOf"]}
+    steps = act.steps_schema(c, listed=True)["anyOf"]
+    rows = {row["properties"]["do"]["enum"][0]: row for row in steps}
+    if key == "wear" or key == "push resident" and key in rows:
+        forms = [r for r in steps if r["properties"]["do"]["enum"] == [key]]
+        detail = (c.get("helpByTarget") or {}).get(key, "") if key == "wear" else (
+            "For hand or forearm pressure, hand chooses your own free hand. Omit it for automatic choice.")
+        return (" or ".join(map(_usage, forms)) + ". " + detail).strip()
     if key == "arena":
         return abilities.help_for(key) + act.ability_arena.menu(c)
     if key.lower() in abilities.ABILITIES:
