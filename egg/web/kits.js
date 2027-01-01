@@ -7,6 +7,8 @@ import {isMachine} from './circuits.js'
 import {checkThing} from './things.js'
 import {bindTypes,resolveBlock} from './blockkit.js'
 import {benchItem,benchName,clampWood,isBenchPiece} from './world/bench.js'
+import {addCompass,checkCompass,compassGadgets,isCompassPart} from './world/compass-kit.js'
+import {consoleBody,consoleLayout,consolePropName,consoleProps,isConsoleProp} from './world/console-props.js'
 import {place,dig,kinds,cell,put,reserved,B,cellOf,TOP,palette} from './grid.js'
 
 const part=(name,shape,at,size,color,more)=>({name,shape,at,size,color,...more})
@@ -28,12 +30,15 @@ export const gadgets={
   nail:{name:'Nail',what:'goes into a clamped wooden block',size:'hand',benchKind:'nail',parts:[part('head','tube',[5,3.43,5],[.5,.2,.5],'#8b949a'),part('pin','tube',[5,2.75,5],[.22,1.2,.22],'#8b949a'),part('point','cone',[5,2.11,5],[.22,.2,.22],'#8b949a',{tilt:[180,0,0]})]},
   hammer:{name:'Hammer',what:'drives a nail that stands in a clamped block',size:'hand',benchKind:'hammer',parts:[part('head','tube',[5,3.53,5],[1.1,2.64,1.1],'#4c555c'),part('shaft','tube',[5,3.7,7.95],[.7,5.85,.7],'#a8743f',{tilt:[90,0,0]})]},
   screw:{name:'Screw',what:'goes into a clamped wooden block',size:'hand',benchKind:'screw',parts:[part('head','cone',[5,3.4,5],[.6,.26,.6],'#d9a93a',{tilt:[180,0,0]}),part('thread','tube',[5,2.72,5],[.28,1.14,.28],'#d9a93a'),part('point','cone',[5,2.11,5],[.28,.2,.28],'#d9a93a',{tilt:[180,0,0]})]},
-  screwdriver:{name:'Screwdriver',what:'turns a screw that stands in a clamped block',size:'hand',benchKind:'driver',parts:[part('knob','tube',[5,5.7,5],[1,2.7,1],'#c8402f'),part('blade','tube',[5,2.2,5],[.3,4.4,.3],'#8b949a')]}
+  screwdriver:{name:'Screwdriver',what:'turns a screw that stands in a clamped block',size:'hand',benchKind:'driver',parts:[part('knob','tube',[5,5.7,5],[1,2.7,1],'#c8402f'),part('blade','tube',[5,2.2,5],[.3,4.4,.3],'#8b949a')]},
+  ...compassGadgets
 }
 // Several pieces at once, laid out on one furniture top. Each has its place beside the block, in metres.
 export const sets={
   'bench tool set':{name:'Bench Tool Set',what:'a clamped wooden block with nail, hammer, screw and screwdriver, for a table',onTop:true,
-    pieces:[['block',0,0],['nail',-.24,.08],['screw',-.24,-.08],['hammer',.26,0],['screwdriver',.5,0]]}
+    pieces:[['block',0,0],['nail',-.24,.08],['screw',-.24,-.08],['hammer',.26,0],['screwdriver',.5,0]]},
+  'console set':{name:'Game Console Set',what:'power supply, console, TV, controller and four leads, for a table',onTop:true,console:true,
+    pieces:consoleLayout}
 }
 export const spawnable={...gadgets,...sets}
 // What a click on a table puts on the table instead of beside it.
@@ -78,12 +83,16 @@ export function stamp(s,name,at,by='You'){
 }
 // A gadget appears at once, without anybody building it.
 export function spawnThing(s,design,at,yaw=0,by='You'){
+  if(isCompassPart(design))checkCompass(s,design)
   const t=checkThing(design,s.work?.shelf),big={big:1.5,ride:2.4}[t.size]||0,id='t'+(s.thingId=(s.thingId||0)+1)
   if(big&&onArena(s,at.x,at.z,big/2))throw Error(arenaSpace(s,big))
   const thing={...t,id,by,at:Math.round(s.time*100)/100,on:false,done:t.parts.length,big,x:at.x,y:at.y||0,z:at.z,yaw,...(isMachine(t)?{speedMps:0}:{v:0})}
   const tool=isBenchPiece(design)
   if(tool){Object.assign(thing,{name:benchName(s,design.benchKind),benchKind:design.benchKind});if(thing.parts.some(p=>p.name==='clamp')){thing.parts=thing.parts.filter(p=>p.name!=='clamp');thing.done=thing.parts.length}}
-  s.things.push(thing);if(!big)s.items[id]={x:at.x,y:(at.y||0)+.2,z:at.z,vx:0,vy:0,vz:0,...(tool?benchItem(thing):{})}
+  const prop=isConsoleProp(design)
+  if(prop)Object.assign(thing,{name:consolePropName(s,design.consoleProp),consoleProp:design.consoleProp,half:[...design.half],...(isMachine(t)?{}:{kg:.25})})
+  s.things.push(thing);if(!big)s.items[id]={x:at.x,y:(at.y||0)+.2,z:at.z,vx:0,vy:0,vz:0,...(tool?benchItem(thing):{}),...(prop?consoleBody(thing):{})}
+  if(isCompassPart(design)){thing.compassPart=design.compassPart;addCompass(s,thing)}
   s.thingRev=(s.thingRev||0)+1
   return thing
 }
@@ -92,7 +101,10 @@ export function spawnThing(s,design,at,yaw=0,by='You'){
 export function spawnSet(s,set,put,remove){
   const made=[]
   try{
-    for(const [key,x,z] of set.pieces){const t=spawnThing(s,gadgets[key],{x:0,y:0,z:0});made.push(t);put(t,x,z)}
+    for(const [key,x,z,yaw=0] of set.pieces){
+      const t=spawnThing(s,set.console?{...consoleProps[key],consoleProp:key}:gadgets[key],{x:0,y:0,z:0},yaw);made.push(t);put(t,x,z)
+    }
+    if(set.console)return made
     const why=clampWood(s,made[0].id);if(why)throw Error(why)
   }catch(e){for(const t of made)remove(t.id);throw e}
   return made

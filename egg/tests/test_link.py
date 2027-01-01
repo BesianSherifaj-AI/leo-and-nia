@@ -515,6 +515,16 @@ class Lines(unittest.TestCase):
         self.assertEqual(reached, [1])
         self.assertEqual(dead.send.call_args_list[1].args, ('["pause",true]',))
 
+    def test_console_commands_reach_the_engine_from_a_host_window_only(self):
+        worker = Mock()
+        self.runtime.worker = worker
+        commands = [json.dumps(["thing", "console choices"]), json.dumps(["thing", "install console", {"name": "den"}])]
+        heard = lambda: [call.args[0] for call in worker.send.call_args_list if call.args[0] in commands]
+        self.runtime.handle(Line("stream-key", *commands))
+        self.assertEqual(heard(), [])
+        self.runtime.handle(Line("D:host-key", *commands))
+        self.assertEqual(heard(), commands)
+
     def test_earlier_chat_only_returns_to_the_private_window_that_asked(self):
         worker = Mock()
         self.runtime.worker = worker

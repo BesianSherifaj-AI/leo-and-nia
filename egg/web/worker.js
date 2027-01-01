@@ -1,3 +1,4 @@
+import {consoleInstallChoices,installPlacedConsole} from './world/console-install.js'
 import {mindDetails} from './mind-details.js'
 import {createDirectorFacts,publicRequests} from './director-facts.js'
 import {cameraReference,directorSettings} from './director-settings.js'
@@ -862,6 +863,9 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       }
     },
     thing(...a){
+      // The answers about console props go to the private Director window only.
+      if(a[0]==='console choices')return post('D',{consoleInstallChoices:consoleInstallChoices(s)})
+      if(a[0]==='install console')return post('H',{note:installPlacedConsole(s,a[1]).text})
       const r=host.thing(...a)
       if(a[0]==='use'&&s.people.You.ride===a[1]&&s.things.find(t=>t.id===a[1])?.driveOff){keys.clear();pad=null}
       if(typeof r==='string')post('H',{note:r})

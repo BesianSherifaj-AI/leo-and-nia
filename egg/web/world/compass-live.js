@@ -18,6 +18,14 @@ function worldAxis(pose, axis) {
     y: axis.y + w * ty + z * tx - x * tz, z: axis.z + w * tz + x * ty - y * tx}
 }
 
+// A magnet nobody calibrated makes the needle worthless near it. From this distance on even a strong
+// one moves it by less than a degree, and it is left out.
+const FAR_M = 3
+function farAway(s, thing, part, reader) {
+  const at = [s.work?.devices?.[thing.id]?.pose?.[part.id], s.items?.[thing.id], thing].find(vector)
+  return !!at && Math.hypot(at.x - reader.x, at.y - reader.y, at.z - reader.z) > FAR_M
+}
+
 // Optional host configuration in worldSim.compass: {version:1, readerItem, coils}.
 // Each coil names its thing and part and supplies turns, areaM2, minDistanceM and a
 // localNorthAxis for positive current. The solver owns current, position and rotation.
@@ -29,12 +37,15 @@ export function heldCompassDeg(s, who) {
   const reader = Object.hasOwn(s.items ?? {}, id) && s.items[id]
   if (!vector(reader) || reader.hidden || reader.lost || !Array.isArray(s.things)) return null
 
+  // A coil that was taken out of the world acts on nothing.
+  const coils = config.coils.filter(row => !record(row) || s.things.some(thing => thing?.id === row.thing))
   const sources = []
   for (const thing of s.things) {
     if (!Array.isArray(thing?.parts) || !(thing.done >= thing.parts.length)) continue
     for (const part of thing.parts) {
       if (part?.kind !== 'magnet') continue
-      const matches = config.coils.filter(row => record(row) && row.thing === thing.id && row.part === part.id)
+      const matches = coils.filter(row => record(row) && row.thing === thing.id && row.part === part.id)
+      if (!matches.length && farAway(s, thing, part, reader)) continue
       if (matches.length !== 1) return null
       const device = s.work?.devices?.[thing.id], item = s.items?.[thing.id]
       if (device?.physics !== 'running' || item?.hidden || item?.lost) return null
@@ -43,5 +54,5 @@ export function heldCompassDeg(s, who) {
       sources.push({position, calibration: {...row, kind: 'coil', northAxis}, signal: device.signals?.[part.id]})
     }
   }
-  return sources.length === config.coils.length ? readCompassDeg(reader, sources) : null
+  return sources.length === coils.length ? readCompassDeg(reader, sources) : null
 }

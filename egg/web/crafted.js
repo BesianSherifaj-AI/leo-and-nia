@@ -4,7 +4,7 @@ import {modelBatch} from './model-batch.js'
 const pi=Math.PI,half=pi/2,front=[-half,0,0],across=[0,0,-half],face=[0,0,0]
 const steel=0xb8b7ac,iron=0x343839,black=0x181e21,brass=0xc89c56,ivory=0xefe3c7
 const stamp=ps=>ps.map(p=>[p.name,p.shape,...p.at,...p.size,...p.tilt].join('/')).join('|')
-const templates=new Map(Object.entries(gadgets).filter(([,t])=>!t.benchKind).map(([key,t])=>[stamp(t.parts),key]))
+const templates=new Map(Object.entries(gadgets).filter(([,t])=>!t.benchKind&&!t.compassPart).map(([key,t])=>[stamp(t.parts),key]))
 export function pattern(t){
   if(t.food&&t.parts?.[0]?.shape==='dome')return 'meal'
   return t.parts?.length&&templates.get(stamp(t.parts))

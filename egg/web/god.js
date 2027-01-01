@@ -18,7 +18,7 @@ import {bounds,denied,bump} from './locks.js'
 import {recordCells,cellLock,kinds,place,dig,digCells,press,put,cell,floorAt,canPlace,freshGrid,B,middle} from './grid.js'
 import {gadgets,sets,machines,stamp,spawnSet,spawnThing,characters} from './kits.js'
 import {removeThing,useThing,whereIs} from './open.js'
-import {landmarks,land,weathers,moods,homes,onArena} from './places.js'
+import {landmarks,land,weathers,moods,homes,onArena,surfaces} from './places.js'
 import {addForm,dropForm,checkForm} from './forms.js'
 import {formTools,clearSite,startPrint,storeAt} from './store.js'
 import {hostDesk} from './deskedit.js'
@@ -504,7 +504,28 @@ export function god(s,life){
     }
     throw Error('There is not enough free room on top for the '+t.name+'. Clear some space or choose a bigger table.')
   }
+  // The console stands exactly as its layout says, so that every socket and key can be reached. Without a
+  // chosen place the bench is tried before the table: from its low top everything can be reached on foot.
+  function spawnConsole(design,at){
+    const p=at==null?null:spotIn(at),hit=p&&at.support&&furnitureTop(s,p,.014)
+    if(p&&!hit)throw Error('Click the top of a table for the '+design.name.toLowerCase()+'.')
+    let lock=''
+    const tops=hit?[hit.box]:[surfaces.bench,surfaces.table]
+    for(const top of tops){
+      try{
+        return spawnSet(s,design,(t,dx,dz)=>{
+          const x=top.x+dx,z=top.z+dz,b=s.items[t.id]
+          if(Math.abs(dx)+b.half[0]>top.rx||Math.abs(dz)+b.half[2]>top.rz)throw Error('No room.')
+          lock=denied(s,'You',bounds({},{...gadgets.block,x,y:top.top,z}));if(lock)throw Error(lock)
+          handPlacement(s,t.id,b,{x,y:top.top,z},true)
+          Object.assign(t,{x,y:top.top,z})
+        },id=>removeThing(s,id))
+      }catch{}
+    }
+    throw Error(hit&&lock||(hit?'The '+design.name.toLowerCase()+' does not fit here. Clear this table or choose a bigger one.':'No table or bench has room for the '+design.name.toLowerCase()+'. Clear one first.'))
+  }
   function spawnOnTop(design,at){
+    if(design.console)return spawnConsole(design,at)
     const p=spotIn(at),top=at?.support&&furnitureHit(s,p,{y:1})
     if(!top&&design.pieces)throw Error('Click the top of a table for the '+design.name.toLowerCase()+'.')
     if(!top)return null

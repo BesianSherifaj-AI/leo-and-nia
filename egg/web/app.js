@@ -958,6 +958,7 @@ room=connect(key,{
       const message='Damaged entries kept aside: '+data.damaged.join(', ')
       console.warn(message);toast(message)
     }
+    if(kind==='consoleChoices')return panels.consoleChoices(data)
     if(kind==='ran')return panels.ran(data)
     if(current&&kind!=='slow')refresh()
   },

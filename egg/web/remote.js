@@ -227,6 +227,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio,redraw,
     if(packet.privateScene)Object.assign(c.s,packet.privateScene)
     if(packet.closed){dispose();closed?.();return}
     if(packet.error){error?.(packet.error);return}
+    if(packet.consoleInstallChoices){change?.('consoleChoices',packet.consoleInstallChoices);return}
     if(packet.ran){change?.('ran',packet.ran);return}
     if(packet.note){if(!packet.saveId||packet.saveId===saveId)(note||error)?.(packet.note);return}
     if(packet.conversations){
