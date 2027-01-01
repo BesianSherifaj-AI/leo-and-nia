@@ -1102,7 +1102,7 @@ insert into search
 -- This row stands after the last insert into search on purpose: it is found by its names alone, so the full-text scores
 -- of every other row stay as they are. It is told only where bench pieces lie (scene tools, knowledge._bench).
 insert into topic values ('bench tools', 'tool', 'Put a nail or a screw in a clamped wooden block and drive it in.',
-  'Use the nail at the wooden block to set it, then the hammer at the nail. A screw works the same with the screwdriver. One use is one blow or half a turn, a millimetre or two, so repeat it. Use "reverse screwdriver" to turn a screw out. Only the host can clamp a block.',
+  'Use the pieces by the exact names you see, such as nail 1 and screw 1. Use nail 1 at the wooden block to set it, then the hammer at nail 1. A screw works the same: screw 1 at the wooden block, then the screwdriver at screw 1. One use is one blow or half a turn, a millimetre or two, so repeat it. Use "reverse screwdriver" to turn a screw out. Only the host can clamp a block.',
   '{"do":"use","what":"hammer","at":"nail 1"}', null);
 insert into alias values
   ('bench tools', 'bench tools', 1), ('hammer', 'bench tools', 1), ('nail', 'bench tools', 1), ('nails', 'bench tools', 1),
