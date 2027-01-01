@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {Group,Vector3} from '../web/vendor/three.module.min.js'
+import {Group,Quaternion,Vector3} from '../web/vendor/three.module.min.js'
 import {createWorld,tick} from '../web/engine.js'
 import {startPeople} from '../web/picture-start.js'
 import {residentInspector,testPose} from '../web/residentpanel.js'
@@ -17,6 +17,31 @@ globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}})
 const request=globalThis.fetch
 const digits=['Thumb','Index','Middle','Ring','Pinky']
 
+// The detailed skin has flat slots. Recover each local turn from the world
+// matrices sent to the skin so wrist and upstream finger motion cancel out.
+function handSlots(mesh,suffix){
+  const slot=label=>{
+    const key=label+'.'+suffix
+    const found=mesh.skeleton.bones.find(b=>b.userData.profileName===key)
+    assert.ok(found?.matrixWorld?.isMatrix4,key)
+    return found
+  }
+  const chains={}
+  for(const digit of digits){
+    const label=digit==='Pinky'?'Little':digit
+    chains[digit]=[1,2,3].map(i=>slot(label+'.0'+i))
+  }
+  return {palm:slot('Hand'),chains}
+}
+const at=slot=>new Vector3().setFromMatrixPosition(slot.matrixWorld)
+function rotation(matrix){
+  const q=new Quaternion()
+  matrix.decompose(new Vector3(),q,new Vector3())
+  return q.normalize()
+}
+const localTurn=(parent,joint)=>rotation(parent.matrixWorld.clone().invert().multiply(joint.matrixWorld))
+const localTurns=(palm,chain)=>chain.map((joint,i)=>localTurn(i?chain[i-1]:palm,joint))
+
 for(const paused of [false,true])test('Studio drives all ten detailed fingers '+(paused?'paused':'at 1x'),async t=>{
   t.mock.method(globalThis,'fetch',async r=>{
     const url=new URL(r.url||r)
@@ -31,9 +56,6 @@ for(const paused of [false,true])test('Studio drives all ten detailed fingers '+
     for(const name of names){
       const avatar={root:new Group()},p=s.people[name]
       assert.equal((await bodies.wear(name,{})).error,null)
-      let mesh
-      scene.traverse(o=>{if(o.material?.name==='Face and hands'&&o.visible)mesh=o})
-      assert.ok(mesh?.isSkinnedMesh)
       tick(s,1/60)
       s.paused=paused
       const frame=(state=s)=>{
@@ -41,18 +63,23 @@ for(const paused of [false,true])test('Studio drives all ten detailed fingers '+
         scene.updateMatrixWorld(true)
       }
       frame()
+      let mesh
+      bodies.drawnRoot(name)?.traverseVisible(o=>{if(o.material?.name==='Face and hands')mesh=o})
+      assert.ok(mesh?.isSkinnedMesh,name)
+      const hands={left:handSlots(mesh,'L'),right:handSlots(mesh,'R')}
       const angles=structuredClone(p.joints),curl=structuredClone(p.motor.left.curl)
       assert.ok(curl.index>0)
-      if(!paused)for(const [side,suffix] of [['left','L'],['right','R']]){
-        const profile=label=>mesh.skeleton.bones.find(b=>b.userData.profileName===label+'.'+suffix)
-        const palm=profile('Hand')
-        const chains=digits.map(d=>[1,2,3].map(i=>profile((d==='Pinky'?'Little':d)+'.0'+i)))
+      if(!paused)for(const [side,{palm,chains}] of Object.entries(hands)){
         const draw=fingers=>{
           start(s,name,compile(s,name,{do:'express',[side]:{fingers,spread:0},seconds:0}).expression.express)
           for(let i=0;i<36;i++){step(s,1/30);tick(s,1/30)}
           frame()
-          const local=b=>palm.worldToLocal(b.getWorldPosition(new Vector3()))
-          return chains.map(chain=>({turns:chain.map(b=>b.quaternion.clone()),base:local(chain[0]),tip:local(chain[2])}))
+          const inverse=palm.matrixWorld.clone().invert()
+          const local=slot=>at(slot).applyMatrix4(inverse)
+          return digits.map(digit=>{
+            const chain=chains[digit]
+            return {turns:localTurns(palm,chain),base:local(chain[0]),tip:local(chain[2])}
+          })
         }
         const open=draw([0,0,0,0,0])
         const across=open[1].base.clone().sub(open[4].base).normalize()
@@ -72,10 +99,8 @@ for(const paused of [false,true])test('Studio drives all ten detailed fingers '+
         t.diagnostic(name+' '+side+' commanded inward distal motion (thumb through pinky): '+bends.join(', ')+' mm')
         assert.ok(bends.every(mm=>mm>=5),name+' '+side+' must curl toward the palm: '+bends)
       }
-      for(const [side,suffix] of [['left','L'],['right','R']])for(const digit of digits){
-        const key=side+digit,label=digit==='Pinky'?'Little':digit
-        const chain=[1,2,3].map(i=>mesh.skeleton.bones.find(b=>b.userData.profileName===label+'.0'+i+'.'+suffix))
-        assert.ok(chain.every(Boolean),key)
+      for(const [side,{palm,chains}] of Object.entries(hands))for(const digit of digits){
+        const key=side+digit,chain=chains[digit]
         const tipIndex=mesh.skeleton.bones.indexOf(chain[2]),{skinIndex,skinWeight}=mesh.geometry.attributes
         let vertex=-1,weight=0
         for(let i=0;i<skinIndex.count;i++)for(let k=0;k<4;k++){
@@ -84,10 +109,9 @@ for(const paused of [false,true])test('Studio drives all ten detailed fingers '+
         }
         assert.ok(weight>.5,key+' skin weights')
         const sample=()=>{
-          const palm=chain[0].parent,q=palm.getWorldQuaternion(palm.quaternion.clone()).invert()
-          const origin=palm.getWorldPosition(new Vector3())
-          return {turns:chain.map(b=>b.quaternion.clone()),
-            tip:chain[2].getWorldPosition(new Vector3()).sub(origin).applyQuaternion(q),
+          const q=rotation(palm.matrixWorld).invert(),origin=at(palm)
+          return {turns:localTurns(palm,chain),
+            tip:at(chain[2]).sub(origin).applyQuaternion(q),
             skin:mesh.localToWorld(mesh.getVertexPosition(vertex,new Vector3())).sub(origin).applyQuaternion(q)}
         }
         const draw=amount=>{
@@ -107,25 +131,25 @@ for(const paused of [false,true])test('Studio drives all ten detailed fingers '+
       if(paused){
         const grip={...p,motor:{...p.motor,left:{...p.motor.left,fingers:{index:.43},contact:.04}}}
         const held={...s,people:{...s.people,[name]:grip}}
-        const index=mesh.skeleton.bones.find(b=>b.userData.profileName==='Index.02.L')
-        const ring=mesh.skeleton.bones.find(b=>b.userData.profileName==='Ring.02.L')
+        const {Index,Ring}=hands.left.chains
+        const middleTurn=chain=>localTurn(chain[0],chain[1])
         frame(held)
-        const heldCurl=index.quaternion.clone(),other=ring.quaternion.clone()
+        const heldCurl=middleTurn(Index),other=middleTurn(Ring)
         frame(testPose(held,name,{joints:{leftIndex:90}}))
-        assert.ok(index.quaternion.angleTo(heldCurl)>.2,name+' index previews over an explicit grip')
-        assert.ok(ring.quaternion.angleTo(other)<1e-6,name+' ring keeps the grip')
+        assert.ok(middleTurn(Index).angleTo(heldCurl)>.2,name+' index previews over an explicit grip')
+        assert.ok(middleTurn(Ring).angleTo(other)<1e-6,name+' ring keeps the grip')
         frame(held)
-        assert.ok(index.quaternion.angleTo(heldCurl)<1e-6,name+' clearing preview restores the grip')
+        assert.ok(middleTurn(Index).angleTo(heldCurl)<1e-6,name+' clearing preview restores the grip')
         const ball=structuredClone(s)
         ball.people[name].heldLeft='ball';ball.paused=false;tick(ball,1/60);ball.paused=true
         const before=JSON.stringify([ball.people[name],ball.items.ball])
         assert.equal(ball.people[name].heldLeft,'ball')
         frame(ball)
-        const ballCurl=index.quaternion.clone()
+        const ballCurl=middleTurn(Index)
         frame(testPose(ball,name,{joints:{leftIndex:90}}))
-        assert.ok(index.quaternion.angleTo(ballCurl)>.2,name+' index previews over a held ball')
+        assert.ok(middleTurn(Index).angleTo(ballCurl)>.2,name+' index previews over a held ball')
         frame(testPose(ball,name,{joints:{leftIndex:0}}))
-        assert.ok(index.quaternion.angleTo(ballCurl)<1e-6,name+' returning to zero restores the held grip')
+        assert.ok(middleTurn(Index).angleTo(ballCurl)<1e-6,name+' returning to zero restores the held grip')
         assert.equal(JSON.stringify([ball.people[name],ball.items.ball]),before)
       }
       assert.deepEqual(p.joints,angles)
