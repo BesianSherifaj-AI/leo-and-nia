@@ -50,7 +50,7 @@ def replay_kicad():
     states = iter(("0", "1"))
 
     def run(argv, **kwargs):
-        if argv[:-2] == ["kicad-cli", "sch", "erc", "--exit-code-violations", "-o"]:
+        if argv[:-2] == ["kicad-cli", "sch", "erc", "--severity-error", "--exit-code-violations", "-o"]:
             assert argv[-1] == str(SCHEMATIC)
             return ""
         if argv[:-2] == ["kicad-cli", "sch", "export", "netlist", "--format", "spice", "-o"]:

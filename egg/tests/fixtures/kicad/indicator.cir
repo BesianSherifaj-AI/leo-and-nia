@@ -11,9 +11,9 @@
 +           ron=0.05
 +           roff=100Meg
 .op
-D1 /n2 0 __D1
 R1 /n1 /n2 220
+D1 /n2 0 __D1
+V2 /ctl 0 DC 1 
+V1 /bat 0 DC 6 
 S1 /bat /n1 /ctl 0 __S1
-V1 /bat 0 DC 6
-V2 /ctl 0 DC 1
 .end

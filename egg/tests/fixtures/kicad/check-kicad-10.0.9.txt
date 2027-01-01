@@ -1,0 +1,97 @@
+=== KiCad version ===
+10.0.9
+=== ERC ===
+Found 7 violations
+Saved ERC Report to erc.rpt
+ERC report (2027-01-01T05:09:36, Encoding UTF8)
+Report includes: Errors, Warnings, Exclusions
+
+***** Sheet /
+[lib_symbol_issues]: The current configuration does not include the symbol library 'Simulation_SPICE'
+    ; warning
+    @(101.60 mm, 99.06 mm): Symbol V1 [VDC]
+[lib_symbol_issues]: The current configuration does not include the symbol library 'power'
+    ; warning
+    @(114.30 mm, 116.84 mm): Symbol #FLG01 [PWR_FLAG]
+[lib_symbol_issues]: The current configuration does not include the symbol library 'Simulation_SPICE'
+    ; warning
+    @(127.00 mm, 100.33 mm): Symbol V2 [VDC]
+[lib_symbol_issues]: The current configuration does not include the symbol library 'Simulation_SPICE'
+    ; warning
+    @(132.08 mm, 81.28 mm): Symbol S1 [SWITCH]
+[lib_symbol_issues]: The current configuration does not include the symbol library 'Simulation_SPICE'
+    ; warning
+    @(137.16 mm, 120.65 mm): Symbol #GND01 [0]
+[lib_symbol_issues]: The current configuration does not include the symbol library 'Device'
+    ; warning
+    @(162.56 mm, 91.44 mm): Symbol R1 [R]
+[lib_symbol_issues]: The current configuration does not include the symbol library 'Device'
+    ; warning
+    @(162.56 mm, 106.68 mm): Symbol D1 [LED]
+
+ ** ERC messages: 7  Errors 0  Warnings 7
+
+ ** Ignored checks:
+    - Global label only appears once in the schematic
+    - Four connection points are joined together
+    - SPICE model issue
+    - Assigned footprint doesn't match footprint filters
+=== SPICE export ===
+.title KiCad schematic
+.model __D1 D
++           is=1e-18
++           rs=3
++           n=2
++           bv=5
++           ibv=10u
+.model __S1 SW
++           vt=0.5
++           vh=0
++           ron=0.05
++           roff=100Meg
+.op
+R1 /n1 /n2 220
+D1 /n2 0 __D1
+V2 /ctl 0 DC 1 
+V1 /bat 0 DC 6 
+S1 /bat /n1 /ctl 0 __S1
+.end
+=== End export ===
+=== R1 220 ohms ===
+{
+  "netlistHash": "435de7b50c8f0b5df8dae74295098b46406ef527131007723f1a3387aabb4b49",
+  "rOhm": 220.0,
+  "ngspice": "47",
+  "open": {
+    "ledA": 4.7285e-08,
+    "supplyA": 4.7285e-08,
+    "n1V": 1.2715,
+    "n2V": 1.27149
+  },
+  "closed": {
+    "ledA": 0.01827876,
+    "supplyA": 0.0182157,
+    "n1V": 5.999089,
+    "n2V": 1.991646
+  }
+}
+=== R1 440 ohms ===
+{
+  "netlistHash": "187016949b740b58288b561ad76ca46f318a0ac00d9f744717cdbd2e58cfda46",
+  "rOhm": 440.0,
+  "ngspice": "47",
+  "open": {
+    "ledA": 4.72849e-08,
+    "supplyA": 4.72849e-08,
+    "n1V": 1.271511,
+    "n2V": 1.27149
+  },
+  "closed": {
+    "ledA": 0.009292654,
+    "supplyA": 0.00924951,
+    "n1V": 5.999538,
+    "n2V": 1.929751
+  }
+}
+=== Done ===
+The 220 ohm export is in /var/tmp/kc/indicator-check.w676iH/out.cir

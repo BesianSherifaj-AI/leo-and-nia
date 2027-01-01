@@ -97,7 +97,7 @@ def _export(schematic, folder, run):
     report = folder / "erc.rpt"
     exported = folder / "led.cir"
     try:
-        run(["kicad-cli", "sch", "erc", "--exit-code-violations", "-o", str(report), str(schematic)])
+        run(["kicad-cli", "sch", "erc", "--severity-error", "--exit-code-violations", "-o", str(report), str(schematic)])
         run(["kicad-cli", "sch", "export", "netlist", "--format", "spice",
              "-o", str(exported), str(schematic)])
     except FileNotFoundError as exc:

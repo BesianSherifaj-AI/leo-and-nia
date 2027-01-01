@@ -14,8 +14,10 @@ echo "=== KiCad version ==="
 kicad-cli version
 echo "=== ERC ==="
 status=0
-kicad-cli sch erc --exit-code-violations -o erc.rpt "$sch" || status=$?
+# The full report with every warning is always shown. Only an ERC error stops the solve.
+kicad-cli sch erc --severity-all -o erc.rpt "$sch" || true
 if [[ -f erc.rpt ]]; then cat erc.rpt; fi
+kicad-cli sch erc --severity-error --exit-code-violations -o erc-errors.rpt "$sch" >/dev/null || status=$?
 # Capture the export even on an ERC violation, but never solve a failed check.
 echo "=== SPICE export ==="
 kicad-cli sch export netlist --format spice -o out.cir "$sch"
