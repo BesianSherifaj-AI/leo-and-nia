@@ -144,6 +144,19 @@ test('residents may refuse each other, but a handshake the host wants happens',a
     assert.equal(s.minds.Leo.practice.find(r=>r.op==='greet')?.ok,ok,answer)
   }
 })
+test('the next decision sees the shared contact while its order is still active',async()=>{
+  const text="Leo, put your hand on Nia's shoulder."
+  const {s,life,run,calls}=rig({hear:order([{do:'greet',who:'Nia',how:'shoulder touch'}],text,{reply:'',finished:false})})
+  life.hear('Leo','Room',text,'Leo')
+  await run(40,()=>s.minds.Leo.tasks[0]?.status==='done')
+  const turns=calls.filter(([kind,c])=>kind==='act'&&c.name==='Leo')
+  assert.equal(turns.length,1)
+  const c=turns[0][1]
+  assert.equal(c.stepSucceeded,true)
+  assert.equal(c.done.at(-1),'- offer Nia a shoulder touch: Shared a shoulder touch with Nia')
+  assert.equal(c.orderRows[0].status,'active')
+  assert.equal(s.minds.Leo.tasks[0].status,'done')
+})
 test('a wish from another resident is a choice, and orders of the host go first',async()=>{
   const {s,life,run,calls}=rig({asked:c=>({answer:c.orderActive?'yes, after this':'yes, now',say:'Sure.'}),act:(c,i)=>i>1?{think:'',steps:[],then:'finished'}:{think:'',steps:[{do:'jump',times:1}],then:'keep going'}})
   life.order('Nia',{text:'walk to the pond',steps:[{do:'go',to:'pond'}],fin:true})

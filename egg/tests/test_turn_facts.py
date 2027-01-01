@@ -124,6 +124,32 @@ def seen(label, messages):
 
 
 class TurnFacts(unittest.TestCase):
+    def test_shared_contact_counts_once_while_the_order_row_is_active(self):
+        order = "Leo, put your hand on Nia's shoulder."
+        row = dict(id="j1", text=order, status="active", sourceKind="owner", sourceName="You")
+        facts = dict(source="host", must=True, task=order, instruction=order, orderRows=[row],
+                     controls=[], explicitPause=True, noWords=True, onlyLooked=False)
+        shared = "- offer Nia a shoulder touch: Shared a shoulder touch with Nia"
+        failed = "- offer Nia a shoulder touch: did not work. No shared contact"
+        cue = "“Shared” confirms one completed contact. Repeat it only if requested."
+        for room in (4096, 48000):
+            with self.subTest(room=room):
+                messages = prompt_for("act", room, **facts, stepSucceeded=True, done=[shared], feedback=shared)
+                now = prompt_text(messages[-1:])
+                self.assertIn("Results, latest last:\n" + shared, now)
+                self.assertIn('"status": "active"', now)
+                self.assertIn(cue, now)
+                self.assertIn('If nothing remains, close the active order with {"steps":[],"then":"finished"}.', now)
+                self.assertNotIn(cue, prompt_text(messages[:-1]))
+                self.assertLessEqual(len(now), 7000)
+                if room == 4096:
+                    self.assertLess(len(prompt_text(messages)), 7000)
+
+                for ok, last in ((False, failed), (True, "- look at Nia: Looked at Nia")):
+                    other = prompt_for("act", room, **facts, stepSucceeded=ok, done=[last], feedback=last)
+                    self.assertIn(last, prompt_text(other))
+                    self.assertNotIn(cue, prompt_text(other))
+
     def test_direct_expression_accepts_decimals_and_keeps_model_facts_in_the_question(self):
         step = dict(do="express", moves=[dict(part="smile", amount=.35), dict(part="unknown_part")],
                     right=dict(shape="peace", at=[.23, 0, .31], fingers=[.4, 0, 0, 1, 1], spread=.62),
