@@ -41,6 +41,17 @@ export function byHost(s,n){
   return taskRow(mind,a)?.from==='You'
 }
 
+// Is this the resident's own choice, and neither the host's word nor what a viewer or the other one asked for?
+function ownChoice(s,n,a){
+  const mind=s.minds?.[n]
+  if(a.host||byHost(s,n))return false
+  for(let d=mind?.doing;d;d=d.under)for(const q of [d,taskRow(mind,d)]){
+    const from=q?.from||q?.data?.from
+    if(['owner','stream'].includes(q?.sourceKind)||q?.sourceKind==='resident'&&q.sourceName!==n||from&&from!==n)return false
+  }
+  return true
+}
+
 // Identify actions that occupy or briefly use a resident's arm.
 export function armUse(p,side){
   const a=p.action
@@ -134,9 +145,11 @@ export function beginArms(s,n,p,action){
   for(const side of sides){
     const h=p.armsHeld?.[side]
     if(!h)continue
-    if(!['body','look','face','gaze','hold','follow'].includes(action.op)&&!h.persist)dropArm(p,side)
     const use=armUse(p,side)
-    if(!use||use==='own')continue
+    if(!use||action.op==='body')continue
+    // Walking and sitting leave a raised arm alone. A step that needs this arm ends the pose, unless he asked to keep it.
+    if(!h.persist)dropArm(p,side)
+    if(use==='own')continue
     clear(p,side)
     if(h.drop||!p.armsHeld[side])delete p.armsHeld[side]
     else if(use==='work'&&byHost(s,n)){
@@ -154,8 +167,6 @@ export function beginArms(s,n,p,action){
 // Advance held arms and return the sides whose joints changed this tick.
 export function stepArms(s,n,p,dt){
   const wrote=[]
-  const following=p.action?.op==='follow'&&p.walk
-  const followOrder=following?orderOf(s,n):null
   for(const side of sides){
     const h=p.armsHeld?.[side]
     if(!h)continue
@@ -163,9 +174,7 @@ export function stepArms(s,n,p,dt){
     const row=id==null?null:s.minds?.[n]?.tasks?.find(r=>r.id===id&&r.from==='You')
     // The receipt can finish while the pose still belongs to that order.
     const ended=id!=null&&(!row||['stopped','failed'].includes(row.status)||(row.instruction||row.text)!==h.order.text)
-    // An earlier follow order can run after the owner's newer pose.
-    const newFollow=following&&!(followOrder?.given<row?.given)
-    if(ended||newFollow&&!h.persist){
+    if(ended){
       dropArm(p,side)
       if(!p.armsHeld[side])continue
     }
@@ -274,12 +283,18 @@ export function heldHand(p,side){
 
 // Settle arm hold and finger changes on the last frame of a body action.
 export function settleArms(s,n,p,a){
-  const source=taskSource(s.minds?.[n])
-  if(!byHost(s,n)&&!(a.host&&!source))return
-  const names={}
+  const source=taskSource(s.minds?.[n]),names={}
   for(const side of sides){
     const last=[...a.frames].reverse().find(frame=>frame.named?.[side]!=null)
     if(last)names[side]=last.named[side]
+  }
+  if(!byHost(s,n)&&!(a.host&&!source)){
+    // They may lower or change their arms themselves, unless the host asked to keep them there. A wave changes nothing.
+    if(ownChoice(s,n,a))letArms(p,sides.filter(side=>{
+      const h=p.armsHeld?.[side]
+      return h&&!h.persist&&names[side]&&names[side]!=='wave'&&names[side]!==h.name
+    }))
+    return
   }
   if(a.relax===true){
     // The arms come down. Only an arm that waves, or that the same answer names again just as it is held, stays:

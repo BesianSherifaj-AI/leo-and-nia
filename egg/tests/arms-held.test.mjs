@@ -73,7 +73,7 @@ test('a completed order still owns its pose and its words stay off the scene wir
     if(end==='replaced')row.text='Make music.'
     if(end==='work')enqueue(s,'Leo',[{op:'go',to:'table'}])
     for(let i=0;i<180;i++)tick(s,1/60)
-    if(end==='done'){
+    if(end==='done'||end==='work'){
       assert.equal(keptOrder(p),text)
       assert.ok(palmsUp(p))
       continue
