@@ -75,6 +75,20 @@ def help_for(c, target):
         return knowledge.manual(machine)
     steps = act.steps_schema(c, listed=True)["anyOf"]
     rows = {row["properties"]["do"]["enum"][0]: row for row in steps}
+    if key == "console":
+        if key not in rows or c.get("app") or c.get("linux"):
+            return "Game console unavailable here."
+        # The help request supplies the topic. An earlier order may belong to a private turn.
+        next_step = knowledge._console(c, knowledge.WIRE)
+        if next_step:
+            return next_step
+        if c["console"].get("picture") == "play":
+            if c.get("full") and not c["console"].get("pressed"):
+                return "Free a hand first. " + knowledge._said(do="drop")
+            button = next(row for row in steps if row["properties"]["do"]["enum"] == ["console"]
+                          and row["properties"]["op"]["enum"] == ["button"])
+            return _usage(button) + ". Set down=true to press a button, down=false to release it."
+        return "No console setup or play step is available now."
     if key == "wear" or key == "push resident" and key in rows:
         forms = [r for r in steps if r["properties"]["do"]["enum"] == [key]]
         detail = (c.get("helpByTarget") or {}).get(key, "") if key == "wear" else (

@@ -17,6 +17,7 @@ import {hostStop} from './orderbook.js'
 import {bounds,denied,bump} from './locks.js'
 import {recordCells,cellLock,kinds,place,dig,digCells,press,put,cell,floorAt,canPlace,freshGrid,B,middle} from './grid.js'
 import {gadgets,sets,machines,stamp,spawnSet,spawnThing,characters} from './kits.js'
+import {consoleTableLayout} from './world/console-props.js'
 import {removeThing,useThing,whereIs} from './open.js'
 import {landmarks,land,weathers,moods,homes,onArena,surfaces} from './places.js'
 import {addForm,dropForm,checkForm} from './forms.js'
@@ -513,7 +514,8 @@ export function god(s,life){
     const tops=hit?[hit.box]:[surfaces.bench,surfaces.table]
     for(const top of tops){
       try{
-        return spawnSet(s,design,(t,dx,dz)=>{
+        const set=top===surfaces.table?{...design,pieces:consoleTableLayout}:design
+        return spawnSet(s,set,(t,dx,dz)=>{
           const x=top.x+dx,z=top.z+dz,b=s.items[t.id]
           if(Math.abs(dx)+b.half[0]>top.rx||Math.abs(dz)+b.half[2]>top.rz)throw Error('No room.')
           lock=denied(s,'You',bounds({},{...gadgets.block,x,y:top.top,z}));if(lock)throw Error(lock)

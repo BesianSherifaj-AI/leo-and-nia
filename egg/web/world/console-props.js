@@ -33,3 +33,11 @@ export const consoleLayout=[
   ['controller',-.85,-.15,0],['console',-.57,0,0],['supply',-.23,.17,0],['tv',.2,0,0],
   ['powerLead1',.54,.28,0],['powerLead2',.66,.28,0],['controllerCable',.78,.28,0],['videoCable',.9,.28,0]
 ]
+
+// The higher table has a deeper top. Keep the sockets along its back working edge,
+// put the controller keys by that edge, and leave space in front of the TV controls.
+const tableYaw=-48*Math.PI/180
+export const consoleTableLayout=[
+  ['controller',-.78,-.385,tableYaw],['console',-.08,0,0],['supply',-.48,-.33,tableYaw+Math.PI],['tv',.60,-.147,tableYaw],
+  ['powerLead1',-.78,.39,0],['powerLead2',-.64,.39,0],['controllerCable',-.50,.39,0],['videoCable',-.36,.39,0]
+]

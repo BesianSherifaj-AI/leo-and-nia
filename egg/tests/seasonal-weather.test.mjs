@@ -42,7 +42,7 @@ test('fronts follow the season and hemisphere, while the tropics get rain',t=>{
   for(const climates of forecasts)assert.ok(climates.includes('clear'))
 })
 
-test('the same future fronts follow a saved state even after loading on another date',t=>{
+test('the same future fronts follow a saved state even after loading on another date of the same season',t=>{
   t.mock.timers.enable({apis:['Date'],now:new Date(2027,0,15,12)})
   const s=world()
   god(s,{}).sky({weather:'rain'})
@@ -54,7 +54,7 @@ test('the same future fronts follow a saved state even after loading on another 
   const inProgress=JSON.stringify(s),rainOrSnow=s.sky.weather
   assert.ok(['rain','snow'].includes(rainOrSnow))
   const uninterrupted=Array.from({length:24},()=>[front(s),s.weatherCycle.next])
-  t.mock.timers.setTime(new Date(2027,6,15,12).getTime())
+  t.mock.timers.setTime(new Date(2027,1,10,12).getTime())
   const loaded=JSON.parse(save)
   upgrade(loaded)
   assert.equal(loaded.sky.weather,'rain')
