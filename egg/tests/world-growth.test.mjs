@@ -168,3 +168,25 @@ test('a rain shower from air.js waters and a long mixed run stays in bounds',()=
     if(b.grown===1)b.grown=0
   }
 })
+
+test('the water book closes in rain of 4 and 24 mm an hour, split or not, and full soil takes no more',()=>{
+  // 4 mm a day is what the plants use, and dry weather empties full soil in 260 s.
+  const USE=4/24,DRY=260
+  for(const rainMmH of [4,24])for(const dt of [5,1,.1]){
+    const rate=(rainMmH/USE-1)/DRY,start=.1,seconds=rainMmH===4?10:1
+    near(run(bed({water:start,rainMmH}),seconds,Math.min(dt,seconds)).bed.water-start,rainMmH/USE/DRY*seconds-seconds/DRY)
+    assert.ok(rate*seconds<1-start)
+    assert.equal(run(bed({water:start,rainMmH}),60,dt).bed.water,1)
+    near(run(bed({water:1,rainMmH}),60,dt).bed.water,1)
+  }
+  function near(got,want){close(got,want,1e-9)}
+})
+
+test('a step of no time changes nothing, and only names a new bed in the side state',()=>{
+  const state=create({beds:{0:{stress:.4}}})
+  for(const extra of [{},{grown:1},{water:0},{rainMmH:24},{lux:0}]){
+    const r=step(state,{beds:[bed(extra)]},0)
+    assert.deepEqual(r.state,state);assert.deepEqual(r.deltas,[{slot:0,grownDelta:0,waterDelta:0,stress:.4}])
+  }
+  assert.deepEqual(step(undefined,{beds:[bed()]},0).state,{version:1,beds:{0:{stress:0}}})
+})

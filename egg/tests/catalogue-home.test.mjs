@@ -114,14 +114,16 @@ test('the harvest of every seed is the told one',()=>{
     assert.equal(s.pantry[seed]-had,told[seed],seed)
   }
 })
-test('one watering or rain ripens a new bed in about 190 seconds, neither in about 410',()=>{
-  says('crops','about 190 seconds');says('crops','about 410')
-  for(const [water,weather,seconds] of [[true,'clear',190],[false,'clear',410],[false,'rain',190]]){
-    const s=world();Object.assign(s.people.Leo,{x:3.58,z:2.68,y:0});s.sky.weather=weather
+test('a new bed watered again when thirsty is ripe in about 200 seconds at noon, never with less water or in the dark',()=>{
+  for(const words of ['about 200 seconds','one watering is too little','In the dark nothing grows','Rain outside waters no bed','several lit machine lamps about 25 cm above a bed','room lamps are too weak'])says('crops',words)
+  for(const [water,weather,hour,seconds] of [['again','clear',12,200],['once','clear',12,Infinity],['','clear',12,Infinity],['','rain',12,Infinity],['again','clear',0,Infinity]]){
+    // A clock that stands still, because the sun of the real date would change the times.
+    const s=world();Object.assign(s.people.Leo,{x:3.58,z:2.68,y:0});s.place=null;Object.assign(s.sky,{weather,hour,rate:0})
     enqueue(s,'Leo',[{op:'plant',target:'corn',amount:1},...(water?[{op:'water',amount:1}]:[])])
     for(let i=0;i<200&&!s.garden[0];i++)tick(s,.05)
-    let t=0;for(;t<600&&s.garden[0].grown<1;t+=.05){s.sky.weather=weather;tick(s,.05)}
-    assert.ok(Math.abs(t-seconds)<6,weather+' '+water+' '+t)
+    let t=0;for(;t<600&&s.garden[0].grown<1;t+=.05){s.sky.weather=weather;tick(s,.05);if(water==='again'&&s.garden[0].water<.4)s.garden[0].water=1}
+    if(seconds<Infinity)assert.ok(Math.abs(t-seconds)<8,weather+' '+water+' '+t)
+    else{assert.ok(s.garden[0].grown<1);if(!hour)assert.equal(s.garden[0].grown,.04);if(water!=='again')assert.equal(s.garden[0].water,0)}
   }
 })
 test('the fountain procedure drinks and waters, and a drink does not fill',async()=>{

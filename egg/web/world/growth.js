@@ -1,21 +1,21 @@
 // Growth of a planted garden bed: the scarcest of light, water and warmth sets the rate
 // (Liebig's law of the minimum). Pure: plain numbers in, changes out, nothing is written.
 //
-// NOT beside the present rule. activities.js lifeStep owns bed.grown and bed.water in
-// s.garden, crops.js turns grown into stages. Applying these deltas while lifeStep still
-// moves the same bed would grow and dry it twice: a hook must replace that rule, not join it.
-// The side state, meant for s.worldSim.growth, holds stress only, never a copy of a bed.
+// The only rule of the garden: activities.js lifeStep hands over the beds of s.garden and adds
+// the deltas to bed.grown and bed.water, crops.js turns grown into stages. A second rule beside
+// it would grow and dry the same bed twice.
+// The side state in s.worldSim.growth holds stress only, never a copy of a bed.
 //
 // The caller gives each planted bed as {slot,seed,grown,water,lux,tempC,rainMmH}: lux from
-// lux.js, tempC and rainMmH from air.js or the air of the room. water is the share of the
-// soil water that plants can use. seed is not read yet, all plants share one profile.
+// lux.js, tempC from surroundingHeat in senses.js, rainMmH 0 under a roof. water is the share
+// of the soil water that plants can use. seed is not read yet, all plants share one profile.
 
-// Seconds. The intended pace is one call every 5 s. Longer steps are split.
+// Seconds. Shorter steps are fine, longer ones are split.
 export const dtMax=5
 const DT_LIMIT=86400,MAX_BEDS=64
 
-// From activities.js, so that a well kept bed ripens as it does today: seconds from bare to
-// ripe when wet, and seconds from full soil to dry soil.
+// The pace of the older rule for a well kept bed: seconds from bare to ripe when wet, and
+// seconds from full soil to dry soil.
 const RIPEN_S=200,DRY_S=260
 // Water use of a garden on a mild day, 4 mm a day: FAO-56 table 2 gives 2 to 7 at 20 C.
 // It ties rain to the quick drying above, so both run on the same shortened garden time.
@@ -105,8 +105,8 @@ function checkSlot(slot){
 export const create=(config={})=>checkState({beds:config.beds??{}})
 
 // A state of a newer version comes back untouched, without deltas. Beds that are not in the
-// view have been cleared, their stress goes with them. The soil of a ripe bed goes on drying,
-// where lifeStep stops it: otherwise the water left would depend on the length of the step.
+// view have been cleared, their stress goes with them. The soil of a ripe bed goes on drying:
+// otherwise the water left would depend on the length of the step.
 export function step(state,view,dt){
   state??=create()
   if(!known(state))return {state,deltas:[]}

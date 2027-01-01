@@ -9,7 +9,7 @@ import {freshSoccer,extraItems} from './open.js'
 import {freshInner,recall} from './mind.js'
 import {liveWindMps} from './world/air.js'
 import {timeStep,homePlace,lightHour} from './clock.js'
-import {tasteText,foods,bodyStep,freshBody} from './senses.js'
+import {tasteText,foods,bodyStep,freshBody,surroundingHeat} from './senses.js'
 import {applyFood} from './powers.js'
 import {deskLabel,pcForStation} from './deskstations.js'
 import {fountainProblem} from './fountain.js'
@@ -18,6 +18,11 @@ import {ownerInk,visibleInk} from './strokes.js'
 import {coversOwnerInk} from './board.js'
 import {itemHeight} from './item-spec.js'
 import {withoutAddress} from './spoken.js'
+import {create as freshGrowth,step as growBeds,dtMax as lightHold} from './world/growth.js'
+import {luxAt} from './world/lux.js'
+import {isMachine} from './circuits.js'
+import {lights} from './machineKit.js'
+import {controlPoint} from './workshop.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),round=v=>Math.round(v*100)/100
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
@@ -783,6 +788,45 @@ export function sendHome(s,id){
 }
 export const isNight=s=>s.sky.sun?s.sky.sun.alt<-1:lightHour(s)<6.2||lightHour(s)>19.6
 
+// The garden has one rule at a time. False brings back the two fixed speeds of wet and dry soil.
+const limitedGrowth=true
+// Lamps whose light is known in lumens: the lit lamps of built machines. A laser lights no bed.
+const litLamps=s=>(s.things||[]).filter(t=>isMachine(t)&&!s.items?.[t.id]?.hidden).flatMap(t=>t.parts.flatMap(p=>{
+  const lumens=s.work?.devices?.[t.id]?.signals?.[p.id]?.lumens
+  if(!(lumens>0)||!lights.has(p.kind)||p.kind==='laser')return []
+  const {x,y,z}=controlPoint(s,t,p.id)
+  return [x,y,z,lumens].every(Number.isFinite)?[{x,y,z,lumens,lit:true}]:[]
+}))
+// Tracing every lamp is too much for each tick, so a bed keeps its light for five seconds.
+const bedLight=new WeakMap()
+function luxAtBed(s,slot,at){
+  const turn=Math.floor(s.time/lightHold)
+  let seen=bedLight.get(s)
+  if(seen?.turn!==turn)bedLight.set(s,seen={turn,lux:[]})
+  return seen.lux[slot]??=luxAt(s,at,seen.lamps??=litLamps(s)).lux
+}
+// s.garden owns the beds, s.worldSim.growth keeps their stress only. No rain falls inside the Egg.
+function tendGarden(s,dt){
+  const sim=s.worldSim,saved=sim?.growth,share=v=>clamp(Number(v)||0,0,1)
+  if(!saved&&!s.garden.some(Boolean))return
+  const beds=s.garden.flatMap((bed,slot)=>{
+    if(!bed)return []
+    const at={x:stations.garden[slot].x,y:solids.garden.top,z:solids.garden.z}
+    return [{slot,seed:bed.seed,grown:share(bed.grown),water:share(bed.water),lux:luxAtBed(s,slot,at),tempC:surroundingHeat(s,at),rainMmH:0}]
+  })
+  let old=freshGrowth()
+  try{if(saved?.version===1)old=freshGrowth(saved)}catch(e){if(!(e instanceof RangeError))throw e}
+  const {state,deltas}=growBeds(old,{beds},dt)
+  deltas.forEach((d,i)=>{
+    const bed=s.garden[d.slot]
+    bed.grown=share(beds[i].grown+d.grownDelta);bed.water=share(beds[i].water+d.waterDelta)
+  })
+  // Stress of a newer version is left as it is. Damaged stress starts afresh.
+  if(sim?.version>1||saved?.version>1)return
+  if(!sim||typeof sim!=='object'||Array.isArray(sim))s.worldSim={version:1}
+  s.worldSim.growth=state
+}
+
 // Slow changes that continue without anyone acting. Called once per engine step.
 export function lifeStep(s,dt,k){
   const sky=s.sky
@@ -790,7 +834,8 @@ export function lifeStep(s,dt,k){
   if(s.time>sky.until&&sky.until){sky.weather='clear';sky.until=0}
   bodyStep(s,dt)
   sky.windMps=liveWindMps(s)
-  for(const bed of s.garden)if(bed&&bed.grown<1){
+  if(limitedGrowth)tendGarden(s,dt)
+  else for(const bed of s.garden)if(bed&&bed.grown<1){
     bed.water=Math.max(0,bed.water-dt/260)
     const wet=bed.water>.05||sky.weather==='rain'
     bed.grown=Math.min(1,bed.grown+dt/(wet?200:900))

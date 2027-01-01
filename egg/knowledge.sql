@@ -486,7 +486,7 @@ insert into topic values
    'The food must be in your hand, then eat. The start of a snack with the fruit as target takes it and eats it in one go. An eaten fruit is back after about 45 seconds.',
    '{"do":"start","activity":"snack","target":"orange"}', null),
   ('garden', 'activity', 'Four beds to plant, water and harvest.',
-   'After the start you choose one thing each turn, finished here ends it. A watered plant is ripe after 200 seconds, a dry one after 900. Water it when it is thirsty. '
+   'After the start you choose one thing each turn, finished here ends it. In good daylight a bed is ripe in about 200 seconds if you water it whenever it is thirsty. A dry bed never ripens, and in the dark nothing grows. '
    || 'The harvest goes to the pantry of the kitchen. With a Water Fountain that is on you can also drink or water a bed with the step use.',
    '{"do":"start","activity":"garden"}', 'garden');
 
@@ -541,9 +541,10 @@ insert into topic values
    || 'Examine the kitchen to read the stock. What went into the pot is lost when the cooking is broken off. '
    || 'In the room a dish stays hot for about 150 seconds, then it cools.',
    '{"do":"start","activity":"cook"}', 'cook'),
-  ('crops', 'activity', 'What each garden bed gives and how little water it needs.',
+  ('crops', 'activity', 'What each garden bed gives and the light and water it needs.',
    'One harvest gives 6 strawberry, 5 carrot or potato, 4 tomato, onion or corn, 3 basil, 2 pumpkin, sunflower, tulip or lavender. All of it can be cooked. '
-   || 'Water a bed once right after planting and it is ripe in about 190 seconds. Without that it takes about 410. Rain waters every bed. A harvest empties the bed.',
+   || 'At a clear noon a new bed is ripe in about 200 seconds: water it right after planting and again when it is thirsty, one watering is too little. In the dark nothing grows. Rain outside waters no bed. '
+   || 'At night several lit machine lamps about 25 cm above a bed give it light, room lamps are too weak. A harvest empties the bed.',
    '{"do":"start","activity":"garden"}', 'garden'),
   ('water fountain', 'tool', 'Drink from a Water Fountain or use it to water a garden bed.',
    'use Water Fountain switches it on, and off again when it is on. While it is on and within 16 metres, use lists what it can do under its number, like t1. '

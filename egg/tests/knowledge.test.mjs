@@ -771,9 +771,9 @@ test('OPUS: the kitchen and garden numbers are the engine\'s',()=>{
   let s=world();act(s,{do:'take',what:'apple'});assert.ok(act(s,{do:'eat'}).ok)
   for(let i=0;i<43*20;i++)tick(s,.05);assert.ok(s.items.apple.hidden)
   for(let i=0;i<7*20;i++)tick(s,.05);assert.ok(!s.items.apple.hidden)
-  s=world();s.garden=[1,0].map(water=>({seed:'carrot',grown:0,water,by:'Leo',at:0})).concat(null,null);s.sky.weather='clear'
+  s=world();s.garden=[1,0].map(water=>({seed:'carrot',grown:0,water,by:'Leo',at:0})).concat(null,null);s.place=null;Object.assign(s.sky,{weather:'clear',hour:12,rate:0})
   const ripe=[];for(let t=0;t<920&&ripe.length<2;t+=.05){for(const i of [0,1])if(!ripe[i]&&s.garden[i].grown>=1)ripe[i]=t;tick(s,.05);if(s.garden[0].water<.4)s.garden[0].water=1}
-  assert.ok(Math.abs(ripe[0]-200)<2&&Math.abs(ripe[1]-900)<2,ripe)
+  assert.ok(Math.abs(ripe[0]-213)<2&&ripe[1]===undefined&&s.garden[1].grown===0,ripe)
   Object.assign(s.people.Leo,{x:3.58,z:2.68,y:0});enqueue(s,'Leo',[{op:'harvest',amount:1}]);const had=s.pantry.carrot||0
   for(let i=0;i<200;i++)tick(s,.05);assert.match(s.minds.Leo.practice.at(-1).result,/now in the pantry of the kitchen/);assert.equal(s.pantry.carrot,had+5)
 })
