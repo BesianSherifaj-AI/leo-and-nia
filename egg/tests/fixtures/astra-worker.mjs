@@ -4,7 +4,7 @@ import {createWorld} from '../../web/engine.js'
 // Send real host commands to worker.js. Only the browser, transport, storage
 // and rendering boundaries are fixtures. No model answers are required.
 let serial=0
-export async function worker(t,{legacy=false,saveReply,probe=false,stepProbe=false}={}){
+export async function worker(t,{legacy=false,state,saveReply,probe=false,stepProbe=false}={}){
   const url=new URL('../../web/worker.js?astra='+(++serial),import.meta.url).href
   const stageURL=new URL('../../web/stageroom.js'+(stepProbe?'?step-probe='+serial:''),import.meta.url).href
   const stubs={
@@ -41,6 +41,8 @@ export function tick(...args){window.fixtureEngineTicks++;return real(...args)}`
     record.state=JSON.parse(JSON.stringify(createWorld()))
     delete record.state.arenaSite
   }
+  // A saved world of the test's own, as the server would return it.
+  if(state)record.state=state
   let socket,frame,flushRecorder,now=0
   const blackbox=[]
   const globals={

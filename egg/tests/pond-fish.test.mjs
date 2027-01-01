@@ -427,28 +427,32 @@ test('F7: the worker-pending pond has an opaque bed and the same mesh receives t
   assert.equal(bed.geometry.index.count,g.index.count)
 })
 
-test('all eight non-fish species keep the exact baseline matrices and colors in every batch',t=>{
+test('a hen and a cock without a mode are jointed, and the other six non-fish species keep the exact baseline matrices and colors in every batch',t=>{
   const r=renderer(t)
   const species=['hen','cock','dog','cat','bird','beetle','worm','butterfly']
   const list=species.map((kind,i)=>({kind,x:2*i,z:-i,y:i/4,yaw:i*.61,headYaw:i*.05,walk:i*.2,phase:i*.41,available:true}))
-  const wildlife={enabled:true,list:list.slice(0,5),food:list.slice(5)}
+  const all={enabled:true,list:list.slice(0,5),food:list.slice(5)},wildlife={...all,list:list.slice(2,5)}
   const digests=r.parts.map(()=>createHash('sha256'))
-  for(const [time,camera,counts] of [[0,null,[8,8,16,16,8,8]],[6.5,new T.Vector3(3,40,0),[8,8,16,16,8,8]],[7,new T.Vector3(90,2,0),[0,0,0,0,0,0]]]){
-    r.update(wildlife,time,camera)
+  for(const [time,camera,counts,six] of [[0,null,[8,26,28,16,16,16],[6,6,12,12,6,6]],[6.5,new T.Vector3(3,40,0),[8,26,28,16,16,16],[6,6,12,12,6,6]],[7,new T.Vector3(90,2,0),[0,0,0,0,0,0],[0,0,0,0,0,0]]]){
+    // Each jointed bird has ten head, eight leg, two eye, five tail and five beak pieces.
+    r.update(all,time,camera)
     assert.deepEqual(r.parts.map(m=>m.count),counts)
+    r.update(wildlife,time,camera)
+    assert.deepEqual(r.parts.map(m=>m.count),six)
     for(const [i,m] of r.parts.entries()){
       for(const a of [m.instanceMatrix,m.instanceColor]){
         digests[i].update(Buffer.from(a.array.buffer,a.array.byteOffset,m.count*a.itemSize*Float32Array.BYTES_PER_ELEMENT))
       }
     }
   }
-  // Exact active buffer bytes from c241ea1, in body/head/leg/eye/tail/beak order.
+  // Exact active buffer bytes of the six from 2e16c3b, where the older check of all eight from c241ea1
+  // still passed, in body/head/leg/eye/tail/beak order.
   assert.deepEqual(digests.map(hash=>hash.digest('hex')),[
-    '13e9c689cf5599baf8d81dc795ec8ef76949ae9b230d9b3bd9fca1df2fb53246',
-    '9783b84930d26f2ac64981692c3f6df8ddd7f0622ca8d2461b2970b29c8bd32a',
-    'd45133ec639c0b6dc5404ab520dce421415c6e1ef17bd55e096cca202df0a499',
-    'e55285e0ada764659fe219940a925a734bbd3216ab5e5cf1e45e9b30cc7592d6',
-    '0cb12150df488e002a930c09135fe249e68ab008a87566f4e61fd5742ea90582',
-    '9bac6b1dec9722d28b36423f1b4ce04f5ba2387e0a34b8c6b353dbe8056130e9'
+    '666627ae88700ea6ba9410da558c79f28d5f167884f6a0162f2db811d300c72b',
+    '692ea9136a9de3224b361506f1adf72618cbc6b317fc0eaf6cd1e5880cb2d6ce',
+    'a20755e2e82a9e9a938c372b10de5898bb8cd392b4e2a212ad550408633cacde',
+    'b6104d76e036e068d6e7777bda759f826e83d6bb9d6442b114e8924ce5e24d7e',
+    '9e685eb09a5e5b53cb36f19bd7a07abbe7a113a8ed33823440eb7af9d7e39b09',
+    'c942603052eb0e3500b1fdc670258cf4210ed9c11bd221854ee4ccecae99f35f'
   ])
 })

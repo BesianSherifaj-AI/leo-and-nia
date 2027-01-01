@@ -1,5 +1,6 @@
 import {pond} from './places.js'
 import {pondFloorRadius} from './pondview.js'
+import {follow,poseFowl} from './chickenbody.js'
 
 const colors={hen:0xe5cf9c,cock:0xb86a36,dog:0x9a6844,cat:0xc6b6a0,bird:0x426b52,fish:0x7fabb6,
   beetle:0x537b43,worm:0x8d685d,butterfly:0xd4a651,eye:0x171915,fishFin:0x97bdc5}
@@ -15,8 +16,11 @@ const fillPatches=g=>{
   g.setAttribute('color',new T.Float32BufferAttribute(c,3));return g
 }
 let T
+// One set of animals per scene, as Leo and Nia have one body each: a new set replaces the old one.
+const built=new WeakMap()
 export function createAnimalBodies(scene,THREE){
   T=THREE
+  built.get(scene)?.()
   const material=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.9,metalness:0})
   const body=fillPatches(new T.SphereGeometry(1,32,22)),head=fillPatches(new T.SphereGeometry(1,14,10))
   const legGeo=new T.CylinderGeometry(.055,.075,.34,6,2),eyeGeo=new T.SphereGeometry(1,8,6)
@@ -28,7 +32,8 @@ export function createAnimalBodies(scene,THREE){
     m.instanceColor=new T.InstancedBufferAttribute(new Float32Array(cap*3),3).setUsage(T.DynamicDrawUsage)
     scene.add(m);return m
   }
-  const bodies=mesh(body,60),heads=mesh(head,60),legs=mesh(legGeo,240),eyes=mesh(eyeGeo,120),tails=mesh(tailGeo,60),beaks=mesh(beakGeo,60)
+  // Room for sixty jointed birds, the largest number of parts sixty bodies can need.
+  const bodies=mesh(body,60),heads=mesh(head,600),legs=mesh(legGeo,480),eyes=mesh(eyeGeo,120),tails=mesh(tailGeo,300),beaks=mesh(beakGeo,300)
   const batches=[bodies,heads,legs,eyes,tails,beaks],nearby=[]
   const dummy=new T.Object3D(),color=new T.Color()
   function put(m,index,a,x,y,z,sx,sy,sz,rot=0,rotX=0,pivot=0){
@@ -43,12 +48,28 @@ export function createAnimalBodies(scene,THREE){
     m.setMatrixAt(index,dummy.matrix)
   }
   function tint(m,index,kind){m.setColorAt(index,color.setHex(colors[kind]||0xa0a0a0))}
+  // Every hen and cock is drawn jointed, each id once. One without a behaviour stands.
+  const shown=new Map(),drawn=new Set(),shapes={body:bodies,head:heads,leg:legs,eye:eyes,tail:tails,beak:beaks}
+  function fowl(a,i,time,next){
+    if(shown.size>80)shown.clear()
+    const id=a.id??a,q=follow(shown.get(id),a,time),first={};shown.set(id,q)
+    const c=Math.cos(q.yaw),s=Math.sin(q.yaw)
+    poseFowl(a.kind,q,a,time,(shape,colour,x,y,z,sx,sy,sz,pitch,turn)=>{
+      const m=shapes[shape],own=shape!=='leg'&&shape!=='eye'&&!first[shape]
+      const index=own?i:next[shape]++;first[shape]=true
+      dummy.position.set(q.x+x*c+z*s,(a.y||0)+y,q.z-x*s+z*c)
+      dummy.rotation.set(pitch,q.yaw+turn,0,'YXZ');dummy.scale.set(sx,sy,sz);dummy.updateMatrix()
+      m.setMatrixAt(index,dummy.matrix);m.setColorAt(index,color.setHex(colour))
+    })
+  }
   function update(data,time=0,camera=null,hidden=false){
     const near=a=>!camera||Math.hypot(a.x-camera.x,(a.y||0)-(camera.y||0),a.z-camera.z)<60
-    nearby.length=0
+    nearby.length=0;drawn.clear()
     if(!hidden&&data?.enabled){
       for(const a of data.list||[]){
-        if(!a.released&&near(a))nearby.push(a)
+        if(a.released||!near(a))continue
+        if(a.id&&(a.kind==='hen'||a.kind==='cock')){if(drawn.has(a.id))continue;drawn.add(a.id)}
+        nearby.push(a)
         if(nearby.length===60)break
       }
       if(nearby.length<60)for(const a of data.food||[]){
@@ -57,6 +78,7 @@ export function createAnimalBodies(scene,THREE){
       }
     }
     let e=0,l=0
+    const next={body:nearby.length,head:nearby.length,tail:nearby.length,beak:nearby.length,eye:0,leg:0}
     for(let i=0;i<nearby.length;i++){
       const a=nearby[i],k=a.kind||'bird',u=size[k]||.3
       const moving=(a.walk||0)>.01,phase=time*6+(a.phase||i)*1.9
@@ -76,12 +98,16 @@ export function createAnimalBodies(scene,THREE){
         }
         continue
       }
+      if(k==='hen'||k==='cock'){
+        next.eye=e;next.leg=l;fowl(a,i,time,next);e=next.eye;l=next.leg
+        continue
+      }
       const bodyY=k==='butterfly'?.45:.8*u
-      const sx=u*(k==='dog'?1.5:1),sy=u*.72,sz=u*(k==='bird'||k==='hen'||k==='cock'?1.2:1.35)
+      const sx=u*(k==='dog'?1.5:1),sy=u*.72,sz=u*(k==='bird'?1.2:1.35)
       put(bodies,i,a,0,bodyY,0,sx,sy,sz);tint(bodies,i,k)
       put(heads,i,a,0,bodyY+u*.42,u*.63,u*.43,u*.42,u*.43,a.headYaw||0);tint(heads,i,k)
       put(tails,i,a,0,bodyY,u*-.79,u*.27,u*.48,u*.27,Math.sin(phase*.35)*.16);tint(tails,i,k)
-      const beakKind=['hen','cock','bird'].includes(k)
+      const beakKind=k==='bird'
       put(beaks,i,a,0,bodyY+u*.4,beakKind?u*1.02:0,beakKind?u*.22:0,beakKind?u*.3:0,beakKind?u*.25:0);tint(beaks,i,k)
       for(let side=-1;side<=1;side+=2){
         put(eyes,e,a,side*u*.22,bodyY+u*.48,u*.94,blink,blink,blink);tint(eyes,e,'eye');e++
@@ -92,7 +118,7 @@ export function createAnimalBodies(scene,THREE){
         put(legs,l,a,side*u*.37,.25*u+step,row*u*.35,u*.13,u*.3,u*.13);tint(legs,l,k);l++
       }
     }
-    bodies.count=nearby.length;heads.count=bodies.count;tails.count=bodies.count;beaks.count=bodies.count;eyes.count=e;legs.count=l
+    bodies.count=nearby.length;heads.count=next.head;tails.count=next.tail;beaks.count=next.beak;eyes.count=e;legs.count=l
     for(const m of batches)if(m.count){
       for(const a of [m.instanceMatrix,m.instanceColor]){
         a.clearUpdateRanges();a.addUpdateRange(0,m.count*a.itemSize);a.needsUpdate=true
@@ -100,9 +126,12 @@ export function createAnimalBodies(scene,THREE){
     }
   }
   function dispose(){
+    if(built.get(scene)!==dispose)return
+    built.delete(scene)
     for(const m of batches){scene.remove(m);m.dispose()}
     for(const g of [body,head,legGeo,eyeGeo,tailGeo,beakGeo])g.dispose()
-    material.dispose();nearby.length=0
+    material.dispose();nearby.length=0;shown.clear()
   }
+  built.set(scene,dispose)
   return {update,dispose}
 }

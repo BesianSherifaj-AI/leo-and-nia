@@ -64,14 +64,32 @@ export function initAnimals(s){
     const food=foodStarts.map(([kind,x,z],i)=>({id:'wild'+(i+1),kind,x,y:kind==='butterfly'?.45:0,z,home:{x,z},available:true,regrowAt:0}))
     s.wildlife={version:1,enabled:true,list,food,feed:[],safe:[],relocated:0,events:[],nextEvent:0,heard:[],eggs:0,updated:s.time||0,rev:0}
   }
-  return trimAnimals(s.wildlife)
+  trimAnimals(s.wildlife);oldFowl(s);s.wildlife.list=s.wildlife.list.slice(0,40)
+  return s.wildlife
+}
+// Hens and cocks from any older save: one animal per id, and whatever a jointed bird needs is filled in.
+// A value the save holds is never replaced. Doing this again changes nothing.
+function oldFowl(s){
+  const data=s.wildlife,isFowl=a=>a.kind==='hen'||a.kind==='cock',one=new Map()
+  for(const a of data.list)if(isFowl(a)&&a.id){const had=one.get(a.id);if(!had||!alive(had)&&alive(a))one.set(a.id,a)}
+  if(data.list.some(a=>isFowl(a)&&a.id&&one.get(a.id)!==a))data.list=data.list.filter(a=>!isFowl(a)||!a.id||one.get(a.id)===a)
+  data.list.forEach((a,i)=>{
+    if(!isFowl(a))return
+    if(!a.id){a.id=nextId(s,a.kind);for(let n=2;!a.id;n++)if(!data.list.some(b=>b.id===a.kind+n))a.id=a.kind+n}
+    const at=areaFor(a.kind),spot=ringPos(at.x,at.z,i+.3,.8),full=cleanAnimal(a.id,a.kind,a.kind,spot.x,spot.z,i*.7)
+    full.laidDay=a.kind==='hen'?dayOf(s):-1
+    for(const k in full){
+      const v=a[k],want=full[k]
+      if(typeof want==='number'?!Number.isFinite(v):typeof want==='string'?typeof v!=='string'||k==='mode'&&!v:v===undefined||want&&v===null)a[k]=want
+    }
+  })
 }
 function trimAnimals(a){
   if(!Array.isArray(a.list))a.list=[]
   if(!Array.isArray(a.food))a.food=[]
   if(!Array.isArray(a.feed))a.feed=[]
   if(!Array.isArray(a.safe))a.safe=[]
-  a.list=a.list.filter(q=>q&&kinds.has(q.kind)).slice(0,40)
+  a.list=a.list.filter(q=>q&&kinds.has(q.kind))
   a.food=a.food.filter(q=>q&&['beetle','worm','butterfly'].includes(q.kind)).slice(0,18)
   a.feed=a.feed.filter(q=>q&&/^wildfood\d+$/.test(q.id)).slice(0,16)
   a.safe=a.safe.filter(q=>q&&typeof q.name==='string').slice(-64)
@@ -314,6 +332,44 @@ function laying(s,a,day){
   a.laidDay=day;s.wildlife.eggs++;s.pantry??={};s.pantry.egg=(s.pantry.egg||0)+1
   event(s,'cluck',a,{egg:s.pantry.egg})
 }
+// What a hen or the cock does next. Every spell has an end, so a saved bird simply goes on.
+// Pecking at bare ground finds nothing; only a real food within reach is eaten, when its peck ends.
+const beakReach=.3
+function fowlStep(s,a,night){
+  const stand=(mode,seconds)=>{a.mode=mode;a.until=s.time+seconds;a.spot=null;a.walk=0;return null}
+  const chance=()=>{a.bout=((a.bout||0)+1)%1e6;const v=Math.sin((a.phase+1)*12.9898+a.bout*78.233)*43758.5453;return v-Math.floor(v)}
+  if(!(a.until-s.time<20))a.until=0
+  if(night){
+    a.bite=a.spot=null;a.until=0;a.mode='roost'
+    const perch={x:9.6+(a.phase%2)*.3,z:3.3}
+    if(dist(a,perch)<1.3){a.walk=0;return null}
+    return perch
+  }
+  if(a.bite){
+    if(a.mode==='peck'&&s.time<a.until)return null
+    const id=a.bite,near=nearbyFood(s,a,beakReach+.08);a.bite=null
+    if(a.mode==='peck'&&near===id)eatItem(s,a,id)
+  }
+  if(a.hunger>34){
+    const id=nearbyFood(s,a,8),food=s.wildlife.food.find(f=>f.id===id)||(id?s.items[id]:null)
+    if(food){
+      const d=dist(a,food)
+      if(d<=beakReach+.06){stand('peck',1.2);a.bite=id;if(d>.02)a.yaw=Math.atan2(food.x-a.x,food.z-a.z);a.headYaw=0;return null}
+      a.mode='forage';a.until=0;a.spot=null
+      return {x:food.x+(a.x-food.x)/d*beakReach,z:food.z+(a.z-food.z)/d*beakReach}
+    }
+  }else if(a.curiosity>72&&Math.floor(s.time/90+a.phase)%5===0){a.mode='dust-bathe';a.until=0;a.spot=null;return {x:9.8,z:4.2}}
+  if(a.mode==='walk'&&a.spot){
+    if(s.time<a.until&&dist(a,a.spot)>.15)return a.spot
+    return chance()<.7?stand('peck',2+chance()*3):stand('idle',1.5+chance()*3)
+  }
+  if((a.mode==='peck'||a.mode==='idle')&&s.time<a.until){a.walk=0;return null}
+  if(chance()<.6)for(let i=0;i<4;i++){
+    const spot=ringPos(9.6,3.7,chance()*40,.5+chance()*1.7)
+    if(dist(a,spot)>.5&&posClear(s,spot.x,spot.z,null,a.id)){a.mode='walk';a.spot=spot;a.until=s.time+9;return spot}
+  }
+  return a.mode==='peck'?stand('idle',1.5+chance()*3):stand('peck',2+chance()*3)
+}
 function updateAnimal(s,a,dt,day){
   if(!alive(a))return
   if(a.kind==='hen')laying(s,a,day)
@@ -324,10 +380,7 @@ function updateAnimal(s,a,dt,day){
   a.at=s.time
   let target=null
   if(a.kind==='hen'||a.kind==='cock'){
-    if(night){a.mode='roost';target={x:9.6+(a.phase%2)*.3,z:3.3}}
-    else if(a.hunger>34){const id=nearbyFood(s,a,8),food=s.wildlife.food.find(f=>f.id===id);if(food){a.mode='forage';target=food}else if(id){a.mode='forage';target=s.items[id]}else{a.mode='scratch';target=ringPos(9.7,3.8,a.phase+s.time*.0007,.8)}}
-    else if(a.curiosity>72&&Math.floor(s.time/90+a.phase)%5===0){a.mode='dust-bathe';target={x:9.8,z:4.2}}
-    else{a.mode='scratch';target=ringPos(9.6,3.7,a.phase+s.time*.0004,1.1)}
+    target=fowlStep(s,a,night)
   }else if(a.kind==='dog'){
     const call=a.calling,p=s.people?.[call?.by]
     if(call&&p&&!p.away&&s.time-call.at<10&&a.trust?.[call.by]>=1&&a.cue!=='fetch'&&!a.fetching&&!a.carrying){a.mode=a.cue==='down'?'down':a.cue==='sit'?'sit':a.cue==='stay'?'stay':a.cue==='paw'?'paw':a.cue==='speak'?'speak':'follow';if(a.cue!=='stay')target={x:p.x-Math.sin(p.yaw)*1.1,z:p.z+Math.cos(p.yaw)*1.1};if(['paw','speak'].includes(a.cue)){a.lastAction=a.cue;a.lastActionAt=s.time}}
@@ -357,7 +410,7 @@ function updateAnimal(s,a,dt,day){
   }
   if(['bird','cat'].includes(a.kind)&&target?.y!=null)a.y+=clamp(target.y-a.y,-.8*dt,.8*dt);else if(a.kind==='fish')a.y=.18+Math.sin(s.time*.001+a.phase)*.05;else a.y=0
   const done=moveToward(s,a,target,dt)
-  if(done){a.walk=0;if(['hen','cock','bird','cat'].includes(a.kind)&&['forage','sniff'].includes(a.mode)){const food=nearbyFood(s,a,.38);if(food)eatItem(s,a,food)}if(a.kind==='dog'&&a.mode==='sniff'){const food=nearbyFood(s,a,.38);if(food)eatItem(s,a,food)}if(a.kind==='fish'&&a.mode==='feed'){const item=nearbyFood(s,a,.38);if(item)eatItem(s,a,item)}}
+  if(done){a.walk=0;if(['bird','cat'].includes(a.kind)&&['forage','sniff'].includes(a.mode)){const food=nearbyFood(s,a,.38);if(food)eatItem(s,a,food)}if(a.kind==='dog'&&a.mode==='sniff'){const food=nearbyFood(s,a,.38);if(food)eatItem(s,a,food)}if(a.kind==='fish'&&a.mode==='feed'){const item=nearbyFood(s,a,.38);if(item)eatItem(s,a,item)}}
   if(s.time-(a.lastSoundAt||-999)>8&&a.kind==='bird'&&a.mode==='perch'&&Math.floor(s.time/9+a.phase)%3===0){a.lastSoundAt=s.time;event(s,'chirp',a)}
 }
 export function stepAnimals(s,dt){

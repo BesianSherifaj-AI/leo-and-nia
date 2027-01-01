@@ -46,6 +46,8 @@
  "egg/tests/brute_test.py": {"tests":2},
  "egg/tests/busy-visual-order.test.mjs": {"tests":8},
  "egg/tests/chat-history.test.mjs": {"tests":3},
+ "egg/tests/chicken-migration.test.mjs": {"tests":9},
+ "egg/tests/chicken.test.mjs": {"tests":12},
  "egg/tests/choices.test.mjs": {"tests":10},
  "egg/tests/circuits.test.mjs": {"tests":15},
  "egg/tests/clear.test.mjs": {"tests":7},
