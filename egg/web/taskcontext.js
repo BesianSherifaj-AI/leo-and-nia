@@ -116,6 +116,30 @@ export function cooked(s,n){
   did.count+=2
   did.rows=[...did.rows,{step:{...atStove},ok:true,result:''},{step:run.step,ok,result:text((pot.ok&&bite&&!bite.ok?bite:pot).result,200)}].slice(-24)
 }
+// Something newer stops the cook. The engine takes the pot off the stove with it. What is in the pot and how
+// long it was cooked stay with the task: nothing cooks or burns meanwhile, and the stove is free.
+// A result the engine already gave, good or bad, is not touched.
+export const potKeeper=a=>a.under||a  // The task outlives a refused attempt at the stove, so the food does too.
+export function setPotAside(s,n,a){
+  const p=s.people[n],q=p.action,keep=a&&potKeeper(a)
+  if(a?.kind!=='cook'||!a.served||a.ate)return
+  potBack(s,n)
+  if(q?.op==='cook'&&q.began!=null){
+    if(s.pot?.by!==n)return
+    // Stopped again before its food was back in the pot: the saved one still counts.
+    if(!keep.pot)keep.pot={step:a.served,begun:true,parts:q.put,state:s.pot.state,done:q.workElapsed||0,real:q.realElapsed||0}
+  }else if(q?.op==='cook'||p.queue.some(r=>r.op==='cook'))keep.pot??={step:a.served}
+  else return
+  delete a.served
+}
+// The engine has put a pot of water on for the resumed cook. Now the saved food is in it again, as far as it was.
+export function potBack(s,n){
+  const a=s.minds[n].doing,q=s.people[n].action,pot=a?.kind==='cook'&&a.served&&potKeeper(a).pot
+  if(!pot?.begun||q?.op!=='cook'||q.began==null||s.pot?.by!==n)return
+  q.put=pot.parts;q.workElapsed=(q.workElapsed||0)+pot.done;q.realElapsed=(q.realElapsed||0)+pot.real
+  Object.assign(s.pot,{parts:pot.parts,state:pot.state})
+  delete potKeeper(a).pot
+}
 // Does the finished dish answer the order? Only one plain clause that names nothing beyond the pot counts.
 const dishes=new Set(['soup','stew','dish','meal','food','dinner','lunch','breakfast']),filling=new Set('a an the some and with of me us please now again'.split(' '))
 export function dishMade(n,row){

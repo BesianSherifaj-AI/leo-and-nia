@@ -3,8 +3,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {createWorld,tick} from '../web/engine.js'
-import {createLife} from '../web/life.js'
+import {createWorld,enqueue,halt,tick} from '../web/engine.js'
+import {createLife,goalFor} from '../web/life.js'
 import {checkpoint} from '../web/taskcontext.js'
 import {mindBridge} from './lab/mind-bridge.mjs'
 
@@ -194,11 +194,156 @@ test('the next step of the work put aside is not the open intention of the order
     assert.doesNotMatch(evidence([away[0]])[0],/Your open intention.*see whether both are there/)
   }finally{await b.close()}
 })
-test('cooking that an order interrupted goes on by itself and is not reported as a refusal',{timeout:60000,
-  todo:'life.js suspend() keeps b.served although the pot is gone; agenda.js cook() then ends with “No cooking result”'},async()=>{
-  const {s,b,leo}=await story('cook',false)
+test('cooking that an order interrupted goes on by itself and is not reported as a refusal',{timeout:60000},async()=>{
+  const {s,b,leo,back}=await story('cook',false)
   try{
     for(const q of leo)assert.doesNotMatch((q.c.done||[]).join(' '),/No cooking result/)
     assert.equal(s.minds.Leo.practice.filter(r=>r.op==='cook').length,1)
+    assert.equal(s.pantry.potato,5,'one potato, taken once')
+    assert.ok(back.every(q=>q.kind==='act'),'the recipe is not asked for again')
   }finally{await b.close()}
+})
+
+// ---------- The pot while its cook is away ----------
+// The engine takes a pot without its cook off the stove. Its food waits with the work: it neither cooks nor burns.
+const away={text:'Turn around.',steps:[{do:'turn',degrees:45}],fin:true}
+function kitchen({then='take it along',direct=false,recipe,act}={}){
+  const s=createWorld(),turns=[],asked=[]
+  s.settings={...s.settings,auto:false,manner:'order',voice:false};s.pantry.potato=1;s.pantry.carrot=1
+  const open=world=>createLife(world,{brain:async(kind,c)=>{
+    if(kind==='cook'){asked.push(c.name);return recipe?.(asked.length,c)||{put:['potato','water'],seconds:36,dish:'soup',then}}
+    if(kind==='act'){turns.push(c);return act?.(turns.length,c)||{steps:[],then:'finished'}}
+    if(kind==='step')return {next:c.options[0]}
+    if(kind==='asked')return {answer:'yes, now'}
+    return {mode:'pass'}
+  },ready:()=>true,model:()=>({room:48000,slots:4,ready:true,sees:false}),demo:()=>false,engaged:()=>false,changed(){}})
+  const k={s,turns,asked,stirred:0,life:open(s),
+    // Real stirring time of this resident, measured at the body.
+    async run(done,what,frames=6000){
+      for(let i=0;i<frames;i++){
+        if(done(k.s))return
+        const q=k.s.people.Leo.action,was=q?.op==='cook'&&q.began!=null?q.workElapsed:null
+        tick(k.s,.05)
+        if(was!=null)k.stirred+=(k.s.people.Leo.action===q?q.workElapsed:36)-was
+        k.life.step(.05);await pause()
+      }
+      assert.fail('never happened: '+what+' '+JSON.stringify(k.s.minds.Leo.tasks.map(r=>[r.text,r.status,r.result,r.block?.reason])))
+    },
+    reload(){k.s=JSON.parse(JSON.stringify(k.s));k.life=open(k.s)},
+    get soup(){return k.s.minds.Leo.tasks.find(r=>r.text==='Cook soup.')},
+    get cooks(){return k.s.minds.Leo.practice.filter(r=>r.op==='cook')},
+    get pot(){let a=k.soup.state||k.s.minds.Leo.doing;while(a.under)a=a.under;return a.pot},
+    get dishes(){return k.s.things.filter(t=>t.food).map(t=>[t.food.parts.join(' '),t.food.state])},
+  }
+  k.life.order('Leo',{text:'Cook soup.',...(direct?{goal:goalFor('cook','soup')}:{steps:[{do:'start',activity:'cook'}],fin:true})})
+  return k
+}
+const stirring=seconds=>s=>s.pot?.by==='Leo'&&s.people.Leo.action?.workElapsed>=seconds
+function cookedOnce(k){
+  assert.deepEqual(k.cooks.map(r=>r.ok),[true]);assert.deepEqual(k.dishes,[['potato water','done just right']])
+  assert.deepEqual([k.s.pantry.potato,k.s.pot??null,k.asked.length],[0,null,1])
+  // The first stir of each start shares its tick with the last step to the stove.
+  assert.ok(Math.abs(k.stirred-36)<.5,'stirred '+k.stirred+' s in all')
+  assert.deepEqual(k.s.minds.Leo.recent.filter(r=>r.kind==='cook').map(r=>r.ok),[true])
+  assert.equal(k.s.events.filter(e=>e.kind==='cook').length,1)
+}
+for(const restart of [false,true])test('the same pot goes on where it was'+(restart?', across a save while it waits':''),async()=>{
+  const k=kitchen();await k.run(stirring(20),'stirring')
+  k.life.order('Leo',away)
+  const held=JSON.parse(JSON.stringify(k.pot))
+  assert.deepEqual([k.s.pot??null,k.soup.status,held.parts],[null,'paused',['potato','water']]);assert.ok(held.done>=20)
+  if(restart)k.reload()
+  await k.run(s=>s.minds.Leo.tasks.find(r=>r.text==='Turn around.').status==='done','the order')
+  assert.deepEqual(JSON.parse(JSON.stringify(k.pot)),held,'it does not cook while he is away')
+  await k.run(()=>k.soup.status==='done','the soup');cookedOnce(k)
+  const plain=kitchen(),real=q=>+/cooked in ([\d.]+) real s/.exec(q.cooks[0].result)[1]
+  await plain.run(()=>plain.soup.status==='done','soup without an interruption');cookedOnce(plain)
+  assert.ok(real(k)>=real(plain)-.1&&real(k)<real(plain)+4,real(k)+' s, uninterrupted '+real(plain)+' s')
+})
+test('a save right after the pot is back on the stove keeps the food',async()=>{
+  const k=kitchen();await k.run(stirring(20),'stirring');k.life.order('Leo',away)
+  for(let i=0;i<6000&&!(k.soup.status==='active'&&k.s.pot);i++){k.life.step(.05);await pause();tick(k.s,.05)}
+  assert.ok(k.s.pot,'back at the stove');k.reload()
+  k.stirred=20+k.s.people.Leo.action.workElapsed
+  await k.run(()=>k.soup.status==='done','the soup')
+  assert.deepEqual([k.cooks.length,k.dishes,k.s.pantry.potato],[1,[['potato water','done just right']],0])
+})
+test('cooking interrupted twice is still one pot and one cooking time',async()=>{
+  const k=kitchen()
+  for(const at of [8,20]){await k.run(stirring(at),'stirring '+at);k.life.order('Leo',away);await k.run(()=>k.soup.status==='active','back')}
+  await k.run(()=>k.soup.status==='done','the soup');cookedOnce(k)
+})
+test('the second order arrives in the moment the pot is back, before its food is in it',async()=>{
+  const k=kitchen();await k.run(stirring(20),'stirring');k.life.order('Leo',away)
+  for(let i=0;i<6000&&!(k.soup.status==='active'&&k.s.pot);i++){k.life.step(.05);await pause();tick(k.s,.05)}
+  const before=k.pot.done
+  k.life.order('Leo',{...away,text:'Turn again.'})
+  assert.ok(k.pot.done>=before);assert.deepEqual(k.pot.parts,['potato','water'])
+  await k.run(()=>k.soup.status==='done','the soup')
+  assert.deepEqual([k.cooks.length,k.dishes,k.s.pantry.potato],[1,[['potato water','done just right']],0])
+})
+test('an order on the way to the stove takes nothing and the recipe still counts',async()=>{
+  const k=kitchen();await k.run(s=>s.people.Leo.action?.op==='cook'&&s.people.Leo.action.began==null,'the last step to the stove')
+  k.life.order('Leo',away)
+  assert.deepEqual([k.s.pantry.potato,k.s.pot??null,k.pot.begun],[1,null,undefined])
+  await k.run(()=>k.soup.status==='done','the soup');cookedOnce(k)
+})
+test('hands the order filled are his to empty first, and then the same pot goes on',async()=>{
+  const k=kitchen({act:(i,c)=>/hand is occupied/.test((c.done||[]).at(-1))?{steps:[{do:'drop'},{do:'start',activity:'cook'}],then:'finished'}:null})
+  await k.run(stirring(10),'stirring')
+  k.life.order('Leo',{text:'Take the cube.',steps:[{do:'take',what:'cube'}],fin:true})
+  await k.run(()=>k.cooks.length,'the soup')
+  assert.deepEqual([k.cooks[0].ok,k.dishes,k.s.pantry.potato,k.asked.length],[true,[['potato water','done just right']],0,1])
+  assert.ok(Math.abs(k.stirred-36)<.5)
+})
+for(const direct of [true,false])for(const who of ['Nia','You'])test((who==='You'?'the host':who)+' at the stove is an honest refusal for '+(direct?'a direct order':'a step of a task')+', and the food waits',async()=>{
+  let free=false
+  const k=kitchen({direct,act:()=>free&&!k.cooks.at(-1).ok?{steps:[{do:'start',activity:'cook'}],then:'finished'}:null});await k.run(stirring(20),'stirring')
+  k.life.order('Leo',away)
+  const other={parts:['carrot'],by:who,at:k.s.time,seconds:120,state:'raw'};k.s.pot=other
+  await k.run(()=>k.cooks.length,'the refusal');const why=k.cooks[0].result
+  assert.match(why,/Somebody is using the pot/)
+  await k.run(()=>k.soup.block,'the order hears it')
+  assert.ok(k.soup.block.reason.startsWith(why))
+  // Nobody else's pot becomes his.
+  assert.equal(k.s.pot,other);assert.deepEqual(other.parts,['carrot']);assert.equal(k.dishes.length,0);assert.equal(k.s.pantry.potato,0)
+  assert.match(k.soup.block.reason,/The food I had begun to cook waits and goes on when I start cooking again$/)
+  await k.run(()=>k.soup.status==='paused','the order rests');assert.ok(k.pot.done>=20)
+  if(!direct)assert.match(k.turns[0].done.join(' '),/Somebody is using the pot.*begun to cook waits/)
+  free=true;k.s.pot=null;k.life.task('Leo','now',k.soup.id)
+  await k.run(()=>k.dishes.length,'the soup after Play')
+  assert.deepEqual([k.dishes,k.s.pantry.potato],[[['potato water','done just right']],0]);assert.ok(Math.abs(k.stirred-36)<.5)
+})
+test('the resumed pot taken off the stove again without an order is a failure as before',async()=>{
+  const k=kitchen();await k.run(stirring(8),'stirring');k.life.order('Leo',away)
+  await k.run(s=>s.minds.Leo.doing?.kind==='cook'&&stirring(12)(s),'stirring again');halt(k.s,'Leo')
+  await k.run(()=>k.soup.block,'the failure')
+  assert.equal(k.soup.block.reason,'No cooking result');assert.deepEqual([k.cooks.length,k.pot],[0,undefined])
+})
+test('another cooking order in between gets its own pot, and the first one goes on after it',async()=>{
+  const k=kitchen({recipe:i=>i===2?{put:['carrot','water'],seconds:36,dish:'carrots',then:'eat it'}:null})
+  await k.run(stirring(20),'stirring')
+  k.life.order('Leo',{text:'Cook carrots.',steps:[{do:'start',activity:'cook'}],fin:true})
+  await k.run(()=>k.soup.status==='done','the soup')
+  assert.deepEqual(k.cooks.map(r=>[r.ok,/“(.*?)”/.exec(r.result)[1]]),[[true,'carrots'],[true,'soup']])
+  assert.deepEqual(k.dishes,[['potato water','done just right']])  // The carrots are eaten.
+  assert.deepEqual([k.s.pantry.potato,k.s.pantry.carrot,k.asked.length],[0,0,2]);assert.ok(Math.abs(k.stirred-72)<.5,String(k.stirred))
+})
+test('Nia cooks while his pot waits: two cooks, two dishes, nothing mixed up',async()=>{
+  const k=kitchen({recipe:(i,c)=>c.name==='Nia'?{put:['carrot','water'],seconds:20,dish:'carrots',then:'take it along'}:null})
+  await k.run(stirring(20),'stirring')
+  k.life.order('Leo',{text:'Wait.',steps:[{do:'go',to:'piano'},{do:'wait',seconds:60}],fin:true})
+  k.life.order('Nia',{text:'Cook carrots.',steps:[{do:'start',activity:'cook'}],fin:true})
+  await k.run(s=>s.minds.Nia.tasks.some(r=>r.status==='done'),'her dish')
+  k.life.order('Nia',{text:'Go to the bench.',steps:[{do:'go',to:'bench'}],fin:true})  // The kitchen has one place.
+  await k.run(()=>k.soup.status==='done','the soup')
+  assert.deepEqual(k.s.things.filter(t=>t.food).map(t=>[t.by,t.food.parts[0]]),[['Nia','carrot'],['Leo','potato']])
+  assert.doesNotMatch(JSON.stringify([k.s.minds.Nia.tasks,k.s.minds.Nia.doing]),/"pot":/);assert.ok(Math.abs(k.stirred-36)<.5)
+})
+test('a handshake in the middle of his own cooking does not cost him the pot',async()=>{
+  const k=kitchen();k.soup.must=false;k.soup.from=null;delete k.soup.sourceKind
+  await k.run(stirring(10),'stirring')
+  enqueue(k.s,'Nia',[{op:'greet',to:'Leo',kind:'handshake',seconds:30}])
+  await k.run(s=>s.minds.Leo.aside,'the handshake');assert.deepEqual([k.s.pot??null,k.pot.parts],[null,['potato','water']])
+  await k.run(()=>k.soup.status==='done','the soup');cookedOnce(k)
 })

@@ -45,7 +45,7 @@ import {computerReceipt,modelSeparation,printStatus,refused,unmade} from './work
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
-import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,trackReuse,forgetReuse,failedReuse,cooked,dishMade,recipeChosen,recipeLine,assembled,sheetChosen,sheetLine,machineOf,mindBatch,mindAck,queueMind,recallView,orderWords} from './taskcontext.js'
+import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,trackReuse,forgetReuse,failedReuse,cooked,potBack,dishMade,recipeChosen,recipeLine,assembled,sheetChosen,sheetLine,machineOf,mindBatch,mindAck,queueMind,recallView,orderWords} from './taskcontext.js'
 import {printerStatus} from './printer.js'
 import {observe,adviceFor,noteLoad,mayReflect} from './observer.js'
 import {upgradeMind,archiveBatch,archiveAck,queueArchive,reviewDue,finishReview,failReview,forgetMemory,rowText} from './keep.js'
@@ -2210,7 +2210,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   const trayOpen=(from,id)=>s.people[from]?.action?.penAccess?.wait?.id===id
   function step(elapsed,workSeconds){
-    for(const n of crew())watch(n)
+    for(const n of crew()){potBack(s,n);watch(n)}
     stepBand(s)
     // The worker passes real, unpaused seconds. Offline simulations supply only world time.
     const realSeconds=elapsed??Math.max(0,s.time-lastTime)/pace(s)
