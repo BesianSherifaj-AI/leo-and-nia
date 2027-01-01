@@ -16,7 +16,7 @@
 // worded here.
 import {surroundingHeat,roofed} from '../senses.js'
 import {zone} from '../nav.js'
-import {recoveryRate} from '../powers.js'
+import {noteSlowed,recoveryRate} from '../powers.js'
 import {heavyLoad} from '../weight.js'
 import {byId} from '../garmentList.js'
 import {liveAir} from './air.js'
@@ -118,16 +118,17 @@ function advance(s,hosts){
     // The heat of one's own work is part of that work. Only a hot place tires by itself.
     const hot=!paid&&felt>HEAT[0]?comfort({...place,met:STANDING}).balanceWm2:0
     const strain=paid?0:part(-felt,COLD)+part(hot,HEAT)+effort
-    facts.push({b,mood:m.mood,charged:(busy?BUSY_FOOD:IDLE_FOOD)*dt,
+    facts.push({n,b,mood:m.mood,charged:(busy?BUSY_FOOD:IDLE_FOOD)*dt,
       tired:s.settings?.freeEnergy?0:ENERGY_SHARE*Math.min(1,strain)*recoveryRate(s,n)*dt})
   }
   const {state,changes}=step(saved,{people},dt)
   if(facts.some(f=>!Number.isFinite(f.tired)))throw RangeError('Invalid recovery')
   // Nothing is written before everything has been worked out.
   changes.forEach((c,i)=>{
-    const {b,mood,charged,tired}=facts[i],more=Math.max(0,-c.foodDelta-charged)
+    const {n,b,mood,charged,tired}=facts[i],more=Math.max(0,-c.foodDelta-charged)
     if(more>1e-9)b.food=clamp(b.food-more,0,100)
     if(tired)mood.energy=clamp(mood.energy-tired,0,100)
+    noteSlowed(s,n,tired/dt)
   })
   keep(state)
 }

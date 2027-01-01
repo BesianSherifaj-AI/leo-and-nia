@@ -1,5 +1,5 @@
 // Lumped chemistry cells in SI: water that freezes, melts, boils and condenses, dissolved salt,
-// a cooking progress number and rust on wet iron. Pure; nothing calls it yet.
+// a cooking progress number and rust on wet iron. Pure; chem-live.js runs the pot on it.
 //
 // Who owns what. This file owns the phase, salt, iron and rust masses, cookAlpha and the
 // enthalpy of a cell. A cell stores enthalpyJ, never a temperature: tempC is always derived.
@@ -9,7 +9,7 @@
 //                     they took from their litres; step takes it from the cell, so never do both.
 //   materials-si.js   specific heats and densities of water, ice and iron.
 //   machinePlant.js   d.celsius and wet(). wetFraction is an input here.
-//   senses.js cook()  taste and raw, done or burnt. Nothing reads cookAlpha yet.
+//   senses.js cook()  taste and raw, done or burnt. chem-live.js turns cookAlpha into its seconds.
 //   material-data.js  how rust looks.
 //
 // Approximations: one temperature per cell, constant specific heats, plateaus at 0 and 100 C

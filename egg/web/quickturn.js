@@ -5,7 +5,7 @@ import {obstacleAt} from './engine.js'
 import {whereIs} from './open.js'
 import {orderedWord} from './orderbook.js'
 import {conditionalStop} from './spoken.js'
-import {armUse} from './heldarms.js'
+import {armUse,offPose} from './heldarms.js'
 import {armNow,limbsNow,restNow} from './bodynow.js'
 import {borne} from './resident-contact.js'
 
@@ -78,10 +78,12 @@ export function createQuick(s,{now=()=>performance.now()/1000}={}){
   }
 
   // ---------- The body, measured ----------
-  function armText(p){
+  function armText(n,p){
     const at=side=>{
-      const h=p.armsHeld?.[side]
-      return h&&!h.drop&&!h.wait?'is held '+(arms[h.name]||'still')+', for '+Math.max(0,Math.floor(s.time-(h.at??s.time)))+' s now':armNow(p,side)&&armUse(p,side)!=='work'?'is '+armNow(p,side):
+      const h=p.armsHeld?.[side],held=h&&!h.drop&&!h.wait,off=held&&offPose(s,n,p,side)
+      // On its way the arm is not held yet.
+      if(off)return 'is '+off.why+', asked '+(arms[h.name]||'to keep its pose')+', now '+off.at
+      return held?'is held '+(arms[h.name]||'still')+', for '+Math.max(0,Math.floor(s.time-(h.at??s.time)))+' s now':armNow(p,side)&&armUse(p,side)!=='work'?'is '+armNow(p,side):
         ['work','brief'].includes(armUse(p,side))?'is busy':'hangs at rest'
     }
     const right=at('right'),left=at('left')
@@ -99,7 +101,7 @@ export function createQuick(s,{now=()=>performance.now()/1000}={}){
     const rest=restNow(p,{carrier:borne(p)?.name,ride:p.ride&&label(s,p.ride)}).text
     const pose=p.seated&&!p.ride?'Sitting on the '+(p.seated==='computer'?'chair at the computer':p.seated===true?'bench':p.seated):rest[0].toUpperCase()+rest.slice(1)
     const limbs=armUse(p,'right')==='work'&&armUse(p,'left')==='work'?[]:limbsNow(p)
-    return pose+'. '+armText(p)+' '+limbs.map(t=>t+'. ').join('')+(held.length?(p.held?'Right':'Left')+' hand holds '+label(s,held[0])+(held[1]?', left hand holds '+label(s,held[1]):'')+'.':'Hands empty.')+' '+(act?'Now '+act:'Not moving')+'.'
+    return pose+'. '+armText(n,p)+' '+limbs.map(t=>t+'. ').join('')+(held.length?(p.held?'Right':'Left')+' hand holds '+label(s,held[0])+(held[1]?', left hand holds '+label(s,held[1]):'')+'.':'Hands empty.')+' '+(act?'Now '+act:'Not moving')+'.'
   }
   // Steps of ten centimetres along the ground, against the same walls that stop the body.
   function free(n,forward,right,limit=FAR){

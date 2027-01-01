@@ -78,3 +78,11 @@ test('host tools preserve circuits while a legacy gadget travelling at 2 stays a
   h.thing('move',old.id,{x:3,z:2})
   assert.equal(old.v,0)
 })
+test('an empty row among the tasks of a resident is skipped on load and the other rows stay',()=>{
+  const s=createWorld(),row={id:7,text:'Water the tomatoes',status:'waiting'}
+  s.minds.Leo.tasks=[null,row,null];s.minds.Nia.tasks=[null]
+  const raw=JSON.parse(JSON.stringify(s));upgrade(raw)
+  assert.deepEqual(raw.minds.Leo.tasks.map(r=>r.id),[7]);assert.deepEqual(raw.minds.Nia.tasks,[])
+  assert.equal(raw.minds.Leo.tasks[0].text,'Water the tomatoes')
+  for(let i=0;i<60;i++)tick(raw,1/60)
+})

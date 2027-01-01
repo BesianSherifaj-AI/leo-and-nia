@@ -4,7 +4,7 @@ import {airTemperature} from '../web/clock.js'
 import {weathers} from '../web/places.js'
 import {checkAssembly,device,runDevices} from '../web/circuits.js'
 import {lines,sheet} from '../web/sheet.js'
-import {airAt} from '../web/world/air.js'
+import {airAt,liveAir} from '../web/world/air.js'
 
 const places=[{lat:52.52,lon:13.41},{lat:21.31,lon:-157.86},{lat:-33.92,lon:18.42},{lat:78.22,lon:15.65}]
 const words=[...weathers,'storm']
@@ -92,4 +92,12 @@ test('publishing calm wind powers the existing wind wheel',()=>{
   for(let i=0;i<8;i++){s.time+=.1;runDevices(s,.1)}
   assert.equal(d.signals.w.windMps,windMps)
   assert.ok(d.chargeJ.b>0)
+})
+test('a broken hour in a save gives the air of the last good hour, or of the first hour of a world',t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date(2027,0,1,12)})
+  for(const hour of [NaN,null,undefined,Infinity])for(const place of [places[0],undefined,{lat:200,lon:0}]){
+    const s={sky:{hour,weather:'rain',seenHour:17},place},with_=h=>liveAir({sky:{hour:h,weather:'rain'},place}),saved=structuredClone(s)
+    assert.deepEqual(liveAir(s),with_(17));assert.deepEqual(s,saved)
+    s.sky.seenHour=hour;assert.deepEqual(liveAir(s),with_(10))
+  }
 })

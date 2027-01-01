@@ -390,7 +390,7 @@ const poseWords={
 const askedWords={forward:'forward',side:'out to the side'}
 
 // Where a held arm is while it is not in its pose, and why. Empty when the arm is where it was asked to be.
-function offPose(s,n,p,side){
+export function offPose(s,n,p,side){
   const h=p.armsHeld[side],low=lowering(p,side)
   if(!low&&['Shoulder','ShoulderOut','Elbow'].every(end=>Math.abs((p.joints?.[side+end]||0)-(h.goal[side+end]||0))<=12))return null
   const now=handHeight(p.joints,side),goal=handHeight(h.goal,side).up,other=n==='Leo'?'Nia':'Leo',peer=s.people[other]?.action,a=p.action

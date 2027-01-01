@@ -7,6 +7,7 @@ import test from 'node:test'
 import * as E from '../web/engine.js'
 import {createStage} from '../web/stage.js'
 import {bodyStep,freshBody} from '../web/senses.js'
+import {powerFacts} from '../web/powers.js'
 import {physiologyOff,stepPhysiology} from '../web/world/physiology-live.js'
 
 const json=v=>JSON.parse(JSON.stringify(v)),near=(got,want,by,text='')=>assert.ok(Math.abs(got-want)<=by,text+' '+got+' vs '+want)
@@ -165,4 +166,17 @@ test('two residents cost under 0.05 ms a call on average',()=>{
   let due=0;for(let i=0;i<500;i++){s.time+=1;s.bodyAt=0;const a=performance.now();stepPhysiology(s,1/60);due+=performance.now()-a}
   console.log('ms a call '+(spent/calls).toFixed(5)+', a call that is due '+(due/500).toFixed(4)+', longest '+worst.toFixed(3))
   assert.ok(spent/calls<.05)
+})
+test('the energy line tells the rate that is really gained when effort or cold slows it',t=>{
+  day(t);const s=world(),rate=n=>+/\(\+([\d.]+)\/s/.exec(powerFacts(s,n))[1]
+  run(s,3);near(rate('Leo'),.25,1e-9,'rested')
+  put(s,'Leo',30,30);put(s,'Nia',30,34)
+  run(s,5)
+  const from=energy(s,'Leo'),at=s.time,told=rate('Leo')
+  for(let i=0;i<1200;i++){E.tick(s,1/60);stepPhysiology(s,1/60)}
+  const real=(energy(s,'Leo')-from)/(s.time-at)
+  assert.ok(real<.24,'the cold slows it: '+real);near(told,real,.02,'told and real')
+  put(s,'Leo',2,0);run(s,3);near(rate('Leo'),.25,1e-9,'indoors again')
+  // A note of an older second is not told as the rate of now.
+  put(s,'Leo',30,30);run(s,5);assert.ok(rate('Leo')<.24);s.time+=10;near(rate('Leo'),.25,1e-9,'old note')
 })

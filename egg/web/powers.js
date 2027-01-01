@@ -19,6 +19,15 @@ export function recoveryRate(s,n,field='energy'){
   if(field==='focus')return rate*foodRate(s,n,'focus')*(p?.asleep?3:zone(p)==='out'?1.3:1)
   return rate*posture(s,n)*foodRate(s,n,'energy')
 }
+// What cold, heat and effort took back of the recovery in the last second. physiology-live.js notes
+// it once a second. Not saved: it is measured again within a second.
+const slowed=new WeakMap(),SLOWED_FOR=2.5
+export const noteSlowed=(s,n,rate)=>void slowed.set(moodOf(s,n),{rate,at:s.time})
+// The recovery that really arrives.
+function realRate(s,n){
+  const q=slowed.get(moodOf(s,n)),age=s.time-q?.at
+  return recoveryRate(s,n)-(age>=0&&age<=SLOWED_FOR?q.rate:0)
+}
 export function upgradePowers(s){
   s.settings??={}
   s.settings.freeEnergy=!!s.settings.freeEnergy
@@ -163,7 +172,7 @@ const activeText=(s,n,field)=>liveEffects(s,n).filter(e=>e[field]>0).map(e=>e.la
 export function powerFacts(s,n){
   const m=moodOf(s,n)
   if(!m)return ''
-  const energy='Energy '+Math.round(m.energy||0)+' (+'+recoveryRate(s,n,'energy').toFixed(2)+'/s'+(activeText(s,n,'energy')?', '+activeText(s,n,'energy'):'')+')'
+  const energy='Energy '+Math.round(m.energy||0)+' (+'+realRate(s,n).toFixed(2)+'/s'+(activeText(s,n,'energy')?', '+activeText(s,n,'energy'):'')+')'
   const focus='Focus '+Math.round(m.focus||0)+(activeText(s,n,'focus')?' ('+activeText(s,n,'focus')+')':'')
   return energy+' · '+focus
 }

@@ -12,6 +12,7 @@ import {createQuick} from '../web/quickturn.js'
 import {whereIs} from '../web/open.js'
 import {spawnThing} from '../web/kits.js'
 import {compile} from '../web/agent.js'
+import {holdArms,stepArms} from '../web/heldarms.js'
 
 test('a long straight order sees and verifies a boundary beyond six metres',()=>{
   const s=createWorld(),p=s.people.Nia
@@ -686,4 +687,16 @@ test('A fresh explicit Stop after a condition cancels the active walk at intake'
     assert.equal(r.quick().length,1)
     assert.equal(r.full().length,0)
   }
+})
+test('an arm on its way up is told as rising, and as held up only once it is there',()=>{
+  const s=createWorld(),p=s.people.Nia,q=createQuick(s),told=()=>q.facts('Nia',[]).body
+  const goal={rightShoulder:170,leftShoulder:170}
+  p.joints={};holdArms(s,p,['right','left'],goal,{right:'up',left:'up'})
+  stepArms(s,'Nia',p,.1)
+  assert.match(told(),/Both arms are rising, asked up, now at hip height\./);assert.doesNotMatch(told(),/held/)
+  for(let i=0;i<300;i++)stepArms(s,'Nia',p,1/60)
+  assert.match(told(),/Both arms are held up, for \d+ s now/)
+  // One arm is there already, the other one is not.
+  p.joints.leftShoulder=p.armsHeld.left.now.leftShoulder=60
+  assert.match(told(),/Left arm is rising, asked up, now [^.]+\. Right arm is held up, for \d+ s now\./)
 })

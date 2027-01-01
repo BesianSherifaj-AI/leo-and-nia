@@ -1,6 +1,6 @@
 // The pot on the kitchen fire as real heat and water: time to boil follows the water and the
 // flame, steam leaves, food softens by its own temperature and burns once the pot is dry.
-// Built for the cook case of open.js. Nothing calls it yet.
+// Built for the cook case of open.js. open.js calls heatPot, taskcontext.js keeps a pot set aside.
 //
 // Who owns what. s.pot.body is a heat.js body, the pan with the dry part of the food, and its
 // tempC is the only temperature stored. The water and the food share it, so the chemistry cell

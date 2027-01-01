@@ -34,8 +34,12 @@ export function airAt(s){
   }
 }
 
-// Keep legacy coordinates out of the strict sampler without changing the save.
+// The hour a new world starts with (freshLife in activities.js).
+const FIRST_HOUR=10
+// Keep legacy coordinates and a broken hour out of the strict sampler without changing the save.
+// The sky keeps the last hour it was worked out for.
 export function liveAir(s){
+  if(!Number.isFinite(s.sky.hour))s={...s,sky:{...s.sky,hour:Number.isFinite(s.sky.seenHour)?s.sky.seenHour:FIRST_HOUR}}
   const {lat,lon}=s.place??{}
   const validLat=Number.isFinite(lat)&&Math.abs(lat)<=90
   const validLon=Number.isFinite(lon)&&Math.abs(lon)<=180

@@ -79,6 +79,8 @@ export function upgrade(s){
   for(const p of Object.values(s.people||{})){
     if(Array.isArray(p.queue)&&p.queue.includes(null))p.queue=p.queue.map(step=>step??{op:'invalid-saved-step'})
   }
+  // An empty task row says nothing, and every reader of the list expects a row.
+  for(const m of Object.values(s.minds||{}))if(Array.isArray(m?.tasks)&&m.tasks.includes(null))m.tasks=m.tasks.filter(row=>row!==null)
   recoverSaved(s)
   restoreFasteners(s)
   dropFutureStamps(s)
