@@ -1,0 +1,61 @@
+{
+ "id": "screwdriver",
+ "family": "screwdriver",
+ "title": "Screwdriver",
+ "authors": [
+  "PierreB3D"
+ ],
+ "source": "https://polyhaven.com/a/screwdriver",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "screwdriver.glb",
+  "bytes": 108124,
+  "sha256": "1101b4e438af4ba2096a855c1877883806c6a7505a64aed5354b896c207b0b7a",
+  "triangles": 3412,
+  "trianglesKeptByImporter": 3412,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 48983,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "screwdriver/screwdriver_1k.gltf",
+   "sha256": "4b58921f68f3f158d5f46c185a3fcabe6a5e0f1c92375dfdaaf4b4296f716ba1"
+  },
+  {
+   "path": "screwdriver/screwdriver.bin",
+   "sha256": "30a2d52eaac3d07050f0ff71fd2a47b1db208dbc4383913ecc7a006050435ccd"
+  },
+  {
+   "path": "screwdriver/textures/screwdriver_arm_1k.jpg",
+   "sha256": "ca96a9dfd79841b960fddc9a3d865d44693daa5919fb87e672c8887283219581"
+  },
+  {
+   "path": "screwdriver/textures/screwdriver_diff_1k.jpg",
+   "sha256": "5d1fe3c88eedc61a1fdbd2abc8c77a857a5e804c79e2012bdce63988580fec08"
+  },
+  {
+   "path": "screwdriver/textures/screwdriver_nor_gl_1k.jpg",
+   "sha256": "0f880fdcb0b8f94d5b2ed1e86914af0034632fc252a5f1f6c48ecacf86ab068b"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/screwdriver_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

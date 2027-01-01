@@ -1,0 +1,61 @@
+{
+ "id": "wooden_hammer_01",
+ "family": "hammer",
+ "title": "Wooden Hammer 01",
+ "authors": [
+  "James Ray Cock"
+ ],
+ "source": "https://polyhaven.com/a/wooden_hammer_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "wooden_hammer_01.glb",
+  "bytes": 124336,
+  "sha256": "d939aac4d952c0ae02a6fe07dcc6517c535e367ffa94defd2393264c15ddcbcb",
+  "triangles": 3617,
+  "trianglesKeptByImporter": 3617,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 51359,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "wooden_hammer_01/wooden_hammer_01_1k.gltf",
+   "sha256": "c2149d9f54bd2115af7edeac528e4890e8e68f0d2e3e939367268547837c6b29"
+  },
+  {
+   "path": "wooden_hammer_01/textures/wooden_hammer_01_arm_1k.jpg",
+   "sha256": "f4a09a140d3bfe8d542f0facf15d0fcfcf34a58b4e5772b8970c526079c01652"
+  },
+  {
+   "path": "wooden_hammer_01/textures/wooden_hammer_01_diff_1k.jpg",
+   "sha256": "f4b2f9e151acd26028dc731677a776b885f51fc26e8f9155ae7ba5a959daed77"
+  },
+  {
+   "path": "wooden_hammer_01/textures/wooden_hammer_01_nor_gl_1k.jpg",
+   "sha256": "ee7c8f5206c22e358aeab11a5054a5769f72e70b4ac437624d7757e0499b4dd9"
+  },
+  {
+   "path": "wooden_hammer_01/wooden_hammer_01.bin",
+   "sha256": "06a8e9c61402fba101a538b7e30f87a76bbea45b65a0b4972789c56050660ec8"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/wooden_hammer_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

@@ -18,3 +18,5 @@ egg/tests/fixtures/spice/* -text
 egg/tests/fixtures/kicad/* -text
 egg/linux/indicator-kicad/* text eol=lf
 egg/tests/fixtures/scad/* -text
+library/CREDITS.md -text
+library/PACKAGE-SHA256SUMS -text

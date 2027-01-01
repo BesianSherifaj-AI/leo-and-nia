@@ -1,0 +1,61 @@
+{
+ "id": "brass_pan_01",
+ "family": "pan",
+ "title": "Brass Pan 01",
+ "authors": [
+  "Rico Cilliers"
+ ],
+ "source": "https://polyhaven.com/a/brass_pan_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "brass_pan_01.glb",
+  "bytes": 141828,
+  "sha256": "0e2c3a52eeb338b6352abc0f60e8dd6167b61a2ef345e60b245c913ea250ba3c",
+  "triangles": 4340,
+  "trianglesKeptByImporter": 4340,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 62617,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "brass_pan_01/brass_pan_01_1k.gltf",
+   "sha256": "9860e0d10e9ef94c2b02e120f38f28a177af473759e4da05c74a564cfb0da5e1"
+  },
+  {
+   "path": "brass_pan_01/brass_pan_01.bin",
+   "sha256": "8ece55dcbde3a1f81b9221b4fb0344a802117fa89c39b4ec9718bb1d9cba253f"
+  },
+  {
+   "path": "brass_pan_01/textures/brass_pan_01_arm_1k.jpg",
+   "sha256": "6ffa6a7690e2b3a302bff6f354763ebf3a6deae00b22f815223be4229abe5e60"
+  },
+  {
+   "path": "brass_pan_01/textures/brass_pan_01_diff_1k.jpg",
+   "sha256": "e8beb65e8a9e52207934d63a684d5104322238e2693e0f0447bd298c14bc3418"
+  },
+  {
+   "path": "brass_pan_01/textures/brass_pan_01_nor_gl_1k.jpg",
+   "sha256": "d391d6970b7b2ede721a52d60953eac15afe96504c2316edee2a758f9bd8e2c1"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/brass_pan_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

@@ -1,0 +1,61 @@
+{
+ "id": "plastic_crate_02",
+ "family": "crate",
+ "title": "Plastic Crate 02",
+ "authors": [
+  "Fabi_G"
+ ],
+ "source": "https://polyhaven.com/a/plastic_crate_02",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "plastic_crate_02.glb",
+  "bytes": 194560,
+  "sha256": "115e1d51aad0d61406003732fcd27ba76e0d7828b6e5ed8ffb561a70540c249c",
+  "triangles": 5840,
+  "trianglesKeptByImporter": 5840,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 63460,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "plastic_crate_02/plastic_crate_02_1k.gltf",
+   "sha256": "531f7ba7d4b501759b04fb704db1948bcaab34d8342e71e3f5877d9f0340dba7"
+  },
+  {
+   "path": "plastic_crate_02/plastic_crate_02.bin",
+   "sha256": "f51696aa04643b5c1948da88be8ce1d4e92596ae4908b0132cd690f8fb8e0b63"
+  },
+  {
+   "path": "plastic_crate_02/textures/plastic_crate_02_arm_1k.jpg",
+   "sha256": "f0c667358c7afd46be37b40c30435b63ae3dba8432b45c507f3298fc6f163418"
+  },
+  {
+   "path": "plastic_crate_02/textures/plastic_crate_02_diff_1k.jpg",
+   "sha256": "f153478d5f44f39ab27a967850caac27b35ee8f04185d0d4eaf7ad501742fb15"
+  },
+  {
+   "path": "plastic_crate_02/textures/plastic_crate_02_nor_gl_1k.jpg",
+   "sha256": "492b4cb03b043fb30a21b5de1cdf91dfbcd9bb7d080957af69a333d622050f30"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/plastic_crate_02_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

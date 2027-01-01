@@ -1,0 +1,61 @@
+{
+ "id": "jug_01",
+ "family": "jug",
+ "title": "Jug 01",
+ "authors": [
+  "Kuutti Siitonen"
+ ],
+ "source": "https://polyhaven.com/a/jug_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "jug_01.glb",
+  "bytes": 132572,
+  "sha256": "63d62b5c5929e49f4f5f05ebf2bd572cf5ff0d22822362e2229c92aaa1d00820",
+  "triangles": 5770,
+  "trianglesKeptByImporter": 5770,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 32820,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "jug_01/jug_01_1k.gltf",
+   "sha256": "87dc40eb3e45b0185699f18cf5988b81fe5b1a01f0cf76c1daa93774878d7e44"
+  },
+  {
+   "path": "jug_01/jug_01.bin",
+   "sha256": "2dd3772547ae41cc7beeaa5f002e741cfe2c014ed4717731c5076810154bedb9"
+  },
+  {
+   "path": "jug_01/textures/jug_01_arm_1k.jpg",
+   "sha256": "ca3559de912341bf0661ea89d2b33c8b804344124e1f0ba65f1d34cd2859f947"
+  },
+  {
+   "path": "jug_01/textures/jug_01_diff_1k.jpg",
+   "sha256": "c716b455f46c1fa06745383f4237bb587a196c919e0af8b19fe207db192b74e4"
+  },
+  {
+   "path": "jug_01/textures/jug_01_nor_gl_1k.jpg",
+   "sha256": "f06aef6c2cbb434beee5323ce28b30c9f03bbc72bc1bfe291f6a2db926e027d7"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/jug_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

@@ -1,0 +1,81 @@
+{
+ "id": "fancy_picture_frame_01",
+ "family": "picture frame",
+ "title": "Fancy Picture Frame 01",
+ "authors": [
+  "Rico Cilliers",
+  "Rob Tuytel"
+ ],
+ "source": "https://polyhaven.com/a/fancy_picture_frame_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "fancy_picture_frame_01.glb",
+  "bytes": 75652,
+  "sha256": "dbcaa812786b580bca4352a88fcc19af38a12ef89d16090f229aa3a4cc994475",
+  "triangles": 938,
+  "trianglesKeptByImporter": 938,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 55292,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "compatible copy",
+  "path": "picture-frame/fancy_picture_frame_01.glb",
+  "sha256": "ac09c2377806051c469e2808b3ed8c282e5b854ace53e18fef1550ec4350a90f"
+ },
+ "originals": [
+  {
+   "path": "fancy_picture_frame_01/fancy_picture_frame_01_1k.gltf",
+   "sha256": "c54803abf9e43c28a6b3fe76b38a60e827647a4f9a10747e6d4efba842289578"
+  },
+  {
+   "path": "fancy_picture_frame_01/fancy_picture_frame_01.bin",
+   "sha256": "5d5a01ce8b89f1fbea87bac0ca9ab24771f0d2827ab0308f19878007e45f442f"
+  },
+  {
+   "path": "fancy_picture_frame_01/textures/fancy_picture_frame_01_canvas_diff_1k.jpg",
+   "sha256": "86619612e96004b3c8dd61a6e745edda46b8d1793d5a1fb8306abed11448ffd9"
+  },
+  {
+   "path": "fancy_picture_frame_01/textures/fancy_picture_frame_01_canvas_nor_gl_1k.jpg",
+   "sha256": "a77c51fc74606c177b79a1f2e5ebafde1e1d4f6ca851f3f39469afadae0e66ab"
+  },
+  {
+   "path": "fancy_picture_frame_01/textures/fancy_picture_frame_01_canvas_rough_1k.jpg",
+   "sha256": "58efa8c350534ef0161e37a6eeed480cab611c992deae9df5d64797cef5a269e"
+  },
+  {
+   "path": "fancy_picture_frame_01/textures/fancy_picture_frame_01_diff_1k.jpg",
+   "sha256": "e511bd3a45b6979d505a652bc21bbb7b0d1cffb9908c67d9b5cd0d77b732a1b1"
+  },
+  {
+   "path": "fancy_picture_frame_01/textures/fancy_picture_frame_01_nor_gl_1k.jpg",
+   "sha256": "b200c284bbdc9c16f6705b1f4c7bca2486898d83333f2e490d298c4422ee4b4a"
+  },
+  {
+   "path": "fancy_picture_frame_01/textures/fancy_picture_frame_01_rough_1k.jpg",
+   "sha256": "a393111f86fa9ffb8fa09f26c7f72a2a519f4120e9a68ee462280444a8a6055f"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the compatible copy. No decimation.",
+ "changes": [
+  "colour pictures textures/fancy_picture_frame_01_diff_1k.jpg and textures/fancy_picture_frame_01_canvas_diff_1k.jpg (texels 0-1024 by 120-848) placed side by side without scaling in one 1024 x 1760 JPEG (quality 97, no colour subsampling; mean change 0.19, largest 10 of 255)",
+  "arm pictures textures/fancy_picture_frame_01_rough_1k.jpg and textures/fancy_picture_frame_01_canvas_rough_1k.jpg (texels 0-1024 by 120-848) placed side by side without scaling in one 1024 x 1760 JPEG (quality 97, no colour subsampling; mean change 0.07, largest 3 of 255)",
+  "normal pictures textures/fancy_picture_frame_01_nor_gl_1k.jpg and textures/fancy_picture_frame_01_canvas_nor_gl_1k.jpg (texels 0-1024 by 120-848) placed side by side without scaling in one 1024 x 1760 JPEG (quality 97, no colour subsampling; mean change 0.39, largest 11 of 255)",
+  "UVs of every part rewritten to the same picture texels in the joined picture",
+  "colour picture atlas-colour resized from 1024 x 1760 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "The game shows every import's picture at 512 x 512, so two joined pictures share those 512 texels and this model looks less sharp in the game than one with a single picture. The copy itself keeps every texel.",
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

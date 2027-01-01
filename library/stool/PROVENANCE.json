@@ -1,0 +1,61 @@
+{
+ "id": "chinese_stool",
+ "family": "stool",
+ "title": "Chinese Stool",
+ "authors": [
+  "Kirill Sannikov"
+ ],
+ "source": "https://polyhaven.com/a/chinese_stool",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "chinese_stool.glb",
+  "bytes": 74076,
+  "sha256": "ee73ce8694bd08eea3146cac6a73ea23fcf00e3dc811fefc42d3bd3598ed311a",
+  "triangles": 1090,
+  "trianglesKeptByImporter": 1090,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 45339,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "chinese_stool/chinese_stool_1k.gltf",
+   "sha256": "6db83b16076496830f956780890480d3cb1e34c80359b5ea8cb0e7afd42572c6"
+  },
+  {
+   "path": "chinese_stool/chinese_stool.bin",
+   "sha256": "e35c9440fc0751aa9346e6edbfe0bf948f0f7dd1b40be2ef57d0b6debec5b8af"
+  },
+  {
+   "path": "chinese_stool/textures/chinese_stool_arm_1k.jpg",
+   "sha256": "59fb42eb0c3c1684905d94bbf11fd640921325e19dfe8b46cae04ac5b7be36d5"
+  },
+  {
+   "path": "chinese_stool/textures/chinese_stool_diff_1k.jpg",
+   "sha256": "a7f84ff302df80b079b47a268ecaea6e9f072b51d7e5dcebdeb7ee6278595e85"
+  },
+  {
+   "path": "chinese_stool/textures/chinese_stool_nor_gl_1k.jpg",
+   "sha256": "a44344f2d8ea289ec7642272de42d449059f2f2b175cf64d5db5d2447c56f7aa"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/chinese_stool_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

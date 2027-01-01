@@ -1,0 +1,61 @@
+{
+ "id": "plunger",
+ "family": "plunger",
+ "title": "Plunger",
+ "authors": [
+  "James Ray Cock"
+ ],
+ "source": "https://polyhaven.com/a/plunger",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "plunger.glb",
+  "bytes": 109572,
+  "sha256": "be1f1b5eacbb29d42ce093c3e50b399656e7507fc6d1352f4500476b373aff17",
+  "triangles": 3278,
+  "trianglesKeptByImporter": 3278,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 46854,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "plunger/plunger_1k.gltf",
+   "sha256": "9b2b24bf3fd2ada8173107cb74f5b00947c068dc60a7315896176523cda5e1e0"
+  },
+  {
+   "path": "plunger/plunger.bin",
+   "sha256": "524187efa34f7dbb9ba2e0c618722b032d50b53b26da02eb8e7647a3d67b5101"
+  },
+  {
+   "path": "plunger/textures/plunger_arm_1k.jpg",
+   "sha256": "20fad014351a1053467ec42d21e073e27ff42458adc7a44978dc004fb22a0846"
+  },
+  {
+   "path": "plunger/textures/plunger_diff_1k.jpg",
+   "sha256": "ce48fc5581dd06d0d48051acd2a216275ab81b2a074be7afcfc6a22ff2faa035"
+  },
+  {
+   "path": "plunger/textures/plunger_nor_gl_1k.jpg",
+   "sha256": "bef4a6ed90847669cf6253c4910ed94e366d25e889a97dacd448eccce3a490c4"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/plunger_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

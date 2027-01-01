@@ -1,0 +1,61 @@
+{
+ "id": "sungka_board",
+ "family": "board game",
+ "title": "Sungka Board",
+ "authors": [
+  "Ulan Cabanilla"
+ ],
+ "source": "https://polyhaven.com/a/sungka_board",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "sungka_board.glb",
+  "bytes": 159288,
+  "sha256": "c1d70f816d70a7ec8442ab1d9973bfe168135666a46b140886ba6d54d8e3b4d2",
+  "triangles": 7304,
+  "trianglesKeptByImporter": 7304,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 36394,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "sungka_board/sungka_board_1k.gltf",
+   "sha256": "962d9379a71bd64dbd1f9fb3a252030d941b609d1b7abaa9b72f6d24834a4201"
+  },
+  {
+   "path": "sungka_board/sungka_board.bin",
+   "sha256": "3c1e63244fc3a84b05aa4b3b16a1a76fd4597af2b90f489fd557190a233c4765"
+  },
+  {
+   "path": "sungka_board/textures/sungka_board_arm_1k.jpg",
+   "sha256": "5454f8e6ab9fd0d103893310434720c6bcabfd164a430fca1699805885c71f34"
+  },
+  {
+   "path": "sungka_board/textures/sungka_board_diff_1k.jpg",
+   "sha256": "0e4ec58ea3b062e586cc5ba5fc12221658151f69ba86055df32e534203611393"
+  },
+  {
+   "path": "sungka_board/textures/sungka_board_nor_gl_1k.jpg",
+   "sha256": "6f8e30e4ee86b6e3728c001f5dba339fe60f41446da28d652f7489d00de1edfb"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/sungka_board_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

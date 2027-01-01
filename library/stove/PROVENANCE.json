@@ -1,0 +1,67 @@
+{
+ "id": "electric_stove",
+ "family": "stove",
+ "title": "Electric Stove",
+ "authors": [
+  "Kuutti Siitonen"
+ ],
+ "source": "https://polyhaven.com/a/electric_stove",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "electric_stove.glb",
+  "bytes": 387264,
+  "sha256": "888b5ef4e8c351653e06c38b5c8edd3e7b159f6fb8a11d81eae9e6e16e3e1fd8",
+  "triangles": 13914,
+  "trianglesKeptByImporter": 13914,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 54062,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "compatible copy",
+  "path": "stove/electric_stove.glb",
+  "sha256": "344e4365181a9ecc377dd7f9abd8a4b7b538cfe846b46d4ed236549e1969129d"
+ },
+ "originals": [
+  {
+   "path": "electric_stove/electric_stove_1k.gltf",
+   "sha256": "3be4d1b9ec0ead3c41ea8ef09d61e3b7611b69cbeea26a40ea87355acb0b3c55"
+  },
+  {
+   "path": "electric_stove/electric_stove.bin",
+   "sha256": "66f210539346b8f339b7519664ad6fa9b74d0932d8445b6b7e40eabcb40cd4f9"
+  },
+  {
+   "path": "electric_stove/textures/electric_stove_arm_1k.jpg",
+   "sha256": "8ca9f3f56a8e4ba6f67b6748af09aed2b02bf76c451a71ee962374e52e0b4aa2"
+  },
+  {
+   "path": "electric_stove/textures/electric_stove_diff_1k.jpg",
+   "sha256": "61bc269714bf37f2bf057c113c17664e224c998c78ea50f1ed85b5d2e6f2e938"
+  },
+  {
+   "path": "electric_stove/textures/electric_stove_nor_gl_1k.jpg",
+   "sha256": "66a2f47cd0f218dc4650927e11c169b438251521b4efc556f031aa3a3b57c4f6"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the compatible copy. No decimation.",
+ "changes": [
+  "4 image entries named 3 different files; repeated names now share one entry",
+  "unchanged picture files: textures/electric_stove_nor_gl_1k.jpg, textures/electric_stove_diff_1k.jpg, textures/electric_stove_arm_1k.jpg",
+  "colour picture electric_stove_diff_1k resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [
+  "The file marks this glass for blending but gives it alpha 1 everywhere, so it is opaque in the original too."
+ ],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

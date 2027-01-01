@@ -1,0 +1,61 @@
+{
+ "id": "Television_01",
+ "family": "television",
+ "title": "Television 01",
+ "authors": [
+  "Gabriel Radić"
+ ],
+ "source": "https://polyhaven.com/a/Television_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "Television_01.glb",
+  "bytes": 111024,
+  "sha256": "72f7d458ab7f2c47b6f0d44b9b14bbf601a2cdae815917208ba3df617cc4c449",
+  "triangles": 1918,
+  "trianglesKeptByImporter": 1918,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 42936,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "Television_01/Television_01_1k.gltf",
+   "sha256": "ef4376366ea956519c1a1d06146a8e8cc2bb0fcbd5c6b9f919a54ce31d05d530"
+  },
+  {
+   "path": "Television_01/Television_01.bin",
+   "sha256": "fc32dd3e6722cfa093910d8b5b4e6173b0c92a13d58b55b8e9c6007a9218b0a0"
+  },
+  {
+   "path": "Television_01/textures/Television_01_arm_1k.jpg",
+   "sha256": "b55594884fec13e47e22d1fdc3c89a528728454f65a7c26b482d9f3ec9200015"
+  },
+  {
+   "path": "Television_01/textures/Television_01_diff_1k.jpg",
+   "sha256": "38e45263d115ab2832a4a2e99f93f03ff5f49c0aa0d5256528677a77c3ca4568"
+  },
+  {
+   "path": "Television_01/textures/Television_01_nor_gl_1k.jpg",
+   "sha256": "289519da9f2fa5aeca0246bbb6d42ea1b03e5f54865d8881d3b1e0b3116d300f"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/Television_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

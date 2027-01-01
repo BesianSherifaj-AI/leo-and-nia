@@ -1,0 +1,61 @@
+{
+ "id": "WoodenTable_01",
+ "family": "table",
+ "title": "Wooden Table 01",
+ "authors": [
+  "Ethan Place"
+ ],
+ "source": "https://polyhaven.com/a/WoodenTable_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "WoodenTable_01.glb",
+  "bytes": 91508,
+  "sha256": "0e6743352c61683882165d4b49ba533e8cd2a87a7abe449e95e517dbf5ae294b",
+  "triangles": 952,
+  "trianglesKeptByImporter": 952,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 61975,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "WoodenTable_01/WoodenTable_01_1k.gltf",
+   "sha256": "413804e054055c397b4cfbd0916027097d2a20853b165b533007a46d131e1d17"
+  },
+  {
+   "path": "WoodenTable_01/WoodenTable_01.bin",
+   "sha256": "1083a3442969d27e18e6a7a454bc164407439e3908bf8f17f5fb24d58cd0172e"
+  },
+  {
+   "path": "WoodenTable_01/textures/WoodenTable_01_arm_1k.jpg",
+   "sha256": "ad876f814215006d35f74670d4fc14a9f6eab386a9307764521449464a1cd6ef"
+  },
+  {
+   "path": "WoodenTable_01/textures/WoodenTable_01_diff_1k.jpg",
+   "sha256": "9535de577ad6b64deb68457af14240dd9b6d82143da0b6d2bf337660ebd855f3"
+  },
+  {
+   "path": "WoodenTable_01/textures/WoodenTable_01_nor_gl_1k.jpg",
+   "sha256": "330655534ea1fc7c7387b5d2ba5ca3231711a9fa680b980933a3a9c82cdb1c67"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/WoodenTable_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

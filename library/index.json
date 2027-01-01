@@ -1,0 +1,661 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "food_apple_01",
+      "name": "Food Apple 01",
+      "file": "apple/food_apple_01.glb",
+      "sha256": "c141a278b3130a28ae19397b68c8e57ce1b268f14f5b0b3324c3af235d41a47b",
+      "bytes": 193700,
+      "triangles": 7012,
+      "authors": [
+        "Oliver Harries"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/food_apple_01"
+    },
+    {
+      "id": "ArmChair_01",
+      "name": "Arm Chair 01",
+      "file": "armchair/ArmChair_01.glb",
+      "sha256": "672026899f40cbf5b9fc13c9dbf944c9889bd6052b527a27a14e02e00d13c67b",
+      "bytes": 168012,
+      "triangles": 5626,
+      "authors": [
+        "Kirill Sannikov"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/ArmChair_01"
+    },
+    {
+      "id": "painted_wooden_bench",
+      "name": "Painted Wooden Bench",
+      "file": "bench/painted_wooden_bench.glb",
+      "sha256": "23268f730e353fbed121281e13977cfe84a6be1e2271e2024a61908f3b23206b",
+      "bytes": 68004,
+      "triangles": 630,
+      "authors": [
+        "Kirill Sannikov"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/painted_wooden_bench"
+    },
+    {
+      "id": "sungka_board",
+      "name": "Sungka Board",
+      "file": "board-game/sungka_board.glb",
+      "sha256": "c1d70f816d70a7ec8442ab1d9973bfe168135666a46b140886ba6d54d8e3b4d2",
+      "bytes": 159288,
+      "triangles": 7304,
+      "authors": [
+        "Ulan Cabanilla"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/sungka_board"
+    },
+    {
+      "id": "CashRegister_01",
+      "name": "Cash Register 01",
+      "file": "cash-register/CashRegister_01.glb",
+      "sha256": "0fb6b2cb639e0c7689d8a82da0ee2921196cbfaa5ee1b3b353449816951e163e",
+      "bytes": 310204,
+      "triangles": 9927,
+      "authors": [
+        "Joe Seabuhr"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/CashRegister_01"
+    },
+    {
+      "id": "cassette_player",
+      "name": "Cassette Player",
+      "file": "cassette-player/cassette_player.glb",
+      "sha256": "f8d10836610f6d68a12e51119e4c7d754e87d9cdcc61def886823e6170583e32",
+      "bytes": 158188,
+      "triangles": 4830,
+      "authors": [
+        "Oday Abuzaeed"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/cassette_player"
+    },
+    {
+      "id": "modern_ceiling_lamp_01",
+      "name": "Modern Ceiling Lamp 01",
+      "file": "ceiling-lamp/modern_ceiling_lamp_01.glb",
+      "sha256": "c6b5e8f93448a45e91c34a0fbe53dcc09e272be7d8aa64d55c250498546e8eef",
+      "bytes": 139328,
+      "triangles": 5602,
+      "authors": [
+        "James Ray Cock"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/modern_ceiling_lamp_01"
+    },
+    {
+      "id": "cement_bag",
+      "name": "Cement Bag",
+      "file": "cement-bag/cement_bag.glb",
+      "sha256": "630a9601f84ccc2d7030e590923d6323fc468459df563810659b62e0a16f4f99",
+      "bytes": 77904,
+      "triangles": 844,
+      "authors": [
+        "PierreB3D"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/cement_bag"
+    },
+    {
+      "id": "clipboard",
+      "name": "Clipboard",
+      "file": "clipboard/clipboard.glb",
+      "sha256": "76281e23e7c4605399a8444a9d3ce6932fbbf9fe4836e325241479af43653a46",
+      "bytes": 184536,
+      "triangles": 6176,
+      "authors": [
+        "ProgrammerOnCoffee"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/clipboard"
+    },
+    {
+      "id": "GothicCommode_01",
+      "name": "Gothic Commode 01",
+      "file": "commode/GothicCommode_01.glb",
+      "sha256": "0373a1054747891b839538a00bc91b00a150be830f4e57fcc27dd3ae9004695a",
+      "bytes": 149096,
+      "triangles": 3897,
+      "authors": [
+        "Kirill Sannikov"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/GothicCommode_01"
+    },
+    {
+      "id": "plastic_crate_02",
+      "name": "Plastic Crate 02",
+      "file": "crate/plastic_crate_02.glb",
+      "sha256": "115e1d51aad0d61406003732fcd27ba76e0d7828b6e5ed8ffb561a70540c249c",
+      "bytes": 194560,
+      "triangles": 5840,
+      "authors": [
+        "Fabi_G"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/plastic_crate_02"
+    },
+    {
+      "id": "croissant",
+      "name": "Croissant",
+      "file": "croissant/croissant.glb",
+      "sha256": "15bfc94fa1ee6d79f387cd3cd1208095f6857d0a987948231e85ca1fd61178f4",
+      "bytes": 93148,
+      "triangles": 1990,
+      "authors": [
+        "Dario Barresi",
+        "Greg Zaal"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/croissant"
+    },
+    {
+      "id": "Barrel_01",
+      "name": "Barrel_01",
+      "file": "drum/Barrel_01.glb",
+      "sha256": "db61f69bc5ab3ba93076f221dade829ebcb9fbe82efbef6d9d6732533f8be09a",
+      "bytes": 125268,
+      "triangles": 2682,
+      "authors": [
+        "Jorge Camacho"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/Barrel_01"
+    },
+    {
+      "id": "fern_02",
+      "name": "Fern 02",
+      "file": "fern/fern_02.glb",
+      "sha256": "d562884a779a52945c0826b0088098816b1c445bb630609eb9b8c1a6c96cf83e",
+      "bytes": 161600,
+      "triangles": 6232,
+      "authors": [
+        "Rico Cilliers",
+        "Rob Tuytel"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/fern_02"
+    },
+    {
+      "id": "WetFloorSign_01",
+      "name": "Wet Floor Sign 01",
+      "file": "floor-sign/WetFloorSign_01.glb",
+      "sha256": "403a1b19bdcb41d883b83498552450481450e15ce28bfd660227e85a3b58ec1e",
+      "bytes": 23144,
+      "triangles": 228,
+      "authors": [
+        "Fran Calvente"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/WetFloorSign_01"
+    },
+    {
+      "id": "chinese_screen_panels",
+      "name": "Chinese Screen Panels",
+      "file": "folding-screen/chinese_screen_panels.glb",
+      "sha256": "1f981fc453144a09660c8d66fec7ee3a3798fde734d587b248522a2eaac85ab2",
+      "bytes": 98512,
+      "triangles": 784,
+      "authors": [
+        "Kirill Sannikov"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/chinese_screen_panels"
+    },
+    {
+      "id": "gamepad",
+      "name": "Gamepad",
+      "file": "gamepad/gamepad.glb",
+      "sha256": "249f14209bf711bfdabe64f0a4f8bbc076e3d31561e465416863c139b73066ed",
+      "bytes": 216280,
+      "triangles": 9546,
+      "authors": [
+        "Josh Dean"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/gamepad"
+    },
+    {
+      "id": "wooden_hammer_01",
+      "name": "Wooden Hammer 01",
+      "file": "hammer/wooden_hammer_01.glb",
+      "sha256": "d939aac4d952c0ae02a6fe07dcc6517c535e367ffa94defd2393264c15ddcbcb",
+      "bytes": 124336,
+      "triangles": 3617,
+      "authors": [
+        "James Ray Cock"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/wooden_hammer_01"
+    },
+    {
+      "id": "hatchet",
+      "name": "Hatchet",
+      "file": "hatchet/hatchet.glb",
+      "sha256": "a3953e6a2c58804399633a8d57be1174015191460d40d8e626559168ef3b12f2",
+      "bytes": 165544,
+      "triangles": 5250,
+      "authors": [
+        "James Ray Cock",
+        "Ulan Cabanilla"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/hatchet"
+    },
+    {
+      "id": "jug_01",
+      "name": "Jug 01",
+      "file": "jug/jug_01.glb",
+      "sha256": "63d62b5c5929e49f4f5f05ebf2bd572cf5ff0d22822362e2229c92aaa1d00820",
+      "bytes": 132572,
+      "triangles": 5770,
+      "authors": [
+        "Kuutti Siitonen"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/jug_01"
+    },
+    {
+      "id": "wooden_ladder_02",
+      "name": "Wooden Ladder 02",
+      "file": "ladder/wooden_ladder_02.glb",
+      "sha256": "fb6e85199954bccf5763501b0fda6cff06a249349d7100f91ac57cf14f4d2918",
+      "bytes": 191880,
+      "triangles": 6126,
+      "authors": [
+        "JN_3DPRINTINGNERD"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/wooden_ladder_02"
+    },
+    {
+      "id": "classic_laptop",
+      "name": "Classic Laptop",
+      "file": "laptop/classic_laptop.glb",
+      "sha256": "650f59c90331db3a39285010c8f4acf5a66a4dcf959ab1c7b46ef465d2f303a6",
+      "bytes": 431592,
+      "triangles": 14450,
+      "authors": [
+        "Arrangemonk"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/classic_laptop"
+    },
+    {
+      "id": "lightbulb_01",
+      "name": "Lightbulb 01",
+      "file": "light-bulb/lightbulb_01.glb",
+      "sha256": "4b6d120868947d07f47d5ee6a178a4553e92e908690ca8af89e0065843ef169c",
+      "bytes": 119100,
+      "triangles": 4372,
+      "authors": [
+        "Josh Dean"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/lightbulb_01"
+    },
+    {
+      "id": "measuring_tape_01",
+      "name": "Measuring Tape 01",
+      "file": "measuring-tape/measuring_tape_01.glb",
+      "sha256": "06dd79af08d916457e3e8096ddea0648e91e6675c8c80cfe52abd351ad63763d",
+      "bytes": 104380,
+      "triangles": 2868,
+      "authors": [
+        "Kuutti Siitonen"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/measuring_tape_01"
+    },
+    {
+      "id": "Megaphone_01",
+      "name": "Megaphone 01",
+      "file": "megaphone/Megaphone_01.glb",
+      "sha256": "2d5a8e396fc8bcfd96d75dd21dbe84758d21e46a02026a863ea6561910040518",
+      "bytes": 340428,
+      "triangles": 15814,
+      "authors": [
+        "Ethan Simon-Law"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/Megaphone_01"
+    },
+    {
+      "id": "vintage_microwave",
+      "name": "Vintage Microwave",
+      "file": "microwave/vintage_microwave.glb",
+      "sha256": "a11cdb99a57ce06a4f2023e5bb09584015eccf15b33e5bfaeb7899d7580f765e",
+      "bytes": 219932,
+      "triangles": 8120,
+      "authors": [
+        "Adam Nekola"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/vintage_microwave"
+    },
+    {
+      "id": "ClassicNightstand_01",
+      "name": "Classic Nightstand 01",
+      "file": "nightstand/ClassicNightstand_01.glb",
+      "sha256": "f6e10df1c41716b00e6836d40be1591e38d15289f2204765e3801a28ffb28b90",
+      "bytes": 90416,
+      "triangles": 2002,
+      "authors": [
+        "Kirill Sannikov"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/ClassicNightstand_01"
+    },
+    {
+      "id": "brass_pan_01",
+      "name": "Brass Pan 01",
+      "file": "pan/brass_pan_01.glb",
+      "sha256": "0e2c3a52eeb338b6352abc0f60e8dd6167b61a2ef345e60b245c913ea250ba3c",
+      "bytes": 141828,
+      "triangles": 4340,
+      "authors": [
+        "Rico Cilliers"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/brass_pan_01"
+    },
+    {
+      "id": "fancy_picture_frame_01",
+      "name": "Fancy Picture Frame 01",
+      "file": "picture-frame/fancy_picture_frame_01.glb",
+      "sha256": "dbcaa812786b580bca4352a88fcc19af38a12ef89d16090f229aa3a4cc994475",
+      "bytes": 75652,
+      "triangles": 938,
+      "authors": [
+        "Rico Cilliers",
+        "Rob Tuytel"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/fancy_picture_frame_01"
+    },
+    {
+      "id": "throw_pillows_01",
+      "name": "Throw Pillows 01",
+      "file": "pillows/throw_pillows_01.glb",
+      "sha256": "6b38cb68890bced56b1cf07cf979d4d22e2a74bc28021df1ff24a2eebe424b5d",
+      "bytes": 229472,
+      "triangles": 6362,
+      "authors": [
+        "Serhii Khromov"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/throw_pillows_01"
+    },
+    {
+      "id": "planter_pot_clay",
+      "name": "Planter Pot Clay",
+      "file": "plant-pot/planter_pot_clay.glb",
+      "sha256": "54dfd3871dd2d854115690cd5b87b7eb5ca59471ec6b108e94d375313730cf96",
+      "bytes": 109016,
+      "triangles": 3080,
+      "authors": [
+        "Amal Kumar"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/planter_pot_clay"
+    },
+    {
+      "id": "plunger",
+      "name": "Plunger",
+      "file": "plunger/plunger.glb",
+      "sha256": "be1f1b5eacbb29d42ce093c3e50b399656e7507fc6d1352f4500476b373aff17",
+      "bytes": 109572,
+      "triangles": 3278,
+      "authors": [
+        "James Ray Cock"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/plunger"
+    },
+    {
+      "id": "Drill_01",
+      "name": "Drill 01",
+      "file": "power-drill/Drill_01.glb",
+      "sha256": "9ab145879114e7b580c2c0cf68c0c001a55e51bfe057519d7b95f0ecb1f5f6e3",
+      "bytes": 113708,
+      "triangles": 2926,
+      "authors": [
+        "Fernando Quinn"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/Drill_01"
+    },
+    {
+      "id": "street_rat",
+      "name": "Street Rat",
+      "file": "rat/street_rat.glb",
+      "sha256": "cef022ade318a6b75d3f239229e3d110034783af1715cb70341ad860fd4118e1",
+      "bytes": 1036556,
+      "triangles": 57216,
+      "authors": [
+        "Sean Buckley"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/street_rat"
+    },
+    {
+      "id": "moon_rock_02",
+      "name": "Moon Rock 02",
+      "file": "rock/moon_rock_02.glb",
+      "sha256": "0be7603cc9e60b6772c45cf0dacce8258e5bc60689d7d58f336295b98d514fab",
+      "bytes": 89056,
+      "triangles": 3304,
+      "authors": [
+        "Greg Zaal",
+        "Jenelle van Heerden",
+        "Rico Cilliers"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/moon_rock_02"
+    },
+    {
+      "id": "rubber_duck_toy",
+      "name": "Rubber Duck Toy",
+      "file": "rubber-duck/rubber_duck_toy.glb",
+      "sha256": "44d4426b7eb97b6d0702c5acf36a9243e62d026d04f0e7ba0c7b62f6679df62c",
+      "bytes": 98364,
+      "triangles": 4288,
+      "authors": [
+        "Plat251"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/rubber_duck_toy"
+    },
+    {
+      "id": "SchoolDesk_01",
+      "name": "School Desk 01",
+      "file": "school-desk/SchoolDesk_01.glb",
+      "sha256": "7f3139eae703aba47fd524b1ae37fe658223e44822fab85512128c994178675b",
+      "bytes": 120108,
+      "triangles": 4162,
+      "authors": [
+        "Ethan Place"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/SchoolDesk_01"
+    },
+    {
+      "id": "screwdriver",
+      "name": "Screwdriver",
+      "file": "screwdriver/screwdriver.glb",
+      "sha256": "1101b4e438af4ba2096a855c1877883806c6a7505a64aed5354b896c207b0b7a",
+      "bytes": 108124,
+      "triangles": 3412,
+      "authors": [
+        "PierreB3D"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/screwdriver"
+    },
+    {
+      "id": "Shelf_01",
+      "name": "Shelf 01",
+      "file": "shelf/Shelf_01.glb",
+      "sha256": "95ba9772109a0213e4e0c42a2afc73a9b110ef77153b01d966c8d20fdbffadb2",
+      "bytes": 66236,
+      "triangles": 182,
+      "authors": [
+        "Gabriel Radić"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/Shelf_01"
+    },
+    {
+      "id": "Sofa_01",
+      "name": "Sofa 01",
+      "file": "sofa/Sofa_01.glb",
+      "sha256": "026fbbe1a0b198f4890b913d7dcf4034a913462a8e162b8a7cbcbfad7a28af5f",
+      "bytes": 124800,
+      "triangles": 4101,
+      "authors": [
+        "Kirill Sannikov"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/Sofa_01"
+    },
+    {
+      "id": "shrub_sorrel_01",
+      "name": "Shrub Sorrel 01",
+      "file": "sorrel/shrub_sorrel_01.glb",
+      "sha256": "68b20865c26d1e887c9e66fcc7fb15cc3ea55baaf254a196292eb5e8688487f8",
+      "bytes": 128648,
+      "triangles": 3319,
+      "authors": [
+        "Rico Cilliers"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/shrub_sorrel_01"
+    },
+    {
+      "id": "chinese_stool",
+      "name": "Chinese Stool",
+      "file": "stool/chinese_stool.glb",
+      "sha256": "ee73ce8694bd08eea3146cac6a73ea23fcf00e3dc811fefc42d3bd3598ed311a",
+      "bytes": 74076,
+      "triangles": 1090,
+      "authors": [
+        "Kirill Sannikov"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/chinese_stool"
+    },
+    {
+      "id": "electric_stove",
+      "name": "Electric Stove",
+      "file": "stove/electric_stove.glb",
+      "sha256": "888b5ef4e8c351653e06c38b5c8edd3e7b159f6fb8a11d81eae9e6e16e3e1fd8",
+      "bytes": 387264,
+      "triangles": 13914,
+      "authors": [
+        "Kuutti Siitonen"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/electric_stove"
+    },
+    {
+      "id": "street_lamp_02",
+      "name": "Street Lamp 02",
+      "file": "street-lamp/street_lamp_02.glb",
+      "sha256": "90ed0c95d0e7085fc0fe8525432bfd64b6f12190f9c42072adb825ac9c92015b",
+      "bytes": 417048,
+      "triangles": 20338,
+      "authors": [
+        "Josh Dean"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/street_lamp_02"
+    },
+    {
+      "id": "WoodenTable_01",
+      "name": "Wooden Table 01",
+      "file": "table/WoodenTable_01.glb",
+      "sha256": "0e6743352c61683882165d4b49ba533e8cd2a87a7abe449e95e517dbf5ae294b",
+      "bytes": 91508,
+      "triangles": 952,
+      "authors": [
+        "Ethan Place"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/WoodenTable_01"
+    },
+    {
+      "id": "Television_01",
+      "name": "Television 01",
+      "file": "television/Television_01.glb",
+      "sha256": "72f7d458ab7f2c47b6f0d44b9b14bbf601a2cdae815917208ba3df617cc4c449",
+      "bytes": 111024,
+      "triangles": 1918,
+      "authors": [
+        "Gabriel Radić"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/Television_01"
+    },
+    {
+      "id": "old_tyre",
+      "name": "Old Tyre",
+      "file": "tyre/old_tyre.glb",
+      "sha256": "d5c24a287d8f6eabec466974ab36e22aae893aa1b6fd6ce6bcde14bd9d90642e",
+      "bytes": 128036,
+      "triangles": 2880,
+      "authors": [
+        "MP"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/old_tyre"
+    },
+    {
+      "id": "Ukulele_01",
+      "name": "Ukulele 01",
+      "file": "ukulele/Ukulele_01.glb",
+      "sha256": "006929eeee345ef503d9e56d4ecbd9c724be106a0571ddc05c16ddc9a0e15783",
+      "bytes": 287736,
+      "triangles": 8912,
+      "authors": [
+        "Joseph Burgan"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/Ukulele_01"
+    },
+    {
+      "id": "ceramic_vase_01",
+      "name": "Ceramic Vase 01",
+      "file": "vase/ceramic_vase_01.glb",
+      "sha256": "33569519d1b6a335e6bb01fc1e2d22d6c82817788c74c14abf7e14bb09c22c76",
+      "bytes": 207852,
+      "triangles": 10296,
+      "authors": [
+        "James Ray Cock"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/ceramic_vase_01"
+    },
+    {
+      "id": "wall_clock",
+      "name": "Wall Clock",
+      "file": "wall-clock/wall_clock.glb",
+      "sha256": "06525fbbbe211d5647e872b270271ad58900fd86d96663957a216c750ae10a33",
+      "bytes": 324144,
+      "triangles": 3658,
+      "authors": [
+        "PierreB3D"
+      ],
+      "licence": "CC0-1.0",
+      "source": "https://polyhaven.com/a/wall_clock"
+    }
+  ]
+}

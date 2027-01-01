@@ -1,0 +1,61 @@
+{
+ "id": "WetFloorSign_01",
+ "family": "floor sign",
+ "title": "Wet Floor Sign 01",
+ "authors": [
+  "Fran Calvente"
+ ],
+ "source": "https://polyhaven.com/a/WetFloorSign_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "WetFloorSign_01.glb",
+  "bytes": 23144,
+  "sha256": "403a1b19bdcb41d883b83498552450481450e15ce28bfd660227e85a3b58ec1e",
+  "triangles": 228,
+  "trianglesKeptByImporter": 228,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 15601,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "WetFloorSign_01/WetFloorSign_01_1k.gltf",
+   "sha256": "ba5b10d2de7bb60b77dc3e44a96446181a078e35597947a490a4b6de906059e4"
+  },
+  {
+   "path": "WetFloorSign_01/WetFloorSign_01.bin",
+   "sha256": "d23cdec8975ac452d64ae97b08f1eecd22e38f052bd5d588d352dbc0f0373af0"
+  },
+  {
+   "path": "WetFloorSign_01/textures/WetFloorSign_01_arm_1k.jpg",
+   "sha256": "6cd1d7c6648c36d2d66a7ddfc620ea78374ac770a5726f879b6914366e133e1a"
+  },
+  {
+   "path": "WetFloorSign_01/textures/WetFloorSign_01_diff_1k.jpg",
+   "sha256": "01e18486a858defc0f44a73ec5037c4bee770bae88e7fed5beb6877df120fa90"
+  },
+  {
+   "path": "WetFloorSign_01/textures/WetFloorSign_01_nor_gl_1k.jpg",
+   "sha256": "62269358f3b30569783c1872613d1d70d5eda36babe5b5f04fcfd5e92de1af62"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/WetFloorSign_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

@@ -1,0 +1,61 @@
+{
+ "id": "street_rat",
+ "family": "rat",
+ "title": "Street Rat",
+ "authors": [
+  "Sean Buckley"
+ ],
+ "source": "https://polyhaven.com/a/street_rat",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "street_rat.glb",
+  "bytes": 1036556,
+  "sha256": "cef022ade318a6b75d3f239229e3d110034783af1715cb70341ad860fd4118e1",
+  "triangles": 57216,
+  "trianglesKeptByImporter": 57216,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 53391,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "street_rat/street_rat_1k.gltf",
+   "sha256": "66d822f0828838a5ffd1f82b846bdf90c962c73781bf8f1da22b487eef6950b2"
+  },
+  {
+   "path": "street_rat/street_rat.bin",
+   "sha256": "8b7a6b9bba805537b2009a5e3f7678558edc8a365fb8e5ee2af8dc7ed0bf9f56"
+  },
+  {
+   "path": "street_rat/textures/street_rat_arm_1k.jpg",
+   "sha256": "c511beb5d626f9fc9ec02be9d96322d309904f50746146b7ec1188200e7582c2"
+  },
+  {
+   "path": "street_rat/textures/street_rat_diff_1k.jpg",
+   "sha256": "afdbbe2bb1dd7176561c2dce1bf401930e109c5669ad6496384d0fbae24d62a7"
+  },
+  {
+   "path": "street_rat/textures/street_rat_nor_gl_1k.jpg",
+   "sha256": "22b82eb903e46be050c454903879d0ff867b8cbc58f2c3e8c87b52085154f8b9"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/street_rat_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

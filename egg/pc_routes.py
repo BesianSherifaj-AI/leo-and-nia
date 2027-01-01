@@ -2,6 +2,7 @@
 import base64
 import hashlib
 from itertools import islice
+from pathlib import Path
 import json
 import re
 from urllib.parse import parse_qs
@@ -11,6 +12,7 @@ from computers import MAX_FILE, ComputerError, drive_path, failure, file_bytes
 
 MAX_BODY = 4 * ((MAX_FILE + 2) // 3) + 4096
 HEX = re.compile(r'[0-9a-f]{64}')
+LIBRARY = Path(__file__).resolve().parents[1] / 'library'
 
 
 def made_assets(room):
@@ -19,6 +21,29 @@ def made_assets(room):
         if room.made is None:
             room.made = MadeStore(room.data / 'made')
         return room.made
+
+
+def library_file(model_id):
+    """Select a shipped model by its exact catalogue id, then verify its packaged bytes."""
+    from imports import AssetError
+    if not isinstance(model_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', model_id):
+        raise AssetError('Unknown library model.')
+    index = json.loads((LIBRARY / 'index.json').read_text(encoding='utf-8'))
+    if not isinstance(index, dict) or index.get('version') != 1 or not isinstance(index.get('models'), list):
+        raise AssetError('The model library is unavailable.')
+    row = next((m for m in index['models'] if isinstance(m, dict) and m.get('id') == model_id), None)
+    if row is None:
+        raise AssetError('Unknown library model.')
+    name = row.get('file')
+    if not isinstance(name, str) or not re.fullmatch(r'[a-z0-9-]+/[A-Za-z0-9_-]+\.glb', name):
+        raise AssetError('Invalid library model entry.')
+    path = LIBRARY / name
+    if path.is_symlink() or path.parent.is_symlink() or not 0 < path.stat().st_size <= MAX_FILE:
+        raise AssetError('Invalid library model file.')
+    raw = path.read_bytes()
+    if len(raw) != row.get('bytes') or hashlib.sha256(raw).hexdigest() != row.get('sha256'):
+        raise AssetError('The library model does not match its catalogue.')
+    return '/drive/world/' + path.name, raw
 
 
 def used_made(room, live):
@@ -99,7 +124,9 @@ def computer_post(handler, size, resident):
         return handler.respond(failure('The computer request must be valid JSON.'), 400)
     try:
         op = data.get('op')
-        if resident and op in ('bring', 'export'):
+        if op == 'library' and not resident:
+            return handler.respond(failure('This computer request is private.'), 403)
+        if resident and op in ('bring', 'export', 'library'):
             result = computer_transfer(room, op, data)
         else:
             result = room.computers.handle(data, resident=resident)
@@ -112,6 +139,10 @@ def computer_transfer(room, op, data):
     from imports import AssetError, validate_export, validate_indicator, validate_print_stl
     computers = room.computers
     try:
+        if op == 'library':
+            path, raw = library_file(data.get('id'))
+            asset = made_assets(room).put(path, raw, used=lambda: used_made(room, data.get('used')))
+            return {'ok': True, 'asset': asset}
         pc = data.get('pc')
         guest = data.get('guest') is True
         epoch = computers.guest_access(pc) if guest else None

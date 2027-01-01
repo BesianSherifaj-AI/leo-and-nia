@@ -1,0 +1,61 @@
+{
+ "id": "ArmChair_01",
+ "family": "armchair",
+ "title": "Arm Chair 01",
+ "authors": [
+  "Kirill Sannikov"
+ ],
+ "source": "https://polyhaven.com/a/ArmChair_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "ArmChair_01.glb",
+  "bytes": 168012,
+  "sha256": "672026899f40cbf5b9fc13c9dbf944c9889bd6052b527a27a14e02e00d13c67b",
+  "triangles": 5626,
+  "trianglesKeptByImporter": 5625,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 57992,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "ArmChair_01/ArmChair_01_1k.gltf",
+   "sha256": "91e39d5b35f36c8074b7b6432f6fd77f5f1a257c4d6af3924c0b263eb674286b"
+  },
+  {
+   "path": "ArmChair_01/ArmChair_01.bin",
+   "sha256": "42a4206ea8bb3f7c3c1500ca3e408e084e8687cd3cc9cbf095b3344e215e0db6"
+  },
+  {
+   "path": "ArmChair_01/textures/Armchair_01_arm_1k.jpg",
+   "sha256": "d272c68e8180f2a381314ac0cef5a9165d15d951a0558cb40a17af71cf6a51c6"
+  },
+  {
+   "path": "ArmChair_01/textures/Armchair_01_diff_1k.jpg",
+   "sha256": "db30fc9ab61ac50c91ab7573583d2855a2910df1ecade02b89e3e8ab8d4e4c2d"
+  },
+  {
+   "path": "ArmChair_01/textures/Armchair_01_nor_gl_1k.jpg",
+   "sha256": "f5e4a43a12e79537e53e27c2bd4c5296b3e191cd6b301afce9fafd9d38238dde"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/Armchair_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

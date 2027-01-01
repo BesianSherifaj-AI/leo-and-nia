@@ -97,6 +97,17 @@
 !/room/training/spray-[0-9]*.json
 !/room/training/eraser-[0-9]*.json
 
+# The shipped CC0 models: only the packages, their records and the catalogue.
+!/library/
+/library/*
+!/library/*/
+!/library/index.json
+!/library/CREDITS.md
+!/library/PACKAGE-SHA256SUMS
+/library/*/*
+!/library/*/*.glb
+!/library/*/PROVENANCE.json
+
 # Local files and credentials are excluded even under source folders.
 **/.env*
 **/*credential*

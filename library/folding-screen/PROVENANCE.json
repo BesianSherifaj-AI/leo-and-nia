@@ -1,0 +1,61 @@
+{
+ "id": "chinese_screen_panels",
+ "family": "folding screen",
+ "title": "Chinese Screen Panels",
+ "authors": [
+  "Kirill Sannikov"
+ ],
+ "source": "https://polyhaven.com/a/chinese_screen_panels",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "chinese_screen_panels.glb",
+  "bytes": 98512,
+  "sha256": "1f981fc453144a09660c8d66fec7ee3a3798fde734d587b248522a2eaac85ab2",
+  "triangles": 784,
+  "trianglesKeptByImporter": 784,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 72571,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "chinese_screen_panels/chinese_screen_panels_1k.gltf",
+   "sha256": "80eea5b87ed1355f4628c791dc14d7c45ce77888ee9314aa97d92438d43b61a2"
+  },
+  {
+   "path": "chinese_screen_panels/chinese_screen_panels.bin",
+   "sha256": "34a2f03180313ed4dbf6ac8dd6c0277b1b873929daf6bf8f06a209af6c9b2fc3"
+  },
+  {
+   "path": "chinese_screen_panels/textures/chinese_screen_panels_arm_1k.jpg",
+   "sha256": "fec093ccc5d21ed333c3ef489c0b71cc067359a6fbda62146fb39826425d5f93"
+  },
+  {
+   "path": "chinese_screen_panels/textures/chinese_screen_panels_diff_1k.jpg",
+   "sha256": "2240dd186b02a778871cc55348e392f05f9bc451882896ec7457895cf7cbcb9d"
+  },
+  {
+   "path": "chinese_screen_panels/textures/chinese_screen_panels_nor_gl_1k.jpg",
+   "sha256": "e887b7e2ce2483fe835ddc8978dd42704505d110ec72e07c84bfef916205ef80"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/chinese_screen_panels_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

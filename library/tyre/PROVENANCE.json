@@ -1,0 +1,61 @@
+{
+ "id": "old_tyre",
+ "family": "tyre",
+ "title": "Old Tyre",
+ "authors": [
+  "MP"
+ ],
+ "source": "https://polyhaven.com/a/old_tyre",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "old_tyre.glb",
+  "bytes": 128036,
+  "sha256": "d5c24a287d8f6eabec466974ab36e22aae893aa1b6fd6ce6bcde14bd9d90642e",
+  "triangles": 2880,
+  "trianglesKeptByImporter": 2880,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 67843,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "old_tyre/old_tyre_1k.gltf",
+   "sha256": "ba7b417eb3dc747c356ac3cd1f125754755684eb664737a9f1fc9e490c0b766e"
+  },
+  {
+   "path": "old_tyre/old_tyre.bin",
+   "sha256": "659e7982c2de92ca1d13194c97bf112b6dec22d91daecc88e3912d37ce1b7252"
+  },
+  {
+   "path": "old_tyre/textures/old_tyre_arm_1k.jpg",
+   "sha256": "3bcf192f5b99a7a574f9e21e75927043e6726c601a5da15e3210a31db05e12d4"
+  },
+  {
+   "path": "old_tyre/textures/old_tyre_diff_1k.jpg",
+   "sha256": "0e34ce658c0844c0c94022233226d495930d514c917a5fa15ffee4760567439e"
+  },
+  {
+   "path": "old_tyre/textures/old_tyre_nor_gl_1k.jpg",
+   "sha256": "34b716e140408985ddbab7d4bf1d8d430edf834cd2fd4639d82b14cb393fa73e"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/old_tyre_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

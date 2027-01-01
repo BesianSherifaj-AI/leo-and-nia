@@ -1,0 +1,61 @@
+{
+ "id": "Megaphone_01",
+ "family": "megaphone",
+ "title": "Megaphone 01",
+ "authors": [
+  "Ethan Simon-Law"
+ ],
+ "source": "https://polyhaven.com/a/Megaphone_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "Megaphone_01.glb",
+  "bytes": 340428,
+  "sha256": "2d5a8e396fc8bcfd96d75dd21dbe84758d21e46a02026a863ea6561910040518",
+  "triangles": 15814,
+  "trianglesKeptByImporter": 15814,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 34529,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "Megaphone_01/Megaphone_01_1k.gltf",
+   "sha256": "f31d84ad6981bea00abc9aa3994b14dfc88322a85abb980848c82a1d1caf0eaf"
+  },
+  {
+   "path": "Megaphone_01/Megaphone_01.bin",
+   "sha256": "439e5dd9bff194a916f5f6c03b39ac5899a5411b914980239b2417b9d5e6a658"
+  },
+  {
+   "path": "Megaphone_01/textures/Megaphone_01_arm_1k.jpg",
+   "sha256": "470df57e1883315d552ed636fac6ee2b8e065945b73298b062c8fa1b21918d9b"
+  },
+  {
+   "path": "Megaphone_01/textures/Megaphone_01_diff_1k.jpg",
+   "sha256": "d38069955b665a2281cd0dd7e7384dc5f12768f6289654e8886d65bf19154c6c"
+  },
+  {
+   "path": "Megaphone_01/textures/Megaphone_01_nor_gl_1k.jpg",
+   "sha256": "1645f4507eb1409e4d29bb67aae818784c4d683765aef971fe366115f6b8e407"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/Megaphone_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

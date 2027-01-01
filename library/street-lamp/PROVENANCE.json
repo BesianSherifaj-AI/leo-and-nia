@@ -1,0 +1,67 @@
+{
+ "id": "street_lamp_02",
+ "family": "street lamp",
+ "title": "Street Lamp 02",
+ "authors": [
+  "Josh Dean"
+ ],
+ "source": "https://polyhaven.com/a/street_lamp_02",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "street_lamp_02.glb",
+  "bytes": 417048,
+  "sha256": "90ed0c95d0e7085fc0fe8525432bfd64b6f12190f9c42072adb825ac9c92015b",
+  "triangles": 20338,
+  "trianglesKeptByImporter": 20338,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 37386,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "compatible copy",
+  "path": "street-lamp/street_lamp_02.glb",
+  "sha256": "a2b6903cadf3dedd221a2c0f48b70d210e5af4f2671b8c14007250ffc59ead2a"
+ },
+ "originals": [
+  {
+   "path": "street_lamp_02/street_lamp_02_1k.gltf",
+   "sha256": "3a8a42486c5dc4538a8b44aeeef502c64a1c9d0d42fa5610e37886c355337ff8"
+  },
+  {
+   "path": "street_lamp_02/street_lamp_02.bin",
+   "sha256": "e544c04855dcf728ff2724f691f6784690b8ba3ac323a9a332e56b271ffe1d7c"
+  },
+  {
+   "path": "street_lamp_02/textures/street_lamp_02_arm_1k.jpg",
+   "sha256": "a1e2d654e7d5d48a1fdfbf720840192d171df54e5ea5f055145d0472d617eede"
+  },
+  {
+   "path": "street_lamp_02/textures/street_lamp_02_diff_1k.jpg",
+   "sha256": "19882567313dd43fef60f9fa41a4c55f81a957f9fee539e931fc36a32e386b6c"
+  },
+  {
+   "path": "street_lamp_02/textures/street_lamp_02_nor_gl_1k.jpg",
+   "sha256": "fdd9fb26ca853020ed156fdd84e90ce3f9a68bf94edf71c0ffe72add67e316c6"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the compatible copy. No decimation.",
+ "changes": [
+  "4 image entries named 3 different files; repeated names now share one entry",
+  "unchanged picture files: textures/street_lamp_02_nor_gl_1k.jpg, textures/street_lamp_02_diff_1k.jpg, textures/street_lamp_02_arm_1k.jpg",
+  "colour picture street_lamp_02_diff_1k resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [
+  "The file marks this glass for blending but gives it alpha 1 everywhere, so it is opaque in the original too."
+ ],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

@@ -1,0 +1,61 @@
+{
+ "id": "Sofa_01",
+ "family": "sofa",
+ "title": "Sofa 01",
+ "authors": [
+  "Kirill Sannikov"
+ ],
+ "source": "https://polyhaven.com/a/Sofa_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "Sofa_01.glb",
+  "bytes": 124800,
+  "sha256": "026fbbe1a0b198f4890b913d7dcf4034a913462a8e162b8a7cbcbfad7a28af5f",
+  "triangles": 4101,
+  "trianglesKeptByImporter": 4101,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 44925,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "Sofa_01/Sofa_01_1k.gltf",
+   "sha256": "dc9d331a24fc8994606ae5a283826cb28feb3166782f59d006d0f10cc92cc830"
+  },
+  {
+   "path": "Sofa_01/Sofa_01.bin",
+   "sha256": "c8af86de6db09a6d49703e0e51cf8acafa23fb2ee945e66a48225dced3a154e1"
+  },
+  {
+   "path": "Sofa_01/textures/Sofa_01_arm_1k.jpg",
+   "sha256": "fc5db69e4cf5cf9f881b2d134fae69c4e3b1a96378f131752ef48060bf0c5e39"
+  },
+  {
+   "path": "Sofa_01/textures/Sofa_01_diff_1k.jpg",
+   "sha256": "1772047e7887a9ec44878e0720eda0829abfa744dec6ca03b492a31c4dc51cab"
+  },
+  {
+   "path": "Sofa_01/textures/Sofa_01_nor_gl_1k.jpg",
+   "sha256": "1d89009f9fba3b6967d63cb718606b3049d2423bc031da12ee228718a0571e84"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/Sofa_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

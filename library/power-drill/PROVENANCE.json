@@ -1,0 +1,61 @@
+{
+ "id": "Drill_01",
+ "family": "power drill",
+ "title": "Drill 01",
+ "authors": [
+  "Fernando Quinn"
+ ],
+ "source": "https://polyhaven.com/a/Drill_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "Drill_01.glb",
+  "bytes": 113708,
+  "sha256": "9ab145879114e7b580c2c0cf68c0c001a55e51bfe057519d7b95f0ecb1f5f6e3",
+  "triangles": 2926,
+  "trianglesKeptByImporter": 2926,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 49713,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "Drill_01/Drill_01_1k.gltf",
+   "sha256": "b162c83a8e35c869aef4f50e2cd80a750be248389e829f6cf9ced73ba094b9db"
+  },
+  {
+   "path": "Drill_01/Drill_01.bin",
+   "sha256": "0353e743c05051546945fd2d79e9c96bfad7ad387e0d47bc5d408d78ae7b9fe8"
+  },
+  {
+   "path": "Drill_01/textures/Drill_01_arm_1k.jpg",
+   "sha256": "974670d66a17cceebec08dcee5e4895684b519bcd2e4c8ea748a955fe1e41057"
+  },
+  {
+   "path": "Drill_01/textures/Drill_01_diff_1k.jpg",
+   "sha256": "2c1cfdc0d3e65ca490e0bd5cdc28173672bf68f9bb62278cc7094c9c5d6a7dcb"
+  },
+  {
+   "path": "Drill_01/textures/Drill_01_nor_gl_1k.jpg",
+   "sha256": "08d3efc87520243ad9ef031ec0d67369dac5aae2752f8db33988015cbb06e2eb"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/Drill_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

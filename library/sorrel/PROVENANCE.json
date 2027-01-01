@@ -1,0 +1,61 @@
+{
+ "id": "shrub_sorrel_01",
+ "family": "sorrel",
+ "title": "Shrub Sorrel 01",
+ "authors": [
+  "Rico Cilliers"
+ ],
+ "source": "https://polyhaven.com/a/shrub_sorrel_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "shrub_sorrel_01.glb",
+  "bytes": 128648,
+  "sha256": "68b20865c26d1e887c9e66fcc7fb15cc3ea55baaf254a196292eb5e8688487f8",
+  "triangles": 3319,
+  "trianglesKeptByImporter": 3319,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 43397,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "shrub_sorrel_01/shrub_sorrel_01_1k.gltf",
+   "sha256": "97e2c9b564610a1077de9e15de07acbf19f2e66619016aeebb7987e191ad3ce1"
+  },
+  {
+   "path": "shrub_sorrel_01/shrub_sorrel_01.bin",
+   "sha256": "725f46bf6d330486bf22d4b897fa1d8ef01cdc77a72f1400a3939f86740b4e5d"
+  },
+  {
+   "path": "shrub_sorrel_01/textures/shrub_sorrel_01_arm_1k.jpg",
+   "sha256": "a1b49322e2b0ea988336fca959145dbb53b483b8f9ff2ec5f23dda20c486bdb8"
+  },
+  {
+   "path": "shrub_sorrel_01/textures/shrub_sorrel_01_diff_1k.jpg",
+   "sha256": "9aa62e57767f5b964b8d52e6406ebadb0205fa469d5a369a946fba13a3bc950f"
+  },
+  {
+   "path": "shrub_sorrel_01/textures/shrub_sorrel_01_nor_gl_1k.jpg",
+   "sha256": "0bb2e2aba7831a4e642ad6b1985ad82b0a574930ec6982f9a1a66ad8b41a94b3"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/shrub_sorrel_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

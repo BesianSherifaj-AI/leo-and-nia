@@ -1,0 +1,61 @@
+{
+ "id": "SchoolDesk_01",
+ "family": "school desk",
+ "title": "School Desk 01",
+ "authors": [
+  "Ethan Place"
+ ],
+ "source": "https://polyhaven.com/a/SchoolDesk_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "SchoolDesk_01.glb",
+  "bytes": 120108,
+  "sha256": "7f3139eae703aba47fd524b1ae37fe658223e44822fab85512128c994178675b",
+  "triangles": 4162,
+  "trianglesKeptByImporter": 4159,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 29909,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "SchoolDesk_01/SchoolDesk_01_1k.gltf",
+   "sha256": "9d840b58a9e66ce9dc3d8d5396fb97cf954b12dc27adaf41b8cc78ae1a6404eb"
+  },
+  {
+   "path": "SchoolDesk_01/SchoolDesk_01.bin",
+   "sha256": "80d0ece097fde9b1efe15a9babfb6bb1573d228bab6e02e3806cb5eca39c2c0c"
+  },
+  {
+   "path": "SchoolDesk_01/textures/SchoolDesk_01_arm_1k.jpg",
+   "sha256": "ee1e2ea17ca21471b8a4822400ddc6bd3a4d441822a7eb429bef8cb1ab6dd43d"
+  },
+  {
+   "path": "SchoolDesk_01/textures/SchoolDesk_01_diff_1k.jpg",
+   "sha256": "4fed6d98265c6be27b9e6c9b010a5bba55a9aca4edfcc3fae9a12309ca6a5b94"
+  },
+  {
+   "path": "SchoolDesk_01/textures/SchoolDesk_01_nor_gl_1k.jpg",
+   "sha256": "64de8791fec46894945136190504127d194c1fc8d999e15c639dc94d053581be"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/SchoolDesk_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

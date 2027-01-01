@@ -1,0 +1,61 @@
+{
+ "id": "food_apple_01",
+ "family": "apple",
+ "title": "Food Apple 01",
+ "authors": [
+  "Oliver Harries"
+ ],
+ "source": "https://polyhaven.com/a/food_apple_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "food_apple_01.glb",
+  "bytes": 193700,
+  "sha256": "c141a278b3130a28ae19397b68c8e57ce1b268f14f5b0b3324c3af235d41a47b",
+  "triangles": 7012,
+  "trianglesKeptByImporter": 7012,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 70111,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "food_apple_01/food_apple_01_1k.gltf",
+   "sha256": "6a7dc1cda1271c8b08e36e2b9fd44371b7149cca6262c71bc36d971cdac4325f"
+  },
+  {
+   "path": "food_apple_01/food_apple_01.bin",
+   "sha256": "f14ff9647fdd9f5a59ef325f94154e91f1f14cc2563cd3fb572c4fe9ce5756ca"
+  },
+  {
+   "path": "food_apple_01/textures/food_apple_01_diff_1k.jpg",
+   "sha256": "b7fc17cfb5013958167bbc089ea4d1c193fb1c61ea4f3c974a9894ed9ba82e8a"
+  },
+  {
+   "path": "food_apple_01/textures/food_apple_01_nor_gl_1k.jpg",
+   "sha256": "c81b1e51ce7e789b65bfde2f046dcb5ba5773b5c6be3e572313be0600c51721b"
+  },
+  {
+   "path": "food_apple_01/textures/food_apple_01_rough_1k.jpg",
+   "sha256": "2e5a503af38df7b570b0e81cc9563125f0913b466e01140d4e24ea5ebdbec587"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/food_apple_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

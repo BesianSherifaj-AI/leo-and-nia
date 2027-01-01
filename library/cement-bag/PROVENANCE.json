@@ -1,0 +1,61 @@
+{
+ "id": "cement_bag",
+ "family": "cement bag",
+ "title": "Cement Bag",
+ "authors": [
+  "PierreB3D"
+ ],
+ "source": "https://polyhaven.com/a/cement_bag",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "cement_bag.glb",
+  "bytes": 77904,
+  "sha256": "630a9601f84ccc2d7030e590923d6323fc468459df563810659b62e0a16f4f99",
+  "triangles": 844,
+  "trianglesKeptByImporter": 844,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 60968,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "cement_bag/cement_bag_1k.gltf",
+   "sha256": "60749af5830f8df1bc1388b177763b1ab09b9f40de3577d21a8c88659f6562a7"
+  },
+  {
+   "path": "cement_bag/cement_bag.bin",
+   "sha256": "6f5bb09b0a706d330b208c5a820b23b03d1ddf535fea8c459de398b55bb9e3b0"
+  },
+  {
+   "path": "cement_bag/textures/cement_bag_arm_1k.jpg",
+   "sha256": "ab39330e5c00b8d8c3febc58076717394d261daea50faba1c9fa90d8c51f06a4"
+  },
+  {
+   "path": "cement_bag/textures/cement_bag_diff_1k.jpg",
+   "sha256": "0f1a45ba37e569b744325976b0a4514bc9e0b073bc12f1adb4d3232f6e90ed3e"
+  },
+  {
+   "path": "cement_bag/textures/cement_bag_nor_gl_1k.jpg",
+   "sha256": "4f9b5ff34b029b47744dca27b864d35c167472792073a2141a5f69fc4cb39ddd"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/cement_bag_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

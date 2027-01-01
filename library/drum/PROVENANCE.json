@@ -1,0 +1,61 @@
+{
+ "id": "Barrel_01",
+ "family": "drum",
+ "title": "Barrel_01",
+ "authors": [
+  "Jorge Camacho"
+ ],
+ "source": "https://polyhaven.com/a/Barrel_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "Barrel_01.glb",
+  "bytes": 125268,
+  "sha256": "db61f69bc5ab3ba93076f221dade829ebcb9fbe82efbef6d9d6732533f8be09a",
+  "triangles": 2682,
+  "trianglesKeptByImporter": 2682,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 67044,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "Barrel_01/Barrel_01_1k.gltf",
+   "sha256": "e084945dedd6a3379c6f3e97842cac89df7169797707e123a5e5b42c135d6888"
+  },
+  {
+   "path": "Barrel_01/Barrel_01.bin",
+   "sha256": "fe8369c1ac796059b62a091c0db7367dc420aa2cee212672e48f991f4208da98"
+  },
+  {
+   "path": "Barrel_01/textures/Barrel_01_explosive_arm_1k.jpg",
+   "sha256": "eab507df7719f0e7a3615bd22bb7bc0c09fed83bfc44e72a51451f8069c2d374"
+  },
+  {
+   "path": "Barrel_01/textures/Barrel_01_explosive_diff_1k.jpg",
+   "sha256": "a7e5a7b03bbe0c9c56bf1ac09b24121a5d19148428e9e6eac326c803fc297098"
+  },
+  {
+   "path": "Barrel_01/textures/Barrel_01_explosive_nor_gl_1k.jpg",
+   "sha256": "fa4750d64c6f568c8de3e36bc631348710329cf2d6d9c8c87bd2e47a96bc4fcb"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/Barrel_01_explosive_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

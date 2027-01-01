@@ -1,0 +1,66 @@
+{
+ "id": "rubber_duck_toy",
+ "family": "rubber duck",
+ "title": "Rubber Duck Toy",
+ "authors": [
+  "Plat251"
+ ],
+ "source": "https://polyhaven.com/a/rubber_duck_toy",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "rubber_duck_toy.glb",
+  "bytes": 98364,
+  "sha256": "44d4426b7eb97b6d0702c5acf36a9243e62d026d04f0e7ba0c7b62f6679df62c",
+  "triangles": 4288,
+  "trianglesKeptByImporter": 4288,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 21605,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "compatible copy",
+  "path": "rubber-duck/rubber_duck_toy.glb",
+  "sha256": "7cb0cb4b3d3448b2229d2cff82f9c6b33479eb3f608930cdec0d6e047fad75a3"
+ },
+ "originals": [
+  {
+   "path": "rubber_duck_toy/rubber_duck_toy_1k.gltf",
+   "sha256": "dcf036297843dad2775841fc41208fae8c776066848d3f6e26efa42eb98d5016"
+  },
+  {
+   "path": "rubber_duck_toy/rubber_duck_toy.bin",
+   "sha256": "381e1373b99a4ff23d5ee02cb66bfb5e7d897eaa280581f19b652c38ffd83314"
+  },
+  {
+   "path": "rubber_duck_toy/textures/rubber_duck_toy_arm_1k.jpg",
+   "sha256": "07df1a805350811e8522dafce6133b98ce2f191326e7256315a15dfaaa4193a0"
+  },
+  {
+   "path": "rubber_duck_toy/textures/rubber_duck_toy_diff_1k.jpg",
+   "sha256": "c968d6185c3ec57a430818e6af85c2ba2880c7ee19ccb1a0171730926175cfd6"
+  },
+  {
+   "path": "rubber_duck_toy/textures/rubber_duck_toy_nor_gl_1k.jpg",
+   "sha256": "fc00541d9708328f383498914a5ed9935231a87f15ec002d5675af3f2347b544"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the compatible copy. No decimation.",
+ "changes": [
+  "material extensions removed: KHR_materials_specular, KHR_materials_ior",
+  "unchanged picture files: textures/rubber_duck_toy_nor_gl_1k.jpg, textures/rubber_duck_toy_diff_1k.jpg, textures/rubber_duck_toy_arm_1k.jpg",
+  "colour picture rubber_duck_toy_diff_1k resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "The stronger highlight (specular colour 1.58, IOR 1.45) is gone; colour and shape are the same.",
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

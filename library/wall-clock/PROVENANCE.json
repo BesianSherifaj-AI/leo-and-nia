@@ -1,0 +1,71 @@
+{
+ "id": "wall_clock",
+ "family": "wall clock",
+ "title": "Wall Clock",
+ "authors": [
+  "PierreB3D"
+ ],
+ "source": "https://polyhaven.com/a/wall_clock",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "wall_clock.glb",
+  "bytes": 324144,
+  "sha256": "06525fbbbe211d5647e872b270271ad58900fd86d96663957a216c750ae10a33",
+  "triangles": 3658,
+  "trianglesKeptByImporter": 3658,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 229249,
+   "type": "image/png"
+  }
+ },
+ "madeFrom": {
+  "kind": "compatible copy",
+  "path": "wall-clock/wall_clock.glb",
+  "sha256": "d8ebc22255df3637c5bba80ed0cf3fa9e670e473bd339ffcf698c9dabe749ec5"
+ },
+ "originals": [
+  {
+   "path": "wall_clock/wall_clock_1k.gltf",
+   "sha256": "4e67385443e808bc709c054c1de5be1e83d4bf07eb0893884c301fec0bae8bc6"
+  },
+  {
+   "path": "wall_clock/textures/wall_clock_arm_1k.jpg",
+   "sha256": "c78aabec7bb4af4fd6818be1099523e59bf12d88c872530b2260cdea08d81968"
+  },
+  {
+   "path": "wall_clock/textures/wall_clock_diff_1k.jpg",
+   "sha256": "012bfc3ceecd5e35679fe5764e33b6d1b8a631ad4fc9f5b267af25ad10468672"
+  },
+  {
+   "path": "wall_clock/textures/wall_clock_glass_arm_1k.jpg",
+   "sha256": "42804955958b3d0fdc1da8d4c4e8e909b04f659ae1b02911e148abe0741b8b84"
+  },
+  {
+   "path": "wall_clock/textures/wall_clock_nor_gl_1k.jpg",
+   "sha256": "6138946e055828e92d5e0d8d50c75e3d2da0ea789dd6512b30f85f0e18435d00"
+  },
+  {
+   "path": "wall_clock/wall_clock.bin",
+   "sha256": "61d9fe03e871508230160de546ef505f3f4405b1e82c167536945a483a8bb639"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the compatible copy. No decimation.",
+ "changes": [
+  "colour picture stored again as PNG with every pixel's colour unchanged and one transparent 25 x 25 spot at texel 205,262, which no other part reads; all colour UVs of part \"wall_clock_glass\" point at it. Its original UVs stay as TEXCOORD_1 for its roughness picture",
+  "material extensions removed: KHR_materials_transmission",
+  "unchanged picture files: textures/wall_clock_nor_gl_1k.jpg, textures/wall_clock_arm_1k.jpg, textures/wall_clock_glass_arm_1k.jpg",
+  "colour picture colour resized from 1024 x 1024 to 512 x 512 and stored again as PNG with its transparent spot",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "The glass was a 40 percent grey, see-through pane with reflections. The game draws imports opaque, and an opaque pane would hide the dial, so its triangles are kept but point at a fully transparent spot: the pane is not visible in the game.",
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

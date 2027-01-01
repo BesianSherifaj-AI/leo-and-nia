@@ -1,0 +1,63 @@
+{
+ "id": "moon_rock_02",
+ "family": "rock",
+ "title": "Moon Rock 02",
+ "authors": [
+  "Greg Zaal",
+  "Jenelle van Heerden",
+  "Rico Cilliers"
+ ],
+ "source": "https://polyhaven.com/a/moon_rock_02",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "moon_rock_02.glb",
+  "bytes": 89056,
+  "sha256": "0be7603cc9e60b6772c45cf0dacce8258e5bc60689d7d58f336295b98d514fab",
+  "triangles": 3304,
+  "trianglesKeptByImporter": 3304,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 31160,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "moon_rock_02/moon_rock_02_1k.gltf",
+   "sha256": "fada2419ab6de440c24081bf06545f37c41c3d4f8bb57fc4d1ba45bdb35baf5d"
+  },
+  {
+   "path": "moon_rock_02/moon_rock_02.bin",
+   "sha256": "3ba6af10eebb46347e4e0c9d3e2a836d1328525d9d47e82b798a13d9ca2b216f"
+  },
+  {
+   "path": "moon_rock_02/textures/moon_rock_02_arm_1k.jpg",
+   "sha256": "4b87eaca9c57ecb145b26033cfb9fbb03191b67777458e4e699eaca823cca0e2"
+  },
+  {
+   "path": "moon_rock_02/textures/moon_rock_02_diff_1k.jpg",
+   "sha256": "2df7bedcd0f169d76f37af52768c2a674019b6c6b812492a47c230726cff96ad"
+  },
+  {
+   "path": "moon_rock_02/textures/moon_rock_02_nor_gl_1k.jpg",
+   "sha256": "6c7a4c51e89ee1b66b243a8341e8491bcc5a9151c30feee5b35e19742106f872"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/moon_rock_02_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

@@ -1,0 +1,65 @@
+{
+ "id": "classic_laptop",
+ "family": "laptop",
+ "title": "Classic Laptop",
+ "authors": [
+  "Arrangemonk"
+ ],
+ "source": "https://polyhaven.com/a/classic_laptop",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "classic_laptop.glb",
+  "bytes": 431592,
+  "sha256": "650f59c90331db3a39285010c8f4acf5a66a4dcf959ab1c7b46ef465d2f303a6",
+  "triangles": 14450,
+  "trianglesKeptByImporter": 14448,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 77762,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "compatible copy",
+  "path": "laptop/classic_laptop.glb",
+  "sha256": "7112eced623088a46c0609a2e4ff702c71f1952db14231e69d7544925c5f5fff"
+ },
+ "originals": [
+  {
+   "path": "classic_laptop/classic_laptop_1k.gltf",
+   "sha256": "c78867ed92356fe03fd90b56438f3b141b5f8654672da52c6df7868eb820cf78"
+  },
+  {
+   "path": "classic_laptop/classic_laptop.bin",
+   "sha256": "0f1602f2fe856fd330e95df44af0fd9986aeac873343307c70e036041e789fb9"
+  },
+  {
+   "path": "classic_laptop/textures/classic_laptop_arm_1k.jpg",
+   "sha256": "e7d74932e0d40bf91fa9ef11f441cc94d9597b5c72721572b49b03109d0fe171"
+  },
+  {
+   "path": "classic_laptop/textures/classic_laptop_diff_1k.jpg",
+   "sha256": "0b0d4a2a991f8ee45effdb0c038af7348c6c731bc9a251e09095abde6cd34974"
+  },
+  {
+   "path": "classic_laptop/textures/classic_laptop_nor_gl_1k.jpg",
+   "sha256": "9e47604dc75d7ffe4f1e2265b76f9b5c4cb1c7e98d72e16e4656fecc44e5d1dd"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the compatible copy. No decimation.",
+ "changes": [
+  "part \"classic_laptop_screen\" had a plain colour [0.018754420801997185, 0.018754420801997185, 0.018754420801997185] (linear) and no picture; all its UVs now point at texel 34,446 of textures/classic_laptop_diff_1k.jpg, a flat spot of colour [91, 91, 83], with base colour factor [0.1793, 0.1793, 0.2168], which gives the same colour up to rounding. Picture bytes unchanged",
+  "unchanged picture files: textures/classic_laptop_nor_gl_1k.jpg, textures/classic_laptop_diff_1k.jpg, textures/classic_laptop_arm_1k.jpg",
+  "colour picture classic_laptop_diff_1k resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

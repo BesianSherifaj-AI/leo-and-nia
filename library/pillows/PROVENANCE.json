@@ -1,0 +1,61 @@
+{
+ "id": "throw_pillows_01",
+ "family": "pillows",
+ "title": "Throw Pillows 01",
+ "authors": [
+  "Serhii Khromov"
+ ],
+ "source": "https://polyhaven.com/a/throw_pillows_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "throw_pillows_01.glb",
+  "bytes": 229472,
+  "sha256": "6b38cb68890bced56b1cf07cf979d4d22e2a74bc28021df1ff24a2eebe424b5d",
+  "triangles": 6362,
+  "trianglesKeptByImporter": 6362,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 121814,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "throw_pillows_01/throw_pillows_01_1k.gltf",
+   "sha256": "dd3f985a4446c82035028392ae905b9d996b8be10316a4572a870561a57f76fa"
+  },
+  {
+   "path": "throw_pillows_01/textures/throw_pillows_01_diff_1k.jpg",
+   "sha256": "1d52fb47f06b88b5079f20a99309ae1e94547e778a5f89614d70f842c0696412"
+  },
+  {
+   "path": "throw_pillows_01/textures/throw_pillows_01_nor_gl_1k.jpg",
+   "sha256": "074da9df1286aecf0d107bdd0839f0ec382fa99b16313626c7f6690d2765b4d7"
+  },
+  {
+   "path": "throw_pillows_01/textures/throw_pillows_01_rough_1k.jpg",
+   "sha256": "05518d80893cd4b0a1390ccf1330e94ecae7f386b60e2b55761a1e9856e29f9b"
+  },
+  {
+   "path": "throw_pillows_01/throw_pillows_01.bin",
+   "sha256": "cac134c38612894a301d265a0b2ad4ddbe57d15d7473d57592c397d445366476"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/throw_pillows_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

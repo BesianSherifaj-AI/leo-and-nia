@@ -1,0 +1,61 @@
+{
+ "id": "GothicCommode_01",
+ "family": "commode",
+ "title": "Gothic Commode 01",
+ "authors": [
+  "Kirill Sannikov"
+ ],
+ "source": "https://polyhaven.com/a/GothicCommode_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "GothicCommode_01.glb",
+  "bytes": 149096,
+  "sha256": "0373a1054747891b839538a00bc91b00a150be830f4e57fcc27dd3ae9004695a",
+  "triangles": 3897,
+  "trianglesKeptByImporter": 3897,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 52559,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "GothicCommode_01/GothicCommode_01_1k.gltf",
+   "sha256": "290602a9d999ddff0073288758e162fbfbb69834c0cd93e83f6691996e94d775"
+  },
+  {
+   "path": "GothicCommode_01/GothicCommode_01.bin",
+   "sha256": "1a1d7b7840d7357a21a4825a10df00b7957355c21babced7864592593bd97293"
+  },
+  {
+   "path": "GothicCommode_01/textures/GothicCommode_01_arm_1k.jpg",
+   "sha256": "c0a23a8775c8714d5f6cea62af044480b71b935e56eab675ee9b3f0330e5dce5"
+  },
+  {
+   "path": "GothicCommode_01/textures/GothicCommode_01_diff_1k.jpg",
+   "sha256": "096ec1663936b25f773fd3070c89a732cf3e856187404e9715fa2c8311325800"
+  },
+  {
+   "path": "GothicCommode_01/textures/GothicCommode_01_nor_gl_1k.jpg",
+   "sha256": "bafa9433cc98fc52687958989015d7f1b9c4048ac930cb2e1174edef8bd34d8e"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/GothicCommode_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

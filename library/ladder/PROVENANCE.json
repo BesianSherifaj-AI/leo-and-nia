@@ -1,0 +1,61 @@
+{
+ "id": "wooden_ladder_02",
+ "family": "ladder",
+ "title": "Wooden Ladder 02",
+ "authors": [
+  "JN_3DPRINTINGNERD"
+ ],
+ "source": "https://polyhaven.com/a/wooden_ladder_02",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "wooden_ladder_02.glb",
+  "bytes": 191880,
+  "sha256": "fb6e85199954bccf5763501b0fda6cff06a249349d7100f91ac57cf14f4d2918",
+  "triangles": 6126,
+  "trianglesKeptByImporter": 6126,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 67055,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "wooden_ladder_02/wooden_ladder_02_1k.gltf",
+   "sha256": "8fbb14700a4d0f6e44f538538f9294e4b3395d1923c719f18cb6dba9fd20a06a"
+  },
+  {
+   "path": "wooden_ladder_02/textures/wooden_ladder_02_arm_1k.jpg",
+   "sha256": "2830f8a73e4dd25412568dea16ca5338378f2017879249f0fc64c91f8a5d8f71"
+  },
+  {
+   "path": "wooden_ladder_02/textures/wooden_ladder_02_diff_1k.jpg",
+   "sha256": "3c99e631dd30fb0d707a913fd7ffcd0d9f05161f73a93870d8ff499e78338254"
+  },
+  {
+   "path": "wooden_ladder_02/textures/wooden_ladder_02_nor_gl_1k.jpg",
+   "sha256": "6a7308af0bcbd027812801ed34fa5193f0b4a443a672e046a99a73b15199c8cd"
+  },
+  {
+   "path": "wooden_ladder_02/wooden_ladder_02.bin",
+   "sha256": "bfbef75055bcd25fd680394fc22827817a9e78f30c21c3fde99d3d9af086d9be"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/wooden_ladder_02_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

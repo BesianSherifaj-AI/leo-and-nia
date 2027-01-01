@@ -1,0 +1,82 @@
+{
+ "id": "CashRegister_01",
+ "family": "cash register",
+ "title": "Cash Register 01",
+ "authors": [
+  "Joe Seabuhr"
+ ],
+ "source": "https://polyhaven.com/a/CashRegister_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "CashRegister_01.glb",
+  "bytes": 310204,
+  "sha256": "0fb6b2cb639e0c7689d8a82da0ee2921196cbfaa5ee1b3b353449816951e163e",
+  "triangles": 9927,
+  "trianglesKeptByImporter": 9927,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 62507,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "compatible copy",
+  "path": "cash-register/CashRegister_01.glb",
+  "sha256": "f543ce2a1e0dde3a7c50b5db3cc830ac4c7b2a0666c7e90c9edb078c6b39c15e"
+ },
+ "originals": [
+  {
+   "path": "CashRegister_01/CashRegister_01_1k.gltf",
+   "sha256": "323992ca49ac5527e62029ec8e554d2bd74b618784209b5abdf2abf50b941559"
+  },
+  {
+   "path": "CashRegister_01/CashRegister_01.bin",
+   "sha256": "51cfd1329ae1700faaf4d1ce6116f73e795b6a31af7e86fbbb1047b57aa0fe3f"
+  },
+  {
+   "path": "CashRegister_01/textures/CashRegister_01_arm_1k.jpg",
+   "sha256": "b2d66b5fcb70ebba6803265936302889fe9d952dca904fb4a8dcd8d884af6d53"
+  },
+  {
+   "path": "CashRegister_01/textures/CashRegister_01_diff_1k.jpg",
+   "sha256": "0f048e68054f480d773a6d997a5a853610fde80ecb5bae1c3994ed434c02ce84"
+  },
+  {
+   "path": "CashRegister_01/textures/CashRegister_01_glass_arm_1k.jpg",
+   "sha256": "bba4ed60cc9cf3df8862fc4ce6ed18d911013545b0928f3f8c20319819c14497"
+  },
+  {
+   "path": "CashRegister_01/textures/CashRegister_01_glass_diff_1k.jpg",
+   "sha256": "25607764f4956a2c59657b0eb4384a1623040ff7fa55acf18d69b2d6facfc1ec"
+  },
+  {
+   "path": "CashRegister_01/textures/CashRegister_01_glass_nor_gl_1k.jpg",
+   "sha256": "312e24f0f5d025a82bfb2fbc989ac239099ff8b4c46d3cd0125f07da18bd228a"
+  },
+  {
+   "path": "CashRegister_01/textures/CashRegister_01_nor_gl_1k.jpg",
+   "sha256": "80e75c35d47e2eb4910932866e66e921d38cd8fc88753eaca4b70f86252c8638"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the compatible copy. No decimation.",
+ "changes": [
+  "colour pictures textures/CashRegister_01_diff_1k.jpg and textures/CashRegister_01_glass_diff_1k.jpg (texels 0-1024 by 553-1024) placed side by side without scaling in one 1024 x 1503 JPEG (quality 97, no colour subsampling; mean change 0.20, largest 8 of 255)",
+  "arm pictures textures/CashRegister_01_arm_1k.jpg and textures/CashRegister_01_glass_arm_1k.jpg (texels 0-1024 by 553-1024) placed side by side without scaling in one 1024 x 1503 JPEG (quality 97, no colour subsampling; mean change 0.55, largest 11 of 255)",
+  "normal pictures textures/CashRegister_01_nor_gl_1k.jpg and textures/CashRegister_01_glass_nor_gl_1k.jpg (texels 0-1024 by 553-1024) placed side by side without scaling in one 1024 x 1503 JPEG (quality 97, no colour subsampling; mean change 0.29, largest 12 of 255)",
+  "UVs of every part rewritten to the same picture texels in the joined picture",
+  "colour picture atlas-colour resized from 1024 x 1503 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "The game shows every import's picture at 512 x 512, so two joined pictures share those 512 texels and this model looks less sharp in the game than one with a single picture. The copy itself keeps every texel.",
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [
+  "The file marks this glass for blending but gives it alpha 1 everywhere, so it is opaque in the original too."
+ ],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

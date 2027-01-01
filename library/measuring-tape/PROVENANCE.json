@@ -1,0 +1,61 @@
+{
+ "id": "measuring_tape_01",
+ "family": "measuring tape",
+ "title": "Measuring Tape 01",
+ "authors": [
+  "Kuutti Siitonen"
+ ],
+ "source": "https://polyhaven.com/a/measuring_tape_01",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "measuring_tape_01.glb",
+  "bytes": 104380,
+  "sha256": "06dd79af08d916457e3e8096ddea0648e91e6675c8c80cfe52abd351ad63763d",
+  "triangles": 2868,
+  "trianglesKeptByImporter": 2868,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 37635,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "original files"
+ },
+ "originals": [
+  {
+   "path": "measuring_tape_01/measuring_tape_01_1k.gltf",
+   "sha256": "f4d36918fcbe3de138fbf7a0c5cc1ab2c7c049db6a5e7ee24673d78d3d9ed74d"
+  },
+  {
+   "path": "measuring_tape_01/measuring_tape_01.bin",
+   "sha256": "9255ba5bde1df6dcbfd7103577809c4af44525fed7d2b41d17ff83ead712dfc6"
+  },
+  {
+   "path": "measuring_tape_01/textures/measuring_tape_01_arm_1k.jpg",
+   "sha256": "721fa78a93d9727250123b16a8389ed815801f923bc07e6eb2e5568c5aa5f9d0"
+  },
+  {
+   "path": "measuring_tape_01/textures/measuring_tape_01_diff_1k.jpg",
+   "sha256": "7b66c2a9a5e794336d1456dd9de684ea94bf80a0f8b821c36a0fc2cdf0804052"
+  },
+  {
+   "path": "measuring_tape_01/textures/measuring_tape_01_nor_gl_1k.jpg",
+   "sha256": "956bf080bb51987c2d3929e9b68fdea4e36f47c9fbf0b7dfe08260d5410f6c27"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the original. No decimation.",
+ "changes": [
+  "colour picture textures/measuring_tape_01_diff_1k.jpg resized from 1024 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}

@@ -1,0 +1,83 @@
+{
+ "id": "cassette_player",
+ "family": "cassette player",
+ "title": "Cassette Player",
+ "authors": [
+  "Oday Abuzaeed"
+ ],
+ "source": "https://polyhaven.com/a/cassette_player",
+ "licence": "CC0-1.0",
+ "licenceUrl": "https://polyhaven.com/license",
+ "retrieved": "2027-01-01",
+ "package": {
+  "path": "cassette_player.glb",
+  "bytes": 158188,
+  "sha256": "f8d10836610f6d68a12e51119e4c7d754e87d9cdcc61def886823e6170583e32",
+  "triangles": 4830,
+  "trianglesKeptByImporter": 4830,
+  "picture": {
+   "width": 512,
+   "height": 512,
+   "bytes": 52277,
+   "type": "image/jpeg"
+  }
+ },
+ "madeFrom": {
+  "kind": "compatible copy",
+  "path": "cassette-player/cassette_player.glb",
+  "sha256": "73eee934e01506d611fc4c0013f533bc0e32762d62e67ea2e4eb47b4ad71be48"
+ },
+ "originals": [
+  {
+   "path": "cassette_player/cassette_player_1k.gltf",
+   "sha256": "3501d41d15249c78d0dec2adf6518b3bdfe691ca24b16d0f0c1f0f0ca57824e8"
+  },
+  {
+   "path": "cassette_player/cassette_player.bin",
+   "sha256": "5ebf8d2361d54fa9640b50c28f38a516135a39e0030e513a8cd3fd3096b335f8"
+  },
+  {
+   "path": "cassette_player/textures/cassette_player_body_arm_1k.jpg",
+   "sha256": "2bfc0ee4521354c8bb8ea6a132dec90d6e4ff2425c7a6ac71d6ecfe24ac6a941"
+  },
+  {
+   "path": "cassette_player/textures/cassette_player_body_diff_1k.jpg",
+   "sha256": "2ba804ff09613f4e4fda13e0c5fa0aba6bb0d771febe093c60623f53149c4061"
+  },
+  {
+   "path": "cassette_player/textures/cassette_player_body_nor_gl_1k.jpg",
+   "sha256": "1fad4388095f157a57f47b02788f24e75bd7eef236ffb3c8d07632e073079d63"
+  },
+  {
+   "path": "cassette_player/textures/cassette_player_tape_arm_1k.jpg",
+   "sha256": "ac1c67cc2871ff3ffb3d31d673dc2707723822674fd587f48070c5536dca66e3"
+  },
+  {
+   "path": "cassette_player/textures/cassette_player_tape_nor_gl_1k.jpg",
+   "sha256": "99a5c90fdc8d3bfa8c73f506d51a2ed047bc12322f2e3239b8bf33a261007d6f"
+  },
+  {
+   "path": "cassette_player/textures/cassette_player_tape_orangeblue_diff_1k.jpg",
+   "sha256": "17dc2f98a700e2e2e6e753c148aff10d5e7ec792fbc5b75aaeaab8a55810b5ae"
+  }
+ ],
+ "geometry": "Positions, corners and colour-picture coordinates are the bytes of the compatible copy. No decimation.",
+ "changes": [
+  "colour pictures textures/cassette_player_body_diff_1k.jpg and textures/cassette_player_tape_orangeblue_diff_1k.jpg (texels 0-944 by 0-1024) placed side by side without scaling in one 1976 x 1024 JPEG (quality 97, no colour subsampling; mean change 0.07, largest 7 of 255)",
+  "arm pictures textures/cassette_player_body_arm_1k.jpg and textures/cassette_player_tape_arm_1k.jpg (texels 0-944 by 0-1024) placed side by side without scaling in one 1976 x 1024 JPEG (quality 97, no colour subsampling; mean change 0.47, largest 10 of 255)",
+  "normal pictures textures/cassette_player_body_nor_gl_1k.jpg and textures/cassette_player_tape_nor_gl_1k.jpg (texels 0-944 by 0-1024) placed side by side without scaling in one 1976 x 1024 JPEG (quality 97, no colour subsampling; mean change 0.38, largest 12 of 255)",
+  "UVs of every part rewritten to the same picture texels in the joined picture",
+  "9 image entries named 6 different files; repeated names now share one entry",
+  "colour picture atlas-colour resized from 1976 x 1024 to 512 x 512 and stored again as JPEG, quality 90",
+  "relief, roughness, metal and glow pictures, stored normals and tangents left out: the importer does not keep them, and the game computes normals itself",
+  "packed with its geometry into one .glb file"
+ ],
+ "lost": [
+  "The game shows every import's picture at 512 x 512, so two joined pictures share those 512 texels and this model looks less sharp in the game than one with a single picture. The copy itself keeps every texel.",
+  "Sharpness above 512 x 512. The game shows imports at 512 x 512 in any case."
+ ],
+ "notes": [
+  "The file marks this glass for blending but gives it alpha 1 everywhere, so it is opaque in the original too."
+ ],
+ "madeWith": "asset-stage-evidence/package.py, numpy 2.4.3, Pillow 12.3.0"
+}
