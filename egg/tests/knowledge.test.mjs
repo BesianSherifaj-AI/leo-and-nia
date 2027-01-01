@@ -20,6 +20,7 @@ import {ROOM,putIn,takeOut,storeAt} from '../web/store.js'
 
 const db=new DatabaseSync(':memory:')
 db.exec(fs.readFileSync(new URL('../knowledge.sql',import.meta.url),'utf8'))
+// Plain ? only: Node 22 does not bind positional values to numbered parameters such as ?1.
 const all=(sql,...v)=>db.prepare(sql).all(...v)
 const command=({do:_,what,...cmd})=>cmd
 const example=op=>JSON.parse(all('select example from operation where machine=? and op=?','printer',op)[0].example)
@@ -322,9 +323,9 @@ test('the ngspice procedure returns with the built lamp, binds it and reads both
 // What knowledge.after gives somebody who reads this line: the first topic that knows it, a fault before a missing step.
 const way=line=>{
   for(const {id} of all('select id from topic order by rowid')){
-    const found=all(`select move from (select 1 as rank,says,remedy as move from fault where machine=?1 union all
-      select 2,says,get from prerequisite where subject=?1 union all select 3,says,step from procedure where subject=?1)
-      where instr(lower(?2),lower(says))>0 order by rank,length(says) desc limit 1`,id,line)
+    const found=all(`select move from (select 1 as rank,says,remedy as move from fault where machine=? union all
+      select 2,says,get from prerequisite where subject=? union all select 3,says,step from procedure where subject=?)
+      where instr(lower(?),lower(says))>0 order by rank,length(says) desc limit 1`,id,id,id,line)
     if(found.length)return {id,move:found[0].move}
   }
 }
@@ -337,7 +338,7 @@ const told=(id,says,line)=>{
   return order(found.move)
 }
 const complete=(id,cases)=>assert.deepEqual(cases.map(q=>q[0]).sort(),
-  all('select says from fault where machine=?1 union all select says from prerequisite where subject=?1 and says is not null union all select says from procedure where subject=?1 and says is not null order by 1',id).map(r=>r.says).sort())
+  all('select says from fault where machine=? union all select says from prerequisite where subject=? and says is not null union all select says from procedure where subject=? and says is not null order by 1',id,id,id).map(r=>r.says).sort())
 const app=(name,program)=>({do:'open app',name,...(program?{program}:{})}),run=(program,name)=>({do:'run',program,...(name?{name}:{})})
 const sit=JSON.parse(topic('egg computer').example)
 // [refusal, commands of which the last is refused, world before, what must be done before the remedy, what else happens all the while]

@@ -763,6 +763,8 @@ const siteParts = key => {
   return match && {group: match[1] + ' ' + match[3], line: +match[2], column: +(match[4] ?? 0)}
 }
 const siteName = key => { const parts = siteParts(key); return parts ? parts.group : key }
+// Lines compare as numbers: as text, 1000 comes before 999 and a moved line would reorder the report.
+const inFile = (a, b) => a.line - b.line || a.column - b.column
 {
   const groups = new Map(), moved = new Map()
   const put = (key, side) => {
@@ -773,7 +775,6 @@ const siteName = key => { const parts = siteParts(key); return parts ? parts.gro
   }
   for (const key of dynamic.keys()) put(key, 'found')
   for (const key of dynamicNotes.keys()) put(key, 'noted')
-  const inFile = (a, b) => a.line - b.line || a.column - b.column
   for (const group of groups.values()) {
     if (group.found.length !== group.noted.length) continue
     group.found.sort(inFile); group.noted.sort(inFile)
@@ -872,7 +873,8 @@ function report() {
     '## Routes', '', ...counts([...catalog.options, ...catalog.readouts], 'route'), '',
     '## Risk', '', ...counts([...catalog.options, ...catalog.commands, ...catalog.readouts], 'risk'), '',
     '## Consequential and destructive commands', '', ...highRisk.map(entry => '- `' + entry.id + '` — ' + entry.risk + ' — ' + entry.effect), '',
-    '## Dynamic dispatch domains', '', ...[...dynamic.keys()].sort((a, b) => compare(siteName(a), siteName(b)) || compare(a, b)).flatMap(key => {
+    '## Dynamic dispatch domains', '', ...[...dynamic.keys()].sort((a, b) => compare(siteName(a), siteName(b)) ||
+      (siteParts(a) && siteParts(b) ? inFile(siteParts(a), siteParts(b)) : compare(a, b))).flatMap(key => {
       const site = dynamicNotes.get(key) // written without the line, so the file does not go stale when a line moves
       return site ? ['- `' + siteName(key) + '` — ' + site.reason, '  - Values: ' + valuesAt(site)?.join(', ')] : []
     }), '',

@@ -15,6 +15,7 @@ for (let id = 1; id <= 10; id++) test('dock mutation '+id+' is caught by the doc
   const output = String(run.stdout)+String(run.stderr)
   assert.match(output, new RegExp('Installed dock mutation '+id+' in '), 'the mutation was not installed')
   assert.notEqual(run.status, 0, 'the mutated code passed every dock test')
-  const failed = Number(/^\u2139 fail (\d+)$/m.exec(output)?.[1])
+  // Without a terminal, Node 22 reports in TAP (# fail 1) and Node 23 and later in spec (\u2139 fail 1).
+  const failed = Number(/^(?:\u2139|#) fail (\d+)$/m.exec(output)?.[1])
   assert.ok(failed >= 1, 'no dock test failed for this mutation')
 })
