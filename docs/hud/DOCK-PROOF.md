@@ -1,6 +1,6 @@
 # Searchable control dock offline proof
 
-47 world options applied and restored with 94 matching authoritative readbacks. 24 Studio adapters changed and restored their original control state, including 1 staged option. 463 option records are read-only. 58 of 497 commands have a mapped Studio control.
+47 world options applied and restored with 94 matching authoritative readbacks. 24 Studio adapters changed and restored their original control state, including 1 staged option. 463 option records are read-only. 58 of 498 commands have a mapped Studio control.
 
 | Option | Old | New | Applied tick | Readback | Restored readback | Restore tick | Risk class |
 | --- | --- | --- | ---: | --- | --- | ---: | --- |
