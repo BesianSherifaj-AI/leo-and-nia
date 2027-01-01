@@ -78,7 +78,8 @@ def help_for(c, target):
     if key == "wear" or key == "push resident" and key in rows:
         forms = [r for r in steps if r["properties"]["do"]["enum"] == [key]]
         detail = (c.get("helpByTarget") or {}).get(key, "") if key == "wear" else (
-            "For hand or forearm pressure, hand chooses your own free hand. Omit it for automatic choice.")
+            "For hand or forearm pressure, hand chooses your own free hand. Omit it for automatic choice. "
+            "Strength 0.04 is a gentle press, 0.3 firm, 1 all you have.")
         return (" or ".join(map(_usage, forms)) + ". " + detail).strip()
     if key == "arena":
         return abilities.help_for(key) + act.ability_arena.menu(c)

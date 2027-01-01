@@ -11,7 +11,7 @@ import knowledge
 import resident
 from resident_help import help_for
 
-AWAY = dict(people=["You", "Nia"], small=["apple"], rides=[], places=["fabricator", "computer"], stations=[{"id": "printer", "near": False}])
+AWAY = dict(people=["You", "Nia"], contactPeers=["Nia"], small=["apple"], rides=[], places=["fabricator", "computer"], stations=[{"id": "printer", "near": False}])
 NEAR = {**AWAY, "stations": [{"id": "printer", "near": True, "state": "Filament 120+120, reserve 720. Tray empty. Queue empty."}]}
 
 

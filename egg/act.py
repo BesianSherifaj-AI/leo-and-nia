@@ -51,6 +51,11 @@ def pose_form():
     return {"anyOf": [{**obj(**{k: POSE[k] for k in (first, *more)}, tenths=number(2, 30)), "required": [first]} for first, more in rest.items()]}
 
 
+def fraction(lo, hi):
+    """An effort between two bounds. number() only lets the model pick whole numbers."""
+    return {"type": "number", "minimum": lo, "maximum": hi}
+
+
 def expression_form():
     def real(lo, hi):
         return {"type": "number", "minimum": lo, "maximum": hi}
@@ -359,12 +364,12 @@ def steps_schema(c, *, listed=False):
     ability_drive.answer(c, add, one, number, some, rides, [p for p in anything if p not in rides])
     ability_animals.answer(c, add, one, words)
     if contact_peers and not c.get("riding"):
-        add("contact stance", who=one(contact_peers), mode=one(["neutral", "brace", "yield", "withdraw"]), tension=number(0, 1))
+        add("contact stance", who=one(contact_peers), mode=one(["neutral", "brace", "yield", "withdraw"]), tension=fraction(0, 1))
         add("push resident", who=one(contact_peers), part=one(["torso", "left arm", "right arm", "left shoulder", "right shoulder"]),
-            direction=one(["away", "left", "right"]), strength=number(0, 1))
+            direction=one(["away", "left", "right"]), strength=fraction(0, 1))
         rows.append({**obj(do=one(["push resident"]), who=one(contact_peers) if listed else words(96),
                            part=one(["left hand", "right hand", "left forearm", "right forearm"]),
-                           direction=one(["down", "away"]), strength=number(0, 1), hand=one(["left", "right"])),
+                           direction=one(["down", "away"]), strength=fraction(0.02, 1), hand=one(["left", "right"])),
                      "required": ["do", "who", "part", "direction", "strength"]})
         add("guide resident", who=one(contact_peers), part=one(["head", "left arm", "right arm", "left hand", "right hand"]),
             angle=number(-180, 180), secondary=number(-180, 180))

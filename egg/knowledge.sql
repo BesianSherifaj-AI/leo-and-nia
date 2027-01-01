@@ -550,6 +550,18 @@ insert into procedure values
 insert into prerequisite values
   ('greeting', 1, 'The hand that does it is empty.', '{"do":"put on","where":"floor"}', 'Free the working hand first');
 
+-- Pressing on another resident's raised hand or forearm. The engine measures force and how far the arm moved.
+insert into topic values
+  ('pressing', 'physics',
+   'Press on another person''s raised hand or forearm. strength 0.04 is gentle, 0.3 firm, 1 all you have. The engine measures force and how far the arm gives.',
+   'push resident takes part left hand, right hand, left forearm or right forearm, direction down or away, and strength from 0.02 to 1. '
+   || 'The other one must have that arm raised and agree or yield. Their stance decides: brace holds, yield gives way, withdraw takes the arm away. '
+   || 'The result names newtons, millimetres and who yielded. One press is one act; repeat it only when asked.',
+   '{"do":"push resident","who":"Nia","part":"right hand","direction":"down","strength":0.04}', null);
+
+insert into alias values
+  ('pressing', 'pressing', 1), ('press', 'pressing', 0), ('pressure', 'pressing', 0), ('push down', 'pressing', 1), ('press down', 'pressing', 1);
+
 insert into search
   select id, (select group_concat(word, ' ') from alias where machine = topic.id), purpose, basics
   from topic where id not in (select id from search);
