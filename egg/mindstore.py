@@ -543,8 +543,9 @@ class Mind:
 
     def skills(self, machine, text="", now=0.0, limit=1, private=True):
         """Recent failures rank last until a success or twenty minutes of world time pass.
-        Within each group, shared intent words and up to five successes count, weighted by recency."""
-        rows = self._rows("select machine, intent, steps, result, uses, at, "
+        Within each group, shared intent words and up to five successes count, weighted by recency
+        and by failures once they outnumber the successes."""
+        rows = self._rows("select machine, intent, steps, result, uses, failed, at, "
                           "case when failed_at > ? then failed else 0 end as recent from skill_run "
                           "where owner = ? and machine = ? and stale = 0 and uses > 0" + ("" if private else " and secret = 0"),
                           now - HALF_LIFE, self.owner, machine)
@@ -596,9 +597,11 @@ def _fresh(now, at):
 
 
 def _skill_rank(row, want, now):
-    """Relevance times recency: more shared words and more successes win, then the more recent row."""
+    """Relevance times recency: more shared words and more successes win, then the more recent row.
+    Failures since the last success weigh only once they outnumber the successes."""
     relevance = len(want & words(row["intent"])) + min(row["uses"], 5) * .2
-    return relevance * _fresh(now, row["at"])
+    reliable = (row["uses"] + 1) / (row["failed"] + 1) if row["failed"] > row["uses"] else 1
+    return relevance * _fresh(now, row["at"]) * reliable
 
 
 def _social_rank(row, want, now):
