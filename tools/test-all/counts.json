@@ -49,6 +49,7 @@
  "egg/tests/chicken-migration.test.mjs": {"tests":9},
  "egg/tests/chicken.test.mjs": {"tests":12},
  "egg/tests/choices.test.mjs": {"tests":10},
+ "egg/tests/ci-workflow.test.mjs": {"tests":2,"skips":{"a change outside egg/ (room/, tools/, a start script) starts the check too":"the workflow file is not in this copy","the check runs the room tests and the rules of the test tool, and names only files that exist":"the workflow file is not in this copy"}},
  "egg/tests/circuits.test.mjs": {"tests":15},
  "egg/tests/clear.test.mjs": {"tests":7},
  "egg/tests/cloth-panel.test.mjs": {"tests":10},
@@ -550,5 +551,5 @@
  "room/tests/social_turns.mjs": {"tests":1,"closing":"Offer identity, sensory updates, withdrawal attribution, conversation limits and private scope passed."},
  "room/tests/test_candidates.py": {"tests":2},
  "tools/test-all/rules.test.mjs": {"tests":16},
- "tools/test-all/run.test.mjs": {"tests":12}
+ "tools/test-all/run.test.mjs": {"tests":13}
 }

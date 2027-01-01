@@ -50,6 +50,11 @@ test('fifty distinct families, each with its source, maker, licence and hashes',
   }
 })
 
+test('the record names no folder of one particular PC',()=>{
+  assert.match(M.downloadsFolder,/^[\w-]+(\/[\w-]+)*$/)
+  assert.doesNotMatch(JSON.stringify(M),/"[A-Za-z]:[\\/]|\/(home|Users)\//)
+})
+
 test('each asset and the whole set stay inside the budgets',()=>{
   // The importer's own limits (egg/imports.py): they are restated here so the record cannot loosen them.
   assert.deepEqual(M.budgets.perAsset,{triangles:60000,bytes:12000000,texturePixels:2048})

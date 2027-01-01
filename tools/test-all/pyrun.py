@@ -1,4 +1,5 @@
 """Run one Python test file like `python file` and write its counts and names as JSON."""
+import ast
 import json
 import os
 import runpy
@@ -67,6 +68,13 @@ class Result(unittest.TextTestResult):
         super().addSkip(test, reason)
 
 
+def does_nothing():
+    # Only text, imports and definitions: nothing in the file was ever checked.
+    idle = (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Pass)
+    return all(isinstance(part, idle) or isinstance(part, ast.Expr) and isinstance(part.value, ast.Constant)
+               for part in ast.parse(Path(file).read_bytes()).body)
+
+
 def run():
     module = runpy.run_path(file, run_name='__main__')
     if ran or skipped or failed:
@@ -74,8 +82,9 @@ def run():
     cases = [value for value in module.values() if isinstance(value, type) and issubclass(value, unittest.TestCase)
              and value.__module__ == '__main__']
     if not cases:
-        # A plain script made of asserts.
-        ran.append('script')
+        # A plain script made of asserts. An idle file counts no test, and the runner calls that a failure.
+        if not does_nothing():
+            ran.append('script')
         return 0
     # Three files define tests but do not start them.
     suite = unittest.TestSuite(map(unittest.defaultTestLoader.loadTestsFromTestCase, cases))

@@ -63,10 +63,14 @@ export function judgeScript(logText, code, clean = text => text) {
   return {tests: 1, pass: 0, failed: [{name: 'script', reason, text}], skipped: []}
 }
 
+// Nothing but space and comments: such a script ends well without having checked anything.
+export const isEmptyScript = text => !text.replace(/^\uFEFF/, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').trim()
+
 export function judge(group, ended, answer, logText, clean = text => text) {
   const reporting = group.suite === 'python' || group.reports
   const result = reporting ? answer || {tests: 0, pass: 0, failed: [], skipped: []} :
-    judgeScript(logText, ended.code, clean)
+    group.empty ? {tests: 0, pass: 0, failed: [{name: 'no tests ran', reason: ''}], skipped: []} :
+      judgeScript(logText, ended.code, clean)
   if (reporting && !answer?.summary) result.failed.push({name: 'no summary', reason: `exit code ${ended.code}`})
   else if (reporting && !result.tests && !result.failed.length) result.failed.push({name: 'no tests ran', reason: ''})
   // A crash after the last test, or a rejected promise, must not hide behind passed tests.

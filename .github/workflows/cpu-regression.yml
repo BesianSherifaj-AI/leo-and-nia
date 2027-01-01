@@ -3,14 +3,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main, ci/leo-nia-cpu-smoke]
-    paths:
-      - '.github/workflows/cpu-regression.yml'
-      - 'egg/**'
   pull_request:
     branches: [main]
-    paths:
-      - '.github/workflows/cpu-regression.yml'
-      - 'egg/**'
 permissions:
   contents: read
 concurrency:
@@ -51,3 +45,7 @@ jobs:
           node-version: '22'
       - name: Offline engine tests
         run: node --test egg/tests/physics.test.mjs egg/tests/vehiclephysics.test.mjs egg/tests/weight-physics.test.mjs egg/tests/cook-failure.test.mjs
+      - name: Rules of the test tool, and this workflow
+        run: node --test tools/test-all/rules.test.mjs egg/tests/ci-workflow.test.mjs
+      - name: Offline room tests
+        run: node tools/test-all/run.mjs --suite js --only room/tests/ --jobs 2 --work "$RUNNER_TEMP/test-all"

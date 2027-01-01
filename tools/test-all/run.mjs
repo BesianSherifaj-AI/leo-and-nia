@@ -6,7 +6,7 @@ import path from 'node:path'
 import {spawn, spawnSync} from 'node:child_process'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 import {digest, line, order, reportText, totals} from './report.mjs'
-import {applyExpected, applyKnown, applySpeed, goneGroups, goneResult, isNew, judge, looksLikeTest,
+import {applyExpected, applyKnown, applySpeed, goneGroups, goneResult, isEmptyScript, isNew, judge, looksLikeTest,
   matches, raisedCounts, rowsOf, verdict, walkTree} from './rules.mjs'
 
 const TOOL = 'tools/test-all'
@@ -100,7 +100,8 @@ function findGroups(files) {
     if (config.notRun[file] || !isTest(file) && !config.extra.includes(file)) continue
     const python = file.endsWith('.py')
     const reports = !python && /(from\s*|require\()['"]node:test['"]/.test(text(file))
-    groups.push({suite: python ? 'python' : 'js', file, reports, size: fs.statSync(path.join(ROOT, file)).size})
+    groups.push({suite: python ? 'python' : 'js', file, reports, empty: !python && isEmptyScript(text(file)),
+      size: fs.statSync(path.join(ROOT, file)).size})
   }
   const listed = new Set(groups.map(group => group.file))
   groups.push(...goneGroups(counts, listed, config.notRun))
@@ -158,6 +159,8 @@ function environment(group, temp, run) {
   if (WINDOWS) for (const key of ['SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT']) {
     if (process.env[key]) env[key] = process.env[key]
   }
+  // The asset files are not in the repository. Without this their checks are skipped.
+  if (process.env.LEONIA_ASSET_DIR) env.LEONIA_ASSET_DIR = path.resolve(process.env.LEONIA_ASSET_DIR)
   if (python) env.PYTHONUSERBASE = python.userbase
   if (group.file === SELF) {
     env.TEST_ALL_SELF = '1'

@@ -158,6 +158,21 @@ test('a known failure stays visible, and only the named one is known', () => {
   putGroups({})
 })
 
+test('an empty test file, or one that only defines and never runs, is no pass', {skip: python ? false : 'no Python found'}, () => {
+  const made = {'egg/tests/void.test.mjs': '', 'egg/tests/notes.test.mjs': '// later\n/* assert.ok(1) */\n',
+    'egg/tests/test_void.py': '', 'egg/tests/test_uncalled.py': '"""Later."""\nimport os\ndef test_a():\n  assert False\n',
+    'egg/tests/test_called.py': 'def test_a():\n  assert True\ntest_a()\n'}
+  for (const [name, text] of Object.entries(made)) put(name, text)
+  const {status, by, stderr} = run('--only', 'void', '--only', 'notes', '--only', '_uncalled', '--only', '_called',
+    '--python', python, '--no-retry')
+  for (const name of Object.keys(made)) fs.rmSync(path.join(repo, name))
+  assert.equal(status, 1, stderr)
+  for (const name of ['void.test.mjs', 'notes.test.mjs', 'test_void.py', 'test_uncalled.py']) {
+    assert.deepEqual([by[name].status, by[name].pass, names(by[name])], ['fail', 0, ['no tests ran']], name)
+  }
+  assert.equal(by['test_called.py'].status, 'pass')
+})
+
 test('a test that passes only the second time is shown as unsteady', () => {
   const {status, by, stdout} = run('--only', 'moody')
   assert.equal(status, 0)
