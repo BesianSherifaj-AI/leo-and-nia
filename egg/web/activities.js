@@ -786,8 +786,9 @@ export const isNight=s=>s.sky.sun?s.sky.sun.alt<-1:lightHour(s)<6.2||lightHour(s
 // Slow changes that continue without anyone acting. Called once per engine step.
 export function lifeStep(s,dt,k){
   const sky=s.sky
-  timeStep(s,dt);bodyStep(s,dt)
+  timeStep(s,dt)
   if(s.time>sky.until&&sky.until){sky.weather='clear';sky.until=0}
+  bodyStep(s,dt)
   sky.windMps=liveWindMps(s)
   for(const bed of s.garden)if(bed&&bed.grown<1){
     bed.water=Math.max(0,bed.water-dt/260)

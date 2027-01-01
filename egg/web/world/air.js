@@ -35,10 +35,12 @@ export function airAt(s){
 }
 
 // Keep legacy coordinates out of the strict sampler without changing the save.
-export function liveWindMps(s){
+export function liveAir(s){
   const {lat,lon}=s.place??{}
   const validLat=Number.isFinite(lat)&&Math.abs(lat)<=90
   const validLon=Number.isFinite(lon)&&Math.abs(lon)<=180
-  if(!s.place||validLat&&validLon)return airAt(s).windMps
-  return airAt({sky:s.sky,place:{lat:validLat?lat:45,lon:validLon?lon:0}}).windMps
+  if(!s.place||validLat&&validLon)return airAt(s)
+  return airAt({sky:s.sky,place:{lat:validLat?lat:45,lon:validLon?lon:0}})
 }
+
+export function liveWindMps(s){return liveAir(s).windMps}

@@ -1,3 +1,4 @@
+import {liveAir} from './world/air.js'
 import {eyePoint} from './motion/eyes.js'
 // Five senses and a body. Everything here is worked out from the real world state: what is
 // burning, blooming, ringing, raining or lying in the hand, how far away it is and what it is made of.
@@ -9,6 +10,7 @@ import {B,cell,kinds,solidAt} from './grid.js'
 import {gazeAngles} from './express.js'
 import {near as shapesNear,topAt,inside} from './forms.js'
 import {airTemperature,lightHour} from './clock.js'
+import {create as validateThermal,read as readHeat} from './world/heat.js'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),PI=Math.PI
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
@@ -54,10 +56,13 @@ export function surroundingHeat(s,p){
 export function bodyStep(s,dt){
   if((s.bodyAt=(s.bodyAt||0)+dt)<1)return
   const t=s.bodyAt;s.bodyAt=0
+  // Nominal 3 mm/h rain and 1 mm/h snow preserve the original wetting rates.
+  const {rainMmH,snowMmH}=liveAir(s)
+  const wetPerSecond=.02*(rainMmH/3)+.006*snowMmH
   for(const [n,p] of Object.entries(s.people)){
     if(p.away)continue
-    const b=p.sense??=freshBody(),rain=['rain','snow'].includes(s.sky.weather)&&!roofed(s,p),busy=p.action&&!['idle','rest'].includes(p.action.op)
-    b.food=clamp(b.food-t*(busy?.011:.006),0,100);b.wet=clamp(b.wet+(rain?t*(s.sky.weather==='rain'?.02:.006):-t*(b.warm>19?.012:.004)),0,1)
+    const b=p.sense??=freshBody(),rain=wetPerSecond>0&&!roofed(s,p),busy=p.action&&!['idle','rest'].includes(p.action.op)
+    b.food=clamp(b.food-t*(busy?.011:.006),0,100);b.wet=clamp(b.wet+(rain?t*wetPerSecond:-t*(b.warm>19?.012:.004)),0,1)
     const want=surroundingHeat(s,p)-(b.wet>.3&&zone(p)!=='in'?4*b.wet:0)+(busy?1.5:0);b.warm+=(want-b.warm)*(1-Math.exp(-t/14));b.warm=Math.round(b.warm*100)/100
     b.felt=(b.felt||[]).filter(f=>s.time-f.at<90)
     if(b.taste&&s.time-b.taste.at>150)delete b.taste
@@ -75,13 +80,27 @@ export function standsOn(s,p){
   if(c)return (soil[c[0]]||kinds[c[0]]?.sample&&kinds[c[0]].name||'a hard painted block')+' under your feet';if(f)return (stuff[f.mat]||substanceInfo(f.mat,s)?.name||'a solid shape')+' under your feet'
   return s.sky.weather==='snow'?'crunching snow under your feet':(s.sky.weather==='rain'?'wet ':'soft ')+'grass under your feet'
 }
+// Exclusive upper limits in °C for held objects, independent of the air description.
+const touchBandsC=[[10,'cold'],[25,'cool'],[40,'warm'],[Infinity,'hot']]
 function hands(s,p){
   const out=[]
+  let thermal
+  if((p.held||p.heldLeft)&&s.thermal?.bodies?.length){
+    try{thermal=validateThermal(s.thermal)}
+    catch(e){if(!(e instanceof TypeError||e instanceof RangeError))throw e}
+  }
   for(const [k,word] of [['held','right'],['heldLeft','left']]){
     const id=p[k];if(!id)continue
+    const temp=thermal&&readHeat(thermal,id)?.tempC
+    const feel=texture=>{
+      if(!Number.isFinite(temp))return texture
+      const label=touchBandsC.find(([limit])=>temp<limit)[1]
+      const original=/\b(cold|cool|warm|hot|lukewarm)\b/
+      return original.test(texture)?texture.replace(original,label):texture+', '+label
+    }
     const t=s.things.find(t=>t.id===id),kind=id.replace(/\d+$/,'')
-    if(t){const metal=t.parts.some(q=>/^#(b9c1c7|d9a93a|8b949a)/i.test(q.color)),w=t.food?300:Math.round(t.parts.reduce((a,q)=>a+q.size[0]*q.size[1]*q.size[2],0)*(metal?4:1.6)/10)*10;out.push('the '+t.name+' in your '+word+' hand, about '+Math.max(40,Math.min(4000,w))+' g, '+(t.food?t.food.hot>s.time?'hot':'lukewarm':metal?'cool metal':'smooth')+(t.on?', and it trembles because it is running':''))}
-    else out.push('the '+(kind==='ball'?'basketball':kind)+' in your '+word+' hand, '+(grams[kind]||'light')+', '+(skin[kind]||'smooth'))
+    if(t){const metal=t.parts.some(q=>/^#(b9c1c7|d9a93a|8b949a)/i.test(q.color)),w=t.food?300:Math.round(t.parts.reduce((a,q)=>a+q.size[0]*q.size[1]*q.size[2],0)*(metal?4:1.6)/10)*10;out.push('the '+t.name+' in your '+word+' hand, about '+Math.max(40,Math.min(4000,w))+' g, '+feel(t.food?t.food.hot>s.time?'hot':'lukewarm':metal?'cool metal':'smooth')+(t.on?', and it trembles because it is running':''))}
+    else out.push('the '+(kind==='ball'?'basketball':kind)+' in your '+word+' hand, '+(grams[kind]||'light')+', '+feel(skin[kind]||'smooth'))
   }
   return out
 }
