@@ -80,7 +80,7 @@ function working(p,side){
   if(a.op==='cook')return a.began!=null
   if(a.op==='blocks')return right
   if(a.op==='push')return !!a.load&&(right||a.pair)
-  if(a.op==='greet')return (a.kind==='handshake'?a.joined!=null:!!a.met)&&(right||a.kind==='hug')
+  if(a.op==='greet')return (a.kind==='handshake'?a.joined!=null:!!a.met)&&(a.kind==='hug'||(a.kind==='shoulder touch'&&a.hand==='left'?!right:right))
   return twoHands.has(a.op)||right&&oneHand.has(a.op)
 }
 export function handActivity(p,side){

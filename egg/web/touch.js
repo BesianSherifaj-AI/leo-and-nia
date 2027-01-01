@@ -239,10 +239,10 @@ function pairContacts(s,n,p,b){
       }
     }
     const a=p.action
-    if(a?.to!==k||!joined(p,q,a,n)||p.held||q.held)continue
+    if(a?.to!==k||!joined(p,q,a,n)||a.kind!=='shoulder touch'&&(p.held||q.held))continue
     if(a.kind!=='fist bump'&&!a.gripPose)continue
     if(a.kind==='shoulder touch'){
-      if(a.shoulderContact)add(b,'right hand',k+'’s left shoulder')
+      if(a.shoulderContact)add(b,(a.shoulderSide||'right')+' hand',k+'’s '+(a.shoulderSide==='left'?'right':'left')+' shoulder')
       continue
     }
     if(a.kind==='handshake'){
