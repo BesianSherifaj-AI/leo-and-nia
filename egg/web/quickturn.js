@@ -117,8 +117,10 @@ export function createQuick(s,{now=()=>performance.now()/1000}={}){
   function isSo(n,so){
     const p=s.people[n]
     for(const [k,sides] of [['both_arms',['right','left']],['right_arm',['right']],['left_arm',['left']]])if(so?.[k])return sides.every(side=>{
-      const h=p.armsHeld?.[side],name=h&&!h.drop&&!h.wait?h.name:h?.drop||!armNow(p,side)?'rest':''
-      return name===so[k]
+      // An arm that is still on its way, up or down, is not there yet.
+      const h=p.armsHeld?.[side]
+      if(h&&!h.drop&&!h.wait)return h.name===so[k]&&!offPose(s,n,p,side)
+      return so[k]==='rest'&&!armNow(p,side)
     })
     if(so?.at){const spot=whereIs(s,n,so.at);return !!spot&&Math.hypot(p.x-spot.x,p.z-spot.z)<=(s.people[so.at]?2:Math.max(2.6,spot.near+1))}
     return !!so?.holding&&[p.held,p.heldLeft].some(id=>id&&label(s,id)===so.holding)

@@ -12,7 +12,7 @@ import {createQuick} from '../web/quickturn.js'
 import {whereIs} from '../web/open.js'
 import {spawnThing} from '../web/kits.js'
 import {compile} from '../web/agent.js'
-import {holdArms,stepArms} from '../web/heldarms.js'
+import {holdArms,stepArms,dropArms} from '../web/heldarms.js'
 
 test('a long straight order sees and verifies a boundary beyond six metres',()=>{
   const s=createWorld(),p=s.people.Nia
@@ -699,4 +699,15 @@ test('an arm on its way up is told as rising, and as held up only once it is the
   // One arm is there already, the other one is not.
   p.joints.leftShoulder=p.armsHeld.left.now.leftShoulder=60
   assert.match(told(),/Left arm is rising, asked up, now [^.]+\. Right arm is held up, for \d+ s now\./)
+})
+test('already so counts an arm only when it has settled where it was asked to be',()=>{
+  const s=createWorld(),p=s.people.Nia,q=createQuick(s),run=n=>{for(let i=0;i<n;i++)stepArms(s,'Nia',p,1/60)}
+  p.joints={};holdArms(s,p,['right','left'],{rightShoulder:170,leftShoulder:170},{right:'up',left:'up'})
+  run(6);assert.equal(q.isSo('Nia',{both_arms:'up'}),false,'rising')
+  run(300);assert.equal(q.isSo('Nia',{both_arms:'up'}),true,'up')
+  p.joints.leftShoulder=p.armsHeld.left.now.leftShoulder=60
+  assert.equal(q.isSo('Nia',{both_arms:'up'}),false,'one still rises');assert.equal(q.isSo('Nia',{right_arm:'up'}),true)
+  run(300);dropArms(p);run(6)
+  assert.equal(q.isSo('Nia',{both_arms:'rest'}),false,'still sinking');assert.equal(q.isSo('Nia',{both_arms:'up'}),false)
+  run(300);assert.equal(q.isSo('Nia',{both_arms:'rest'}),true,'down')
 })

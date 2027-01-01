@@ -7,7 +7,7 @@ import test from 'node:test'
 import * as E from '../web/engine.js'
 import {createStage} from '../web/stage.js'
 import {bodyStep,freshBody} from '../web/senses.js'
-import {powerFacts} from '../web/powers.js'
+import {powerFacts,spend} from '../web/powers.js'
 import {physiologyOff,stepPhysiology} from '../web/world/physiology-live.js'
 
 const json=v=>JSON.parse(JSON.stringify(v)),near=(got,want,by,text='')=>assert.ok(Math.abs(got-want)<=by,text+' '+got+' vs '+want)
@@ -179,4 +179,30 @@ test('the energy line tells the rate that is really gained when effort or cold s
   put(s,'Leo',2,0);run(s,3);near(rate('Leo'),.25,1e-9,'indoors again')
   // A note of an older second is not told as the rate of now.
   put(s,'Leo',30,30);run(s,5);assert.ok(rate('Leo')<.24);s.time+=10;near(rate('Leo'),.25,1e-9,'old note')
+})
+test('a broken hour in the running clock becomes the last good hour and keeps the body going',t=>{
+  for(const place of [true,false])for(const bad of [NaN,null,undefined,Infinity]){
+    const s=world();if(!place)delete s.place
+    s.sky.hour=17;run(s,2);s.sky.hour=bad;run(s,3)
+    assert.equal(physiologyOff(s),'',String(bad));near(s.sky.hour,17,.01,String(bad));assert.ok(s.worldSim.physiology.at>s.time-1.5)
+  }
+  // Broken after the clock of this step: the body itself meets it.
+  const s=world();s.sky.hour=17;run(s,2);s.time+=1;s.bodyAt=0;s.sky.hour=NaN;stepPhysiology(s,1)
+  assert.equal(physiologyOff(s),'');near(s.sky.hour,17,.01)
+  // A broken rate would break the hour again at every step.
+  s.sky.rate=NaN;run(s,3);assert.equal(physiologyOff(s),'');near(s.sky.hour,17,.1)
+})
+test('a save with a broken hour or rate loads with the last good hour, or ten',()=>{
+  for(const [sky,hour] of [[{hour:null,seenHour:17},17],[{hour:null,seenHour:null},10],[{hour:'x'},10],[{hour:-1},23],[{hour:12,rate:null},12]]){
+    const s=json(world());delete s.sky.seenHour;Object.assign(s.sky,sky);E.upgrade(s)
+    assert.equal(s.sky.hour,hour,JSON.stringify(sky));run(s,3);assert.equal(physiologyOff(s),'');assert.ok(Number.isFinite(s.sky.hour))
+  }
+})
+test('a refusal counts its recovery time with the rate that is really gained',t=>{
+  day(t);const s=world(),wait=()=>{s.minds.Leo.mood.energy=0;return spend(s,'Leo','highJump').seconds}
+  run(s,3);near(wait(),12,1e-9,'rested')
+  put(s,'Leo',30,30);run(s,5)
+  const told=wait(),from=s.time
+  while(energy(s,'Leo')<3&&s.time-from<60){E.tick(s,1/60);stepPhysiology(s,1/60)}
+  assert.ok(told>12.5,'the cold makes it longer: '+told);near(told,s.time-from,1.5,'told and real')
 })

@@ -71,7 +71,7 @@ export function spend(s,n,kind,options={}){
   const field=fieldFor(kind),cost=amountFor(kind,kind==='deep'?{settings:s.settings}:options),mood=moodOf(s,n)
   if(field==='energy'&&s.settings?.freeEnergy)return {ok:true,cost:0,field,requested:cost}
   const have=clamp(Number(mood[field])||0,0,100),missing=Math.max(0,cost-have)
-  if(missing>1e-9)return {ok:false,kind,field,cost,have,missing,seconds:missing/Math.max(.001,recoveryRate(s,n,field))}
+  if(missing>1e-9)return {ok:false,kind,field,cost,have,missing,seconds:missing/Math.max(.001,field==='energy'?realRate(s,n):recoveryRate(s,n,field))}
   mood[field]=clamp(have-cost,0,100)
   return {ok:true,kind,field,cost}
 }

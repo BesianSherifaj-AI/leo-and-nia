@@ -60,7 +60,7 @@ import * as workshop from './workshop.js'
 import {wayIn} from './siteSurvey.js'
 import {workDelta,worldSpeed} from './pace.js'
 import {upgradeMind} from './keep.js'
-import {clockStamp} from './clock.js'
+import {clockStamp,mendClock} from './clock.js'
 import {beforeTogether,afterTogether} from './together.js'
 import {initAnimals,stepAnimals} from './animals.js'
 import {upgradePowers,stepPowers,spend,refusal} from './powers.js'
@@ -99,6 +99,7 @@ export function upgrade(s){
   // An empty task row says nothing, and every reader of the list expects a row.
   for(const m of Object.values(s.minds||{}))if(Array.isArray(m?.tasks)&&m.tasks.includes(null))m.tasks=m.tasks.filter(row=>row!==null)
   recoverSaved(s)
+  mendClock(s)
   restoreFasteners(s)
   dropFutureStamps(s)
   let serial=s.drawSerial||0

@@ -33,11 +33,22 @@ export function atEndOfClockTick(s,dt,run){
 const days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],months=['January','February','March','April','May','June','July','August','September','October','November','December']
 export const dateText=s=>{const d=moment(s);return days[d.getDay()]+', '+d.getDate()+' '+months[d.getMonth()]+' '+d.getFullYear()}
 export const season=s=>{const m=moment(s).getMonth(),q=['winter','spring','summer','autumn'][Math.floor((m+1)%12/3)];return (s.place?.lat??45)<0?{winter:'summer',summer:'winter',spring:'autumn',autumn:'spring'}[q]:q}
+// The hour and the rate must be numbers, or every later hour is broken too. A bad hour becomes the last good one:
+// that of the last step, else the one the sky was worked out for, else the hour a new world starts with.
+const FIRST_HOUR=10,lastHour=new WeakMap()
+export function mendClock(s){
+  const sky=s.sky;if(!sky)return
+  if(!Number.isFinite(sky.hour))sky.hour=[lastHour.get(s),sky.seenHour].find(Number.isFinite)??FIRST_HOUR
+  if(sky.hour<0||sky.hour>24)sky.hour=(sky.hour%24+24)%24
+  if(!Number.isFinite(sky.rate))sky.rate=1
+}
 // Once per engine step. The sky is worked out again every few seconds only.
 export function timeStep(s,dt){
   const sky=s.sky
+  mendClock(s)
   if(sky.sync){const d=new Date();sky.hour=d.getHours()+d.getMinutes()/60+d.getSeconds()/3600}
   else sky.hour=(sky.hour+dt/60*sky.rate)%24
+  lastHour.set(s,sky.hour)
   if(!s.place||s.practiceRoom)return
   if(s.time-(sky.seen??-99)<(sky.sync?20:1.5)&&Math.abs((sky.seenHour??99)-sky.hour)<.2)return
   refreshSky(s)

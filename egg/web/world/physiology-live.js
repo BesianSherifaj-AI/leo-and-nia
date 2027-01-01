@@ -14,6 +14,7 @@
 // is water and sleep pressure alone, in s.worldSim.physiology: {version:1,people,at}. Both are
 // read by the resident's own body sentence (physiology-words.js). No action is chosen or ended here.
 import {surroundingHeat,roofed} from '../senses.js'
+import {mendClock} from '../clock.js'
 import {zone} from '../nav.js'
 import {noteSlowed,recoveryRate} from '../powers.js'
 import {heavyLoad} from '../weight.js'
@@ -97,6 +98,7 @@ function advance(s,hosts){
   if(!(since<=now))return keep(saved)
   const dt=Math.min(MAX_STEP,now-since)
   if(!dt)return
+  mendClock(s)
   const air=liveAir(s),people=[],facts=[]
   for(const [n,m] of Object.entries(s.minds||{})){
     const p=s.people?.[n],b=p?.sense

@@ -169,3 +169,24 @@ test('what was drawn in private is not offered in the room',async()=>{
     assert.doesNotMatch(evidence([open.strokes[0]])[0],shows)
   }finally{await b.close()}
 })
+
+test('a drawing that was under way when its word was forgotten is not stored when it ends',async()=>{
+  for(const word of ['roof','lighthouse']){
+    const s=world(),b=mindBridge(),seen=[]
+    try{
+      await b.peek(s.minds.Leo.residentId)
+      const life=mk(s,b,seen)
+      life.hear('Leo','Room',order,'Leo')
+      const row=()=>s.minds.Leo.tasks.find(q=>/^draw a house/i.test(q.text.replace(/^Leo, /,'')))
+      const step=async()=>{tick(s,.05);life.step(.05);await pause()}
+      for(let i=0;i<4000&&s.minds.Leo.doing?.kind!=='draw';i++)await step()
+      assert.equal(s.minds.Leo.doing?.kind,'draw')
+      life.hear('Leo','Room','Leo, forget everything about '+word+'.','Leo')
+      for(let i=0;i<4000&&!s.minds.Leo.forgetRevision;i++)await step()
+      assert.ok(s.minds.Leo.forgetRevision);assert.equal(row().status==='done',false,'still under way')
+      for(let i=0;i<8000&&row()?.status!=='done';i++)await step()
+      assert.equal(row().status,'done');await settled(s.minds.Leo)
+      assert.equal(kept(b).length,word==='lighthouse'?1:0,word)
+    }finally{await b.close()}
+  }
+})

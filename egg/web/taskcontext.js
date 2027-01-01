@@ -321,6 +321,7 @@ function habit(s,n,row){
   const done=did.rows.filter((r,i,all)=>r.ok&&!(startOf(r.step)&&!all[i+1]?.ok)),steps=done.map(r=>r.step),last=done.at(-1)
   if(steps.length<2||steps.length>LONGEST||steps.every(q=>passive.has(q.do))||did.rows.at(-1)!==last)return null
   const record={type:'skill',machine:'body',intent,steps,result:text(done.filter(r=>r.step.do!=='wait').at(-1).result||'done',200),at:Math.round(s.time),...(row.secret?{secret:true}:{})}
+  if(forgotten(row,record))return null
   queueMind(s.minds[n],record)
   return record
 }
@@ -388,6 +389,8 @@ export function forgetReuse(m,word,at=0){
     row.forgot=[...(row.forgot||[]).filter(f=>f.word!==word),{word:String(word).slice(0,120),at,lines,steps:a?.stepReceipts?.count||0}].slice(-12)
   }
 }
+// A run that was under way when a word was forgotten does not put it back into the store when it ends.
+const forgotten=(row,record)=>(row.forgot||[]).some(f=>matches(f.word,[row.instruction,row.text,record.intent,record.steps,record.result]))
 function letGo(row,a){
   return {old:[...(row.forgot||[]),...(a?.forgot||[])],hides:(f,v)=>matches(f.word,v)}
 }
@@ -424,6 +427,7 @@ export function skill(s,n,row,sure=false){
   }
   if(!steps.length||!work.at(-1).ok)return null
   const record={type:'skill',machine:steps.at(-1).what,intent:text(row.instruction||row.text,240),steps:steps.slice(-12),result:line(work.at(-1)),at:Math.round(s.time),...(row.secret?{secret:true}:{})}
+  if(forgotten(row,record))return null
   queueMind(m,record)
   return record
 }
