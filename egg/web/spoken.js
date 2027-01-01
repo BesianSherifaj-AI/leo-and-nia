@@ -98,9 +98,10 @@ export function addressed(text,names){
     // "Nia is waiting. Leo, go to her.", "Nia is waiting. Leo, Nia, come here."
     // Only names set apart by a comma count there. What follows them is not parsed again, so a remark about
     // somebody behind the listener adds nobody: "Nia is waiting. Leo, Nia has the ball?" is for Leo.
-    const any=names.map(n=>n.replace(/[^\p{L}\p{N} ]/gu,'.')).join('|'),later=[]
-    for(const m of text.matchAll(new RegExp('[.!?;\\n]\\s*(?:(?:and|then|dhe)\\s+)?((?:(?:'+any+')\\s*[,:]\\s*)+)','giu')))
-      for(const [said] of m[1].matchAll(new RegExp(any,'giu'))){
+    // The longest name first and whole names only, so that "Leonard," is not Leo.
+    const any='(?:'+[...names].sort((a,b)=>b.length-a.length).map(n=>n.replace(/[^\p{L}\p{N} ]/gu,'.')).join('|')+')(?![\\p{L}\\p{N}])',later=[]
+    for(const m of text.matchAll(new RegExp('[.!?;\\n]\\s*(?:(?:and|then|dhe)\\s+)?((?:'+any+'\\s*[,:]\\s*)+)','giu')))
+      for(const [said] of m[1].matchAll(new RegExp('(?<![\\p{L}\\p{N}])'+any,'giu'))){
         const n=names.find(x=>x.toLowerCase()===said.toLowerCase())
         if(n&&!later.includes(n))later.push(n)
       }
@@ -219,16 +220,142 @@ export function called(text,names,unsure=false,chosen){
   return near.length===1?{names:near,all:false}:result
 }
 
+// A private line that opens by describing somebody else, with the chosen resident called at the start of a later
+// line: "Nia is waiting" and below it "Leo, answer me." The engine joins lines before it reads them, so the call is
+// looked for here in the words as they came. True only when that call is certain and nobody else can be meant:
+// the words fit the limit uncut, there is a line break (LF or CRLF only), at least one later line begins with the
+// chosen name, whole, with nothing in front and set apart by a comma or colon, and no later line names another
+// resident anywhere or begins with another word called out in front ("Mia, ...", "Hey Nia, ...", "Then Nia, ...").
+// Names count whole: "Leonard," never calls Leo. Better refused than sent to the wrong one.
+export function calledOnOwnLine(raw,names,limit,chosen){
+  const shape=String(raw??'').replace(/\s+/g,gap=>gap.includes('\n')?'\n':' ').trim()
+  if(shape.length>limit||!shape.includes('\n')||!names.includes(chosen))return false
+  const whole=[...names].sort((a,b)=>b.length-a.length)
+  const nameAt=t=>whole.find(n=>t.slice(0,n.length).toLowerCase()===n.toLowerCase()&&!/^[\p{L}\p{N}]/u.test(t.slice(n.length)))
+  const names_=t=>names.filter(n=>new RegExp('(?<![\\p{L}\\p{N}])'+literal(n)+'(?![\\p{L}\\p{N}])','iu').test(t))
+  let calls=0
+  for(const part of shape.split('\n').slice(1)){
+    const greeting=/^(?:(?:hey|hi|hello|ok|okay|so|yo|dear|please|now|just|and|then|dhe|&)[^\p{L}\p{N}]+)*/iu.exec(part)[0]
+    let rest=part.slice(greeting.length)
+    const n=nameAt(rest)
+    if(n){
+      const apart=/^\s*[,:]\s*/.exec(rest.slice(n.length))
+      if(n!==chosen||greeting||!apart)return false
+      calls++
+      rest=rest.slice(n.length+apart[0].length)
+    }else if(/^[\p{L}\p{M}'’-]+\s*[,:]/u.test(rest))return false
+    if(names_(rest).some(x=>x!==chosen))return false
+  }
+  return calls>0
+}
+
 // A doubtful address may neither redirect a selected resident nor add an audience.
 export function doubtfulAddress(names,to,unsure,said){
   return !!unsure&&names.includes(to)&&said.some(n=>n!==to)
+}
+
+// Who is called after the opening address, for a private message only: there a missed call would carry words for
+// somebody else to the owner of the box. Read at the start of each later sentence or line, behind any greeting and
+// also without a comma ("Leo, sit down. Hey Nia, come here.", "Sit down. Nia come here."), inside a sentence behind a
+// joining word or a comma ("Sit down and Nia, come here."), and, for anybody but the chosen resident, a name set apart
+// inside or at the end ("Come here, Nia."). Somebody only talked about is not called: "Leo, sit down. Nia is waiting.",
+// "Sit down. Nia jumps first." What stays unclear counts as a call: better not sent than sent wrong.
+const groupCall='everyone|everybody|all of you|both of you|you all(?!\\s+right)|you both|you two|guys'
+const callLead=/^(?:(?:hey|hi|hello|ok|okay|so|yo|dear|please|now|just|and|then|dhe|but|also|no|oh|well|yes|all right|alright|&)(?![\p{L}\p{N}])[^\p{L}\p{N}&]*)+/iu
+const greets=/(?<![\p{L}\p{N}])(?:hey|hi|hello|yo|dear)(?![\p{L}\p{N}])/iu
+const adverbs=/^(?:\s+(?:also|always|never|still|already|really|only|often|probably|then|now|just|usually|\p{L}{2,}ly)(?=\s))+/u
+// Words in s behind a name that are no verb of a third person: "Nia hands up", "Nia let's go", "Nia needs to come".
+const noVerb=/^(?:is|was|has|does|needs|this|his|yes|its|lets|thus|plus|us|as|always|perhaps|sometimes|besides|unless|whereas|across|towards|afterwards|upstairs|downstairs|indoors|outdoors|backwards|forwards|sideways|upwards|downwards|inwards|outwards|focus|thanks|cheers|hands|arms|legs|eyes|ears|knees|fingers|toes|lips|elbows|shoulders|thumbs|palms|heels|hips|fists|shoes|clothes|glasses|guys)$/
+const pastWords=/^(?:ran|slept|spoke|wrote|ate|drank|sang|won|lost|found|brought|bought|built|began|broke|caught|chose|drew|drove|flew|forgot|grew|hid|met|paid|rode|rose|sent|shook|slid|spent|swam|taught|threw|wore|woke|became)$/
+// Without a comma behind the name only these make a call inside a sentence: "Sit down and Nia come here."
+const orders=/^\s+(?:please\s+)?(?:(?:can|could|will|would)\s+you|come|go|sit|stand|get|give|take|bring|put|look|listen|wait|stop|stay|walk|run|jump|dance|turn|raise|lift|lower|open|close|tell|say|answer|help|hug|kiss|hold|press|play|sing|clap|wave|follow|move|lie|lay|sleep|wake|eat|drink|make|draw|show|let['’]?s|eja|ejani|hajde|ulu|shko|prit)(?![\p{L}\p{N}])/iu
+export function laterCalls(text,names,chosen){
+  const end='(?![\\p{L}\\p{N}])',one='(?:'+[...names].sort((a,b)=>b.length-a.length).map(literal).join('|')+'|'+groupCall+')'+end
+  // Names joined without a comma are called, or talked about, together.
+  const unit=new RegExp('^'+one+'(?:\\s*(?:and|&|dhe)\\s+'+one+')*','iu'),each=new RegExp('(?<![\\p{L}\\p{N}])'+one,'giu'),found=[]
+  const add=words=>{for(const [said] of words.matchAll(each)){
+    const n=names.find(x=>x.toLowerCase()===said.toLowerCase())
+    for(const x of n?[n]:names)if(!found.includes(x))found.push(x)
+  }}
+  const about=(after,listed=false)=>{
+    const t=after.toLowerCase().replace(adverbs,'')
+    if(/^\s+(?:are|were|have|had|do|did)\b(?!\s+(?:you|we|i|they|to)\b)/.test(t)||/^\s+(?:and|or)\s+(?:i|me|my)\b/.test(t))return true
+    const word=/^\s+(\p{L}+)(?![\p{L}\p{N}'’])/u.exec(t)?.[1]||''
+    if(pastWords.test(word)||word.length>3&&/[^s]s$/.test(word)&&!noVerb.test(word))return true
+    const others=names.map(n=>n.toLowerCase())
+    // Behind another name a remark adds nobody: "Leo, Nia has the ball?" in a later sentence is for Leo.
+    return describes(t,others,true)&&(listed||describes(t,others))
+  }
+  // "Leo, Nia, come here": one after the other, as long as each is set apart. A greeting right before a name calls.
+  const take=(rest,{greeted=false,inside=false}={})=>{
+    for(let listed=false;;listed=true){
+      const lead=callLead.exec(rest)?.[0]||'',hello=greeted||greets.test(lead)
+      rest=rest.slice(lead.length);greeted=false
+      const m=unit.exec(rest);if(!m)return
+      const after=rest.slice(m[0].length),apart=/^\s*(?:[,:–—]\s*|\?*$)/u.exec(after)
+      if(!apart&&!hello&&(about(after,listed)||inside&&!orders.test(after)))return
+      add(m[0]);if(!apart)return
+      rest=after.slice(apart[0].length)
+    }
+  }
+  // Inside a sentence: a joining word, or a comma, right before the name ("Sit down, then hey Nia, ...").
+  const joined=new RegExp('(?<=[\\p{L}\\p{N}][^\\p{L}\\p{N}]*)(?:(?<![\\p{L}\\p{N}])(?:and|then|dhe)'+end+'|&|[,–—])[^\\p{L}\\p{N}&]*((?:(?:and|then|dhe|hey|hi|hello|yo|dear|ok|okay|so|also|please|now|just|you|oh|well)'+end+'[^\\p{L}\\p{N}&]*)*)(?='+one+')','giu')
+  // The sign that ends the sentence tells a question from a remark.
+  for(const part of text.matchAll(/([^.!?;…\n]+)(\??)/gu)){
+    const whole=part[0]
+    if(part.index)take(whole.replace(/^[^\p{L}\p{N}&]+/u,''))
+    for(const m of whole.matchAll(joined)){
+      const before=whole.slice(0,m.index),rest=whole.slice(m.index+m[0].length),after=rest.slice(unit.exec(rest)[0].length)
+      const comma=/^[,–—]/.test(m[0]),hello=greets.test(m[1])
+      if(!hello){
+        // A name set apart by two commas is read below. Names in a row belong to the address in front of them.
+        if(comma&&!m[1]&&!/^\s*:/.test(after)&&!orders.test(after))continue
+        const apart=/^\s*[,:–—]\s*(.*)$/u.exec(after)
+        if(apart){
+          const next=apart[1],list=/^(?:and|or|&|dhe)(?![\p{L}\p{N}])\s*/iu.exec(next)
+          // "The cat and Nia, and the ball" counts up; "and Nia, and Leo, come here" calls.
+          if(list&&!unit.test(next.slice(list[0].length))||/^(?:who|whose|which)\b/i.test(next))continue
+          // The name ends what the words before it are about: "Look at the cat and Nia, then sit down."
+          if(/(?<![\p{L}\p{N}])(?:at|to|with|for|of|between|near|about|from|by|like|love|see|hug|watch)\s+(?:\S+\s+){0,2}$/iu.test(before)&&!/\byou\b/i.test(next)
+            &&/^\W*(?:$|(?:please|now|then|too|quickly|slowly|again|i|we|he|she|it|they|the|a|an|my|your|because|but|so|if|when)(?![\p{L}\p{N}]))/iu.test(next))continue
+        }else if(!orders.test(after)||/(?<![\p{L}\p{N}])(?:let|watch|see|saw|make|help|when|if|that|because|before|after|while|until|how|why)(?![\p{L}\p{N}])/iu.test(before)||/^\W*(?:the|a|an|my|your|his|her|our|their)\s/i.test(before))continue
+      }
+      take(rest,{greeted:hello,inside:true})
+    }
+    for(const m of whole.matchAll(new RegExp('(?:[,–—]|\\s-\\s)\\s*('+one+')(?=\\s*(?:\\?*$|[,–—](.*)$))','giu'))){
+      // "The cat, Nia, and the ball" counts up, "your friend, Nia, is here" describes.
+      if(m[1].toLowerCase()===chosen?.toLowerCase()||m[2]!==undefined&&(/^\s*(?:and|or|&|dhe)\s/i.test(m[2])||about(m[2])))continue
+      add(m[1])
+    }
+    // The comma in front lost in speech: "Sit down Nia, come here." Not "Go to Nia, then sit."
+    for(const m of whole.matchAll(new RegExp('(?<![\\p{L}\\p{N}])(?:down|here|still|now|please)\\s+('+one+')\\s*[,:]','giu')))add(m[1])
+  }
+  return found
+}
+
+// The residents a Stop in front names. Empty: it names nobody and halts whoever the message is for.
+export function haltNames(text,names){
+  const stop=stopping(text,names,{misheard:true}),words=text.trim().replace(/\s+/g,' ')
+  // "Stop and Nia, come here." halts as "Stop." does: what follows the joining word is the next order.
+  const next=stop&&!stop.only&&/^[,\s]*(?:(?:and|then|dhe)\s|&)/i.test(stop.rest)
+  const prefix=next?words.slice(0,words.length-stop.rest.length).trim():stopPrefix(text,names)
+  return prefix?stopTargets(prefix,names,{bare:true}).names:called(text,names).names
+}
+
+// Who "Private to everyone" is for, read alike by the client and the world: exactly those called, wherever they are
+// called. Empty: the words begin without calling or describing anybody, so they are for everybody chosen.
+export function groupCalls(text,names,unsure=false){
+  const {names:said,opened}=called(text,names,unsure)
+  return said.length||opened?[...new Set([...said,...laterCalls(text,names)])]:[]
 }
 
 export function spokenTarget(text,{names,to,secret,unsure=false}){
   if((!secret&&!unsure)||stopping(text,names,{misheard:true})?.only)return {}
   const {names:said,opened}=called(text,names,unsure,secret?undefined:to)
   if(!secret)return doubtfulAddress(names,to,unsure,said)?{refused:'unclear',said}:{}
-  if(said.length&&(said.length!==1||said[0]!==to))return {refused:'private',said}
+  // The refusal names everybody called, not merely the one the words begin with.
+  const all=[...said,...laterCalls(text,names,to).filter(n=>!said.includes(n))]
+  if(all.some(n=>n!==to))return {refused:'private',said:all}
   // A private line that begins with somebody else's name and calls nobody may be meant for that one: "Nia is the
   // lamp on". Better not sent than sent to the wrong one. Calling the chosen one by name settles it.
   return !said.length&&opened&&opened!==to?{refused:'unclear',said:[opened]}:{}

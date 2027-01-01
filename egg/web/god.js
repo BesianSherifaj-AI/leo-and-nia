@@ -36,7 +36,7 @@ import {boardSegment} from './board.js'
 import {layers,ownerInk,visibleInk} from './strokes.js'
 import {msg} from './lang.js'
 
-import {addressed,called,doubtfulAddress,withoutAddress,stopping,stopTargets} from './spoken.js'
+import {addressed,called,doubtfulAddress,withoutAddress,stopping,stopTargets,calledOnOwnLine,spokenTarget,haltNames,groupCalls,laterCalls} from './spoken.js'
 
 const num=(v,a,b,d)=>Number.isFinite(Number(v))&&v!==null&&v!==''?Math.max(a,Math.min(b,Number(v))):d
 const line=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
@@ -241,21 +241,45 @@ export function god(s,life){
     }
     // Recheck the address here even if a client missed it. A Stop still takes effect.
     // In a private box, words that begin with somebody else's name and call nobody are not sent either.
-    const about=channel!=='Room'&&!address.names.length&&address.opened&&address.opened!==channel?[address.opened]:[]
+    const about=channel!=='Room'&&!extra.group&&!address.names.length&&address.opened&&address.opened!==channel?[address.opened]:[]
+    // One private message is for its resident alone: calling anybody besides refuses it, as the client does. Only a
+    // leg of "Private to everyone", marked as such by the client, may call several and must still call its own.
+    // The one exception: the chosen resident alone is called, whole name, at the start of a later line of words that
+    // were heard clearly and fit the limit uncut. Never for a Stop.
+    const recovered=about.length>0&&!stop&&!extra.unsure&&calledOnOwnLine(raw,names,1800,channel)
+    // The words as they came: a line of its own is a sentence of its own.
+    const lines=String(raw).replace(/\s+/g,gap=>gap.includes('\n')?'\n':' ')
+    // Whom the Stop in front names, not whom a later sentence calls. Naming nobody, it halts the owner of the box.
+    const halts=!stop?[]:channel==='Room'?address.names:pair?.names.length?pair.names:haltNames(text,names)
+    const leg=extra.group&&channel!=='Room'?[...new Set([...halts,...groupCalls(lines,names,!!extra.unsure)])]:null
     const conflict=channel==='Room'?doubtfulAddress(names,to,extra.unsure,address.names):
-      address.names.length?!address.names.includes(channel):about.length>0
+      leg?leg.length>0&&!leg.includes(channel):address.names.length?address.names.length!==1||address.names[0]!==channel:about.length>0&&!recovered
     if(conflict){
-      if(stop)for(const n of address.names)life.stop(n,4)
-      return result('refused',address.names.length?address.names:about,stop?address.names:[])
+      const stopped=stop?halts.length||channel==='Room'?halts:[channel]:[]
+      // The leg of somebody who is not called must not take back the order that his own leg has just given to one who
+      // is. That one is already halted.
+      for(const n of stopped)if(!extra.group||!(s.minds[n].stoppedUntil>s.time))life.stop(n,4)
+      // Without a Stop a single private message names everybody it calls, also in a later sentence.
+      const calls=channel!=='Room'&&!extra.group&&!stop?spokenTarget(text,{names,to:channel,secret:true,unsure:!!extra.unsure}):{}
+      return result('refused',calls.refused==='private'?calls.said:leg||(address.names.length?address.names:about),stopped)
     }
     if(pair?.after&&pair.names.length){
       const next=named(pair.after)
-      if(next.length&&(next.length!==who.length||next.some(n=>!who.includes(n)))){
-        for(const n of who)life.stop(n,45)
-        return result('refused',next,who)
+      if(leg&&next.length)for(const n of laterCalls(pair.after,names))if(!next.includes(n))next.push(n)
+      if(next.length&&(extra.group&&channel!=='Room'?!next.includes(channel):next.length!==who.length||next.some(n=>!who.includes(n)))){
+        const stopped=leg?who.filter(n=>halts.includes(n)):who
+        for(const n of stopped)life.stop(n,45)
+        return result('refused',next,stopped)
       }
     }
-    const stopped=stop?who:[]
+    // A leg of somebody called only behind the Stop is not halted by it.
+    const stopped=!stop?[]:leg&&halts.length?who.filter(n=>halts.includes(n)):who
+    // The client's own rule on the words as they came: somebody else called on a line of his own, or after the order
+    // that follows a Stop. The Stop still takes effect.
+    if(channel!=='Room'&&!extra.group){
+      const {refused,said}=spokenTarget(lines,{names,to:channel,secret:true,unsure:!!extra.unsure})
+      if(refused==='private'){for(const n of stopped)life.stop(n,45);return result('refused',said,stopped)}
+    }
     for(const n of stopped)life.stop(n,4)
     const all=address.all||channel==='Room'&&!address.names.length&&to==='everyone'
     if(!awake)return result('offline',[],stopped)

@@ -1,4 +1,4 @@
-import {spokenTarget,stopping,stopTargets,called} from './spoken.js'
+import {spokenTarget,stopping,stopTargets,groupCalls,haltNames} from './spoken.js'
 import {msg} from './lang.js'
 
 // Spoken words keep the recipient and the private mark of the moment he spoke, also in a row that waits
@@ -8,6 +8,7 @@ export function createSpokenSend({room,line,route,target,busy,sayNow}){
   function deliver(words,channel,to,options){
     const id=++ref,meta={spoken:true,ref:id};if(options.unsure)meta.unsure=true
     if(options.manner)meta.manner=options.manner
+    if(options.leg)meta.group=true
     if(options.recordedAt!=null)meta.recordedAt=options.recordedAt
     if(!room()?.live||room().send('chat',channel,words,to,meta)===false)return line.hold(words,'Not connected right now.',options)
     line.words(id,words,options)
@@ -19,7 +20,7 @@ export function createSpokenSend({room,line,route,target,busy,sayNow}){
   return function send(words,{mark=route(),live=false,retry=false,unsure=false,...kept}={}){
     const names=Object.keys(room()?.s?.minds||{}),now=target(),then=retry?kept:at(mark)
     const secret=!!(then.secret||now.secret),named=then.to&&then.to!=='everyone',to=secret&&!named?now.to:then.to
-    const stop=stopping(words,names,{misheard:true}),pure=!!stop?.only,options={live,unsure,to,secret,owner:then.owner,group:then.group,manner:then.manner,...(kept.like&&!retry?{like:true}:{})}
+    const stop=stopping(words,names,{misheard:true}),pure=!!stop?.only,options={live,unsure,to,secret,owner:then.owner,group:then.group,manner:then.manner,...(kept.like&&!retry?{like:true}:{}),...(retry&&kept.leg&&secret&&named?{leg:true}:{})}
     if(!pure&&!retry)options.recordedAt=then.recordedAt
     if(kept.show)return line.hold(words,kept.show,{...options,fade:45000})
     // A Stop can bypass a changed route. Its superseded condition cannot.
@@ -34,15 +35,19 @@ export function createSpokenSend({room,line,route,target,busy,sayNow}){
     }
     const known=!names.length||names.includes(to)
     if(secret&&(to==='everyone'||pure&&!known)){
-      const said=pure?stopTargets(words,names,stop):called(words,names,unsure)
-      for(const n of said.names.length?said.names:names)deliver(words,n,n,{...options,to:n,group:undefined,owner:room()?.s?.minds?.[n]?.residentId})
+      // Exactly those called, also in a later sentence. A Stop that names nobody is for everybody.
+      const halts=pure?stopTargets(words,names,stop).names:stop?haltNames(words,names):[]
+      const said=pure?halts:stop&&!halts.length?[]:[...new Set([...halts,...groupCalls(words,names,unsure)])]
+      for(const n of said.length?said:names)deliver(words,n,n,{...options,to:n,group:undefined,leg:true,owner:room()?.s?.minds?.[n]?.residentId})
       return
     }
     if(secret&&!known)return line.hold(words,'Choose a resident for this private message.',options)
+    // One leg of "Private to everyone" that had to wait: its audience was settled when he spoke.
+    if(options.leg)return deliver(words,to,to,options)
     const {refused,said}=pure?{}:spokenTarget(words,{names,to,secret,unsure})
-    // "Leo, stop, sit down" in Private to Nia: the world halts Leo and refuses the rest.
+    // "Leo, stop, sit down" in Private to Nia, or "Leo, Nia, stop. Sit down.": the world halts those and refuses the rest.
     if(refused==='unclear'&&!stop)return line.refused(words,msg('Not sent. Check the recipient of the next order.'))
-    if(refused==='private'&&(!stop||said.includes(to)))return line.refused(words,msg('Not sent. Private is set to {to}, but you said {names}.',{to,names:said.join(', ')}))
+    if(refused==='private'&&!stop)return line.refused(words,msg('Not sent. Private is set to {to}, but you said {names}.',{to,names:said.join(', ')}))
     deliver(words,secret?to:'Room',to,options)
   }
 }

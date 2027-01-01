@@ -126,3 +126,27 @@ test('an unfinished plan of their own is offered again when they choose freely',
   await run(12,()=>seen.some(r=>r[0]==='choose'&&r[1].name==='Leo'))
   const choice=seen.find(r=>r[0]==='choose'&&r[1].name==='Leo');assert.ok(choice,'Leo was asked what to do next');assert.match(JSON.stringify(choice[1]),/stone bridge/)
 })
+
+test('one spoken private message that calls anybody besides its resident is refused; a marked leg of Private to everyone is not',async()=>{
+  const {host,run,seen}=rig();host.add({name:'Leonard'})
+  const heard=()=>seen.filter(r=>r[0]==='hear').map(r=>r[1].name)
+  const say=(box,text,more={})=>host.chat(box,text,box,true,false,{spoken:true,ref:1,...more})
+  // The owner and somebody else are called in one private box: nobody gets it, as the client decides.
+  for(const [box,text,who] of [['Leo','Nia is waiting. Leo, Leonard, come.',['Leo','Leonard']],['Leo','Nia is waiting. Leo, Nia, come here.',['Leo','Nia']],
+    ['Nia','Leo is waiting. Leo, Nia, come here.',['Leo','Nia']],['Leo','Leo, Nia, come here.',['Leo','Nia']]]){
+    const r=say(box,text);assert.equal(r.did,'refused',text);assert.deepEqual([...r.who].sort(),who,text)
+  }
+  await run(1);assert.deepEqual(heard(),[])
+  // "Leonard," is not Leo.
+  assert.equal(say('Leo','Nia is waiting. Leonard, come.').did,'refused');await run(1);assert.deepEqual(heard(),[])
+  // The chosen one alone still gets his words.
+  assert.deepEqual(say('Leo','Leo, come here.').who,['Leo']);assert.equal(say('Leo','Nia is waiting. Leo, go to her.').did,'sent')
+  // Private to everyone: each leg is marked by the client and may call several, or open with another name.
+  for(const n of ['Leo','Nia'])assert.equal(say(n,'Leo, Nia, come here.',{group:true}).did,'sent',n)
+  for(const n of ['Leo','Nia'])assert.equal(say(n,'Nia raised her hand. Look at her.',{group:true}).did,'sent',n)
+  // A marked leg must still call its own resident.
+  assert.equal(say('Leo','Nia, Leonard, come here.',{group:true}).did,'refused')
+  // A Stop is never lost: the refused compound still halts those it names, a pure Stop stops.
+  const c=say('Leo','Leo, Nia, stop. Sit down.');assert.ok(c.did==='refused'?c.stopped.includes('Leo'):c.did==='sent'||c.did==='stopped',JSON.stringify(c))
+  assert.equal(say('Leo','Stop.').did,'stopped')
+})

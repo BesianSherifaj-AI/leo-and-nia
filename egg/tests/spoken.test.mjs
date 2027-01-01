@@ -175,6 +175,10 @@ test('the spoken private box refuses a genuine address to the other one and send
     for(const m of Object.values(s.minds))assert.equal((m.pending||[]).length+(m.orders||[]).length,0,text)
     const again=rig(),said='Leo, '+text
     const sent=again.host.chat('Leo',said,'Leo',true,false,{spoken:true,ref:2});await again.run(.4)
+    // Where the words read as said to both ("Leo, Nia has the ball?"), the engine refuses as the client does.
+    if(spokenTarget(said,{names:['Leo','Nia'],to:'Leo',secret:true}).refused){
+      assert.equal(sent.did,'refused',said);assert.deepEqual(delivery(again.s,again.seen),{chat:[],minds:[]},said);continue
+    }
     assert.equal(sent.did,'sent',said)
     assert.deepEqual(delivery(again.s,again.seen),{chat:[['Leo',said]],minds:[['Leo','short',true],['Leo','full',true]]},said)
   }
@@ -228,14 +232,14 @@ async function everyRoute(text,{names,all=false,opened,room,box},note=''){
   else assert.deepEqual([r.box.did,r.box.chat,r.box.minds],['sent',[['Leo',text]],[['Leo','short',true],['Leo','full',true]]],why+': private box of Leo')
 }
 
-// Both named or a group: the client refuses Leo's private box, the engine sent directly keeps it with Leo alone.
+// Both named or a group: the client refuses Leo's private box, and the engine sent directly refuses it too and delivers nothing.
 async function groupRoute(text,{names,all,opened,room},note=''){
   const r=await routes(text),why=text+(note?' ('+note+')':'')
   assert.deepEqual(r.parser,opened?{names,all,opened}:{names,all},why)
   assert.deepEqual(r.client,{refused:'private',said:names},why)
   assert.deepEqual([r.typed.chat,r.typed.minds],[[['Room',text]],typedTo(room)],why+': typed Room')
   for(const way of ['spoken','open'])assert.deepEqual([r[way].did,r[way].chat,r[way].minds],['sent',[['Room',text]],spokenTo(room)],why+': spoken Room, '+way)
-  assert.deepEqual([r.box.did,r.box.chat,r.box.minds],['sent',[['Leo',text]],[['Leo','short',true],['Leo','full',true]]],why+': private box of Leo, sent directly')
+  assert.deepEqual(r.box,{did:'refused',chat:[],minds:[],queued:0},why+': private box of Leo, sent directly')
 }
 
 test('a question to the opening name reaches only that name on every route, typed and spoken, and never Leo’s private box',async()=>{
@@ -259,8 +263,8 @@ test('group and two-name addresses still reach both on every route',async()=>{
   const both=['Leo','Nia']
   for(const [text,all,opened] of [['Everyone, come here.',true],['Everyone, Nia has the ball.',true],['Nia is waiting. Everyone, come here.',true],
     ['Leo and Nia, dance.',false],['Nia is waiting. Leo, Nia, come here',false,'Nia']])
-    // The client refuses these before the wire. Sent directly, the engine keeps Leo's box with Leo alone: that
-    // is the older rule for a private box whose owner is among those called. Unchanged here, and OPEN.
+    // The client refuses these before the wire. Sent directly, the engine refuses them as well: one private
+    // message is for its resident alone. Only a marked leg of "Private to everyone" may call several.
     await groupRoute(text,{names:both,all,opened,room:both})
 })
 
@@ -276,10 +280,15 @@ test('characterization: wordings that the words alone do not decide, and inherit
     await everyRoute(text,toLeo,note)
   await everyRoute('So Nia is waiting. Go to her.',toNia,'inherited: a filler word before the name makes a description an address')
   await groupRoute('Nia told everyone she is tired. Leo, go check.',{names:both,all:true,room:both},'inherited: an incidental group word reaches both')
-  // OPEN, both from the rule for later listeners: a joining word drops the second one called, so Leo's private box
-  // takes words that also called Nia; and a longer name is matched by a shorter one inside it.
-  await everyRoute('Nia is waiting. Leo, and Nia, come here',{names:['Leo'],opened:'Nia',room:['Leo'],box:'sent'},'open: Nia is called too and is not heard')
-  assert.deepEqual(addressed('Nia is waiting. Leonard, go to her',['Leo','Nia','Leonard']).names,['Leo'],'open: Leonard is called, Leo is matched')
+  // OPEN in the Room: a joining word drops the second one called. Leo's private box does not take words that also call
+  // Nia (owner's decision of 1 January 2027): refused on both sides, both called are named, nothing is delivered.
+  const joined=await routes('Nia is waiting. Leo, and Nia, come here')
+  assert.deepEqual(joined.parser,{names:['Leo'],all:false,opened:'Nia'})
+  assert.deepEqual([joined.typed.chat,joined.typed.minds],[[['Room','Nia is waiting. Leo, and Nia, come here']],typedTo(['Leo'])])
+  for(const way of ['spoken','open'])assert.deepEqual([joined[way].did,joined[way].chat,joined[way].minds],['sent',[['Room','Nia is waiting. Leo, and Nia, come here']],spokenTo(['Leo'])],way)
+  assert.deepEqual(joined.client,{refused:'private',said:['Leo','Nia']})
+  assert.deepEqual(joined.box,{did:'refused',chat:[],minds:[],queued:0})
+  assert.deepEqual(addressed('Nia is waiting. Leonard, go to her',['Leo','Nia','Leonard']).names,['Leonard'],'whole names: Leonard is called, Leo is not matched')
   await groupRoute('Nia raised her hand. Is everyone ready?',{names:both,all:true,room:both},'a group question after a description; the parent sent it to Nia only')
 })
 
@@ -310,7 +319,8 @@ test('a private box does not take spoken words that begin with the other one’s
       // and is kept: "Leo, Nia is the lamp on?" is read as said to both, so the client names both and sends nothing.
       const front=owner+', '+text,two=/ is the lamp on\?$/.test(text)
       assert.deepEqual(client(front),two?{refused:'private',said:[owner,other]}:{},owner+' box: '+front)
-      assert.deepEqual(await sent(owner,front),sentTo(owner,front),owner+' box: '+front+' (sent directly, the engine keeps it with the owner)')
+      if(two)assert.deepEqual(await box(owner,front),{did:'refused',who:[owner,other],...nothing},owner+' box: '+front+' (sent directly, the engine refuses as the client does)')
+      else assert.deepEqual(await sent(owner,front),sentTo(owner,front),owner+' box: '+front)
       // Calling the other one later does not send it to the owner: the private conflict is named.
       const away=text.replace(/[.?]?$/,'. ')+other+', answer me.'
       assert.deepEqual(client(away),{refused:'private',said:[other]},owner+' box: '+away)
@@ -352,7 +362,8 @@ test('a Stop in front keeps its own rules when a question to the other one follo
   const bare=await routes('Stop. Nia is it safe to tell you?')
   assert.deepEqual(bare.spoken.minds,spokenTo(['Leo']))
   assert.deepEqual(bare.open.minds,spokenTo(['Leo','Nia']))
-  assert.deepEqual(bare.box.minds,[['Leo','short',true],['Leo','full',true]])
+  // Owner's decision of 1 January 2027: Leo's private box does not take the question to Nia.
+  assert.deepEqual(bare.box,{did:'refused',chat:[],minds:[],queued:0})
 })
 
 test('a Stop that mentions the other resident halts only the one it names',()=>{

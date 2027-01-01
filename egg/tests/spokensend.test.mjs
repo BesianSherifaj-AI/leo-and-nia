@@ -27,7 +27,8 @@ test('a Stop always goes out, also when the private recipient has left',()=>{
 })
 
 test('private to everyone gives each one an own private message, or only those he names',()=>{
-  const a=setup({secret:true,to:'everyone'});a.send('sit down');assert.deepEqual(a.went(),[['Leo','sit down','Leo'],['Nia','sit down','Nia']]);assert.notEqual(a.sent[0][4].ref,a.sent[1][4].ref)
+  const a=setup({secret:true,to:'everyone'});a.send('sit down');assert.deepEqual(a.went(),[['Leo','sit down','Leo'],['Nia','sit down','Nia']]);assert.notEqual(a.sent[0][4].ref,a.sent[1][4].ref);assert.ok(a.sent.every(row=>row[4].group===true))
+  {const one=setup({secret:true,to:'Leo'});one.send('Leo, sit down');assert.equal(one.sent[0][4].group,undefined)}
   const b=setup({secret:true,to:'everyone'});b.send('Leo, sit down');assert.deepEqual(b.went(),[['Leo','Leo, sit down','Leo']])
 })
 
@@ -70,6 +71,12 @@ test('Private to Leo sends nothing when the words are a question to Nia or begin
     }
     // The same words in Nia's own box go to Nia.
     const own=setup({secret:true,to:'Nia'});own.send(text)
+    // Except where they call Leo by name at the end (owner's decision of 1 January 2027): refused, naming Leo.
+    if(/, Leo\.$/.test(text)){
+      assert.equal(own.sent.length,0,text)
+      assert.deepEqual([own.rows.length,own.rows[0][0],own.rows[0][2].values],[1,'refused',{to:'Nia',names:'Leo'}],text)
+      continue
+    }
     assert.deepEqual(own.went(),[['Nia',text,'Nia']],text)
   }
   // Nia's box, with Leo's name in front: the mirror case, and a later call to Nia sends it to Nia alone.

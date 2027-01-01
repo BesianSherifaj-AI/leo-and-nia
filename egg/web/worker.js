@@ -765,7 +765,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       if(spoken){
         recordedAt=manner.recordedAt
         const {ref,unsure}=manner
-        manner={spoken:true,ref:Number.isSafeInteger(ref)?ref:undefined,unsure:unsure===true,manner:manner.manner}
+        manner={spoken:true,ref:Number.isSafeInteger(ref)?ref:undefined,unsure:unsure===true,manner:manner.manner,...(manner.group===true?{group:true}:{})}
       }
       const lastStop=channel==='Room'?Math.max(0,...Object.values(stops)):stops[channel]||0
       if(recordedAt!=null&&recordedAt<lastStop)throw Error('Stop cancelled an earlier recording.')
