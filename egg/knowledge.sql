@@ -202,18 +202,20 @@ insert into topic values
    'put in chest takes what you hold if the name fits, otherwise blocks from your bag. Blocks you take out go into your bag, a thing needs a free hand. '
    || 'count 0 puts in all of them, or takes out up to 64. It holds 4000 blocks and 12 things. A bag holds 600 blocks.',
    '{"do":"put in chest","what":"oak plank","count":4}', null),
-  ('hands', 'command', 'Taking, giving and putting down.',
-   'Each hand holds one thing. take uses the right hand first, then the left. give and put on use the right hand first. drop empties both.',
-   '{"do":"put on","where":"floor"}', null);
+  ('hands', 'command', 'Pick up a small thing with take. You can then give it to someone or put it down.',
+   'Set what to the listed name. You walk to it and use the right hand first, then the left. Each holds one thing. '
+   || '“Right hand holds apple” confirms the pickup. “Already in the hand” means you have it. give and put on use the right hand first. drop empties both.',
+   '{"do":"take","what":"apple"}', null);
 
 insert into alias values
-  ('chest', 'chest', 0), ('truhe', 'chest', 0), ('kiste', 'chest', 0),
-  ('hand', 'hands', 0), ('hands', 'hands', 0), ('give', 'hands', 0), ('carry', 'hands', 0);
+  ('chest', 'chest', 0), ('truhe', 'chest', 0), ('kiste', 'chest', 0), ('look in the chest', 'chest', 0),
+  ('hand', 'hands', 0), ('hands', 'hands', 0), ('give', 'hands', 0), ('carry', 'hands', 0),
+  ('take', 'hands', 0), ('pick up', 'hands', 0), ('pick it up', 'hands', 1);
 
 insert into procedure values
   ('chest', 1, '{"do":"put in chest","what":"oak plank","count":4}', 'Put 4 oak plank into the chest', null),
   ('chest', 2, '{"do":"take from chest","what":"oak plank","count":4}', 'Took 4 oak plank out of the chest', null),
-  ('hands', 1, '{"do":"take","what":"apple"}', 'holds apple', 'My hands are empty'),
+  ('hands', 1, '{"do":"take","what":"apple"}', 'Right hand holds apple', 'My hands are empty'),
   ('hands', 2, '{"do":"put on","where":"floor"}', 'Settled on floor', null);
 
 insert into fault values
@@ -641,6 +643,108 @@ insert into fault values
   ('openscad', 'Open or broken shell', 'Use closed solids with positive wall thickness. Extend cutters through the wall and export again.'),
   ('openscad', 'The longest side must be 5 to 400 mm', 'Change the longest side in case.scad to 5–400 millimetres, then export again.'),
   ('openscad', 'free of 240', 'Leave the desk and check the queue. Wait for jobs or refill the spools, then retry the refused transfer.');
+
+-- ---------- Everyday steps ----------
+-- take and the remedy for empty hands are in hands. wait also occurs in the printer procedure.
+insert into topic values
+  ('go', 'command', 'Go to a listed person, place or thing. Your host is You.',
+   'The field to names the destination. You walk around obstacles and hear “Arrived at” with the name. Set run to true to run while you have energy. '
+   || 'The form also accepts how (walk, run, fly, teleport) and height (1 to 25). This step ignores both.',
+   '{"do":"go","to":"You"}', null),
+  ('follow', 'command', 'Keep close to a person as they move.',
+   'Put their name in who and a whole number from 0 to 600 in seconds. Use 0 to follow until stopped. A timed follow reports the name and duration.',
+   '{"do":"follow","who":"You","seconds":3}', null),
+  ('give', 'command', 'Offer what you hold to another person. Take it first if your hands are empty.',
+   'Put their name in who. You walk over and offer the item in your right hand, or the left if the right is empty. '
+   || 'They have 18 seconds to take it. “Gave the apple to You” confirms the transfer.',
+   '{"do":"give","who":"You"}', null),
+  ('drop', 'command', 'Release what you hold in both hands.',
+   'No other fields. You release the right hand first, then the left. A lone machine is set on the floor. '
+   || '“Released” names the item and “Settled on” tells you where it came to rest.',
+   '{"do":"drop"}', null),
+  ('sit', 'command', 'Walk to a free place on the bench and sit down.',
+   'No other fields. Leave room for your feet. You hear “Seated on bench” or “Already sitting”.',
+   '{"do":"sit"}', null),
+  ('stand', 'command', 'Get up from a seat or the ground.',
+   'No other fields. From the bench you hear “Standing on both feet”. From the ground or if already up you hear “Standing”.',
+   '{"do":"stand"}', null),
+  ('look', 'command', 'Face a person, place or thing from where you are.',
+   'The field at takes a listed name. You hear “Looked at” with the name. For a thing you hold, the reply also names the hand.',
+   '{"do":"look","at":"Nia"}', null),
+  ('say', 'communication', 'Speak a line at this point in your plan.',
+   'Put the words in text. The form allows 330 characters when unmuted. The step keeps up to 300 after trimming and folding spaces. '
+   || 'The log quotes what you said or reads “said nothing” for a blank line.',
+   '{"do":"say","text":"I am ready."}', null),
+  ('wait', 'command', 'Pause before the next step.',
+   'Set seconds to a whole number from 1 to 60. The log records how many seconds you waited.',
+   '{"do":"wait","seconds":2}', null),
+  ('jump', 'command', 'Jump in place and land before the next jump.',
+   'Set times to a whole number from 1 to 10. The form accepts how (normal or high). This step always makes normal jumps. '
+   || 'The landing report gives height in cm and time in the air.',
+   '{"do":"jump","times":2}', null),
+  ('turn', 'command', 'Change the direction you face in place.',
+   'Set degrees to a whole number from -360 to 360. Positive turns right, negative turns left. “Turned to” gives your new heading in degrees.',
+   '{"do":"turn","degrees":90}', null),
+  ('walk', 'command', 'Move a measured distance in a straight line, then sideways.',
+   'Give both forward and right in whole metres from -6 to 6. Negative means back or left. Use 0 to skip an axis. '
+   || '“Moved” reports the distance of the last part. For a route around obstacles use go.',
+   '{"do":"walk","forward":2,"right":1}', null);
+
+-- Ordinary verbs are work words. A more specific phrase can call up a guide by name.
+insert into alias values
+  ('go', 'go', 0), ('come here', 'go', 1),
+  ('follow', 'follow', 0), ('follow me', 'follow', 1),
+  ('hand over', 'give', 1), ('handover', 'give', 1), ('give it to', 'give', 1),
+  ('drop', 'drop', 0), ('drop it', 'drop', 1),
+  ('sit', 'sit', 0), ('sit on the bench', 'sit', 1),
+  ('stand', 'stand', 0), ('stand up', 'stand', 1),
+  ('look', 'look', 0), ('look at', 'look', 1),
+  ('say', 'say', 0), ('say aloud', 'say', 1),
+  ('wait', 'wait', 0), ('wait a moment', 'wait', 1),
+  ('jump', 'jump', 0), ('jump in place', 'jump', 1),
+  ('turn', 'turn', 0), ('turn around', 'turn', 1),
+  ('walk', 'walk', 0), ('sidestep', 'walk', 1);
+
+-- Each of these procedures is just the example itself.
+with replies(id, feedback) as (values
+  ('go', 'Arrived at You'),
+  ('follow', 'Followed You for 3 seconds'),
+  ('give', 'Gave the apple to You'),
+  ('drop', 'Released apple from right hand. Settled on'),
+  ('sit', 'Seated on bench'),
+  ('stand', 'Standing on both feet'),
+  ('look', 'Looked at Nia'),
+  ('say', 'said: “I am ready.”'),
+  ('wait', 'waited 2 seconds'),
+  ('jump', 'You jumped'),
+  ('turn', 'Turned to 90°'),
+  ('walk', 'Moved 1 m')
+)
+insert into procedure select id, 1, example, feedback, null from topic join replies using (id);
+
+-- A shared refusal has one owner. go and look can lose the same target. A load can block a turn as well as a walk.
+insert into fault values
+  ('go', 'I do not know where “', 'Choose a current name. Use to for go or at for look. Your host is You.'),
+  ('go', 'That is me', 'Use the other person’s name. To reach your host use {"do":"go","to":"You"}.'),
+  ('go', 'Could not get to ', 'Check what blocked the route. Wait for the host to unlock a locked door. Then try the destination again.'),
+  ('follow', 'Nobody to follow', 'Choose a person from the current list, for example {"do":"follow","who":"Nia","seconds":3}.'),
+  ('follow', 'Lost the way to ', 'Wait for the route to clear or the door to open, then follow again.'),
+  ('give', 'That person is not here', 'Choose someone present or wait for that person to return.'),
+  ('give', 'did not take it', 'You still have it. Keep it or put it down with {"do":"put on","where":"floor"}.'),
+  ('drop', 'Stand before moving or interacting', 'Get up with {"do":"stand"} before trying again.'),
+  ('drop', 'Resting surface unconfirmed', 'You released it. Check where it is and who holds it before trying to pick it up again.'),
+  ('sit', 'Stand on the ground before sitting', 'Wait until you land, then sit again.'),
+  ('sit', 'No open seat with foot clearance', 'Wait for space on and in front of the bench, or sit here with {"do":"sit on the ground"}.'),
+  ('sit', 'Seat occupied', 'Someone took that spot. Try {"do":"sit"} again to choose a free seat.'),
+  ('sit', 'Seat no longer clear', 'Get up with {"do":"stand"} and choose a free seat once there is room.'),
+  ('stand', 'who stands where the feet must go', 'Wait for them to step aside, then use {"do":"stand"}.'),
+  ('stand', 'Standing space blocked by', 'Have the obstruction moved clear of your feet, then use {"do":"stand"}.'),
+  ('look', 'is not in the room', 'Wait for the person to return or choose someone who is here.'),
+  ('look', 'Get up before moving', 'Get up with {"do":"stand"} before looking again.'),
+  ('jump', 'jump is turned off in host settings', 'Only the host can enable jumping. Wait until it is enabled.'),
+  ('jump', 'energy needs 1.00 points', 'Let your energy recover with {"do":"wait","seconds":5}, then try one jump.'),
+  ('jump', 'Both hands support the cube. Drop it first.', 'If the floor is clear, release the cube with {"do":"drop"} first.'),
+  ('walk', 'Blocked by ', 'Make room for yourself and anything you carry. Move away from the obstacle before walking or turning again.');
 
 insert into search
   select id, (select group_concat(word, ' ') from alias where machine = topic.id), purpose, basics

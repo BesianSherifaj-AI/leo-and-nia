@@ -355,12 +355,12 @@ async function atDesk(id,cases){
 }
 const elsewhere=s=>Object.assign(s.people.Leo,{x:12,z:14,y:0})
 // One step on foot, done by the engine alone.
-function act(s,step,who='Leo'){
+function act(s,step,who='Leo',during){
   const {ops,result,bad}=compile(s,who,step)
   if(bad||!ops?.length)return {ok:false,text:result}
   enqueue(s,who,ops)
   const p=s.people[who]
-  for(let i=0;i<1600&&(p.action||p.queue.length);i++)tick(s,.05)
+  for(let i=0;i<1600&&(p.action||p.queue.length);i++){during?.(s);tick(s,.05)}
   const r=s.minds[who].practice.at(-1);return {ok:r.ok,text:r.result}
 }
 const ring=command=>({do:'phone',command})
@@ -376,6 +376,189 @@ function onFoot(id,cases){
     r=act(s,move);assert.ok(r.ok,says+' '+JSON.stringify(move)+' '+r.text)
   }
 }
+
+// ---------- Everyday steps ----------
+const everyday=id=>JSON.parse(topic(id).example)
+const takeApple=everyday('hands'),bench=everyday('sit'),rise=everyday('stand')
+const offer=everyday('give'),release=everyday('drop'),jump=everyday('jump')
+const accept=s=>{
+  if(s.people.Leo.offer==='You'&&!s.people.You.action)enqueue(s,'You',[{op:'accept',target:'Leo'}])
+}
+const facingNorth=s=>{elsewhere(s);s.people.Leo.yaw=0}
+test('everyday examples give the promised replies in a resident’s plan',async()=>{
+  const movingHost=s=>{
+    facingNorth(s);Object.assign(s.people.You,{x:12,z:12,yaw:0})
+    enqueue(s,'You',[{op:'walk',amount:2}])
+  }
+  for(const [ids,prepare,during] of [
+    [['go','look']], [['follow'],movingHost], [['say','wait']], [['sit','stand']], [['walk','turn','jump'],facingNorth],
+    [['give'],s=>god(s,{}).give('Leo','apple'),accept], [['drop'],s=>god(s,{}).give('Leo','apple')]
+  ]){
+    const {s,log}=await perform(ids.map(everyday),prepare,during)
+    for(const id of ids)promised(id,log)
+    if(ids.includes('follow')){
+      const {Leo,You}=s.people
+      assert.ok(You.z<10.1&&Math.hypot(Leo.x-You.x,Leo.z-You.z)<1.6)
+    }
+    if(ids.includes('give'))assert.equal(s.people.You.held,'apple')
+    if(ids.includes('drop'))assert.equal(s.people.Leo.held,null)
+    if(ids.includes('walk')){
+      const p=s.people.Leo
+      assert.ok(Math.hypot(p.x-13,p.z-12)<.05)
+      assert.ok(Math.abs(p.yaw-Math.PI/2)<.01)
+      const landings=s.minds.Leo.practice.filter(r=>r.op==='jump')
+      assert.equal(landings.length,jump.times)
+      for(const r of landings)assert.match(r.result,/You jumped \d+ cm high, [\d.]+ s in the air, landed/)
+    }
+  }
+})
+test('the step fields have their advertised effects, including limits on speech and movement',async()=>{
+  for(const id of ['say','wait','turn'])complete(id,[]) // Speech and waiting have no refusal. Turning shares the walk obstruction.
+  const s=world(),job=step=>compile(s,'Leo',step),go=everyday('go'),follow=everyday('follow')
+  for(const how of ['walk','run','fly','teleport'])assert.deepEqual(job({...go,how,height:5}),job(go))
+  assert.equal(job({...go,run:true}).ops[0].run,true)
+  assert.deepEqual(job({...jump,how:'high'}),job(jump))
+  assert.equal(job({...follow,seconds:0}).endless,true)
+  assert.equal(job(follow).endless,false)
+  assert.equal(job({do:'say',text:'  a  b '+'x'.repeat(320)}).say,'a b '+'x'.repeat(296))
+  assert.ok(topic('say').basics.includes('300'))
+  const {log}=await perform([{do:'say',text:' '},bench,bench,rise,rise])
+  for(const words of ['said nothing','Already sitting','stand: Standing'])assert.ok(log.some(line=>line.includes(words)),log)
+  assert.ok(act(s,takeApple).ok)
+  assert.equal(job(takeApple).result,'Already in the hand')
+  assert.equal(act(s,{do:'look',at:'apple'}).text,'Looked at apple in my right hand')
+  assert.equal(act(s,{do:'take',what:'orange'}).text,'Left hand holds orange')
+  const full=act(s,{do:'take',what:'basketball'})
+  assert.equal(full.ok,false)
+  assert.ok(act(s,told('hands','Both hands are occupied',full.text)).ok)
+  assert.ok(act(s,takeApple).ok)
+  assert.ok(act(s,release).ok)
+  assert.deepEqual([s.people.Leo.held,s.people.Leo.heldLeft],[null,null])
+  const machine=type(typist(),lamp).job.thing
+  s.things.push({...machine,id:'t1'});s.people.Leo.held='t1'
+  assert.deepEqual(job(release).ops,[{op:'place',target:'floor'}])
+})
+
+// Each case causes a real failure and carries out the catalogue's advice in the same world.
+function recover(id,cases){
+  complete(id,cases)
+  for(const [says,attempt,fix] of cases){
+    const s=world(),r=attempt(s)
+    assert.equal(r.ok,false,says+' in '+r.text)
+    const move=told(id,says,r.text),again=fix(s,move)
+    assert.ok(again.ok,says+' → '+again.text)
+  }
+}
+test('wrong and unreachable destinations, missing people and a lost trail',()=>{
+  const go=everyday('go'),look=everyday('look'),follow=everyday('follow')
+  const locked=(s,step)=>{elsewhere(s);s.locked=true;return act(s,step)}
+  const reopen=(s,step)=>{s.locked=false;return act(s,step)}
+  recover('go',[
+    ['I do not know where “',s=>act(s,{do:'go',to:'nowhere'}),s=>act(s,go)],
+    ['That is me',s=>act(s,{do:'go',to:'Leo'}),(s,move)=>act(s,move)],
+    ['Could not get to ',s=>locked(s,go),s=>reopen(s,go)]
+  ])
+  recover('follow',[
+    ['Nobody to follow',s=>act(s,{...follow,who:'Bob'}),(s,move)=>act(s,move)],
+    ['Lost the way to ',s=>locked(s,follow),s=>reopen(s,follow)]
+  ])
+  recover('look',[
+    ['is not in the room',s=>{s.people.Nia.away=true;return act(s,look)},s=>{s.people.Nia.away=false;return act(s,look)}],
+    ['Get up before moving',s=>{elsewhere(s);assert.ok(act(s,{do:'lie down'}).ok);return act(s,look)},
+      (s,move)=>{assert.ok(act(s,move).ok);return act(s,look)}]
+  ])
+  const s=world(),r=act(s,{do:'look',at:'nowhere'})
+  assert.equal(r.ok,false);told('go','I do not know where “',r.text);assert.ok(act(s,look).ok)
+})
+test('empty hands, a refused offer, a seated drop and an item taken before it settles',()=>{
+  const s=world(),empty=act(s,offer)
+  assert.equal(empty.ok,false)
+  assert.ok(act(s,told('hands','My hands are empty',empty.text)).ok)
+  assert.ok(act(s,offer,'Leo',accept).ok);assert.equal(s.people.You.held,'apple')
+  recover('give',[
+    ['That person is not here',s=>{
+      god(s,{}).give('Leo','apple')
+      // Isolate the handover check. A missing name at the start would already fail on the way there.
+      const handover=compile(s,'Leo',{...offer,who:'Bob'}).ops.at(-1)
+      enqueue(s,'Leo',[handover]);tick(s,.05)
+      const r=s.minds.Leo.practice.at(-1)
+      return {ok:r.ok,text:r.result}
+    },s=>act(s,offer,'Leo',accept)],
+    ['did not take it',s=>{
+      god(s,{}).give('Leo','apple')
+      const r=act(s,offer)
+      assert.equal(s.people.Leo.held,'apple')
+      assert.ok(topic('give').basics.includes('18 seconds'))
+      const [offered,ended]=s.minds.Leo.practice.slice(-2)
+      assert.ok(Math.abs(ended.at-offered.at-18)<.1)
+      return r
+    },(s,move)=>act(s,move)]
+  ])
+  recover('drop',[
+    ['Stand before moving or interacting',s=>{
+      god(s,{}).give('Leo','apple');assert.ok(act(s,bench).ok);return act(s,release)
+    },(s,move)=>{assert.ok(act(s,move).ok);return act(s,release)}],
+    ['Resting surface unconfirmed',s=>{
+      god(s,{}).give('Leo','apple')
+      return act(s,release,'Leo',s=>{if(s.people.Leo.action?.release)god(s,{}).give('Nia','apple')})
+    },s=>{assert.equal(s.people.Nia.held,'apple');return act(s,everyday('look'))}]
+  ])
+})
+test('bench space is checked when sitting down and getting up',()=>{
+  const occupy=(s,during)=>act(s,bench,'Leo',s=>{
+    const p=s.people.Leo,seat=p.action?.seat
+    if(seat&&!!p.sitProgress===during)Object.assign(s.people.Nia,{x:seat.x,z:seat.z-.48})
+  })
+  const moveAside=s=>Object.assign(s.people.Nia,{x:3,z:3})
+  recover('sit',[
+    ['Stand on the ground before sitting',s=>{Object.assign(s.people.Leo,{y:1,air:true,vy:1});return act(s,bench)},
+      s=>{for(let i=0;i<40;i++)tick(s,.05);return act(s,bench)}],
+    ['No open seat with foot clearance',s=>{
+      Object.assign(s.people.Nia,{x:-3.32,z:-1.4});Object.assign(s.people.You,{x:-2.68,z:-1.4});return act(s,bench)
+    },(s,move)=>act(s,move)],
+    ['Seat occupied',s=>occupy(s,false),(s,move)=>act(s,move)],
+    ['Seat no longer clear',s=>occupy(s,true),(s,move)=>{moveAside(s);assert.ok(act(s,move).ok);return act(s,bench)}]
+  ])
+  const seated=s=>{assert.ok(act(s,bench).ok);return s.people.Leo.seatAnchor}
+  recover('stand',[
+    ['who stands where the feet must go',s=>{
+      const {x,z}=seated(s);Object.assign(s.people.Nia,{x,z:z+.05});return act(s,rise)
+    },(s,move)=>{moveAside(s);return act(s,move)}],
+    ['Standing space blocked by',s=>{
+      const {x,z}=seated(s);Object.assign(s.items.cube,{x,y:.2,z})
+      Object.assign(s.people.Nia,{x:x-.58,z:z+.15});Object.assign(s.people.You,{x:x+.58,z:z+.15})
+      return act(s,rise)
+    },(s,move)=>{Object.assign(s.items.cube,{x:0,z:2});return act(s,move)}]
+  ])
+})
+test('a blocked walk or turn needs room for the body and its load',()=>{
+  const walk=everyday('walk'),turn=everyday('turn'),back={do:'walk',forward:-1,right:0}
+  recover('walk',[
+    ['Blocked by ',s=>{Object.assign(s.people.Leo,{x:3.45,z:-.8,yaw:Math.PI});return act(s,walk)},
+      s=>{assert.ok(act(s,back).ok);return act(s,{do:'go',to:'table'})}]
+  ])
+  const s=world()
+  facingNorth(s);Object.assign(s.people.Nia,{x:12.8,z:14});god(s,{}).give('Leo','cube')
+  const blocked=act(s,turn)
+  assert.equal(blocked.ok,false);told('walk','Blocked by ',blocked.text)
+  assert.ok(act(s,back).ok);assert.ok(act(s,turn).ok)
+})
+test('jumping needs energy, free movement and the host setting',async()=>{
+  const s=world()
+  facingNorth(s);god(s,{}).give('Leo','cube')
+  const off='jump is turned off in host settings',cube='Both hands support the cube. Drop it first.',low='energy needs 1.00 points'
+  complete('jump',[[off],[cube],[low]])
+  s.settings.powers.jump=false
+  const held=act(s,jump)
+  assert.equal(held.ok,false);assert.ok(act(s,told('jump',cube,held.text)).ok)
+  const disabled=act(s,jump)
+  assert.equal(disabled.ok,false);told('jump',off,disabled.text)
+  s.settings.powers.jump=true;assert.ok(act(s,jump).ok)
+  const tired=s=>{s.settings.freeEnergy=false;s.minds.Leo.mood.energy=0}
+  const first=await perform([jump],tired),wait=told('jump',low,first.log.find(line=>line.includes('did not work')))
+  const {log}=await perform([jump,null,wait,{do:'jump',times:1}],tired)
+  assert.match(log.join('\n'),/energy needs 1\.00 points[\s\S]*waited 5 seconds[\s\S]*You jumped/)
+})
 
 test('OPUS: the desk procedures run as written',async()=>{
   for(const id of ['egg computer','egg python','desk files','spreadsheet','calculator','calendar']){

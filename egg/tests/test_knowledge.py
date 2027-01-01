@@ -275,12 +275,15 @@ class Opus(unittest.TestCase):
         for subject, text in texts:
             step = json.loads(text)
             kind = form(step)
-            if "sheet" in step or subject not in OPUS:
+            if "sheet" in step or subject not in OPUS + EVERYDAY:
                 continue
             seen.add(kind)
             fields = resident._request(kind, turns[kind])[2] if kind != "act" else None
             rule = act.steps_schema(c) if kind == "act" else {"type": "object", "properties": fields}
             self.assertTrue(resident._fits(step, rule), (subject, text))
+            if subject in EVERYDAY:
+                self.assertTrue(resident._fits(step, act.steps_schema(c, listed=True)), (subject, text))
+                act._check_references(c, [step])
         self.assertEqual({"act", "code", "cook", "step"}, seen)
 
     def test_each_topic_is_short_called_by_name_and_stays_out_of_other_orders(self):
@@ -304,14 +307,58 @@ class Opus(unittest.TestCase):
 
     def test_a_refusal_brings_the_way_out_of_its_own_topic(self):
         for row in knowledge.dump()["fault"]:
-            if row["machine"] in OPUS:
-                told = knowledge.guide({"done": ["- phone: did not work. " + row["says"] + ". Check the current targets"]})
+            if row["machine"] in OPUS + EVERYDAY:
+                subject = row["machine"] if row["machine"] in EVERYDAY else "phone"
+                told = knowledge.guide({"done": [f"- {subject}: did not work. " + row["says"] + ". Check the current targets"]})
                 self.assertEqual(told, "After that refusal: " + row["remedy"], row["says"])
                 self.assertLessEqual(len(told), 240)
 
 
 OPUS = ("cooking", "eating", "garden", "egg computer", "egg python", "desk files", "spreadsheet", "calculator", "calendar", "phone", "phone call", "phone world",
         "notebook", "signs", "gadgets")
+EVERYDAY = ("go", "hands", "give", "drop", "sit", "stand", "look", "say", "follow", "wait", "jump", "turn", "walk")
+
+
+class Everyday(unittest.TestCase):
+    def test_orders_find_the_step_and_specific_phrases_give_short_guides(self):
+        for subject in EVERYDAY:
+            row, = knowledge.rows("select * from topic where id = ?", subject)
+            verb = json.loads(row["example"])["do"]
+            self.assertEqual(verb, "take" if subject == "hands" else subject)
+            self.assertIn(row["example"], [r["step"] for r in knowledge.procedure(subject)])
+            # The general word "give" still belongs to hands.
+            self.assertEqual(knowledge.lookup(verb)[0]["id"], "hands" if verb == "give" else subject)
+            names = knowledge.rows("select word from alias where machine = ? and names = 1", subject)
+            self.assertTrue(names, subject)
+            for name in names:
+                words = name["word"]
+                self.assertEqual(knowledge.lookup(words)[0]["id"], subject, words)
+                for small, most in ((False, 850), (True, 520)):
+                    guide = knowledge.guide({"text": words}, small)
+                    self.assertIn(row["example"], guide, words)
+                    self.assertLessEqual(len(guide), most, words)
+        for text, subject in (("go to Nia", "go"), ("pick up the apple", "hands"), ("hand over the apple", "give"),
+                              ("look at Nia", "look"), ("follow Nia", "follow"), ("turn left", "turn"),
+                              ("go to the printer", "printer"), ("take a phone photo", "phone"),
+                              ("look in the chest", "chest"), ("take from chest", "chest"),
+                              ("take the print", "printer"), ("turn on the lever", "gadgets")):
+            with self.subTest(text=text):
+                self.assertEqual(knowledge.lookup(text)[0]["id"], subject)
+
+    def test_limits_in_the_manual_match_the_step_fields(self):
+        c = {**NEAR, **HANDY}
+        forms = {r["properties"]["do"]["enum"][0]: r["properties"] for r in act.steps_schema(c)["anyOf"]}
+        for verb, fields in (("go", ["height"]), ("jump", ["times"]), ("turn", ["degrees"]),
+                             ("follow", ["seconds"]), ("wait", ["seconds"]), ("walk", ["forward", "right"])):
+            for field in fields:
+                rule = forms[verb][field]
+                self.assertIn(f"{rule['minimum']} to {rule['maximum']}", knowledge.manual(verb))
+                self.assertIn(field, knowledge.manual(verb))
+        for verb in ("go", "jump"):
+            for mode in forms[verb]["how"]["enum"]:
+                self.assertIn(mode, knowledge.manual(verb))
+        self.assertIn(f"{forms['say']['text']['maxLength']} characters", knowledge.manual("say"))
+        self.assertNotIn("say", [r["properties"]["do"]["enum"][0] for r in act.steps_schema({**c, "muted": True})["anyOf"]])
 
 if __name__ == "__main__":
     unittest.main()
