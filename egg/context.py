@@ -188,14 +188,36 @@ def _way_out(found):
     return ""
 
 
+def _suggested(c, found):
+    """What the quiet check itself suggests, when the catalogue knows no way out. Only what this turn can do."""
+    suggest = found.get("suggest")
+    if suggest in ("pause", "restart"):
+        # Work that the host ordered, and work in a private turn, cannot be put aside this way.
+        return "" if c.get("must") or c.get("streamOrder") or c.get("private") else 'wait "pause" puts the work you are at aside.'
+    if suggest not in ("skill", "change"):
+        return ""
+    recall = c.get("recall") if isinstance(c.get("recall"), dict) else {}
+    skills = recall.get("skills")
+    row = skills[0] if isinstance(skills, list) and skills and isinstance(skills[0], dict) else {}
+    # After a refusal only steps at the same place help.
+    if row.get("intent") and (suggest == "skill" or row.get("machine") == (found.get("machine") or "body")):
+        return f"Use the steps that worked for you before: “{_say(row['intent'], 70)}”."
+    return "Do what the refusal asks first, or choose another way." if suggest == "change" else ""
+
+
 def advice(c, small=False):
-    """What the quiet check found, with the catalogue's way out when it knows one."""
+    """What the quiet check found, with one way out: the catalogue's when it knows one, else the check's own suggestion."""
     found = c.get("advice")
     if not isinstance(found, dict) or not str(found.get("text") or "").strip():
         return ""
+    limit = LIMITS["advice"][1 if small else 0]
     line = "A quiet check of your own last steps: " + _fact(found["text"], 300)
-    fix = _way_out(found)
-    return mind.clip(line + (" The way out: " + _fact(fix, 160) if fix and fix not in line else ""), LIMITS["advice"][1 if small else 0])
+    fix = _fact(_way_out(found) or _suggested(c, found), 120 if small else 160)
+    if not fix or fix in mind.clip(line, limit):
+        return mind.clip(line, limit)
+    # The way out keeps its place. A long refusal is what gets shorter.
+    fix = " The way out: " + fix
+    return mind.clip(line, limit - len(fix)) + fix
 
 
 def deep_state(c):

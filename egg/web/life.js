@@ -894,6 +894,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!seen)return
     const at=Math.round(s.time)
     if(seen.advice){keepRow(m,{type:'observer',cause:seen.advice.cause,evidence:seen.advice.evidence,advice:seen.advice.advice,at});changed()}
+    // Each advice gets its outcome once: this one was not followed, and the trouble is still the same.
+    const passed=seen.advice?.before||seen.ignored?.ignored===1?seen.advice||seen.ignored:null
+    if(passed)keepRow(m,{type:'observer',cause:passed.cause,evidence:{},advice:'',outcome:'ignored',at})
     if(seen.closed)keepRow(m,{type:'observer',cause:seen.closed.cause,evidence:{},advice:seen.closed.text,outcome:'recovered',at})
     if(seen.ignored?.ignored>=2&&mayReflect(m,s.time)){
       // Said twice and it happened again. One longer thought about it, paid like any other, and then silence for ten minutes.

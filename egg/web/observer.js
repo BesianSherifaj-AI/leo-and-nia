@@ -15,11 +15,14 @@ const keyOf=r=>[r.op,r.machine||'',r.cmd?.op||r.target||''].join('|')
 const plain=v=>text(v,80).toLowerCase().replace(/\d+/g,'#')
 const sameWords=(a,b)=>plain(a)===plain(b)
 
+// Nothing from before the last word to forget is quoted: the word itself is not known here, only that there was one.
+const beforeForget=(m,at)=>at<=(m.observer?.forgot?.at??-Infinity)
+
 // The same step refused the same way, with no success of that step in between.
 function sameRefusal(m,now){
   const rows=(m.practice||[]).filter(r=>r&&Number.isFinite(r.at)&&now-r.at<=WINDOW)
   const last=rows.at(-1)
-  if(!last||last.ok!==false)return null
+  if(!last||last.ok!==false||beforeForget(m,last.at))return null
   let times=0
   for(let i=rows.length-1;i>=0;i--){
     const r=rows[i]
@@ -48,8 +51,9 @@ function clash(s,m,now){
   if(!a||row?.must||task.host)return null
   const waiting=m.tasks.find(r=>r.must&&(r.status==='waiting'||r.status==='paused')&&!r.manual&&now-(r.left??r.at??now)>120)
   if(!waiting)return null
-  return {cause:'conflicting goals',key:'clash|'+waiting.id,times:1,evidence:{doing:a.kind,order:text(waiting.text,160),waiting:Math.round(now-(waiting.left??waiting.at))},
-    advice:'An order has been waiting for '+Math.round((now-(waiting.left??waiting.at))/60)+' minutes while you do something of your own: “'+text(waiting.text,120)+'”. Decide which comes first.',suggest:'pause'}
+  const old=beforeForget(m,waiting.at??-Infinity)
+  return {cause:'conflicting goals',key:'clash|'+waiting.id,times:1,evidence:{doing:a.kind,order:old?'':text(waiting.text,160),waiting:Math.round(now-(waiting.left??waiting.at))},
+    advice:'An order has been waiting for '+Math.round((now-(waiting.left??waiting.at))/60)+' minutes while you do something of your own'+(old?'':': “'+text(waiting.text,120)+'”')+'. Decide which comes first.',suggest:'pause'}
 }
 function crowded(m){
   const loads=m.observer?.loads||[]
@@ -65,33 +69,39 @@ export function noteLoad(m,characters){
 }
 
 // One look. Returns a new advice, or nothing. What it found before is kept on the mind and in the store.
+// told counts for each trouble how often its advice was ignored. Without said it was only seen, in the quiet minutes of its cause.
 export function observe(s,n){
   const m=s.minds[n],now=s.time,o=m.observer??={}
   o.told??={}
+  // After a word to forget nothing said before it is said or written down again. The quiet minutes go on.
+  if((m.forgetRevision||0)!==(o.forgot?.rev||0)){o.forgot={rev:m.forgetRevision||0,at:now};o.told={};delete o.advice}
   for(const key of Object.keys(o.told))if(now-o.told[key].at>WINDOW*2)delete o.told[key]
-  // A step that was refused and then worked: the advice was taken, or the world changed. Either way it is over.
-  if(o.advice&&o.advice.cause==='same refusal'){
-    const last=(m.practice||[]).at(-1)
-    if(last?.ok&&last.at>=o.advice.at&&keyOf(last)===o.advice.step){
-      const done={...o.advice,outcome:'recovered'};delete o.advice
-      return {closed:done}
-    }
+  for(const [key,told] of Object.entries(o.told)){
+    // A step that was refused and then worked: the advice was taken, or the world changed. Either way it is over.
+    // The other causes have no such proof: work that is taken up anew looks the same as work that got on.
+    if(!told.open||!told.step||!(m.practice||[]).some(r=>r?.ok&&r.at>=told.at&&keyOf(r)===told.step))continue
+    const done={cause:told.cause,text:told.text,at:told.at,outcome:'recovered'}
+    told.open=false;told.ignored=0;delete told.text
+    if(o.advice?.key===key)delete o.advice
+    return {closed:done}
   }
   const found=sameRefusal(m,now)||clash(s,m,now)||stalled(s,m)||crowded(m)
   if(!found)return null
   const before=o.told[found.key]
   if(before&&now-before.at<SAME_CAUSE){
     // The same thing again after it was said: count it, say nothing new.
-    if(found.times>before.times){before.times=found.times;before.ignored=(before.ignored||0)+1;return {ignored:{...found,ignored:before.ignored}}}
+    if(before.said&&found.times>before.times){before.times=found.times;before.ignored=(before.ignored||0)+1;return {ignored:{...found,ignored:before.ignored}}}
     return null
   }
-  o.told[found.key]={at:now,times:found.times,ignored:0}
   // One advice per kind of trouble in five minutes, however many different steps show it.
   o.causes??={}
-  if(now-(o.causes[found.cause]??-Infinity)<SAME_CAUSE)return null
+  if(now-(o.causes[found.cause]??-Infinity)<SAME_CAUSE){o.told[found.key]={at:now};return null}
   o.causes[found.cause]=now
-  o.advice={cause:found.cause,text:found.advice,machine:found.evidence.machine||'',result:found.evidence.result||'',suggest:found.suggest,at:now,turns:2,
-    step:found.cause==='same refusal'?found.key.split('|').slice(1,4).join('|'):''}
+  const step=found.cause==='same refusal'?found.key.split('|').slice(1,4).join('|'):''
+  // The same trouble, never over since it was last named: that advice was ignored, if nobody has said so yet.
+  if(before?.open&&!before.ignored)found.before='ignored'
+  o.told[found.key]={at:now,times:found.times,ignored:0,said:true,open:true,cause:found.cause,step,text:found.advice}
+  o.advice={key:found.key,cause:found.cause,text:found.advice,machine:found.evidence.machine||'',result:found.evidence.result||'',suggest:found.suggest,at:now,turns:2}
   return {advice:found}
 }
 
