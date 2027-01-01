@@ -45,8 +45,12 @@ function space(s,by,id,p,half,surface){
   const intersects=(a,b)=>lo.every((v,i)=>v<b[i]-1e-6&&hi[i]>a[i]+1e-6)
   for(const [name,person] of Object.entries(s.people||{}))if(!person.away&&
     intersects([person.x-.24,person.y||0,person.z-.24],[person.x+.24,(person.y||0)+1.75,person.z+.24]))return name+' is standing there.'
-  if(!s.practiceRoom)for(const [name,t] of Object.entries({...roomSolids(s),...surfaces,...roomTops(s),board}))if(name!==surface&&
-    intersects([t.x-t.rx,0,t.z-t.rz],[t.x+t.rx,t.top,t.z+t.rz]))return 'Leave the '+name+' clear.'
+  if(!s.practiceRoom){
+    // A named top can share its name with the solid underneath it.
+    const fixtures=[...Object.entries(roomSolids(s)),...Object.entries(surfaces),...Object.entries(roomTops(s)),['board',board]]
+    for(const [name,t] of fixtures)if(t!==surface&&
+      intersects([t.x-t.rx,0,t.z-t.rz],[t.x+t.rx,t.top,t.z+t.rz]))return 'Leave the '+name+' clear.'
+  }
   for(const f of s.forms||[]){const b=bounds(s,f);if(intersects(b.lo,b.hi))return 'Leave '+f.id+' clear.'}
   for(const t of s.things||[])if(t.big){const b=bounds(s,t);if(intersects(b.lo,b.hi))return 'Leave '+t.name+' clear.'}
   for(const [name,t] of Object.entries(s.items||{})){
@@ -85,7 +89,7 @@ function placePoint(s,by,place,half){
     let pick
     for(const dx of [0,-.06,.06,-.16,.16,-.32,.32])for(const dz of [0,-.06,.06,-.16,.16,-.32,.32]){
       if(Math.abs(dx)+w>q.rx||Math.abs(dz)+d>q.rz)continue
-      pick=offer(q.x+dx,q.top,q.z+dz,place)
+      pick=offer(q.x+dx,q.top,q.z+dz,q)
       if(!pick.why)return pick
     }
     return pick||{why:'No space on '+place+'.'}

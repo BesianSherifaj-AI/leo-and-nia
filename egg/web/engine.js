@@ -1218,15 +1218,17 @@ function floorGripGap(s,n,p,a,b,bend,at=p){
 function floorPickupSpot(s,n,p,a,b,bend,near){
   const step=a.floorStep,{start,tried}=step
   const away=dist(start,b)>.000001?angle(b,start):p.yaw+pi
-  for(const turn of [0,45,-45,90,-90,135,-135,180]){
-    if(tried.includes(turn))continue
-    const target=offset(b,away+turn*rad,0,0,near)
+  // A tight stance beside furniture can leave the hand short of a low grip.
+  for(const extra of [0,.12,.18])for(const turn of [0,45,-45,90,-90,135,-135,180]){
+    const attempt=extra?extra+':'+turn:turn
+    if(tried.includes(attempt))continue
+    const target=offset(b,away+turn*rad,0,0,near+extra)
     const dx=target.x-p.x,dz=target.z-p.z,count=Math.ceil(Math.hypot(dx,dz)/.02)
     let clear=true
     for(let i=1;i<=count;i++){
       if(blocked(s,n,p.x+dx*i/count,p.z+dz*i/count,p.y,false,true)){clear=false;break}
     }
-    if(clear&&floorGripGap(s,n,p,a,b,bend,target)<=.015)return {...target,turn}
+    if(clear&&floorGripGap(s,n,p,a,b,bend,target)<=.015)return {...target,attempt}
   }
   return null
 }
@@ -1933,18 +1935,19 @@ function act(s,n,p,dt){
     const check=a.reach=pickupReach(p,b)
     if(!check.ok)return retry('Outside pickup reach for '+id+'. '+pickupGap(check)+'. Horizontal distance '+check.distance.toFixed(3)+' m.')
     const height=b.y-p.y,d=check.distance,near=.43+.18*clamp(height,0,.7)
-    const crowded=height>=0&&height<.08&&d<near-.006&&!p.air&&!p.ride&&!p.ground
+    const floorItem=height>=0&&height<.08&&!p.air&&!p.ride&&!p.ground
     if(a.reachAt==null){
       // L12 floor pickup
-      if(!a.floorStep&&crowded&&floorGripGap(s,n,p,a,b,check.bend)>.015)
+      if(!a.floorStep&&a.gripProgress==null&&height<.52&&d>near+.006&&!p.air){
+        const step=Math.min(d-near,1.1*dt)/d
+        if(move(s,n,(b.x-p.x)*step,(b.z-p.z)*step)){a.stepped=true;return}
+      }
+      if(!a.floorStep&&floorItem&&floorGripGap(s,n,p,a,b,check.bend)>.015)
         a.floorStep={start:pos(p.x,p.y,p.z),tried:[],at:a.t,fromBend:p.crouch,bend:Math.min(p.crouch,.08)}
       if(a.floorStep){
         const step=a.floorStep
         step.target??=floorPickupSpot(s,n,p,a,b,check.bend,near)
-        if(!step.target){
-          if(gap(p,step.start)>1e-7){Object.assign(p,step.start);snapPose(s,n)}
-          return fail(String(msg('No room to reach the floor item.')))
-        }
+        if(!step.target)return fail(String(msg('No room to reach the floor item.')))
         const rise=step.bend===step.fromBend?1:ease(clamp((a.t-step.at)/.35,0,1))
         p.crouch=step.fromBend+(step.bend-step.fromBend)*rise
         if(rise<1){rest(p);return}
@@ -1952,14 +1955,11 @@ function act(s,n,p,dt){
         if(left>1e-6){
           const pace=Math.min(left,1.1*dt)/left
           if(!move(s,n,(step.target.x-p.x)*pace,(step.target.z-p.z)*pace)){
-            step.tried.push(step.target.turn);step.target=null
+            step.tried.push(step.target.attempt??step.target.turn);step.target=null
           }
           return
         }
         a.stepped=true
-      }else if(a.gripProgress==null&&height<.52&&d>near+.006&&!p.air){
-        const step=Math.min(d-near,1.1*dt)/d
-        if(move(s,n,(b.x-p.x)*step,(b.z-p.z)*step)){a.stepped=true;return}
       }
       a.reachAt=a.gripProgress==null?a.t-dt:0
       if(a.stepped){a.origin={...p[point]};a.yaw=p.yaw;p.walk=0}
