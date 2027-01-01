@@ -65,6 +65,14 @@ class NamedTargets(unittest.TestCase):
             self.assertFalse(self.turn(dict(kind="order", steps=[step], finished=True), dict(kind="cannot"))["steps"])
             self.assertIn("Choices: Leo, You", self.prompts[1])
 
+    def test_a_shoulder_touch_may_name_the_hand(self):
+        touch = dict(do="greet", who="leo", how="shoulder touch")
+        for step in (touch, dict(touch, hand="left"), dict(touch, hand="right")):
+            r = self.turn(dict(kind="order", steps=[dict(step)], finished=True))
+            self.assertEqual(r["steps"], [dict(step, who="Leo")])
+        rows = resident.act.steps_schema(dict(people=["Leo"]))
+        self.assertFalse(resident._fits(dict(touch, hand="third"), rows))
+
     def test_no_partial_word_or_ambiguous_guess(self):
         r = self.turn(dict(quick={"take": "cube"}), dict(quick={"take": "red cube"}),
                       small=["red cube", "blue cube"])

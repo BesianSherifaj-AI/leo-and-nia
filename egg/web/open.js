@@ -72,6 +72,11 @@ export function openStep(s,a){
   for(const k of ['run','left','force','reverse','standing'])if(a[k]&&!(a.op==='go'&&a.how))step[k]=true
   if(a.op==='type'&&['leo','nia'].includes(a.pc))step.pc=a.pc
   if(a.op==='greet'&&!greetings.includes(step.kind=a.kind))throw Error('Unknown greeting.')
+  // Which hand lies on the shoulder. The other greetings have no choice of hand yet.
+  if(step.kind==='shoulder touch'&&a.hand!=null){
+    if(!['left','right'].includes(a.hand))throw Error('The hand must be left or right.')
+    step.hand=a.hand
+  }
   if(step.kind==='hug'&&a.pats)step.pats=Math.round(num(a.pats,0,2,0))
   if(a.op==='body')step.frames=frames(a.frames)
   if(a.op==='body'&&a.hold===true)step.hold=true
@@ -668,7 +673,13 @@ export function open(s,n,p,a,dt,end,k){
     case 'greet':{
       const q=s.people[a.to],m=s.minds[a.to];a.limit=60
       if(!q||q.away||a.to===n)return fail('That person is not here')
-      if(p.held||a.kind==='hug'&&p.heldLeft)return fail('Free the working hand first')
+      const touch=a.kind==='shoulder touch'
+      // Without a wish the free hand does it, or the same hand as the other one's, so that the arms do not
+      // cross. Once the hand is out it stays the same one.
+      const same=q.action?.op==='greet'&&q.action.to===n&&q.action.kind===a.kind&&q.action.hand==='left'
+      if(touch&&!a.hand&&a.met==null&&(p.held||same)&&!p.heldLeft&&!p.brace)a.hand='left'
+      const left=touch&&a.hand==='left'
+      if(left?p.heldLeft||p.brace:p.held||a.kind==='hug'&&p.heldLeft)return fail('Free the working hand first')
       const shake=a.kind==='handshake',gap=a.kind==='hug'||a.kind==='shoulder touch'?.5:a.kind==='hold hands'?.62:.86,mate=q.action?.op==='greet'&&q.action.to===n&&q.action.kind===a.kind?q.action:null
       const separation=dist(p,q),adjusting=shake&&mate&&separation<=handshakeRange.max+.18
       if(shake&&!a.gripComplete&&(a.joined!=null||separation<=handshakeRange.max+.18)){
@@ -688,9 +699,13 @@ export function open(s,n,p,a,dt,end,k){
         a.met=a.t;p.walk=0
       }
       const waited=a.t-a.met
+      if(left&&p.joints)delete p.joints.leftShoulderOut
       if(shake&&a.joined==null&&waited>(a.seconds||9))
         return fail(a.to+(mate?' could not find clear space at handshake distance':' did not return the handshake'))
       if(!face(p,q,dt,k)&&!a.joined)return
+      // Naming a joint of the left arm marks it as posed, so that the hand solver leaves it to this action
+      // and lets it sink back afterwards, as it does with the right hand.
+      if(left)(p.joints??={}).leftShoulderOut=1e-6
       lookAt(p,{x:q.x,y:q.y+1.55,z:q.z},dt)
       if(!a.asked){a.asked=true;if(m&&!mate){m.asks??=[];m.asks.push({from:n,kind:a.kind,at:s.time});recordWorldHearing(s,a.to,n+' is offering you a '+a.kind)}}
       const ready=mate?.met!==undefined,mid=u=>({x:(p.x+q.x)/2,y:Math.min(p.y,q.y)+u,z:(p.z+q.z)/2})
@@ -716,7 +731,8 @@ export function open(s,n,p,a,dt,end,k){
         }
         // The hand is out. The other one decides whether to take it.
         const u=ease(clamp(waited/.4,0,1)),hold={'high five':1.7,'hug':1.25}[a.kind]||1.06
-        p.hand=k.mix(p.hand,{...k.local(p,a.kind==='hug'?.3:.1,hold,gap*.46)},u)
+        const key=left?'left':'hand'
+        p[key]=k.mix(p[key],k.local(p,a.kind==='hug'?.3:left?-.1:.1,hold,gap*.46),u)
         if(a.kind==='hug')p.left=k.mix(p.left,k.local(p,-.3,hold,gap*.46),u)
         if(ready){a.joined=a.t;return}
         if(waited>(a.seconds||9)){k.rest(p);return fail(a.to+' did not return the '+a.kind)}

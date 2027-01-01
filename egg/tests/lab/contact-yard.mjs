@@ -51,12 +51,13 @@ function depth(point,pts){
   const d=Math.sqrt(best),side=(point.x-hit[0])*hit[3]+(point.y-hit[1])*hit[4]+(point.z-hit[2])*hit[5]
   return {gap:d,inside:side<0&&d<.12?-side:0,mesh:hit[6],at:new Vector3(hit[0],hit[1],hit[2])}
 }
-export function run(figs,kind,d,{fps=60,angle=0,side='right',heights}={}){
-  const s=createWorld(),dt=1/fps
+export function run(figs,kind,d,{fps=60,angle=0,side='right',sides=[side,side],heights}={}){
+  const s=createWorld(),dt=1/fps,mixed=sides[0]!==sides[1]
   for(const [i,n] of names.entries()){Object.assign(s.people[n],{x:(i-.5)*d,z:0,yaw:(.5-i)*Math.PI+(i?angle:0)});snapPose(s,n)
-    enqueue(s,n,[{op:'greet',kind,to:names[1-i],...(side==='left'?{hand:'left'}:{})}])}
+    enqueue(s,n,[{op:'greet',kind,to:names[1-i],...(mixed||sides[i]==='left'?{hand:sides[i]}:{})}])}
   const sizes=names.map((n,i)=>{if(heights)s.cast[n].look.height=heights[i];return residentSize(n.toLowerCase(),s.cast[n].look,1)})
   let worst=0,where='',joined=false,flag=false,palmGap=Infinity,ms=0,frames=0,hold=0,when=0,measured=-1,after=0
+  const held=[NaN,NaN]
   for(let f=0;f<fps*12;f++){
     tick(s,dt)
     const t0=performance.now()
@@ -78,20 +79,21 @@ export function run(figs,kind,d,{fps=60,angle=0,side='right',heights}={}){
     if(f%2)continue
     measured++
     for(const [i,g] of figs.entries()){
-      const other=figs[1-i],hand=new Vector3().setFromMatrixPosition(g.body.bones[side==='right'?'hand_r':'hand_l'].matrixWorld)
+      const other=figs[1-i],hand=new Vector3().setFromMatrixPosition(g.body.bones[sides[i]==='right'?'hand_r':'hand_l'].matrixWorld)
       const pts=surface(other,hand,!(measured%5))
       if(!pts.length)continue
-      for(const [name,point] of probes(g,side)){
+      for(const [name,point] of probes(g,sides[i])){
         const r=depth(point,pts)
         // In a handshake the two right hands are meant to meet: the other's hand and forearm are not a fault.
         if(kind==='handshake'&&r.at.distanceTo(new Vector3().setFromMatrixPosition(other.body.bones.hand_r.matrixWorld))<.13)continue
         if((acts[i]?.shoulderContact||acts[i]?.gripContact)&&r.inside>hold)hold=r.inside
         if(r.inside>worst){when=!acts[i]?99:acts[i].joinAt!=null?s.time-acts[i].joinAt:acts[i].t-acts[i].joined;worst=r.inside;const o=s.people[other.n];where=g.n+' '+name+' in '+other.n+' at height '+(r.at.y-o.y).toFixed(2)+' m, '+Math.hypot(r.at.x-o.x,r.at.z-o.z).toFixed(2)+' m from the body axis'}
-        if(name==='palm'&&(acts[i]?.shoulderContact||acts[i]?.gripContact))palmGap=Math.min(palmGap,r.gap)
+        if(name==='palm'&&(acts[i]?.shoulderContact||acts[i]?.gripContact)){palmGap=Math.min(palmGap,r.gap);held[i]=r.gap}
       }
     }
   }
-  return {kind,d,angle,fps,side,heights:heights?heights.join('/'):'',joined,contactFlag:flag,deepestMm:+(worst*1000).toFixed(1),atSecond:+when.toFixed(2),whileTouchingMm:+(hold*1000).toFixed(1),where,palmToSurfaceMm:palmGap<1?+(palmGap*1000).toFixed(1):null,poseMsPerFrame:+(ms/frames).toFixed(2)}
+  return {kind,d,angle,fps,side:mixed?sides.join('/'):sides[0],heights:heights?heights.join('/'):'',joined,contactFlag:flag,deepestMm:+(worst*1000).toFixed(1),atSecond:+when.toFixed(2),whileTouchingMm:+(hold*1000).toFixed(1),where,palmToSurfaceMm:palmGap<1?+(palmGap*1000).toFixed(1):null,
+    palmHeldMm:held.map((g,i)=>names[i]+' '+(g*1000).toFixed(0)).join(', '),poseMsPerFrame:+(ms/frames).toFixed(2)}
 }
 if(process.argv[1].endsWith('contact-yard.mjs')){
   const figs=await figures(),rows=[]
@@ -99,7 +101,9 @@ if(process.argv[1].endsWith('contact-yard.mjs')){
   const only=process.argv[2]
   const cases=[['shoulder touch',.5],['shoulder touch',.6],['shoulder touch',.5,{angle:.15}],['shoulder touch',.5,{fps:30}],['shoulder touch',.5,{fps:120}],
     ['shoulder touch',.5,{side:'left'}],['shoulder touch',.5,{heights:[1.55,1.95]}],['shoulder touch',.5,{heights:[1.95,1.55]}],['shoulder touch',.5,{heights:[1.85,1.70]}],
-    ['shoulder touch',.5,{heights:[1.70,1.85],side:'left'}],
+    ['shoulder touch',.5,{heights:[1.70,1.85],side:'left'}],['shoulder touch',.6,{side:'left'}],['shoulder touch',.5,{side:'left',angle:.15}],['shoulder touch',.5,{side:'left',fps:30}],
+    ['shoulder touch',.5,{side:'left',heights:[1.55,1.95]}],['shoulder touch',.5,{side:'left',heights:[1.95,1.55]}],
+    ['shoulder touch',.5,{sides:['left','right']}],['shoulder touch',.5,{sides:['right','left']}],['shoulder touch',.6,{sides:['left','right']}],
     ['handshake',.7],['handshake',.86],['handshake',1.0],['handshake',.86,{angle:.15}],['handshake',.86,{fps:30}]]
   for(const [kind,d,o] of cases)if(!only||kind===only)rows.push(run(figs,kind,d,o))
   console.table(rows)

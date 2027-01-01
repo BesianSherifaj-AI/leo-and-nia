@@ -10,7 +10,10 @@ const clamp=x=>Math.max(0,Math.min(1,x))
 const smooth=x=>{x=clamp(x);return x*x*(3-2*x)}
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
 const mix=(a,b,u)=>({x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,z:a.z+(b.z-a.z)*u})
-const free=p=>p.motor&&!p.away&&!p.held&&!p.brace&&!p.fall&&!p.air&&!p.ride&&!p.asleep&&!p.seated
+const steady=p=>p.motor&&!p.away&&!p.brace&&!p.fall&&!p.air&&!p.ride&&!p.asleep&&!p.seated
+const free=p=>steady(p)&&!p.held
+// A shoulder touch needs only the hand that was chosen for it.
+const touchFree=p=>steady(p)&&!p[p.action.hand==='left'?'heldLeft':'held']
 const pad=.016 // palm centre to its contact plane, in metres
 export const hugDuration=3.3,shoulderDuration=2.5
 export const handshakeRange={min:.645,max:1.02}
@@ -171,7 +174,7 @@ function shoulder(a,b,who,body,own,t,dt,x,z,side='right'){
   const rise=leaving?.055*smooth((1-up)/.45):.1*(1-smooth((t-.8)/.3)),home=leaving?.17*smooth((.8-up)/.8):.24*(1-smooth((t-.5)/.3))
   const off=q=>({x:q.x+n.x*rise-x*home,y:q.y+n.y*rise,z:q.z+n.z*rise-z*home})
   // Arriving, the hand rises in front of the other, comes over the shoulder and only then sinks onto it.
-  const goal=leaving?off(rest.palm):mix(a[key],off(rest.palm),smooth((t-.05)/.5))
+  const goal=leaving?off(rest.palm):mix(a.action.gripPose?.[key]||a[key],off(rest.palm),smooth((t-.05)/.5))
   const down={x:-n.x,y:-n.y,z:-n.z}
   reach(a,side,goal,leaving?down:mix(h.normal||{x:0,y:-1,z:0},down,smooth(up*1.6)),dt,-z,x,side==='right'?.52:-.52,1,.26)
   // Close to the shoulder the hand lies along it and every finger has its own place on the surface.
@@ -203,7 +206,8 @@ export function resolvePartners(s,dt){
     if(a?.op!=='greet'&&a?.op!=='highfive')continue
     const legacy=a.op==='highfive',k=legacy?a.target:a.to,q=s.people[k],b=q?.action
     if(!(n<k)||b?.op!==a.op)continue
-    if(!free(p)||!free(q))continue
+    const able=a.kind==='shoulder touch'?touchFree:free
+    if(!able(p)||!able(q))continue
     if(legacy?b.target!==n:b.to!==n||b.kind!==a.kind||a.joined==null||b.joined==null)continue
     const kind=legacy?'high five':a.kind,d=Math.hypot(q.x-p.x,q.z-p.z)
     if(kind==='handshake'&&(!handshakeAligned(p,q)||handshakeObstruction(s,p,q)))continue
