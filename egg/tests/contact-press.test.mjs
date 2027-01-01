@@ -124,6 +124,7 @@ async function run({fps=60,heights=[1.8,1.68],mode='yield',tension=.45,part='rig
     const result=s.minds.Leo.result,r=result?.press
     assert.ok(proxy<1e-6,'proxy penetration '+proxy+' mm')
     if(r){
+      assert.ok(contactFacts(s,'Leo').includes(result.result))
       assert.ok(contactFacts(s,'Nia').includes(result.result))
       assert.match(result.result,new RegExp(r.forceN.toFixed(1)+' N, arm '+r.displacementMm.toFixed(1)+' mm'))
       assert.ok(result.result.includes(r.outcome)&&result.result.toLowerCase().includes(r.yielded.toLowerCase())&&result.result.includes(r.contact))
@@ -179,8 +180,9 @@ test('the palm can load the forearm capsule, with the other hand and elbow clear
 })
 
 test('withdrawal drops force in the next tick and the palms separate',async()=>{
-  const {r,releaseGap}=await run({withdraw:true,skin:true})
+  const {r,releaseGap,result}=await run({withdraw:true,skin:true})
   assert.equal(r.reason,'withdrawn');assert.equal(r.contact,'lost')
+  assert.match(result.result,/Contact lost \(withdrawn\).*Leo.*accept the refusal.*report/i)
   assert.ok(r.seconds>=.25&&r.seconds<.28&&releaseGap>60)
   assert.equal((await run({withdraw:'halt'})).r.reason,'withdrawn')
 })

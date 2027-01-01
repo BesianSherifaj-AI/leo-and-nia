@@ -38,6 +38,23 @@ test('spoken targeting gives names priority over groups and private recipients',
   assert.equal(spokenTarget('Leo, sit down',{names:['Leo','Nia'],to:'Nia',secret:true}).refused,'private')
 })
 
+test('a room order can describe another resident without addressing them',async()=>{
+  for(const [text,who] of [
+    ['Leo, Nia is holding both hands up in front of you. Gently press one of Nia s hands down with your hand.',['Leo']],
+    ['Nia, Leo has both hands up. Look at him.',['Nia']],
+    ["Leo, Nia's hands are up. Look at her.",['Leo']],
+    ['Leo, Nia, raise your hands.',['Leo','Nia']],
+    ['Leo and Nia, raise your hands.',['Leo','Nia']],
+    ['Leo, Nia is waiting. Nia, raise your hands.',['Leo','Nia']]
+  ]){
+    const {host,seen,run}=rig()
+    host.chat('Room',text,'anyone',true,false,'order')
+    await run(.4)
+    const heard=seen.filter(([kind])=>kind==='hear').map(([,c])=>[c.name,c.source,c.must,c.text])
+    assert.deepEqual(heard,who.map(n=>[n,'host',true,text]),text)
+  }
+})
+
 test('spoken stops work in ask and order modes, with or without a mind',()=>{
   for(const awake of [true,false])for(const manner of ['ask','order'])for(const sentence of ['No, stop!','Oh stop.','Stop','Nia, stop','Mos lëviz','Stop it.']){
     const {s,host}=rig(awake);s.settings.manner=manner

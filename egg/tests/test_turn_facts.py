@@ -152,6 +152,36 @@ class TurnFacts(unittest.TestCase):
             (True, "- push Nia: Nia held firm: 0.0 cm (10.0 N)."),
             (True, "- wrote in the notebook: Leo pressed Nia’s right hand down. Contact kept (complete)."))
 
+    def test_failed_press_gives_the_next_step_on_the_first_result(self):
+        order = "Leo, press down on Nia's hand."
+        facts = dict(source="host", must=True, task=order, instruction=order, controls=[],
+                     orderRows=[dict(id="j1", text=order, status="active", sourceKind="owner")],
+                     explicitPause=True, stepSucceeded=False, contactPeers=["Nia"])
+        for room in (4096, 48000):
+            for result in ("Nia withdrew.", "Nia did not yield.", "Nia declined contact.",
+                           "Contact lost (withdrawn).", "Contact missed (out of reach)."):
+                with self.subTest(room=room, result=result):
+                    last = "- push Nia: did not work. " + result
+                    messages = prompt_for("act", room, **facts, done=[last], feedback=last)
+                    now = prompt_text(messages[-1:])
+                    self.assertIn(last, now)
+                    self.assertNotIn('Example {"do":"push resident"', now)
+                    self.assertNotIn('For this order, the pressing', now)
+                    self.assertNotIn("confirms one completed press", now)
+                    if "out of reach" in result:
+                        self.assertRegex(now, r"Step closer.*try once")
+                        self.assertNotIn("Accept the refusal", now)
+                    else:
+                        self.assertRegex(now, r"Accept the refusal.*report")
+                        self.assertNotIn("Step closer", now)
+                    self.assertNotIn(result, prompt_text(messages[:-1]))
+                    self.assertNotIn("After that refusal", prompt_text(prompt_for(
+                        "act", room, **facts, done=[last, "- look at Nia: Looked at Nia"])))
+            retry = "- push Nia: did not work. Contact missed (out of reach). The retry failed."
+            now = prompt_text(prompt_for("act", room, **facts, done=[retry]))
+            self.assertIn("Stop and report", now)
+            self.assertNotIn("Step closer", now)
+
     def check_completed_contact(self, order, completed, cue, *other_results):
         row = dict(id="j1", text=order, status="active", sourceKind="owner", sourceName="You")
         facts = dict(source="host", must=True, task=order, instruction=order, orderRows=[row],
@@ -176,7 +206,7 @@ class TurnFacts(unittest.TestCase):
 
     def test_press_invitation_explains_one_time_assent_and_separate_stance_choices(self):
         question = "May I press your left forearm away (strength 0.04)?"
-        facts = {**BASE, "source": "peer", "from": "Nia", "contactAsk": True, "text": question,
+        facts = {**BASE, "source": "peer", "from": "Nia", "contactAsk": True, "contactPush": True, "text": question,
                  "contactFacts": ["Leo: muscle tension 0.70 (brace), balance stable."],
                  "contactHint": "Push a raised hand or forearm down or away with a free hand."}
         for room in (4096, 48000):
@@ -189,7 +219,8 @@ class TurnFacts(unittest.TestCase):
                     self.assertNotIn(facts["contactHint"], now)
                     self.assertNotIn("For this order", now)
                     for cue in ('{"answer":"yes, now"}', '{"answer":"no"}', "once", "contact stance",
-                                "stay braced", "brace against pressure", "yield", "withdraw"):
+                                "stay braced", "brace against pressure", "yield", "withdraw",
+                                "Answer now", "toward Nia", "means yes", "means no"):
                         self.assertIn(cue, now)
                     self.assertNotIn("yes, after this", now)
                     self.assertNotIn(question, prompt_text(messages[:-1]))
@@ -199,6 +230,27 @@ class TurnFacts(unittest.TestCase):
 
                 with patch.object(life, "inference", SimpleNamespace(room=lambda: room, decide=decide)):
                     self.assertEqual(life.think("asked", facts)["answer"], "yes, now")
+
+    def test_press_invitation_allows_one_stance_toward_the_asker_as_the_answer(self):
+        import resident
+        facts = {**BASE, "source": "peer", "from": "Nia", "contactAsk": True, "contactPush": True,
+                 "text": "May I press your right hand down (strength 0.04)?"}
+        for mode in ("brace", "yield", "withdraw"):
+            step = dict(do="contact stance", who="Nia", mode=mode, tension=.15)
+
+            def decide(messages, schema, **options):
+                self.assertTrue(resident._fits({"steps": [step]}, schema))
+                self.assertTrue(resident._fits({"answer": "no"}, schema))
+                self.assertFalse(resident._fits({"answer": "yes, now", "steps": [step]}, schema))
+                self.assertFalse(resident._fits({"steps": [dict(step, who="Leo")]}, schema))
+                self.assertFalse(resident._fits({"steps": [dict(step, mode="neutral")]}, schema))
+                self.assertFalse(resident._fits({"steps": [step, step]}, schema))
+                self.assertFalse(resident._fits({"steps": [dict(do="push resident", who="Nia", part="right hand",
+                                                                direction="down", strength=.04)]}, schema))
+                return {"steps": [step]}
+
+            with patch.object(life, "inference", SimpleNamespace(room=lambda: 4096, decide=decide)):
+                self.assertEqual(life.think("asked", facts)["steps"], [step])
 
     def test_direct_expression_accepts_decimals_and_keeps_model_facts_in_the_question(self):
         step = dict(do="express", moves=[dict(part="smile", amount=.35), dict(part="unknown_part")],

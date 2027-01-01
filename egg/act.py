@@ -857,19 +857,27 @@ def request(kind, c):
                 answers.remove("yes, now")
         sender = tidy(c.get("from"), 20)
         choice = "Your choice: " + ", ".join(answers) + "."
+        fields = dict(answer=one(answers))
         if c.get("contactAsk"):
             text = sender + " asks “" + _text(c, "text", 240) + "”"
             if "yes, now" in answers:
-                choice = ('Use {"answer":"yes, now"} to agree once in your current stance or {"answer":"no"} to refuse. '
-                          'You can agree to a press and stay braced. On action turns, use contact stance to '
-                          'brace against pressure, yield to allow touch while still, or withdraw to stop contact.')
+                choice = ('Answer now with {"answer":"yes, now"} to agree once in your current stance '
+                          'or {"answer":"no"} to refuse. You can agree to a press and stay braced. ')
+                if c.get("contactPush"):
+                    fields["steps"] = some(obj(do=one(["contact stance"]), who=one([sender]),
+                                               mode=one(["yield", "brace", "withdraw"]), tension=fraction(0, 1)), 1, 1)
+                    choice += (f'Or answer with one contact stance step toward {sender} in steps, with tension 0–1. '
+                               'Choosing yield or brace means yes to this push. Choosing withdraw means no. '
+                               'You can yield to let the arm move or brace against pressure. No need to push back.')
+                else:
+                    choice += ('On action turns, use contact stance to brace against pressure, '
+                               'yield to allow touch while still, or withdraw to stop contact.')
         else:
             text = sender + " offers or asks: " + (_text(c, "greeting", 30) or _text(c, "text", 240))
         if shared_drawing:
             text += " Yes starts your part of the owner's shared drawing."
         if hand_full:
             text += " Your right hand is full."
-        fields = dict(answer=one(answers))
         if c.get("talk") and "yes, now" in answers:
             fields["cutIn"] = {"type": "boolean"}
             text += " With yes, now you can request the next turn (cutIn true), or listen."

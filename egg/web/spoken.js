@@ -35,6 +35,8 @@ export function addressed(text,names){
   for(const [n,i] of found){
     const gap=lower.slice(end,i)
     if(!/^[\W]*(?:(?:hey|hi|hello|ok|okay|so|yo|dear|please|now|just|can you|could you|will you|would you|you|all right|alright|and|&|dhe|with)[\W]*)*$/u.test(gap))break
+    // In "Leo, Nia is waiting" the second name starts a description. Keep "Leo, Nia, ..." and joined names.
+    if(out.length&&!/[a-z&]/.test(gap)&&/^(?:['’]s|\s+(?:is|was|has|does))\b/.test(lower.slice(i+n.length)))break
     out.push(n);end=i+n.length
   }
   if(out.length){

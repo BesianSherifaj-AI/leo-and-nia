@@ -16,6 +16,9 @@ const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
 const cm=d=>(100*d).toFixed(1),dec=v=>v.toFixed(2),line=(key,values)=>String(msg(key,values))
 const stances=new WeakMap(),recent=new WeakMap(),carries=new WeakMap(),rides=new WeakMap(),drops=new WeakMap(),orderChecks=new WeakMap(),invitations=new WeakMap()
+// Keep the last obstacle through the next decision on the same job, even if
+// the model takes longer than the usual 18 seconds of contact history.
+const current=(s,n,row)=>s.time-row.at<18||row.task&&row.task===s.minds[n]?.doing?.row
 const neutral={mode:'neutral',tension:.25},stance=p=>stances.get(p)||neutral
 const pair=(s,n,who)=>partners.includes(n)&&partners.includes(who)&&n!==who&&s.people[who]&&s.minds[who]
 const palm=(p,side)=>side==='left'?p.left:p.hand
@@ -30,7 +33,13 @@ const powered=(s,n,p)=>carryLimitKg(s,n)*clamp((s.minds[n]?.mood?.energy??82)/10
 const room=(q,p)=>gap(q,p)<1.04&&Math.abs(q.y-p.y)<.22
 
 export const contactPeers=(s,n)=>partners.filter(who=>pair(s,n,who)&&!s.people[who].away)
-export const contactHint=()=>line('Yield permits touch while still. Brace holds against pressure after assent. Tension sets resistance. Neutral cancels permission. Withdraw stops contact. Push a raised hand or forearm down or away with a free hand. Guide angles: yaw/pitch (head), shoulder/elbow (arm), wrist/finger curl (hand). Lift, then walk and set down.')
+export function contactHint(s,n){
+  const ask=s?.minds[n]?.asks?.find(q=>q.contact&&liveContactAsk(s,n,q)&&invitations.get(q).op==='resident-push')
+  if(ask)return line('Answer the request now or choose a contact stance toward {name}. Yield or brace means yes to this push. Withdraw means no. No need to push back.',{name:ask.from})
+  const last=recent.get(s?.people[n])?.press
+  if(last?.key&&current(s,n,last))return ''
+  return line('Yield permits touch while still. Brace holds against pressure after assent. Tension sets resistance. Neutral cancels permission. Withdraw stops contact. Push a raised hand or forearm down or away with a free hand. Guide angles: yaw/pitch (head), shoulder/elbow (arm), wrist/finger curl (hand). Lift, then walk and set down.')
+}
 export const setContactOrderCheck=(s,check)=>orderChecks.set(s,check)
 export const borne=p=>rides.get(p)
 export const carryMate=p=>carries.get(p)?.q||rides.get(p)?.p
@@ -41,8 +50,10 @@ export const carryAllows=a=>a.op==='resident-down'||a.op==='contact-stance'||['w
 export function contactAction(s,n,a){
   if(!pair(s,n,a.to))throw Error(line('Contact needs the other resident.'))
   const step={op:a.op,to:a.to}
+  if(a.op==='resident-push')step.target=a.to // The practice log and repeat checks use target.
   const range=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi
-  if(a.op==='contact-stance'&&modes.includes(a.mode)&&range(a.tension,0,1))return {...step,mode:a.mode,tension:a.tension}
+  if(a.op==='contact-stance'&&modes.includes(a.mode)&&range(a.tension,0,1))
+    return {...step,mode:a.mode,tension:a.tension,...(a.replyTo?{replyTo:a.replyTo}:{})}
   if(a.op==='resident-push'&&pressParts.includes(a.part)&&['away','down'].includes(a.direction)&&range(a.strength,0,1)&&
     (a.side==null||['left','right'].includes(a.side)))
     return {...step,part:a.part,direction:a.direction,strength:a.strength,side:a.side}
@@ -54,10 +65,36 @@ export function contactAction(s,n,a){
   throw Error(line('Invalid resident contact step.'))
 }
 
-function note(s,p,key,text){
+function note(s,p,key,text,extra){
   let rows=recent.get(p)
   if(!rows)recent.set(p,rows={})
-  rows[key]={at:s.time,text}
+  rows[key]={at:s.time,text,...extra}
+}
+
+// Keep the original intent, before the motor chooses a hand. A refusal belongs to
+// that invitation and stance. A reach failure instead depends on where the arm is.
+function repeatedPush(s,n,p,q,a){
+  a.pushKey=[a.to,a.part,a.direction,a.strength,a.side].join('|')
+  const last=recent.get(p)?.press
+  if(last?.key!==a.pushKey||!current(s,n,last))return
+  if(last.range==null)return last.stance===stance(q)?last.reason:undefined
+  if(stance(q).mode==='withdraw')return
+  // Measure to the requested arm, allowing a centimetre for idle motion.
+  if(last.retry||gap(p,palm(q,last.side))>=last.range-.01)return last.reason
+  a.retry=true
+}
+
+function pushFailure(s,n,p,q,a,why,measurement=''){
+  const reach=a.press?.reason==='out of reach',side=a.press?.side
+  const next=!reach?'{actor} should stop, accept the refusal and report it.':
+    a.retry?'The retry failed. {actor} should stop and report it.':
+    '{actor} should step closer to {name}’s {part} and try once with consent.'
+  const reason=why+' '+line(next,{actor:n,name:a.to,part:line(a.part)})
+  // A blocked repeat reuses the reason, never an old force measurement.
+  const text=measurement?reason+' '+measurement:reason
+  note(s,p,'press',text,{key:a.pushKey,reason,task:s.minds[n]?.doing?.row,stance:stance(q),
+    side,range:reach?gap(p,palm(q,side)):undefined,retry:a.retry})
+  return text
 }
 function sensed(s,p,q,n,who,part,hand,force,key){
   const values={part:line(part),force:force.toFixed(1)}
@@ -79,7 +116,7 @@ export function contactFacts(s,n){
   if(ride||carry)rows.push(ride?line('Carried by {name}.',{name:ride.name}):line('Carrying {name}, {mass} kg.',{name:carry.who,mass:carry.kg.toFixed(1)}))
   for(const ask of s.minds[n]?.asks||[])if(ask.contact&&liveContactAsk(s,n,ask))
     rows.push(line('{name} requests contact: {contact}.',{name:ask.from,contact:actionName(invitations.get(ask))}))
-  for(const row of Object.values(recent.get(p)||{}))if(s.time-row.at<18)rows.push(row.text)
+  for(const row of Object.values(recent.get(p)||{}))if(current(s,n,row))rows.push(row.text)
   return rows
 }
 
@@ -122,10 +159,10 @@ function permission(s,n,q,a){
   if(st.mode==='withdraw'&&st.who===n)return line('{name} withdrew.',{name:a.to})
   if(st.mode==='brace'&&st.who===n&&a.op!=='resident-push')return line('{name} is bracing.',{name:a.to})
   if(a.reply==='no')return line('{name} declined contact.',{name:a.to})
-  const check=orderChecks.get(s)
-  if(check?.(a.to,st.who===n&&st.mode==='yield'?st.order:undefined))
+  const check=orderChecks.get(s),assent=a.reply==='yes'&&a.assent===st
+  if(check?.(a.to,st.who===n&&(st.mode==='yield'||st.mode==='brace'&&assent)?st.order:undefined))
     return a.granted||a.t-(a.askedAt??a.t)>20?line('{name} did not yield.',{name:a.to}):null
-  if(st.mode==='yield'&&st.who===n||a.reply==='yes'&&a.assent===st)return true
+  if(st.mode==='yield'&&st.who===n||assent)return true
   if(a.reply==='yes'||a.granted)return line('{name} changed stance and has not yielded.',{name:a.to})
   return a.t-a.askedAt>20?line('{name} did not yield.',{name:a.to}):null
 }
@@ -175,10 +212,18 @@ function palmGap(p,a){
 export function advanceContact(s,n,p,a,dt,k,end){
   const q=s.people[a.to]
   if(!pair(s,n,a.to)||q.away&&!a.press)return end(false,line('The other resident is away.'))
+  if(a.op==='resident-push'&&!a.pushKey){
+    const why=repeatedPush(s,n,p,q,a)
+    if(why)return end(false,why)
+  }
   if(a.op==='contact-stance'){
+    if(a.replyTo&&!liveContactAsk(s,n,a.replyTo))return end(false,line('The contact request expired.'))
     let work=s.minds[n]?.doing
     while(work?.under)work=work.under
     stances.set(p,{mode:a.mode,tension:a.tension,who:a.to,order:work?.must?work.row:undefined})
+    // A new stance answers the live request. A pre-existing brace gives no assent.
+    if(a.mode!=='neutral')for(const ask of s.minds[n].asks||[])
+      if(ask.contact&&ask.from===a.to)answerContact(s,n,ask,a.mode!=='withdraw')
     return end(true,line('Muscle tension {tension}, stance {mode} with {name}.',{mode:line(a.mode),tension:dec(a.tension),name:a.to}))
   }
   if(a.op==='resident-down'){
@@ -209,10 +254,11 @@ export function advanceContact(s,n,p,a,dt,k,end){
   const permissionNow=permission(s,n,q,a)
   if(permissionNow!==true){
     delete a.pads;a.inContact=false
-    if(permissionNow)return end(false,permissionNow)
+    if(permissionNow)return end(false,a.op==='resident-push'?pushFailure(s,n,p,q,a,permissionNow):permissionNow)
     invite(s,n,a)
     return
   }
+  if(a.op==='resident-push'&&!a.granted&&recent.get(p)?.press?.key)delete recent.get(p).press
   a.granted=true
   if(!room(p,q)&&a.reachAt==null){
     if(k.steer(s,n,p,a,q,.65,dt)===false)return end(false,line('Could not reach {name}.',{name:a.to}))
@@ -335,10 +381,17 @@ function observePress(s,n,p,q,a,finish){
     displacementMm:1000*c.travel,peakMm:c.peakMm,bodyMm:1000*gap(c.root,q),impulseNs:c.impulseNs,bodyNs:c.bodyNs,
     seconds:c.time,reason:c.reason,contact:c.reason==='complete'?'kept':c.time?'lost':'missed',
     yielded:c.travel>.025||c.stepped||q.fall?a.to:'neither',feet:support(q),minSupport:c.minSupport,outcome:q.fall?'fall':c.stepped?'step':'stable'}
-  const text=line('{actor} pressed {name}’s {part} {direction}. {force} N, arm {mm} mm, body {body} mm. Contact {contact} ({why}). {who} yielded. Feet {feet}/2, {outcome}.',
-    {actor:n,name:a.to,part:a.part,direction:a.direction,force:r.forceN.toFixed(1),mm:r.displacementMm.toFixed(1),body:r.bodyMm.toFixed(1),
-      contact:r.contact,why:r.reason,who:r.yielded==='neither'?'Neither':r.yielded,feet:dec(r.feet),outcome:r.outcome})
-  note(s,p,'press',text);note(s,q,'press',text)
+  const values={actor:n,name:a.to,part:a.part,direction:a.direction,force:r.forceN.toFixed(1),mm:r.displacementMm.toFixed(1),body:r.bodyMm.toFixed(1),
+    contact:r.contact,why:r.reason,who:r.yielded==='neither'?'Neither':r.yielded,feet:dec(r.feet),outcome:r.outcome}
+  let text
+  if(r.reason==='withdrawn'||r.reason==='out of reach'){
+    text=pushFailure(s,n,p,q,a,line('Contact {contact} ({why}).',values),
+      line('{actor} tried to press {name}’s {part} {direction}. {force} N, arm {mm} mm, body {body} mm. {who} yielded. Feet {feet}/2, {outcome}.',values))
+  }else{
+    text=line('{actor} pressed {name}’s {part} {direction}. {force} N, arm {mm} mm, body {body} mm. Contact {contact} ({why}). {who} yielded. Feet {feet}/2, {outcome}.',values)
+    note(s,p,'press',text)
+  }
+  note(s,q,'receivedPress',text)
   finish(s,n,r.contact==='kept',text)
 }
 

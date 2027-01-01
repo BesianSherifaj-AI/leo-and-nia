@@ -80,6 +80,10 @@ def _guide_covers(c, small, subject):
     shown = knowledge.guide(c, small) + "\n" + knowledge.guide({**c, "stations": []}, small)
     if f"How to use the {subject}:" in shown or f"About the {subject}:" in shown:
         return True
+    # After a failed press the guide gives the next step. Repeating the
+    # original instruction to press here would contradict a refusal.
+    if subject == "pressing" and knowledge.after(subject, (c.get("done") or [""])[-1] or c.get("feedback")):
+        return True
     asked = str(c.get("help") or "").strip()
     if not asked:
         return False

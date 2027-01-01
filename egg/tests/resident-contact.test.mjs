@@ -152,7 +152,8 @@ test('life delivers immediate one-use consent and then exposes measured touch to
 })
 
 // Start a real order on the raised arm. Only the residents' decisions are scripted.
-function bracedPress(reply){
+const pressHand={do:'push resident',who:'Nia',part:'right hand',direction:'down',strength:.04,hand:'left'}
+function bracedPress(reply,next=()=>({steps:[],then:'finished'})){
   const {s,p,q}=setup(),asks=[],acts=[]
   q.z=p.z+.94
   Object.assign(q.joints,{rightShoulder:58,rightShoulderOut:28,rightElbow:18})
@@ -161,13 +162,13 @@ function bracedPress(reply){
   s.settings={auto:false,manner:'order',voice:false}
   const life=createLife(s,{brain:async(kind,c)=>{
     if(kind==='hear')return {kind:'order',steps:c.name==='Leo'?
-      [{do:'push resident',who:'Nia',part:'right hand',direction:'down',strength:.04,hand:'left'}]:
+      [{...pressHand}]:
       [{do:'wait',seconds:2}],finished:c.name==='Nia'}
     if(kind==='asked'){
       asks.push({c,at:s.time})
       return reply(asks.length)
     }
-    if(kind==='act'){acts.push(c);return {steps:[],then:'finished'}}
+    if(kind==='act'){acts.push(c);return next(acts.length)}
     return {mode:'pass'}
   },ready:()=>true,model:()=>({room:48000,slots:4,ready:true,sees:false}),demo:()=>false,engaged:()=>false,changed(){}})
   life.hear('Leo','Room',"Leo, press Nia's right hand down once.",'Leo')
@@ -178,6 +179,136 @@ function bracedPress(reply){
   }
   return {s,p,q,life,run,asks,acts}
 }
+
+test('the presser sees the refusal on the first turn and cannot ask again with an identical push',async()=>{
+  const {s,p,run,asks,acts}=bracedPress(()=>({answer:'no'}),i=>i===1?
+    {steps:[{...pressHand}],then:'keep going'}:{steps:[],then:'cannot',say:'Nia declined.'})
+  await run(4)
+  assert.equal(asks.length,1)
+  assert.equal(acts.length,2)
+  const why=/Nia declined contact.*accept the refusal.*report/i
+  for(const c of acts){
+    assert.equal(c.stepSucceeded,false)
+    assert.match(c.done.at(-1),why)
+    assert.match(c.contactFacts.join('\n'),why)
+    assert.doesNotMatch(c.contactHint,/Push a raised hand/)
+  }
+  assert.match(acts[1].repeat.join('\n'),/resident-push on Nia failed 2 times.*declined/)
+  assert.equal(acts[1].advice.cause,'same refusal')
+  assert.match(acts[1].advice.text,/resident-push Nia.*declined/)
+  assert.equal(s.minds.Leo.tasks[0].status,'failed')
+  assert.equal(p.action,null)
+  stance(s,'yield',.15)
+  step(s,'Leo',pressHand);advance(s,4)
+  done(s,/Contact kept \(complete\)/)
+  assert.doesNotMatch(facts(s,'Leo'),/declined contact/)
+})
+
+test('time spent deciding the next step of the same order does not reopen a declined invitation',async()=>{
+  let decide
+  const {s,run,asks}=bracedPress(()=>({answer:'no'}),i=>i===1?
+    new Promise(resolve=>decide=resolve):{steps:[],then:'cannot'})
+  await run(21)
+  decide({steps:[{...pressHand}],then:'keep going'})
+  await run(2)
+  assert.equal(asks.length,1)
+  assert.equal(s.minds.Leo.practice.length,2)
+  assert.match(result(s).result,/declined contact/)
+})
+
+test('order retries count identical results, but a successful intervening step clears that count',async()=>{
+  for(const intervening of [false,true]){
+    const {s,run,asks}=bracedPress(()=>({answer:'no'}),i=>i===5?{steps:[],then:'cannot'}:{
+      steps:[...(intervening?[{do:'contact stance',who:'Nia',mode:'neutral',tension:.2}]:[]),{...pressHand}],
+      then:'keep going'})
+    await run(8)
+    const m=s.minds.Leo,pushes=m.practice.filter(row=>row.op==='resident-push')
+    assert.equal(pushes.length,intervening?5:3)
+    assert.equal(m.tasks[0].status,intervening?'failed':'paused')
+    assert.equal(asks.length,1)
+    assert.ok(pushes.every(row=>!row.ok&&row.target==='Nia'&&row.result===pushes[0].result))
+  }
+})
+
+test('withdrawal and an unanswered press both stop an immediate repeat before any new invitation',async()=>{
+  for(const mode of ['withdraw','timeout']){
+    const {s,p,run,asks,acts}=bracedPress(()=>({mode:'pass'}))
+    await run(.5)
+    if(mode==='withdraw')stance(s,'withdraw')
+    await run(mode==='withdraw'?1:21)
+    const why=mode==='withdraw'?/Nia withdrew/ : /Nia did not yield/
+    const first=result(s),count=asks.length
+    assert.match(first.result,why)
+    assert.match(first.result,/accept the refusal.*report/i)
+    assert.match(acts[0].contactFacts.join('\n'),why)
+    step(s,'Leo',pressHand);await run(.1)
+    assert.equal(p.action,null)
+    assert.notEqual(first,result(s))
+    assert.equal(result(s).ok,false)
+    assert.match(result(s).result,why)
+    assert.equal(asks.length,count)
+    assert.ok(!invite(s))
+  }
+})
+
+function missedReach(){
+  const {s,p,q}=setup()
+  s.cast.Leo.look.height=1.55
+  q.z=p.z+1.03
+  Object.assign(q.joints,{rightShoulder:45,rightShoulderOut:12})
+  snapPose(s,'Leo')
+  snapPose(s,'Nia')
+  stance(s,'brace')
+  const press=()=>step(s,'Leo',{...pressHand,hand:undefined})
+  const agree=()=>{
+    advance(s,.1)
+    const ask=s.minds.Nia.asks.find(q=>liveContactAsk(s,'Nia',q))
+    assert.ok(ask)
+    answerContact(s,'Nia',ask,true)
+    advance(s,4)
+  }
+  press();agree()
+  const first=result(s)
+  assert.equal(first.press?.reason,'out of reach',first.result)
+  assert.equal(first.press.contact,'missed',first.result)
+  const why=/Contact missed \(out of reach\).*step closer.*try once/i
+  assert.match(first.result,why)
+  assert.match(facts(s,'Leo'),why)
+  press();advance(s,.1)
+  assert.equal(p.action,null)
+  assert.notEqual(result(s),first)
+  assert.equal(result(s).ok,false)
+  assert.match(result(s).result,why)
+  assert.equal(result(s).press,undefined)
+  assert.equal(s.minds.Nia.asks.length,1)
+  const closer=forward=>{
+    step(s,'Leo',{do:'walk',forward,right:0});advance(s,1)
+    done(s,/Moved/)
+  }
+  return {s,p,press,agree,closer}
+}
+
+test('a missed reach permits one new attempt after a step closer, with consent still required',()=>{
+  const {s,press,agree,closer}=missedReach()
+  closer(.16)
+  press();agree()
+  done(s,/Contact kept \(complete\)/)
+  assert.doesNotMatch(facts(s,'Leo'),/out of reach/)
+})
+
+test('a second miss ends the retry even if the presser takes another small step',()=>{
+  const {s,p,press,agree,closer}=missedReach()
+  closer(.02)
+  press();agree()
+  assert.equal(result(s).press?.reason,'out of reach',result(s).result)
+  assert.match(result(s).result,/retry failed.*stop and report/i)
+  closer(.14)
+  press();advance(s,.1)
+  assert.equal(p.action,null)
+  assert.equal(result(s).ok,false)
+  assert.match(result(s).result,/retry failed.*stop and report/i)
+  assert.equal(s.minds.Nia.asks.length,2)
+})
 
 test('a braced resident can pass, consider the press, then agree once without yielding',async()=>{
   const {s,p,run,asks,acts}=bracedPress(i=>i===1?{mode:'pass'}:
@@ -203,6 +334,79 @@ test('a braced resident can pass, consider the press, then agree once without yi
   assert.equal(acts[0].orderRows[0].status,'active')
   assert.match(acts[0].done.at(-1),/^- push Nia: Leo pressed .*Contact kept \(complete\)/)
   assert.equal(s.minds.Leo.tasks[0].status,'done')
+})
+
+test('a stance chosen during a live hand press answers it before a late reply arrives',async()=>{
+  for(const mode of ['yield','brace','withdraw']){
+    let finish
+    const {s,p,life,run,asks}=bracedPress(()=>new Promise(resolve=>finish=resolve))
+    await run(.5)
+    const ask=invite(s),press=p.action
+    assert.ok(liveContactAsk(s,'Nia',ask))
+    stance(s,'neutral')
+    assert.ok(liveContactAsk(s,'Nia',ask))
+    stance(s,mode,.15)
+    assert.equal(press.reply,mode==='withdraw'?'no':'yes')
+    assert.ok(!liveContactAsk(s,'Nia',ask))
+    finish({answer:mode==='withdraw'?'yes, now':'no',say:'Too late.'})
+    await run(4)
+    assert.equal(asks.length,1)
+    assert.ok(!s.chat.some(row=>row.text==='Too late.'))
+    assert.match(asks[0].c.contactHint,/contact stance .*Leo.*yield.*brace.*yes.*withdraw.*no/i)
+    assert.doesNotMatch(asks[0].c.contactHint,/Push a raised hand/)
+    assert.match(life.facts('Nia').contactHint,/Push a raised hand/)
+    assert.doesNotMatch(facts(s,'Nia'),/requests contact/)
+    if(mode==='withdraw'){
+      assert.equal(result(s).ok,false)
+      assert.match(result(s).result,/Nia withdrew/)
+    }else done(s,/Contact kept \(complete\)/)
+  }
+})
+
+test('one contact stance in the invitation turn is an answer and runs as a body step',async()=>{
+  for(const mode of ['brace','yield','withdraw']){
+    const {s,run,asks}=bracedPress(()=>({steps:[{do:'contact stance',who:'Leo',mode,tension:.15}]}))
+    await run(5)
+    assert.equal(asks.length,1)
+    assert.equal(asks[0].c.contactPush,true)
+    assert.equal(invite(s),undefined)
+    assert.equal(result(s,'Nia').op,'contact-stance')
+    assert.match(result(s,'Nia').result,new RegExp('0.15, stance '+mode+' with Leo'))
+    if(mode==='withdraw'){
+      assert.equal(result(s).ok,false)
+      assert.match(result(s).result,/Nia withdrew/)
+    }else done(s,/Contact kept \(complete\)/)
+  }
+})
+
+test('a queued stance reply cannot grant a replacement press',async()=>{
+  let answer
+  const {s,p,q,run}=bracedPress(()=>new Promise(resolve=>answer=resolve))
+  await run(.5)
+  const first=invite(s)
+  answer({steps:[{do:'contact stance',who:'Leo',mode:'yield',tension:.15}]})
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(q.queue[0].op,'contact-stance')
+  halt(s,'Leo')
+  step(s,'Leo',{...pressHand,part:'right forearm'})
+  advance(s,.15)
+  assert.ok(!liveContactAsk(s,'Nia',first))
+  assert.ok(s.minds.Nia.asks.some(ask=>liveContactAsk(s,'Nia',ask)))
+  assert.ok(!p.action.press&&!p.action.reply)
+  assert.match(facts(s,'Nia'),/Nia: muscle tension 1\.00 \(brace\)/)
+})
+
+test('bracing in reply permits just that push and exempts only the order setting the stance',()=>{
+  const {s}=setup()
+  s.minds.Nia.doing={must:true,row:'recipient'}
+  setContactOrderCheck(s,(n,except)=>n==='Nia'&&except!=='recipient')
+  stance(s,'brace')
+  push(s);advance(s,.2)
+  assert.ok(liveContactAsk(s,'Nia',invite(s)))
+  stance(s,'brace');advance(s,2.3)
+  done(s,/held firm/)
+  push(s);advance(s,.2)
+  assert.ok(s.minds.Nia.asks.some(q=>liveContactAsk(s,'Nia',q)))
 })
 
 test('a host order interrupting a contact turn leaves the live press for a fresh decision',async()=>{

@@ -434,6 +434,10 @@ def _once(row):
 
 def _normal(kind, c, raw, said):
     missing = [key for key in _REQUIRED.get(kind, ()) if key not in raw]
+    if kind == "asked" and c.get("contactPush") and "steps" in raw:
+        if "answer" in raw:
+            raise ValueError("Choose either an answer or one contact stance.")
+        missing.remove("answer")
     if c.get("_cut") and "then" in missing:
         missing.remove("then")
     if kind == "sky" and raw.get("then") == "look":
@@ -610,6 +614,10 @@ def turn(kind, c, voice, ask, said, identity=""):
     if spoken in fields:
         fields = {**{k: fields[k] for k in ("focus", spoken) if k in fields}, **fields}
     schema = {**obj(**fields), "required": {"act": ["steps", "then"], "asked": ["answer"]}.get(kind, [])}
+    if kind == "asked" and "steps" in fields:
+        common = {k: v for k, v in fields.items() if k not in ("answer", "steps")}
+        schema.update(required=[], anyOf=[{**obj(**common, **{key: fields[key]}), "required": [key]}
+                                          for key in ("answer", "steps")])
     quick = None
     if kind == "hear":
         # The host's work and a conversation are distinct answers. Only the

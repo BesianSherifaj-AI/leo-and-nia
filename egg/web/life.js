@@ -655,7 +655,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       repeat,memoryStatus:m.memoryBackpressure?'Memory archive is unavailable; new diary rows are paused until saved rows are written.':'',feeling:m.feeling||'',goal:m.goal||'',clock:clockStamp(s),
       // Only public activity names go into a free-time decision, never the titles or requests.
       ...(kind==='choose'&&!uncertain?{recentActivities:recent.filter(q=>Object.hasOwn(named,q.kind)).slice(-3).map(q=>named[q.kind])}:{}),
-      contactFacts:contactFacts(s,n),contactHint:contactHint(),
+      contactFacts:contactFacts(s,n),contactHint:contactHint(s,n),
       expressionState:expressionState(s.people[n]),expressionResult:expressionResult(s.people[n]),expressionChoices,
       synchronization:together.status(n)}
   }
@@ -3422,12 +3422,18 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(thinking[n])preempt(n)
     const data={from:q.sharedOrder?'Your host':q.from,greeting:q.kind,offer:!!q.offer,pair:!!q.pair,talk:!!q.talk,text:q.offer?'Here, take the '+itemName(s,q.offer)+'.':q.text,doing:m.doing?doingText(s,n):'',orderActive:!!ownerOutstanding(n),said:q.said}
     if(q.sharedOrder)data.sharedDrawingConsent=true
-    if(q.contact)data.contactAsk=true
+    if(q.contact){
+      data.contactAsk=true
+      data.contactPush=s.people[q.from].action.op==='resident-push'
+    }
     offer(n,'asked',data,r=>{
       const now=r.answer==='yes, now'||r.answer==='yes',yes=now||r.answer==='yes, after this',busy=ownerOutstanding(n)
       if(q.sharedOrder){sharedGroup.consent[n]=yes?'accepted':'declined';clearSharedAsk(n,q.sharedOrder);changed()}
       else if(q.contact){
-        if(now||r.answer==='no')answerContact(s,n,q,now)
+        const step=r.steps?.[0]
+        if(data.contactPush&&!r.answer&&r.steps?.length===1&&step?.do==='contact stance'&&step.who===q.from)
+          interject(n,[{...compile(s,n,step).ops[0],replyTo:q}])
+        else if(!r.steps?.length&&(now||r.answer==='no'))answerContact(s,n,q,now)
         else end('pass')
         return
       }else if(!yes){end(r.answer==='no'?'decline':'pass')}

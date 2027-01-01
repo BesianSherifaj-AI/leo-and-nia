@@ -564,6 +564,14 @@ insert into topic values
 insert into alias values
   ('pressing', 'pressing', 1), ('press', 'pressing', 0), ('pressure', 'pressing', 0), ('push down', 'pressing', 1), ('press down', 'pressing', 1);
 
+insert into fault values
+  ('pressing', 'withdrew.', 'Accept the refusal and report it. Do not push again.'),
+  ('pressing', 'did not yield.', 'Accept the refusal and report that you had no consent. Do not push again.'),
+  ('pressing', 'declined contact.', 'Accept the refusal and report it. Do not push again.'),
+  ('pressing', '(withdrawn).', 'Accept the refusal and report that contact stopped. Do not push again.'),
+  ('pressing', '(out of reach).', 'Step closer to the raised arm and try once with consent. If that fails, stop and report it.'),
+  ('pressing', '(out of reach). The retry failed.', 'Stop and report that the arm was still out of reach.');
+
 -- ---------- Linux at the desk, then the workshop or the printer ----------
 insert into topic values
   ('kicad', 'tool',
