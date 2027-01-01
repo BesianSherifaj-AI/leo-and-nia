@@ -320,6 +320,9 @@ test('a Stop still halts exactly those it names when somebody else is called in 
 //    A Stop that names nobody halts all chosen.
 //  - A remark about somebody, with nothing that sets the name apart and no greeting before it, calls nobody.
 const midCalls=(own,other)=>[
+  [`Go to the door and ${other}, then come here.`,[other]],
+  [`Walk to the gate and ${other}, then wait.`,[other]],
+  [`The cat and ${other}, they need you to come here.`,[other]],
   [`Sit down and ${other}, come here.`,[other]],
   [`Sit down, and ${other}, come here.`,[other]],
   [`Sit down then ${other}, come here.`,[other]],
@@ -359,6 +362,8 @@ test('somebody else called behind a joining word: nothing reaches anybody and th
 test('a remark about somebody else is no call: the box owner alone hears it',async t=>{
   for(const [own,other] of mirrored)for(const words of [`Sit down. ${other} jumps first.`,`${own}, sit down. ${other} sleeps here.`,
     `Sit down. ${other} quickly runs to the door.`,`Sit down. ${other} ran away.`,`Sit down. ${other} and ${own} are friends.`,`Sit down. Then ${other} jumps.`,
+    `I like you and ${other}, you are kind.`,`The cat and ${other}, they play.`,
+    `${own}, the cat and ${other} come here often.`,`Sit down. ${other} in the garden is happy.`,
     `Go to the cat and ${other}, please.`,`Look at the cat and ${other}, then sit down.`,`Look at the cat and ${other}.`,
     `The cat and ${other} are here.`,`Sit down and look at ${other}.`,`Sit down and ${other} jumps first.`])
     await t.test(own+' box: '+words,async t=>{
@@ -408,7 +413,10 @@ test('a Stop is kept on every path when somebody else is called behind it',async
     ['everyone','Stop. Hey Nia, come here.',false,['Leo','Nia'],['Leo','Nia']],['everyone','Stop. Sit down.',false,['Leo','Nia'],['Leo','Nia']],
     ['everyone','Stop. Come here, Nia.',false,['Leo','Nia'],['Nia']],
     ['everyone','Leo, Nia, stop. Leo, sit down. Hey Nia, come here.',true,['Leo','Nia'],['Leo','Nia']]]
-  for(const [own,other] of mirrored)rows.push([own,`Stop. ${other} is it safe to tell you?`,false,[own],[]],[own,`Stop and ${other}, come here.`,false,[own],[]],
+  for(const [own,other] of mirrored)rows.push(
+    [own,`Stop. Go to the door and ${other}, then come here.`,false,[own],[]],
+    [own,`${own}, stop. Go to the door and ${other}, then come here.`,false,[own],[]],
+    [own,`Stop. ${other} is it safe to tell you?`,false,[own],[]],[own,`Stop and ${other}, come here.`,false,[own],[]],
     [own,`${own}, stop and sit down and ${other}, come here.`,false,[own],[]],[own,`Stop. Come here, ${other}.`,false,[own],[]],[own,`Stop. ${other} jumps first.`,false,[own],[own]])
   for(const [box,words,third,halted,orders] of rows)for(const way of box==='everyone'?['client']:['direct','client'])
     await t.test([way,box,words,third?'three residents':''].filter(Boolean).join(' | '),async t=>{
@@ -426,4 +434,10 @@ test('a Stop is kept on every path when somebody else is called behind it',async
       assert.deepEqual(sorted(answers.filter(a=>a.did==='sent').flatMap(a=>a.who)),sorted(orders))
       assert.deepEqual(sorted(x.rows().map(r=>r.channel)),sorted(orders))
     })
+})
+
+test('direct private refusals include every name called on separate lines',async t=>{
+  const x=await world(t,{third:true})
+  for(const suffix of ['Leo, Leonard, come here.','Leo, answer.\nLeonard, come here.'])
+    await t.test(suffix,()=>refuses(x,'Leo','Nia is waiting\n'+suffix,['Leo','Leonard']))
 })

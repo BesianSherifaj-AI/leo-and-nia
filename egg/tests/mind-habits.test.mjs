@@ -62,16 +62,19 @@ test('a trip the engine confirmed is offered for the same order and takes fewer 
   }finally{await b.close()}
 })
 
-test('an order put aside half way and taken up again is kept whole, and the other order apart from it',async()=>{
+test('an order put aside half way and taken up again is kept whole, and the other order apart from it',{timeout:30000},async()=>{
   let s=world()
   const b=mindBridge(),seen=[],both=(kind,c)=>learner(/apple/.test(c.text||c.task)?[take,eat]:trip)(kind,c)
   try{
+    // Wait for the real store to open before spending the simulated frame budget.
+    await b.peek(s.minds.Leo.residentId)
     let life=mk(s,b,seen,both)
     life.hear('Leo','Room','Leo, go to the table and then go to the bench.','Leo')
     for(let i=0;i<3000&&s.minds.Leo.doing?.stepReceipts?.count!==1;i++){tick(s,.05);life.step(.05);await pause()}
-    assert.equal(s.minds.Leo.doing.stepReceipts.count,1)
+    assert.equal(s.minds.Leo.doing?.stepReceipts?.count,1,'first step before interruption')
     life.hear('Leo','Room','Leo, eat the apple.','Leo')
     for(let i=0;i<3000&&!s.minds.Leo.tasks.some(r=>r.status==='paused');i++){tick(s,.05);life.step(.05);await pause()}
+    assert.ok(s.minds.Leo.tasks.some(r=>r.status==='paused'),'first order paused before reload')
     await settled(s.minds.Leo);s=JSON.parse(JSON.stringify(s));life=mk(s,b,seen,both)  // Closed and opened in between.
     for(let i=0;i<6000&&!s.minds.Leo.tasks.every(r=>r.status==='done');i++){tick(s,.05);life.step(.05);await pause()}
     await settled(s.minds.Leo)

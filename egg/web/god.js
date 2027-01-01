@@ -260,7 +260,7 @@ export function god(s,life){
       // is. That one is already halted.
       for(const n of stopped)if(!extra.group||!(s.minds[n].stoppedUntil>s.time))life.stop(n,4)
       // Without a Stop a single private message names everybody it calls, also in a later sentence.
-      const calls=channel!=='Room'&&!extra.group&&!stop?spokenTarget(text,{names,to:channel,secret:true,unsure:!!extra.unsure}):{}
+      const calls=channel!=='Room'&&!extra.group&&!stop?spokenTarget(lines,{names,to:channel,secret:true,unsure:!!extra.unsure}):{}
       return result('refused',calls.refused==='private'?calls.said:leg||(address.names.length?address.names:about),stopped)
     }
     if(pair?.after&&pair.names.length){

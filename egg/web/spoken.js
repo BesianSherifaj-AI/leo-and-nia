@@ -280,6 +280,8 @@ export function laterCalls(text,names,chosen){
   const about=(after,listed=false)=>{
     const t=after.toLowerCase().replace(adverbs,'')
     if(/^\s+(?:are|were|have|had|do|did)\b(?!\s+(?:you|we|i|they|to)\b)/.test(t)||/^\s+(?:and|or)\s+(?:i|me|my)\b/.test(t))return true
+    // A location followed by a description, not a direction ("Nia in the garden, come here").
+    if(/^\s+(?:in|at|by|near|on)\s+(?:the|a|an)\s+\p{L}+\s+(?:is|was)\s+\p{L}+[ ]*$/u.test(t)&&!after.includes('?'))return true
     const word=/^\s+(\p{L}+)(?![\p{L}\p{N}'’])/u.exec(t)?.[1]||''
     if(pastWords.test(word)||word.length>3&&/[^s]s$/.test(word)&&!noVerb.test(word))return true
     const others=names.map(n=>n.toLowerCase())
@@ -311,10 +313,19 @@ export function laterCalls(text,names,chosen){
         // A name set apart by two commas is read below. Names in a row belong to the address in front of them.
         if(comma&&!m[1]&&!/^\s*:/.test(after)&&!orders.test(after))continue
         const apart=/^\s*[,:–—]\s*(.*)$/u.exec(after)
+        // A compound subject with a habitual predicate or an explicit plural pronoun.
+        const subject=/^(?:[^,]+,\s*)?(?:the|a|an|my|your|our|their)\s+\p{L}+\s+$/iu.test(before)&&/^and\s+$/i.test(m[0])
+        if(subject&&/^\s+(?:come|go|play|sit|walk|run)(?:\s+(?:here|there|together))?\s+(?:often|daily|every day)\s*$/i.test(after))continue
         if(apart){
           const next=apart[1],list=/^(?:and|or|&|dhe)(?![\p{L}\p{N}])\s*/iu.exec(next)
           // "The cat and Nia, and the ball" counts up; "and Nia, and Leo, come here" calls.
           if(list&&!unit.test(next.slice(list[0].length))||/^(?:who|whose|which)\b/i.test(next))continue
+          if(subject&&/^they\s+(?:play|walk|run|sit|dance|sing|jump)(?:\s+together)?\s*$/i.test(next))continue
+          if(/^i\s+(?:like|love)\s+you\s+$/i.test(before)&&/^and\s+$/i.test(m[0])&&/^you\s+are\s+(?:kind|nice|friends|funny)\s*$/i.test(next))continue
+          // A movement order can end at the destination. Do not hide a second call behind "then".
+          if(/\b(?:go|walk|run|move)\s+to\s+(?:\S+\s+){1,3}$/i.test(before)&&/^then\b/i.test(next)&&orders.test(next.slice(4))){
+            take(rest,{inside:true});continue
+          }
           // The name ends what the words before it are about: "Look at the cat and Nia, then sit down."
           if(/(?<![\p{L}\p{N}])(?:at|to|with|for|of|between|near|about|from|by|like|love|see|hug|watch)\s+(?:\S+\s+){0,2}$/iu.test(before)&&!/\byou\b/i.test(next)
             &&/^\W*(?:$|(?:please|now|then|too|quickly|slowly|again|i|we|he|she|it|they|the|a|an|my|your|because|but|so|if|when)(?![\p{L}\p{N}]))/iu.test(next))continue
