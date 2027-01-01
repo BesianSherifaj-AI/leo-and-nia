@@ -18,7 +18,7 @@ KINDS = ("act", "hear", "asked", "choose")
 STRONG = 1.0
 # Stored lines that would look like a prompt heading if they started a line of their own.
 _HEADING = re.compile(
-    r"^(?:how to use the |about the |you are back at work|a quiet check|this worked for you|from a similar order|you were told how|"
+    r"^(?:how to use the |at the [\w ]{1,24}: |about the |you are back at work|a quiet check|this worked for you|from a similar order|you were told how|"
     r"between you and the others|your own projects|put aside for later|deep thinking|requested help|"
     r"results, latest last|latest result|for focus:|your open intention)",
     re.I)

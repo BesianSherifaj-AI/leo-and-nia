@@ -851,7 +851,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // A store that does not answer in time is left alone for a minute. Residents never wait for their notes twice.
   let mindQuiet=0
   const patient=async(promise,ms)=>{const got=await bounded(promise,ms);if(got===late){mindQuiet=Date.now()+60000;throw new Error('store is slow')}return got}
-  async function recallFor(n,c,kind,work,visibleTargets){
+  async function recallFor(n,c,kind,work,visibleTargets,shown){
     if(!mind||Date.now()<mindQuiet||!['hear','act','asked','choose'].includes(kind))return null
     const m=s.minds[n],forgets=m.forgetRevision||0,row=work&&m.tasks.find(q=>q.id===root(work).row),back=resuming[n]&&row?.id===resuming[n].id?resuming[n]:null
     const words=[c.text,c.task,c.instruction,row?.text,m.goal].filter(Boolean).join(' ').slice(0,600)
@@ -864,7 +864,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(s.minds[n]!==m||!found)return null
       // A word to forget that the store does not have yet, or that came while it answered.
       if((m.forgetRevision||0)!==forgets||m.mindPending?.some(r=>r.type==='forget'))return null
-      if(back&&--back.turns<=0)delete resuming[n]
+      if(back)shown(back)
       return recallView(found,found.resume,Object.fromEntries(crew().map(k=>[s.minds[k].residentId,k])))
     }catch{return null}
   }
@@ -966,6 +966,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function forgetMemoryNow(n,word){
     const m=s.minds[n],removed=forgetMemory(m,word)
     forgetReuse(m,word,s.time)
+    // A draft or a longer thought that waits for the next turn of some work is older than this word.
+    for(const state of [m.doing,...m.tasks.map(row=>row.state)])for(let a=state;a;a=a.under)if(a.revisit){delete a.revisit.unfinished;delete a.revisit.thoughtRecall}
     m.forgetRevision=(m.forgetRevision||0)+1;m.archiveSearchRev=(m.archiveSearchRev||0)+1
     // The mark hides only what was written before it, so it follows a store that is on its way.
     const mark=()=>archive('forget',{owner:m.residentId,word})
@@ -1016,7 +1018,13 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const contact=kind==='asked'&&t.original?.contact?t.original:null
     const valid=()=>s.minds[n]===m&&(!work||work===m.doing)&&(!t.valid||t.valid())&&(channel==='Room'||channel===n)
     if(!valid())return
-    let c,started,opening='',part,complete=false,began,observationAt,observationKind
+    let c,started,opening='',part,complete=false,began,observationAt,observationKind,checkpointShown
+    // The answer of this turn is used: what the turn was given is spent only now, not by a thought that was cut off.
+    const answered=()=>{
+      if(work)openThread.delete(work)
+      const back=checkpointShown;checkpointShown=null
+      if(back&&back===resuming[n]&&--back.turns<=0)delete resuming[n]
+    }
     const postponed=Symbol()
     const stream=work&&(kind==='stroke'||kind==='phrase')?workStream(s,n,work,kind,boardFor):null
     const generation=model()?.generation,stamp=epoch[n]
@@ -1064,6 +1072,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       c={...facts(n,kind),...(wide.has(kind)||help?scene(s,n,att,help):{}),...data,...bench,
         agency:2,attention:att,source,channel,private:channel!=='Room',must:!!t.must,
         help,plan:thread?.plan||work?.plan||'',feedback:thread?.feedback||work?.log?.at(-1)||m.error||m.notice||''}
+      // He speaks to somebody at work. What belongs to the work waits for the work's own turn.
+      if(kind==='hear'&&source==='host'&&m.doing&&!['rest','talk'].includes(m.doing.kind))c.atWork=true
       // Ground reusable object steps before the host's words add unseen names.
       const visibleTargets=!c.holding&&!c.full&&!c.riding&&c.foodNames?{foods:c.foodNames}:{}
       if(kind==='hear'||kind==='act'){
@@ -1111,10 +1121,10 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(['hear','act','asked','choose','code'].includes(kind)){
         const {image:_,...plain}=c;noteLoad(m,JSON.stringify(plain).length)
         watch(n,true)  // A result may have landed since the last look.
-        const advice=adviceFor(m);if(advice)c.advice=advice
+        const advice=c.atWork?null:adviceFor(m);if(advice)c.advice=advice
         const deep=deepThoughts.progress(n);if(deep)c.deepState=deep
       }
-      const recall=mind?await recallFor(n,c,kind,work,visibleTargets):null  // Without task memory the turn starts at once, as before.
+      const recall=mind?await recallFor(n,c,kind,work,visibleTargets,back=>{checkpointShown=back}):null  // Without task memory the turn starts at once, as before.
       if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
       if(recall)c.recall=recall
       // An order of the host has its turns for itself, unless he speaks of a project.
@@ -1343,6 +1353,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(filed)r=narrow(kind,r)
       if(kind==='hear'&&data.orderObstacle&&(r.kind!=='cannot'||!plain_(r.reply)||r.steps?.length||r.together||r.timed||r.mode))throw Error('Invalid decision')
       if((kind==='choose'||kind==='act')&&Object.hasOwn(r,'orderChange')){
+        answered()
         if(work)work.pending=false
         if(ownerOutstanding(n)){
           if(orderChangeSpent.has(m)){orderFeedback.set(m,'Use the next decision for the owner’s work.');return}
@@ -1364,6 +1375,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(kind==='togetherReply'){t.answer(r.mine,monotonic()-began);return}
       if(kind==='togetherReview')return
       if(r.together){
+        answered()
         const issue=c.private?'An invitation requires the Room channel.':together.propose(n,r.together,monotonic()-began)
         if(issue)live(s,n,issue)
         if(work)work.pending=false
@@ -1371,6 +1383,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         return
       }
       if(r.timed){
+        answered()
         const {words,...timing}=r.timed
         const issue=channel!=='Room'?'Timed speech requires the Room channel.':together.schedule(n,{do:'say',text:words,...r.timed},timing,{priority:source==='host'&&!!t.must})
         if(issue)live(s,n,issue)
@@ -1416,6 +1429,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
           if(['take','give','throw','put on','put in chest','take from chest','drop','eat','start','use'].includes(step.do))usedHands=true
         }
       }
+      answered()
       if(!mode&&kind==='stroke')checkMarks(r,n,s.minds[n].sketchbook?.brushes)
       if(!mode)stream?.finish(r)
       const unkept=[]
@@ -2111,11 +2125,14 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     },
     look:(n,a)=>[{spot:a.where,image:a.show&&s.minds[n].vision!==false?picture?.(s.gallery.find(g=>g.id===a.show)?.lines||[])||undefined:undefined},r=>{a.looks=(a.looks||0)+1;a.stay=r.stay;a.lookedAt=s.time}]
   }
+  // What an open work turn was given besides the work itself. A thought that is cut off gives it back. Never saved.
+  const openThread=new WeakMap()
   function workTurn(n,a,kind,data,use){
     if(a.pending||thinking[n]||!ready())return
     heardDuringWork.delete(a)
     const task=root(a),must=!!task.must,secret=!!task.secret
     const thread=a.revisit;delete a.revisit
+    if(thread)openThread.set(a,thread);else openThread.delete(a)
     a.pending=true
     if(task!==a&&task.idea)data.task=task.idea
     const row=s.minds[n].tasks.find(r=>r.id===task.row),provenance=row||task
@@ -2782,7 +2799,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     clearEyes(n)
     epoch[n]++;delete thinking[n];deepThoughts.cancel(n);cancelBrain?.(n)
     if(s.plot?.asking===n)delete s.plot.asking
-    for(let a=s.minds[n].doing;a;a=a.under)a.pending=false
+    for(let a=s.minds[n].doing;a;a=a.under){
+      const thread=a.pending&&openThread.get(a)
+      if(thread)a.revisit={...thread,due:s.time}
+      openThread.delete(a);a.pending=false
+    }
   }
   const longer=['draw','build','site','computer','invent','music','hoops','garden','football','task']
   function pauseSession(n){

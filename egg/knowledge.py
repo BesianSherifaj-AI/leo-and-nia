@@ -12,6 +12,7 @@ from pathlib import Path
 
 SOURCE = Path(__file__).with_name("knowledge.sql")
 MACHINE, TOTAL = (850, 520), 1400  # characters of guide: one subject with a roomy and a small model, all together
+LINE = 180  # one machine nearby in a talk turn during other work
 IDLE = set("a an and are at can do for from how i in into is it me my of on or please some that the this to use what with you your".split())
 _lock = threading.Lock()
 
@@ -375,14 +376,18 @@ def guide(c, small=False):
             continue
         if find(c.get("help")) == machine:
             continue  # The whole manual is in this turn already.
+        operations, fix = _operations(machine), remedy(machine, result)
+        if c.get("atWork") and machine not in asked and not fix:  # Somebody speaks to them at other work: one line, no manual.
+            head, tail = f"At the {machine}: " + ", ".join(row["op"] for row in operations) + ".", f' Manual: wait "help {machine}".'
+            state, room = " ".join(str(station.get("state") or "").split()), LINE - len(head) - len(tail) - len(" Now: ")
+            out.append(head + (" Now: " + state[:room] if state and room > 0 else "") + tail)
+            continue
         info = rows("select purpose, basics from machine where id = ?", machine)[0]
-        operations = _operations(machine)
         lines = [f"How to use the {machine}: " + info["purpose"]]
         if not small:
             lines.append(info["basics"])
         lines.append(f"Example {operations[0]['example']} then later op {operations[1]['op']}. Operations: "
                      + ", ".join(row["op"] for row in operations) + f'. Fields: wait "help {machine}".')
-        fix = remedy(machine, result)
         if fix:
             lines.append("After that refusal: " + fix)
             told = True
