@@ -410,7 +410,7 @@ export function reset(s,kind){
   if(kind==='Environment'){
     for(const d of Object.values(s.phones||{}))Object.assign(d,{pocket:d.owner,on:false,torch:false,charge:false})
     s.calls=[];s.phoneRev++;s.mailRev=(s.mailRev||0)+1
-    for(const key of ['people','items','paint','plot','game','sky','tune','clothPanel'])s[key]=fresh[key]
+    for(const key of ['people','items','paint','plot','game','sky','weatherCycle','tune','clothPanel'])s[key]=fresh[key]
     again();s.boards=fresh.boards;s.soccer=fresh.soccer;for(const t of s.things){t.rider=null;if(!t.big)s.items[t.id]??={...pos(t.x,t.y+(t.half?.[1]??.12),t.z),...(t.half?{half:t.half,kg:t.kg}:{}),...(isBenchPiece(t)?{y:t.y+benchItem(t).half[1],...benchItem(t)}:{})}}
     clearDrawing(s);s.heavy++
     for(const n of Object.keys(s.minds)){let m=s.minds[n];m.map={};m.heard=[];m.rev++; for(const r of Object.values(m.requests))if(['waiting','active','thinking','executing'].includes(r.status))r.status='interrupted'}

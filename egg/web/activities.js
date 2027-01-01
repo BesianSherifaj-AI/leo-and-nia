@@ -8,6 +8,7 @@ import {layouts,pianoReady} from './fingering.js'
 import {freshSoccer,extraItems} from './open.js'
 import {freshInner,recall} from './mind.js'
 import {liveWindMps} from './world/air.js'
+import {stepWeather} from './world/weather-cycle.js'
 import {zone} from './nav.js'
 import {timeStep,homePlace,lightHour} from './clock.js'
 import {tasteText,foods,bodyStep,freshBody,surroundingHeat} from './senses.js'
@@ -214,7 +215,7 @@ export function freshLife(){
     hoops:{You:{shots:0,made:0,run:0}},
     tune:null,notes2:[],events:[],heavy:1,open:true,cast:freshCast(),grid:freshGrid(),things:[],soccer:freshSoccer(),bonds:{},album:[],
     boards:{garden:{lines:[],boardTitle:null}},forms:[],formRev:0,pantry:larder(),files:{},prints:[],place:homePlace(),
-    sky:{hour:10,rate:1,weather:'clear',lights:'day',until:0}}
+    sky:{hour:10,rate:1,weather:'clear',lights:'day',until:0},weatherCycle:null}
 }
 export const freshMood=()=>({energy:82,focus:80,fun:60,social:60,create:55})
 // Older saves keep their people, chat and drawings. Only missing parts are added.
@@ -883,7 +884,7 @@ function tendGarden(s,dt){
 export function lifeStep(s,dt,k){
   const sky=s.sky
   timeStep(s,dt)
-  if(s.time>sky.until&&sky.until){sky.weather='clear';sky.until=0}
+  stepWeather(s)
   bodyStep(s,dt)
   sky.windMps=liveWindMps(s)
   if(limitedGrowth)tendGarden(s,dt)

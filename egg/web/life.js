@@ -1527,7 +1527,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function audienceEffect(r){
     if(r.kind==='weather'){
       const w=weatherFor(r.idea||'')
-      s.sky.weather=w;s.sky.until=w==='clear'?0:s.time+240
+      s.sky.weather=w;s.sky.until=s.time+240
       record(s,null,'weather',(r.user||'Chat')+' changed the weather: '+w)
     }else if(r.lines)for(const [key,target,count] of r.lines)crowd(s,key,r.cmd+' '+target,count)
     else crowd(s,r.user,r.idea)

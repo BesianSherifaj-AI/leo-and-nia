@@ -2,6 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {checkAssembly,device,runDevices,setControl,parts,partSpec,replacePart} from '../web/circuits.js'
+import {airTemperature} from '../web/clock.js'
 import {advance,ready,dispose,sample} from '../web/mechanics.js'
 import {radioSend,radioListen} from '../web/radio.js'
 import {apply} from '../web/workshop.js'
@@ -186,7 +187,7 @@ test('solar generation, lead, board, voltage, edge count, memory and thermal fee
   setControl(s,'m','k',1)
   const q=run(s,8)
   assert.equal(q.meter.out,6);assert.equal(q.n.out,1);assert.equal(q.mem.out,1)
-  assert.ok(q.temp.out>20&&q.sun.amps>.6)
+  assert.ok(q.temp.out>airTemperature(s)&&q.sun.amps>.6)
   setControl(s,'m','k',0);run(s,5)
   setControl(s,'m','k',1);assert.equal(run(s,6).n.out,2)
   s.sky.hour=0;assert.equal(run(s).sun.availableA,0)

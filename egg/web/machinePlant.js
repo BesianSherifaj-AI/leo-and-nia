@@ -1,10 +1,26 @@
 import {ponds} from './places.js'
 import {flow} from './fluid.js'
 import {motors,transmissions} from './machineKit.js'
+import {airTemperature} from './clock.js'
+import {zone} from './nav.js'
 import {sampleTankWeather} from './world/tank-live.js'
 const clamp=(x,max=1)=>Math.max(0,Math.min(max,x))
 const warn=(c,id,port,code,text)=>c.faults.push({part:id,port,code,text:id+' '+text})
 const position=(c,id)=>c.d.pose?.[id]||c.s.items?.[c.t.id]||c.t
+function ambientTemperature(s,at){
+  if(Number.isFinite(s.sky?.celsius))return s.sky.celsius
+  if(zone(at)==='in')return 21.5
+  if(!Number.isFinite(s.sky?.hour))return 20
+  const temp=airTemperature(s)
+  return Number.isFinite(temp)?temp:20
+}
+function temperaturePosition(c,p){
+  const pose=c.d.pose?.[p.id]
+  if(pose)return pose
+  const origin=position(c,p.id),[x,,z]=p.at,yaw=c.t.yaw||0
+  const cos=Math.cos(yaw),sin=Math.sin(yaw)
+  return {x:origin.x+x*cos-z*sin,z:origin.z+x*sin+z*cos}
+}
 export const wet=(x,y,z)=>y<.06&&ponds.some(p=>Math.hypot(x-p.x,z-p.z)<p.r)
 function sunlight(s){
   const hour=s.sky?.hour??12
@@ -193,7 +209,7 @@ export function instruments(c){
       case 'touch':q.out=Number((sensor.contactN??sensor.touch??0)>0);break
       case 'weight':q.out=(sensor.contactN??0)/9.81;break
       case 'water':q.out=Math.max(q.out||0,Number(wet(at.x,at.y,at.z)));break
-      case 'temperature':q.out=sensor.celsius??d.celsius??s.sky?.celsius??20;break
+      case 'temperature':q.out=sensor.celsius??d.celsius??ambientTemperature(s,temperaturePosition(c,p));break
       case 'movement':case 'camera':case 'colour':{
         Object.assign(q,optical(c,p,r))
         q.out=kind==='movement'?Number(old.distanceM!=null&&Math.abs(q.distanceM-old.distanceM)>.01):kind==='colour'?q.colour:q.distanceM
@@ -214,7 +230,8 @@ export function instruments(c){
     }
   }
   if(thermal||d.celsius!=null){
-    const env=s.sky?.celsius??20
+    // The assembly has one shared thermal mass at its current world position.
+    const env=ambientTemperature(s,s.items?.[c.t.id]||c.t)
     d.celsius=env+((d.celsius??env)-env)*.997+.1*thermal/Math.max(2,kg*80)
   }
   for(const p of c.parts)if(p.kind==='printerHead'){

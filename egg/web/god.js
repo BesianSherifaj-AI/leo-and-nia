@@ -77,7 +77,7 @@ export function skySettings(sky,time,scope){
 function skyPatch(s,a){
   const patch={}
   if(weathers.includes(a.weather)){
-    patch.weather=a.weather;patch.until=a.weather==='clear'?0:s.time+(a.stay?1e9:240)
+    patch.weather=a.weather;patch.until=s.time+(a.stay?1e9:240)
   }
   if(moods.includes(a.lights))patch.lights=a.lights
   if(a.sync!==undefined){patch.sync=!!a.sync;patch.seen=-99}

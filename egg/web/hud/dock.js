@@ -59,7 +59,6 @@ function problemText(code) {
   switch (code) {
     case 'group': return msg('Search for this group’s individual settings to edit them.')
     case 'unknown_limits': return msg('The control’s type or limits are incomplete.')
-    case 'clear_weather': return msg('Choose non-clear weather before changing its duration.')
     case 'manual_goal': return msg('Set Goal mode to Manual before changing manual progress.')
     default: return ''
   }
@@ -458,8 +457,7 @@ export function createDock(region, {canvas, connection, storage, windowState, st
         : !controls.isConnected() ? msg('Connect to read world settings.')
         : !ready ? msg('Waiting for an authoritative world readback.')
         : pending && !state ? msg('Waiting for another change in this subsystem.') : '')
-      text(shown.guidance, ['sky.hour', 'sky.rate'].includes(row.id) ? msg('Changing this switches off PC clock sync.')
-        : row.id === 'sky.weather' ? msg('Changing weather restarts its timer. Clearing the weather clears its duration.') : '')
+      text(shown.guidance, ['sky.hour', 'sky.rate'].includes(row.id) ? msg('Changing this switches off PC clock sync.') : '')
       if (isKnown(reading.effective)) text(shown.info, msg('Current: {value} · Building count: {count}', {value: valueName(reading.value), count: reading.effective}))
       if (state?.phase === 'confirmed') { shown.submitted?.(); shown.submitted = null }
       shown.editor?.update({value: visible, epoch: snapshot?.ownerEpoch, revision: snapshot?.revision},

@@ -18676,7 +18676,7 @@
         "egg/web/settings-validation.js:validateSettingsPatch",
         "egg/web/worker.js:625"
       ],
-      "effect": "Keeps the current non-clear weather active instead of letting it expire. Clear weather has no duration.",
+      "effect": "Keeps the current weather, clear included, instead of letting it expire and change by itself.",
       "message_types": [
         "settings.apply",
         "settings.read",

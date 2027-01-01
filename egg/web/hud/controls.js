@@ -31,7 +31,6 @@ export function controlProblem(row, snapshot) {
   if (row.type === 'choice' && (!Array.isArray(row.choices) || !row.choices.length) ||
       row.type === 'number' && (!Number.isFinite(row.min) || !Number.isFinite(row.max)) ||
       row.type === 'text' && !Number.isSafeInteger(row.max)) return 'unknown_limits'
-  if (row.id === 'sky.stay' && snapshot?.active.weather === 'clear') return 'clear_weather'
   if (row.id === 'settings.goal.now' && snapshot?.active.goal?.mode === 'builds') return 'manual_goal'
   return null
 }
@@ -48,7 +47,7 @@ export function dockPatch(row, value, snapshot) {
       row.type === 'choice' && !row.choices.includes(value) ||
       row.type === 'text' && (typeof value !== 'string' || value.length > row.max)) return {code: 'invalid_value'}
   const patch = member ? {[key]: {[member]: value}} : {[key]: value}
-  if (scope === 'world.sky' && key === 'weather') patch.stay = value !== 'clear' && snapshot.active.stay
+  if (scope === 'world.sky' && key === 'weather') patch.stay = snapshot.active.stay
   if (scope === 'world.sky' && key === 'stay') patch.weather = snapshot.active.weather
   const code = validateSettingsPatch(scope, patch)
   return code ? {code} : {scope, patch}
