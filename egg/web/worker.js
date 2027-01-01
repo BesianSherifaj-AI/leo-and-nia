@@ -12,6 +12,7 @@ import {roadTool} from './roads.js'
 import {controls} from './vehicleactions.js'
 import {initPhysics} from './physics.js'
 import {clothSnapshot} from './cloth-panel.js'
+import {projectConsoleLeads} from './console-lead-view.js'
 import {arenaPublic,arenaControl,arenaDesk} from './arena.js'
 // The one place where the simulation runs. It owns the save, all residents, their eyes
 // and the public feed. Windows only send input and draw what they receive.
@@ -175,7 +176,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     const g=s.grid;if(looked.cells!==g.cells){looked.cells=g.cells;looked.all=true}
     for(const k of index(s).changed)looked.list.add(k)
     const news={all:looked.all,n:++looked.n,list:[...looked.list]};looked.all=false;looked.list.clear()
-    return {...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),fabrication:printerState(s),printPiece:printerPiece(s),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))}
+    return {...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),fabrication:printerState(s),printPiece:printerPiece(s),consoleLeads:projectConsoleLeads(s),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))}
   }
   // Something new in view, such as fresh clothes, is prepared in small steps. Only this look waits for it.
   async function look(view,n,scope,request){
@@ -496,6 +497,9 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     snap.paused=paused;snap.artShow=s.artShow||0;snap.drawSpeed=s.drawSpeed||1
     const out={full,snap}
     heavy(out,snap,'clothPanel',s.clothPanel?.rev,()=>({clothPanel:clothSnapshot(s.clothPanel)}))
+    // Only a world with console leads speaks of them. An empty list once takes the last ones away.
+    const consoleLeads=projectConsoleLeads(s),leadKey=consoleLeads.length?JSON.stringify(consoleLeads):''
+    if(leadKey||prev.consoleLeads)heavy(out,snap,'consoleLeads',leadKey,()=>({consoleLeads}))
     if(full)out.engineId=engineId
     for(const [n,p] of Object.entries(s.people))if(p.seatAnchor?.desk)snap.people[n].deskPC=seatPC(p)
     const {leo,nia}=s.pcs

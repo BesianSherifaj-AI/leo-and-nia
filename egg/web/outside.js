@@ -20,6 +20,7 @@ import {machineView} from './workview.js'
 import {spotLamp} from './lamps.js'
 import {isMachine} from './things.js'
 import {createMadeView} from './imports-view.js'
+import {createConsoleLeadView} from './console-lead-view.js'
 // The open land around the Egg: pitch, pond, fire pit, quarry, the garden board, the
 // blocks and every gadget. Display only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
@@ -119,7 +120,7 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
 
   // ---------- Blocks and gadgets ----------
   const blocks=createBlocks(site,{texture,keep,release}),shapes=createShapes(site,{texture,keep}),gear=group(scene),models=new Map()
-  const made=createMadeView(gl,scene,gear,assetHeaders)
+  const made=createMadeView(gl,scene,gear,assetHeaders),consoleLeads=createConsoleLeadView(gear)
   const geos={box:keep(new T.BoxGeometry(1,1,1)),ball:keep(new T.SphereGeometry(.5,20,14)),tube:keep(new T.CylinderGeometry(.5,.5,1,22)),cone:keep(new T.ConeGeometry(.5,1,22)),ring:keep(new T.TorusGeometry(.4,.1,10,28)),wheel:(()=>{const g=keep(new T.CylinderGeometry(.5,.5,1,24));g.rotateZ(PI/2);return g})()}
   for(const g of Object.values(geos))g.userData.shared=true
   const fittings=vehicleKit(keep)
@@ -328,10 +329,10 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
   function animate(s,dt,time,dark,camera){
     pole.visible=!!s.flag;if(s.flag){pole.position.set(s.flag.x,0,s.flag.z);flutter(time)}
     roads.draw(s,dark)
-    blocks.animate(s,dt,time,camera);shapes.animate(s);labels.animate(s);print(s,dt,time);if(!s.printer)printer.userData.on=false;gadgets(s,dt,time,camera);flying(s,dt,time,dark,camera);drawScore(s.soccer);garden.paint(s.sheets?.garden||[])
+    blocks.animate(s,dt,time,camera);shapes.animate(s);labels.animate(s);print(s,dt,time);if(!s.printer)printer.userData.on=false;gadgets(s,dt,time,camera);consoleLeads.update(s);flying(s,dt,time,dark,camera);drawScore(s.soccer);garden.paint(s.sheets?.garden||[])
     bank.update(s);guides(s)
     play(s,dt,time,dark,camera)
     finish.time.value=time;hearth.update(time,dark)
   }
-  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,ready:()=>!scorePending,dispose(){stopScore();repeats.dispose();terrain.dispose();blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);made.dispose();for(const m of [small,bubble])m.dispose()}}
+  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,ready:()=>!scorePending,dispose(){stopScore();repeats.dispose();terrain.dispose();blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);made.dispose();consoleLeads.dispose();for(const m of [small,bubble])m.dispose()}}
 }

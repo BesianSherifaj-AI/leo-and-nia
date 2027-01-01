@@ -1,7 +1,7 @@
 export default {
   "patterns": {
     "uuid":"[0-9a-fA-F-]{36}", "clip":"[a-fA-F0-9]{8}-[0-9]+", "noteClip":"note-[0-9a-fA-F-]{36}", "photo":"data:image/(?:jpeg|png|webp);base64,[a-zA-Z0-9+/]+={0,2}", "color":"#[0-9a-fA-F]{6}",
-    "timestamp":"[0-9]{1,16}(?:[.][0-9]+)?", "cameraReference":"(?:(person|item|thing):[^\\u0000-\\u001f]{1,96})?",
+    "timestamp":"[0-9]{1,16}(?:[.][0-9]+)?", "consoleId":"[A-Za-z0-9_-]{1,40}", "cameraReference":"(?:(person|item|thing):[^\\u0000-\\u001f]{1,96})?",
     "personName":"[^\\u0000-\\u001f<>{}|\\[\\]\\\\]{1,16}", "viewerName":"[^\\u0000-\\u001f<>{}|\\[\\]\\\\]{1,26}", "viewerWish":"[^\\u0000-\\u001f<>{}|\\[\\]\\\\]{1,110}",
     "gardenEvent":"(planted a|watered the|harvested a) (carrot|potato|tomato|onion|corn|basil|pumpkin|strawberry|sunflower|tulip|lavender)"
   },
@@ -32,7 +32,7 @@ export default {
     "people": {"*": "person"}, "items": {"*": {"$":"x y z hidden"}}, "gear": {"*":"gear"},
     "sky": {"$":"hour rate weather lights until sync seen seenHour lst rise set light","sun":"geometry","moon":"geometry","planets":[{"$":"name az alt mag"}]},
     "printer":{"$":"name by layers x y z done total more progress","@":"to next"},"pot":"geometry","scope":{"$":"by name at az alt fov ra dec"},"score":"geometry","spin":{"*":"geometry"},"darts":["geometry"],
-    "arenaSite":"geometry","arena":"arena","fabrication":{"legacy":"job","queue":["job"],"tray":"job","spools":[true],"$":"reserve capacity"},"clothPanel":{"rev":true,"pos":[true],"broken":[true]},
+    "arenaSite":"geometry","arena":"arena","fabrication":{"legacy":"job","queue":["job"],"tray":"job","spools":[true],"$":"reserve capacity"},"clothPanel":{"rev":true,"pos":[true],"broken":[true]},"consoleLeads":["consoleLead"],
     "caption":"caption","voiceCut":{"*":"number"},"madeSoundEvent":{"$":"id x y z at","asset":"asset"},"madeAssets":{"*":"asset"},
     "pcs":{"leo":"pc","nia":"pc"},"wildlife":{
       "enabled":true,"list":[{"$":"id kind name x y z yaw phase headYaw walk mode hunger sleep curiosity","learned":["=sit|down|stay|come|fetch|drop|paw|speak"],"trust":{"*":"number"}}],
@@ -60,6 +60,12 @@ export default {
     "instruments":{"*":"geometry"},"musicLevels":{"*":true},"tune":{"$":"id title author key bpm meter length at by over studio device radio","@":"notes bars chords credits players instruments","levels":{"*":"number"}},"world":["geometry"],"gallery":["artwork"],
     "notes2":[{"$":"id at by text x y z"}],"boardTitle":"artTitle","gardenTitle":"artTitle","felled":["geometry"],"makes":[{"$":"id name by at x y z w h d done undone open printed turn plan"}]
   },
+  "consoleLead":{
+    "devices":{"supply":"consoleId","console":"consoleId","tv":"consoleId","controller":"consoleId","powerLead1":"consoleId","powerLead2":"consoleId","controllerCable":"consoleId","videoCable":"consoleId"},
+    "cables":{"lead1":["=supply.1|supply.2|console.power|tv.power"],"lead2":["=supply.1|supply.2|console.power|tv.power"],"controller":["=pad.out|console.pad"],"display":["=console.video|tv.video"]},
+    "hidden":["consoleId"],"sockets":{"supply":"consoleSocket","console":"consoleSocket","tv":"consoleSocket","controller":"consoleSocket"}
+  },
+  "consoleSocket":{"yaw":"number","half":["number"]},
   "piece":{"thing":"thing","@":"lines cells forms","$":"kind name ref span layers support unit large block count model","assets":{"*":"geometry"}},
   "artTitle":{"$":"title by series"},
   "surface":{"$":"color material drawing","@":"paths rows lines","colors":{"*":"color"}},
