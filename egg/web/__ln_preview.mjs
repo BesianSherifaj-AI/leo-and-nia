@@ -4,6 +4,7 @@ import {GLTFLoader} from './vendor/GLTFLoader.js'
 import {poseDriver,check} from './__ln_pose.mjs'
 import {loadFace,installFace} from './studio-face.mjs'
 import {createStudioWear} from './studio-wear.mjs'
+import {earlyBody} from './early-files.js'
 const labels=['Studio outfit','Face and hands','Features','Hair']
 const maxBytes=80*1024**2,maxTriangles=2_200_000,maxVertices=1_500_000
 const states=new Map()
@@ -366,9 +367,12 @@ export async function attach(body,prepare,spec,signal,headers){
     check(headers?.['X-Room-Key']&&prepare&&spec.body.toLowerCase()===id&&body.rig?.who===id,'body')
     check(Number.isInteger(spec.bytes)&&spec.bytes>0&&spec.bytes<=maxBytes,'preview size')
     const moving=loadFace(id,signal).catch(error=>({error}))
-    const r=await fetch(new URL('./__ln_'+id+'.glb',import.meta.url),{headers,mode:'same-origin',cache:'no-store',credentials:'omit',redirect:'error',signal})
-    check(r.ok,'asset')
-    const raw=await r.arrayBuffer()
+    let raw=await earlyBody(id,signal)
+    if(!raw){
+      const r=await fetch(new URL('./__ln_'+id+'.glb',import.meta.url),{headers,mode:'same-origin',cache:'no-store',credentials:'omit',redirect:'error',signal})
+      check(r.ok,'asset')
+      raw=await r.arrayBuffer()
+    }
     check(raw.byteLength===spec.bytes&&!signal.aborted,'length')
     stage='receipt mismatch'
     state.hash=await exportHash(raw,spec.sha256)

@@ -10,6 +10,7 @@ import {materialPanel} from './materialpanel.js'
 import {connect} from './remote.js'
 import {createSceneAsync} from './scene.js'
 import {people} from './picture-entry.js'
+import {startStudioBodies} from './early-body.js'
 import {watchViewer} from './recorder.js'
 import {stageShot} from './stagecast.js'
 import {arenaShot} from './arenaStream.js'
@@ -67,6 +68,7 @@ const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(t
 let repaint=true,editing=false,brakes=true
 function redraw(){repaint=true}
 const dockActiveWorld=readGraphics(prefs).world // dock
+startStudioBodies({'X-Room-Key':key})
 const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:startQuality(prefs),people,studioBodies:true,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:{'X-Room-Key':key},observerEvent,observerActive:()=>!!observerFrame,hover:e=>{mouse=e}})
 const shown=curtain(building,()=>room?.s,$('stage'))
 const scene=await building

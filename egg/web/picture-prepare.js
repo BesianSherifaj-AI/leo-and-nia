@@ -68,7 +68,7 @@ export function createPreparation(gl,light,post,eyes=false){
   const ctx=gl.getContext(),shaderSource=ctx.shaderSource
   ctx.shaderSource=function(shader,src){return shaderSource.call(this,shader,compactShader(src))}
   const mounting=new WeakMap(),waiting=new WeakSet(),jobs=new Set(),queued=new WeakMap(),ready=new WeakMap(),deferred=new Set(),textures=new WeakMap(),linked=new WeakMap()
-  const uploadFrames=frameUploads(eyes?null:undefined)
+  const uploadFrames=frameUploads(eyes?null:undefined,undefined,()=>covered)
   // Glass draws what is behind it at a fraction of this size, which must not become zero.
   const tmp=new T.WebGLRenderTarget(8,8,{type:gl.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType})
   const empty=new T.Scene(),upload=new T.Scene(),camera=new T.PerspectiveCamera()

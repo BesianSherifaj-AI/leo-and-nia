@@ -223,6 +223,8 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
     const ready=opening.check(prep.progress())
     prep.complete(ready)
     testing=ready&&prep.settledNow
+    // Everything is there. Do not lose a tenth of a second between the last small steps.
+    if(ready)nextCheck=now
     return true
   }
   gl.shadowMap.render=function(...args){

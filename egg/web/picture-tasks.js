@@ -18,10 +18,11 @@ export async function buildInSteps(builder){
 
 // Jobs share one upload slot per display frame. Page teardown releases the
 // queued promises even when a hidden document stops delivering frames.
-export function frameUploads(frame=globalThis.requestAnimationFrame?.bind(globalThis),cancel=globalThis.cancelAnimationFrame?.bind(globalThis)){
+// While `hidden` says that nobody sees the picture, no frame can be late, so a job only waits for a task.
+export function frameUploads(frame=globalThis.requestAnimationFrame?.bind(globalThis),cancel=globalThis.cancelAnimationFrame?.bind(globalThis),hidden){
   let tail=Promise.resolve(),ticket,release,disposed=false
   function turn(){
-    if(!frame)return nextTask()
+    if(!frame||hidden?.())return nextTask()
     return new Promise(resolve=>{
       release=resolve
       ticket=frame(()=>{release=null;ticket=undefined;resolve()})
