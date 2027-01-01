@@ -3,11 +3,12 @@
 import {larder,solids,roomTops,roomSolids,roomStations,stations,plot,hoop,seeds,weathers,moods,dances,emotes,homes,gallerySlots,boardSpots,inside} from './places.js'
 import {cellPoint,settle,batchSize,libraryAction} from './build.js'
 import {freshCast,member} from './cast.js'
-import {freshGrid} from './grid.js'
+import {freshGrid,index,middle,spot} from './grid.js'
 import {layouts,pianoReady} from './fingering.js'
 import {freshSoccer,extraItems} from './open.js'
 import {freshInner,recall} from './mind.js'
 import {liveWindMps} from './world/air.js'
+import {zone} from './nav.js'
 import {timeStep,homePlace,lightHour} from './clock.js'
 import {tasteText,foods,bodyStep,freshBody,surroundingHeat} from './senses.js'
 import {applyFood} from './powers.js'
@@ -798,13 +799,51 @@ const litLamps=s=>(s.things||[]).filter(t=>isMachine(t)&&!s.items?.[t.id]?.hidde
   const {x,y,z}=controlPoint(s,t,p.id)
   return [x,y,z,lumens].every(Number.isFinite)?[{x,y,z,lumens,lit:true}]:[]
 }))
+// Luminous flux in lumens of ordinary lamps. The world states no wattage for them, so each kind is given
+// the bulb such a lamp usually has. Lumens of a bulb sold as 25, 40 or 60 W: 249, 470, 806, from
+// Commission Regulation (EC) 244/2009, annex II, table 6, the column for LED lamps.
+// hand, table and big are things that were made to give light, block is the powered lamp block.
+// The last three are the fixed lights of the Egg. They have no switch in the state, only a mood of the
+// picture, and give a bed a few lux, so the garden does not count them.
+export const lampFlux=Object.freeze({hand:249,table:470,big:806,block:806,ceiling:806,floor:806,desk:470})
+// A lamp that cannot give a garden bed one lux is not followed: plants start at 200. Neither is one on the
+// other side of the shell of the Egg, where its light would be traced only to end at the wall.
+const FAINTEST=1
+function reachesGarden({x,y,z,lumens}){
+  const g=solids.garden
+  if((zone({x,z})==='in')!==(zone(g)==='in'))return false
+  const d=Math.hypot(Math.max(0,Math.abs(x-g.x)-g.rx),y-g.top,Math.max(0,Math.abs(z-g.z)-g.rz))
+  return lumens>=FAINTEST*4*Math.PI*d*d
+}
+// Lamps that are switched on, lamp blocks that have power. Headlights, toys that fly and lit
+// fountains are no room lamps.
+export function roomLamps(s){
+  const out=[],add=(kind,x,y,z)=>{
+    const q={x,y,z,lumens:lampFlux[kind],lit:true}
+    if([x,y,z].every(Number.isFinite)&&reachesGarden(q))out.push(q)
+  }
+  for(const t of s.things||[]){
+    if(!t.on||isMachine(t)||!['hand','table','big'].includes(t.size)||!t.does?.includes('light')||
+      t.does.some(d=>['drive','fly','water'].includes(d))||s.items?.[t.id]?.hidden)continue
+    // A big thing stands on the ground with its light near the top, 1.2 m up.
+    const at=t.big?t:s.items?.[t.id]||t
+    add(t.size,at.x,at.y+(t.big?1.2:0),at.z)
+  }
+  for(const k of index(s).parts){
+    const c=s.grid.cells[k]
+    if(c?.[0]!=='lamp'||!c[2])continue
+    const {x,y,z}=middle(...spot(k))
+    add('block',x,y,z)
+  }
+  return out
+}
 // Tracing every lamp is too much for each tick, so a bed keeps its light for five seconds.
 const bedLight=new WeakMap()
 function luxAtBed(s,slot,at){
   const turn=Math.floor(s.time/lightHold)
   let seen=bedLight.get(s)
   if(seen?.turn!==turn)bedLight.set(s,seen={turn,lux:[]})
-  return seen.lux[slot]??=luxAt(s,at,seen.lamps??=litLamps(s)).lux
+  return seen.lux[slot]??=luxAt(s,at,seen.lamps??=[...litLamps(s),...roomLamps(s)]).lux
 }
 // s.garden owns the beds, s.worldSim.growth keeps their stress only. No rain falls inside the Egg.
 function tendGarden(s,dt){
