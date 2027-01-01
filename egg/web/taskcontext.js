@@ -35,7 +35,7 @@ const line=r=>text(r.result,200)
 const named=j=>j?.text||(j?.do?Object.values(plainStep(j)).filter(v=>['string','number'].includes(typeof v)).join(' '):j?.wait?'wait '+Math.round(j.wait)+' seconds':'')
 function waiting(state,hidden=()=>false){
   const out=[]
-  for(let a=state;a;a=a.under)for(const j of [a.kind!=='task'&&{text:a.kind+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')},a.job,...(a.jobs||[])]){const all=named(j),label=all&&hidden(all)?j.do||(a.kind==='task'?'a step':a.kind):all;if(label)out.push(text(label,80))}
+  for(let a=state;a;a=a.under)for(const j of [a.kind!=='task'&&{text:(a.meal&&a.served?.then==='eat it'?'eat':a.kind)+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')},a.job,...(a.jobs||[])]){const all=named(j),label=all&&hidden(all)?j.do||(a.kind==='task'?'a step':a.kind):all;if(label)out.push(text(label,80))}
   return out.slice(0,6)
 }
 
@@ -128,7 +128,12 @@ export function cooked(s,n){
 export const potKeeper=a=>a.under||a  // The task outlives a refused attempt at the stove, so the food does too.
 export function setPotAside(s,n,a){
   const p=s.people[n],q=p.action,keep=a&&potKeeper(a)
-  if(a?.kind!=='cook'||!a.served||a.ate)return
+  if(a?.kind!=='cook'||!a.served)return
+  if(a.ate){
+    // Stopped while eating: the dish exists and the bite has no result yet. He finishes it when he is back.
+    if(q?.op==='eat'||p.queue.some(r=>r.op==='eat')){a.meal??=q?.food||p.held||p.heldLeft;a.mealWaits=true}
+    return
+  }
   potBack(s,n)
   if(q?.op==='cook'&&q.began!=null){
     if(s.pot?.by!==n)return

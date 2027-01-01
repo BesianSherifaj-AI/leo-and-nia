@@ -242,6 +242,16 @@ function hold(s,n,id,a){
   const approach={op:'approach',target:id,board:tray.id}
   return dist(p,item)>1.3?[{op:'go',to:id,near:1.3},approach,take]:[approach,take]
 }
+// The next steps to the dish he cooked himself, and the bite once it is in his hand.
+function eatMeal(s,n,a){
+  const p=s.people[n],id=a.meal,who=owner(s,id)
+  if(!s.things.some(t=>t.id===id)||!s.items[id])return {fail:'The dish I was eating is no longer here'}
+  if(who&&who!==n)return {fail:who+' has the dish I was eating'}
+  // The body bites into the right hand first, so the dish goes there when both hands are full.
+  if(p.held===id||p.heldLeft===id&&!p.held){delete a.mealWaits;return act([{op:'eat'}])}
+  const steps=hold(s,n,id,a)
+  return Array.isArray(steps)?act(steps):{fail:'I cannot reach the dish I was eating'}
+}
 const atBoard=(p,id='wall')=>{const b=boardSpots.find(b=>b.id===id),c=Math.cos(b.yaw),q=Math.sin(b.yaw),x=(p.x-b.x)*c+(p.z-b.z)*q,z=-(p.x-b.x)*q+(p.z-b.z)*c;return z>0&&z<.95&&Math.abs(x)<2.3}
 const sheet=(s,a)=>a.board&&a.board!=='wall'?s.boards[a.board]:s
 const toBoard=a=>a.board&&a.board!=='wall'?{op:'go',to:a.board,power:a.side==='left'?25:a.side==='right'?75:50}:{op:'approach',target:'board'}
@@ -880,19 +890,31 @@ const own={
     const p=s.people[n],keep=potKeeper(a),given=a.givenUp?'. '+a.givenUp:'';a.log??=[]
     if(a.served){
       const op=a.ate?'eat':'cook'
-      const res=a.mealResult?.tool===op?a.mealResult:null
+      // Back at a meal that something newer stopped: fetch the same dish if need be, then eat it. A refused step counts.
+      if(a.mealWaits&&a.mealResult?.ok!==false){
+        delete a.mealResult
+        const bite=eatMeal(s,n,a)
+        if(bite.act)return bite
+        a.mealResult={ok:false,tool:op,result:bite.fail}
+      }
+      const res=a.mealWaits||a.mealResult?.tool===op?a.mealResult:null
       delete a.mealResult
       if(res)a.stepResult=res
       if(res?.ok!==true){
         // A direct order pauses here. On Play it needs a fresh attempt.
-        delete a.served;delete a.ate;delete a.givenUp
+        delete a.served;delete a.ate;delete a.givenUp;delete a.meal;delete a.mealWaits
         const waits=keep.pot?.begun?'. The food I had begun to cook waits and goes on when I start cooking again':''
         return {stuck:true,fail:(res?.result||(op==='cook'?'No cooking result':'No eating result'))+given+waits}
       }
       if(a.ate){a.told+='. '+res.result;return done}
       a.told=res.result+given
       record(s,n,'cook','cooked “'+a.title+'”',{ask:a.ask||null})
-      if(a.served.then==='eat it'){a.ate=true;return act([{op:'eat'}])}
+      if(a.served.then==='eat it'){
+        a.ate=true
+        // An order may have come between the finished dish and the first bite. Then the dish may lie elsewhere.
+        if(!a.meal||[p.held,p.heldLeft].includes(a.meal)&&!p.held!==!p.heldLeft)return act([{op:'eat'}])
+        a.mealWaits=true;return wait(.05)
+      }
       return done
     }
     if(p.held&&!a.next)return act(emptyHand(p,a))
@@ -1206,7 +1228,10 @@ function readback(s,n){
     if(a.job){if(a.readNote){a.log.push(a.readNote);delete a.readNote;delete a.readMore}settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
     const step=m.result&&{ok:m.result.ok,tool:m.result.op,result:m.result.result}
     // A pause can run readback before the cook resumes. Report the result once, when consumed.
-    if(a.kind==='cook'&&a.served){a.mealResult=step;a.sent=undefined;return}
+    if(a.kind==='cook'&&a.served){
+      if(step?.ok&&step.tool==='cook')a.meal=s.things.findLast(t=>t.food&&t.by===n)?.id
+      a.mealResult=step;a.sent=undefined;return
+    }
     if(step&&(a.row||a.under))a.stepResult=step
     if(a.kind==='dance'&&a.mine&&a.then&&m.result?.ok===false)return {fail:m.result.result}
     if(m.result&&!m.result.ok){
