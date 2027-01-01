@@ -226,7 +226,20 @@ export function trackReuse(m,row,offer,plan){
   if(!offer||!matches(offer.steps))return
   // The job queue consumes the plan. Preserve the store's exact key, including the original waits.
   const doing=top(m.doing)
-  row.reuse={machine:offer.machine,steps:offer.steps.slice(),planned:steps.length,after:!body?m.results||0:doing?.row===row.id?doing.stepReceipts?.count||0:0,...(body?{intent:offer.intent}:{})}
+  row.reuse={machine:offer.machine,steps:offer.steps.slice(),planned:steps.length,after:!body?m.results||0:doing?.row===row.id?doing.stepReceipts?.count||0:0,intent:offer.intent,result:offer.result}
+}
+
+// A word to forget also takes the sequences that the open work of this resident took up from the store,
+// by the store's own rule: every word of three letters or more must occur in what the sequence says.
+const said=v=>v&&typeof v==='object'?Object.values(v).map(said).join(' '):String(v??'')
+const termsOf=v=>new Set(said(v).normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu))
+export function forgetReuse(m,word){
+  const gone=[...termsOf(word)]
+  if(!gone.length)return
+  for(const row of [...(m.tasks||[]),top(m.doing)])if(row?.reuse){
+    const {machine,intent,result,steps}=row.reuse,have=termsOf([machine,intent,result,steps])
+    if(gone.every(w=>have.has(w)))delete row.reuse
+  }
 }
 
 export function failedReuse(m,now){

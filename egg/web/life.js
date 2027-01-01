@@ -45,7 +45,7 @@ import {computerReceipt,modelSeparation,printStatus,refused,unmade} from './work
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
-import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,trackReuse,failedReuse,cooked,dishMade,recipeChosen,recipeLine,assembled,sheetChosen,sheetLine,machineOf,mindBatch,mindAck,queueMind,recallView,orderWords} from './taskcontext.js'
+import {checkpoint as taskCheckpoint,close as taskClose,skill as taskSkill,trackReuse,forgetReuse,failedReuse,cooked,dishMade,recipeChosen,recipeLine,assembled,sheetChosen,sheetLine,machineOf,mindBatch,mindAck,queueMind,recallView,orderWords} from './taskcontext.js'
 import {printerStatus} from './printer.js'
 import {observe,adviceFor,noteLoad,mayReflect} from './observer.js'
 import {upgradeMind,archiveBatch,archiveAck,queueArchive,reviewDue,finishReview,failReview,forgetMemory,rowText} from './keep.js'
@@ -905,6 +905,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   function forgetMemoryNow(n,word){
     const m=s.minds[n],removed=forgetMemory(m,word)
+    forgetReuse(m,word)
     m.forgetRevision=(m.forgetRevision||0)+1;m.archiveSearchRev=(m.archiveSearchRev||0)+1
     if(archive)archive('forget',{owner:m.residentId,word}).catch(e=>{if(s.minds[n]===m){m.archiveError=String(e.message||e).slice(0,120);changed()}})
     keepRow(m,{type:'forget',word:String(word).slice(0,120),at:Math.round(s.time)})
@@ -1428,6 +1429,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       else{
         const ordered=t.use?.(r,c)
         if(mind&&(kind==='hear'||kind==='act'))trackReuse(m,kind==='hear'&&ordered||active||top||ordered,c.recall?.skills?.[0],r.steps)
+        if(r.forget)forgetReuse(m,r.forget)  // This turn was offered the sequence before it was told to forget.
         if(work&&source==='host'&&!r.problem)orderChangeSpent.delete(m)
       }
       let words=kind==='hear'&&!mode?r.reply:r.say
