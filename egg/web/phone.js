@@ -1,5 +1,6 @@
 import {host,names,initPhones,inHand,holder,ok,fail,send,mailbox,thread,mark,unread,callOf,call,addresses,changed,validPicture} from './messages.js'
 import {transmit} from './phoneradio.js'
+import {contactLines,sharesPlace} from './phonebars.js'
 import {world,services} from './phoneworld.js'
 import {dateText,clockText,airTemperature} from './clock.js'
 import {musicCommand,musicIndex} from './band.js'
@@ -167,7 +168,7 @@ function use(s,n,d,cmd,arg){
     return fail('Borrowed phone. Personal apps are locked.')
   d.app=title(cmd);delete d.rows;delete d.image;delete d.map
   if(['home','take','help'].includes(cmd)){d.app='Home';return ok(home)}
-  if(cmd==='contacts')return ok(nameList(s,n).join('\n'))
+  if(cmd==='contacts')return ok(contactLines(s,n,d,nameList(s,n)).join('\n'))
   if(cmd==='messages'){
     const fresh=unread(s,n)
     return ok(fresh.length?fresh.length+' unread\n'+[...new Set(fresh.map(m=>[m.from,...m.to].filter(t=>t!==n).join(',')))].join('\n'):'No unread messages.')
@@ -227,7 +228,7 @@ function use(s,n,d,cmd,arg){
     return ok(d.share.length?'Sharing with '+d.share.join(', '):'Sharing off.')
   }
   if(cmd==='map'){
-    d.map=[n,...Object.keys(s.minds).filter(k=>s.phones[k]?.share.includes(n)&&s.phones[k].battery&&holder(s,s.phones[k])===k)].map(id=>({id,x:s.people[id].x,z:s.people[id].z}))
+    d.map=[n,...Object.keys(s.minds).filter(k=>sharesPlace(s,k,n))].map(id=>({id,x:s.people[id].x,z:s.people[id].z}))
     const lines=d.map.map(t=>t.id+' · '+t.x.toFixed(1)+', '+t.z.toFixed(1))
     if(zone(p)!=='in'){
       const {metres,seconds}=homeTrip(p)
