@@ -1,4 +1,4 @@
-import {keepOut,relative,spec,seatX,seatZ,seatPose,seatHands,steeringLock,vehicleTool} from './vehicle.js'
+import {blocksWalker,keepOut,relative,spec,seatX,seatZ,seatPose,seatHands,steeringLock,vehicleTool} from './vehicle.js'
 import {recordHearing} from './mind-details.js'
 import {roadTool,firstRoads} from './roads.js'
 import {ponds,trees,treeHidden} from './places.js'
@@ -59,18 +59,33 @@ export function board(s,n,p,a,t,dt,end,k,walk){
   if(!exit&&(p.held||p.heldLeft))return fail('Free both hands to board.')
   if(Math.abs(t.v)>.05)return fail('Stop before using the door.')
   const at=curb(t,side)
+  if(exit){
+    // A host can change the kerb during the animation. Walking's escape allowance
+    // for a body already inside a vehicle must not authorize stepping out into it.
+    // Loose items on the ground do not count, or an apple would lock the rider in.
+    const blocked=k.blocked(s,n,at.x,at.z,0,false,false,true)||
+      s.things.some(other=>other!==t&&other.vehicle&&blocksWalker(other,at.x,at.z,t))
+    if(blocked){
+      if(a.begin!=null&&t.boarding===n){
+        t.boarding=null;t.doors[side]=0
+        t.belts[side]=a.seatedBelt??(!m.two&&m.kind!=='boat')
+      }
+      return fail('The exit is blocked.')
+    }
+  }
   if(!a.begin){
     if(t.vehicle==='boat'&&dist(at,t)>2.34)return fail('Bring the boat alongside the bank first.')
     if(!exit){
       const arrived=walk(s,n,p,a,at,.21,dt,k,1.15)
       if(!arrived)return arrived===false?fail('Cannot reach the door.'):undefined
-    }else if(k.blocked(s,n,at.x,at.z,0))return fail('The exit is blocked.')
+    }
     if(t.boarding&&t.boarding!==n){
       // One door moves at a time. Stand by at this one until the other
       // person is seated or out, rather than giving the trip up.
       a.waiting??=a.t
       return a.t-a.waiting>6?fail(t.boarding+' is at the door.'):undefined
     }
+    if(exit)a.seatedBelt=!!t.belts?.[side]
     if(m.cabin&&!exit)a.handFrom={hand:p.hand,left:p.left}
     a.begin=a.t;a.from=exit?at:{x:p.x,z:p.z};t.boarding=n
     t.doors??={};t.belts??={}

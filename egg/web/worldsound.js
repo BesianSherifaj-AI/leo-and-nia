@@ -133,10 +133,15 @@ export function createWorld(ac,out,music,noise,random=Math.random){
     const v=view(p),pan=ac.createStereoPanner(),gain=ac.createGain()
     gain.gain.value=amount*v.gain;pan.pan.value=v.pan*(1-spread)
     pan.connect(gain);gain.connect(out)
-    if(v.hz>12500)return pan
-    const f=ac.createBiquadFilter()
-    f.type='lowpass';f.frequency.value=v.hz;f.Q.value=-2;f.connect(pan)
-    return f
+    let input=pan
+    if(v.hz<=12500){
+      input=ac.createBiquadFilter()
+      input.type='lowpass';input.frequency.value=v.hz;input.Q.value=-2;input.connect(pan)
+    }
+    return {input,active:0,dispose(){
+      if(input!==pan)input.disconnect()
+      pan.disconnect();gain.disconnect()
+    }}
   }
   function grain(to,hz,level,duration,delay=0,end=hz,noisy=false,rise=.002){
     if(!to)return
@@ -150,7 +155,12 @@ export function createWorld(ac,out,music,noise,random=Math.random){
     if(end!==hz)signal.frequency.exponentialRampToValueAtTime(end,t+duration*.83)
     g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(level,t+rise)
     g.gain.exponentialRampToValueAtTime(.00001,t+duration)
-    signal.connect(g);g.connect(to)
+    signal.connect(g);g.connect(to.input)
+    to.active++
+    src.onended=()=>{
+      src.disconnect();if(signal!==src)signal.disconnect();g.disconnect()
+      if(--to.active===0)to.dispose()
+    }
     if(noisy)src.start(t,random()*noise.duration);else src.start(t)
     src.stop(t+duration+.002)
   }

@@ -73,16 +73,19 @@ export function createSound(key,levels={},floor){
     return player.play([at,options.midi,options.length??length,options.velocity??velocity,
       options.instrument??(soft?'marimba':'piano'),'effect',options],at)
   }
+  function detachOnEnd(source,...owned){
+    source.onended=()=>{source.disconnect();for(const node of owned)node.disconnect()}
+  }
   function hush(freq,q,length,gain,type='bandpass',slide=0){
     const src=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain(),t=ac.currentTime
     src.buffer=noise;src.loop=true;f.type=type;f.frequency.setValueAtTime(freq,t);if(slide)f.frequency.exponentialRampToValueAtTime(slide,t+length)
     f.Q.value=q;g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.0001,t+length)
-    src.connect(f);f.connect(g);g.connect(bus.effects);src.start(t,Math.random());src.stop(t+length+.02)
+    src.connect(f);f.connect(g);g.connect(bus.effects);detachOnEnd(src,f,g);src.start(t,Math.random());src.stop(t+length+.02)
   }
   const click=()=>{for(let i=0;i<3;i++){const t=ac.currentTime+i*.05,o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.setValueAtTime(420+Math.random()*260,t);o.frequency.exponentialRampToValueAtTime(150,t+.05)
-    g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.22,t+.003);g.gain.exponentialRampToValueAtTime(.0001,t+.07);o.connect(g);g.connect(bus.effects);o.start(t);o.stop(t+.09)}}
+    g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.22,t+.003);g.gain.exponentialRampToValueAtTime(.0001,t+.07);o.connect(g);g.connect(bus.effects);detachOnEnd(o,g);o.start(t);o.stop(t+.09)}}
   // Short synthesised sounds for everything that happens on the land.
-  function tap(freq,to,length,gain,type='sine'){const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(to,t+length);g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.0001,t+length);o.connect(g);g.connect(bus.effects);o.start(t);o.stop(t+length+.02)}
+  function tap(freq,to,length,gain,type='sine'){const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(to,t+length);g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.0001,t+length);o.connect(g);g.connect(bus.effects);detachOnEnd(o,g);o.start(t);o.stop(t+length+.02)}
   const effects={
     phone:v=>{tap(142,92,.17,.17,'triangle');tap(1100,1420,v===2?.52:.17,.09)},
     material:d=>strike(ac,bus.effects,d),
@@ -103,6 +106,8 @@ export function createSound(key,levels={},floor){
     voice.speech(s)
     const noteClip=s.phoneClip
     phoneNotes.speech(s,noteClip?{...noteClip,key:noteClip.id,until:noteClip.at+60}:null)
+    if(s.session!==keySession)horns.clear()
+    else for(const id of horns.keys())if(!Object.hasOwn(s.gear||{},id))horns.delete(id)
     if(!started||ac.state!=='running'||!s.people)return
     const made=s.madeSoundEvent
     if(made&&madeEvent!==s.session+'/'+made.id){
