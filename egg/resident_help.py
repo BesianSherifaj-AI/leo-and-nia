@@ -23,7 +23,7 @@ NEEDS = {
     "use": "Requires an accessible control or gadget. Power and connections determine the result.",
     "set text": "Requires a listed sign, chip or display.",
     "follow": "Requires a person. Duration 0 follows until stopped.",
-    "say": "To teach a skill that worked for you, say aloud near the other resident: “NAME, to SKILL: take red apple, then eat”. "
+    "teach": "To teach a skill that worked for you, say aloud near the other resident: “NAME, to SKILL: take red apple, then eat”. "
            "Use the skill's own words and its exact steps in order.",
     "ask": "Requires another resident and a public channel. Consent is theirs.",
     "greet": "Requires a free right hand, a person and their consent. A shoulder touch also works with a free left hand.",
