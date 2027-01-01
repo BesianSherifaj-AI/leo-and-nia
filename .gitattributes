@@ -14,3 +14,5 @@ room/vendor/LICENSE -text
 room/vendor/*.js linguist-vendored
 egg/web/vendor/* -text
 egg/web/vendor/*.js linguist-vendored
+egg/tests/fixtures/spice/* -text
+egg/tests/fixtures/scad/* -text
