@@ -22,9 +22,9 @@ BLOOD=v0.0.30 BLOOD_FROM=https://github.com/anomalyco/blood
 # What those packages need themselves is taken as it was on this day, so both computers get the same.
 DAY=2027-01-02T00:00:00Z
 INDEX=https://pypi.org/simple
-# Once somebody has checked these two by hand, write them here. Then nothing else is accepted.
-GARYCAD_COMMIT=""
-BLOOD_SHA256=""
+# Read on the GitHub pages of the two releases on 2027-01-01. Nothing else is accepted; a new version needs a new value.
+GARYCAD_COMMIT="ddf4c2c047783989b4a4d2614d2e70fb4b56bcd6"
+BLOOD_SHA256="634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab"
 
 die() { local code=$1; shift; printf 'egg-tools: %s\n' "$*" >&2; exit "$code"; }
 usage() { die 2 "$1 See: egg-tools list"; }

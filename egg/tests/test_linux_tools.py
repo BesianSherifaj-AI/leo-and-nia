@@ -21,6 +21,9 @@ from linux import setup
 TOOLS = setup.HERE / "tools.sh"
 PART = setup.HERE / "examples" / "part.py"
 CAD = ("build123d==0.14.0", "trimesh==5.2.6", "manifold3d==4.0.0")
+# Read on GitHub on 2027-01-01: the commit of the tag v3.2.0, and the digest of blood-0.0.30-linux-x86_64.tar.gz.
+PINS = {"GARYCAD_COMMIT": "ddf4c2c047783989b4a4d2614d2e70fb4b56bcd6",
+        "BLOOD_SHA256": "634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab"}
 
 
 def find_bash():
@@ -78,9 +81,18 @@ class ToolsTests(unittest.TestCase):
             (self.home / "bin" / name).write_text("#!/bin/bash\n" + text + "\n", encoding="utf8", newline="\n")
             (self.home / "bin" / name).chmod(0o755)
         self.script = self.home / "egg-tools"
-        self.script.write_bytes(TOOLS.read_bytes().replace(b"\r\n", b"\n"))
+        self.pin(GARYCAD_COMMIT="", BLOOD_SHA256="")  # the stand-ins are not the real files; tests of the pins call pin() themselves
         (self.home / "uv.json").write_text(json.dumps({"urls": [{"digests": {"sha256": "a" * 64}}]}), encoding="utf8")
         self.release()
+
+    def pin(self, **values):
+        """The script as it is shipped, with only the named pins changed."""
+        lines = TOOLS.read_text(encoding="utf8").split("\n")
+        for name, value in values.items():
+            at = [i for i, line in enumerate(lines) if line.startswith(name + "=")]
+            self.assertEqual(len(at), 1, name)
+            lines[at[0]] = f'{name}="{value}"'
+        self.script.write_text("\n".join(lines), encoding="utf8", newline="\n")
 
     def release(self, digest=None):
         data = b"#!/bin/sh\necho blood\n"
@@ -217,6 +229,37 @@ class ToolsTests(unittest.TestCase):
         self.assertEqual(self.calls(), before)
         (self.root / "blood/blood-v0.0.30/bin/blood").write_bytes(b"changed")
         self.assertEqual(self.run_tool("check", "blood")[0], 1)
+
+    def test_the_shipped_garycad_pin_takes_only_its_commit(self):
+        self.pin()
+        self.assertIn(PINS["GARYCAD_COMMIT"], self.run_tool("garycad", "--dry-run")[1])
+        # A commit noted by an earlier install does not overrule the pin.
+        self.root.mkdir()
+        (self.root / "garycad-v3.2.0.commit").write_text("2" * 40 + "\n", encoding="utf8", newline="\n")
+        code, text = self.run_tool("garycad", COMMIT="2" * 40)
+        self.assertEqual(code, 5, text)
+        self.assertIn(PINS["GARYCAD_COMMIT"], text)
+        self.assertFalse((self.root / "garycad").exists())
+        self.assertEqual(self.calls(), [])
+        code, text = self.run_tool("garycad", COMMIT=PINS["GARYCAD_COMMIT"])
+        self.assertEqual(code, 0, text)
+
+    def test_the_shipped_blood_pin_takes_only_its_checksum(self):
+        self.pin()
+        self.assertIn(PINS["BLOOD_SHA256"], self.run_tool("blood", "--dry-run")[1])
+        code, text = self.run_tool("blood")  # the release names another checksum, and its archive fits that one
+        self.assertEqual(code, 5, text)
+        self.assertIn(PINS["BLOOD_SHA256"], text)
+        self.assertFalse(any("/releases/download/" in x for x in self.calls()))
+        self.release(digest=PINS["BLOOD_SHA256"])  # the release names the pinned checksum, but the archive is another
+        code, text = self.run_tool("blood")
+        self.assertEqual(code, 5, text)
+        self.assertTrue(any("/releases/download/" in x for x in self.calls()))
+        self.assertFalse((self.root / "blood").exists())
+        self.release()
+        self.pin(BLOOD_SHA256=hashlib.sha256((self.home / "blood.tar.gz").read_bytes()).hexdigest())
+        code, text = self.run_tool("blood")
+        self.assertEqual(code, 0, text)
 
     def test_blood_without_one_clear_archive_is_refused(self):
         (self.home / "release.json").write_text(json.dumps({"tag_name": "v0.0.30", "assets": []}), encoding="utf8")

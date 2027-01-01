@@ -3,12 +3,14 @@
     cd /drive/world
     /drive/tools/cad/bin/python /usr/local/share/egg/examples/part.py          makes tray.stl and tray.glb
     /drive/tools/cad/bin/python /usr/local/share/egg/examples/part.py cup      makes cup.stl and cup.glb
+    /drive/tools/cad/bin/python /usr/local/share/egg/examples/part.py --measure reports Linux time and peak RSS as well
 
 Needs: egg-tools cad. Copy this file, change SIZE and shape(), and it is your own part.
 The STL is in millimetres for a printer, the GLB in metres for the room."""
 import math
 import os
 import sys
+import time
 
 SIZE = (60.0, 40.0, 20.0)  # mm: wide, deep, high
 WALL = 3.0
@@ -68,5 +70,33 @@ def main(name="tray"):
     print(f"{stl} and {glb}: {size} mm, watertight, {len(mesh.faces)} triangles")
 
 
+def peak_rss_kib():
+    if sys.platform != "linux":
+        sys.exit("Peak process RSS measurement is available on Linux only.")
+    try:
+        from resource import getrusage, RUSAGE_SELF
+        peak = getrusage(RUSAGE_SELF).ru_maxrss
+    except (ImportError, AttributeError, OSError):
+        sys.exit("Peak process RSS measurement is unavailable.")
+    if not isinstance(peak, int) or peak <= 0:
+        sys.exit("Peak process RSS measurement is unavailable.")
+    return peak
+
+
+def cli(args):
+    if "--measure" not in args:
+        return main(*args[:1])
+    names = list(args)
+    names.remove("--measure")
+    if len(names) > 1 or "--measure" in names:
+        sys.exit("Use part.py [--measure] [name].")
+    peak_rss_kib()
+    start = time.perf_counter()
+    main(*names)
+    elapsed = time.perf_counter() - start
+    peak = peak_rss_kib()
+    print(f"Elapsed wall time {elapsed:.3f} s, peak process RSS {peak} KiB")
+
+
 if __name__ == "__main__":
-    main(*sys.argv[1:2])
+    cli(sys.argv[1:])
