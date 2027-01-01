@@ -76,10 +76,22 @@ _OWNER = re.compile(r"[0-9a-fA-F-]{8,64}")
 _WORD = re.compile(r"[^\W\d_]{3,}", re.UNICODE)
 _COMMON = frozenset("the and for with from that this then into your you have has are was were not but can will "
                     "its their them they she him her his our out one two all any get got make made use used".split())
-HISTORY = 8          # versions kept for one task
 HALF_LIFE = 1200     # world seconds, also the window for a recent failed reuse
-SOCIAL_OPEN = 200    # social rows kept in all for one resident
-EVENTS = 400         # observer rows kept for one resident
+
+# The limits of the file, each for one resident. A batch that writes to a table brings it back to its limit.
+HISTORY = 8          # versions kept for one task
+TASKS_DONE = 200     # finished tasks, newest first; an open or suspended task is never pruned
+SKILLS = 400         # sequences that worked; above this the least used go, oldest first
+SKILLS_NEW = 50      # of those, the newest are safe, or nothing new could be learned in a full store
+SOCIAL_OPEN = 200    # settled social rows a resident may recall; open ones are never pruned
+EVENTS = 400         # observer rows
+METRICS = 300        # single counts; older ones are added up into one row per kind
+FORGOTTEN = 200      # forgotten words, but a word stays as long as a row it hides exists
+HIDDEN = 50          # finished rows of a later save, per table: they take no place from the rows that count
+
+# What is compared with a forgotten word, by table.
+SAID = {"task_context": ("title", "summary", "results"), "skill_run": ("machine", "intent", "steps", "result"),
+        "social": ("text",), "observer_event": ("evidence", "advice")}
 
 
 def words(text):
@@ -113,6 +125,11 @@ def _said(value):
     if isinstance(value, dict):
         value = list(value.values())
     return " ".join(map(_said, value)) if isinstance(value, list) else str(value)
+
+
+def _terms(row, table):
+    """The words of a row by which it can be forgotten."""
+    return Archive._terms(" ".join(_said(json.loads(row[f]) if f in ("steps", "results", "evidence") else row[f]) for f in SAID[table]))
 
 
 def _owner(value):
@@ -290,6 +307,7 @@ class Mind:
     def write(self, rows):
         """Takes a batch in. A row the store cannot keep is counted and left out; it never holds the others back."""
         self.refused = 0
+        written = set()
         with self.store.session() as db:
             db.execute("begin")
             try:
@@ -310,12 +328,14 @@ class Mind:
                         if isinstance(seq, int):
                             db.execute("insert into applied values (?,?,?)", (self.owner, seq, at))
                         db.execute("release one")
+                        written.add(kind)
                     except (ValueError, TypeError, sqlite3.IntegrityError):
                         db.execute("rollback to one")
                         db.execute("release one")
                         self.refused += 1
                 db.execute("delete from applied where owner = ? and rowid not in "
                            "(select rowid from applied where owner = ? order by rowid desc limit 600)", (self.owner, self.owner))
+                self._prune(db, written)
                 db.execute("commit")
             except BaseException:
                 db.execute("rollback")
@@ -406,9 +426,6 @@ class Mind:
                    (ident, kind, _text(row.get("text"), 300), self.owner, "" if private else to, private, status,
                     _text(row.get("source"), 120), _number(due) if isinstance(due, (int, float)) else None, at))
         db.executemany("insert into social_seen values (?, ?)", [(ident, owner) for owner in sorted(seen)])
-        db.execute("delete from social where id in (select s.id from social s join social_seen n on n.id = s.id "
-                   "where n.owner = ? and s.status != 'open' order by s.at desc limit -1 offset ?)", (self.owner, SOCIAL_OPEN))
-        db.execute("delete from social_seen where id not in (select id from social)")
 
     def _observer(self, db, row):
         cause = _text(row.get("cause"), 40)
@@ -433,30 +450,89 @@ class Mind:
                    (self.owner, _text(row.get("kind"), 24), whole("calls"), whole("chars"), whole("promptTokens"),
                     whole("outputTokens"), _number(row.get("modelMs")), _number(row.get("at"))))
 
+    # ---------- limits ----------
+    def _prune(self, db, written):
+        """Brings the tables this batch wrote to back to their limits, in the same transaction. Only this resident's rows count and go.
+        Rows of a later save are counted apart (HIDDEN), so they never push out a row that is true in this one."""
+        me = self.owner
+        if "task" in written:
+            for stale, keep in ((0, TASKS_DONE), (1, HIDDEN)):
+                for row in db.execute("select task from task_context where owner = ? and status = 'done' and stale = ? "
+                                      "order by at desc, rowid desc limit -1 offset ?", (me, stale, keep)).fetchall():
+                    db.execute("delete from task_history where owner = ? and task = ?", (me, row["task"]))
+                    db.execute("delete from task_context where owner = ? and task = ?", (me, row["task"]))
+        if "skill" in written:
+            db.execute("delete from skill_run where id in (select id from skill_run where owner = ? and stale = 1 "
+                       "order by at desc, id desc limit -1 offset ?)", (me, HIDDEN))
+            over = db.execute("select count(*) from skill_run where owner = ? and stale = 0", (me,)).fetchone()[0] - SKILLS
+            if over > 0:
+                db.execute("delete from skill_run where id in (select id from (select id, uses, at from skill_run where owner = ? and stale = 0 "
+                           "order by at desc, id desc limit -1 offset ?) order by uses, at, id limit ?)", (me, SKILLS_NEW, over))
+        if "social" in written:
+            for stale, keep in ((0, SOCIAL_OPEN), (1, HIDDEN)):
+                for row in db.execute("select s.id from social s join social_seen n on n.id = s.id where n.owner = ? and s.status != 'open' "
+                                      "and s.stale = ? order by s.at desc, s.rowid desc limit -1 offset ?", (me, stale, keep)).fetchall():
+                    # A shared row goes from this resident's memory, and from the file once nobody has it any more.
+                    db.execute("delete from social_seen where id = ? and owner = ?", (row["id"], me))
+                    db.execute("delete from social where id = ? and not exists (select 1 from social_seen where id = ?)", (row["id"], row["id"]))
+        if "metric" in written:
+            old = ("from metric where owner = ? and id <= (select id from metric where owner = ? order by id desc limit 1 offset ?)",
+                   (me, me, METRICS))
+            for row in db.execute("select kind, min(id) id, count(*) n, sum(calls) calls, sum(chars) chars, sum(prompt_tokens) prompts, "
+                                  f"sum(output_tokens) outputs, sum(model_ms) ms, max(at) at {old[0]} group by kind having n > 1", old[1]).fetchall():
+                db.execute(f"delete {old[0]} and kind = ? and id != ?", (*old[1], row["kind"], row["id"]))
+                db.execute("update metric set calls = ?, chars = ?, prompt_tokens = ?, output_tokens = ?, model_ms = ?, at = ? where id = ?",
+                           (row["calls"], row["chars"], row["prompts"], row["outputs"], row["ms"], row["at"], row["id"]))
+        if "forget" in written:
+            self._prune_forgotten(db)
+
+    def _prune_forgotten(self, db):
+        """The oldest words above the limit go, but only those that hide nothing. Rows of a later save and earlier
+        versions of a task count as well: loading another save can bring them back."""
+        gone = db.execute("select rowid, word, at from forgotten where owner = ? order by at, rowid", (self.owner,)).fetchall()
+        over = len(gone) - FORGOTTEN
+        if over <= 0:
+            return
+        kept = []
+        for table, sql in (("task_context", "select title, summary, results, at from task_context where owner = ?"),
+                           ("task_context", "select c.title, h.summary, c.results, h.at from task_history h "
+                                            "join task_context c on c.owner = h.owner and c.task = h.task where h.owner = ?"),
+                           ("skill_run", "select machine, intent, steps, result, at from skill_run where owner = ?"),
+                           ("social", "select s.text, s.at from social s join social_seen n on n.id = s.id where n.owner = ?"),
+                           ("observer_event", "select evidence, advice, at from observer_event where owner = ?")):
+            kept += [(row["at"], _terms(row, table)) for row in db.execute(sql, (self.owner,))]
+        for word in gone:
+            terms = Archive._terms(word["word"])
+            if not any(at <= word["at"] and terms <= have for at, have in kept):
+                db.execute("delete from forgotten where rowid = ?", (word["rowid"],))
+                over -= 1
+                if over == 0:
+                    return
+
     # ---------- reading ----------
     def _rows(self, sql, *values):
         with self.store.session() as db:
             return [dict(row) for row in db.execute(sql, values)]
 
-    def _kept(self, rows, *fields):
+    def _kept(self, rows, table):
         """Without the rows this resident was told to forget."""
         gone = [(r["at"], Archive._terms(r["word"])) for r in self._rows("select word, at from forgotten where owner = ?", self.owner)]
         if not gone:
             return rows
 
         def hidden(row):
-            have = Archive._terms(" ".join(_said(json.loads(row[f]) if f in ("steps", "results", "evidence") else row[f]) for f in fields))
+            have = _terms(row, table)
             return any(row["at"] <= at and terms <= have for at, terms in gone)
         return [row for row in rows if not hidden(row)]
 
     def task(self, task, private=True):
         found = self._kept(self._rows("select * from task_context where owner = ? and task = ? and stale = 0", self.owner, str(task)),
-                           "title", "summary", "results")
+                           "task_context")
         return self._shape(found[0]) if found and (private or not found[0]["secret"]) else None
 
     def tasks(self, status=None, private=True):
         rows = self._kept(self._rows("select * from task_context where owner = ? and stale = 0 and status != 'done' order by at desc", self.owner),
-                          "title", "summary", "results")[:12]
+                          "task_context")[:12]
         return [self._shape(r) for r in rows if (not status or r["status"] == status) and (private or not r["secret"])]
 
     @staticmethod
@@ -472,7 +548,7 @@ class Mind:
                           "case when failed_at > ? then failed else 0 end as recent from skill_run "
                           "where owner = ? and machine = ? and stale = 0 and uses > 0" + ("" if private else " and secret = 0"),
                           now - HALF_LIFE, self.owner, machine)
-        rows = self._kept(rows, "machine", "intent", "steps", "result")
+        rows = self._kept(rows, "skill_run")
         want = words(text)
         ranked = sorted(rows, key=lambda r: (r["recent"], -_skill_rank(r, want, now), -r["at"]))
         if ranked and ranked[0]["recent"]:
@@ -485,7 +561,7 @@ class Mind:
         Recency is the same half-life as for skills. A settled row with no shared word is left out."""
         rows = self._rows("select s.* from social s join social_seen n on n.id = s.id where n.owner = ? and s.stale = 0 "
                           "order by s.at desc", self.owner)
-        rows = self._kept(rows, "text")[:120]
+        rows = self._kept(rows, "social")[:120]
         want = words(text)
 
         def score(r):
@@ -498,7 +574,7 @@ class Mind:
     def events(self, limit=20):
         rows = self._rows("select cause, evidence, advice, outcome, at from observer_event where owner = ? and stale = 0 "
                           "order by id desc", self.owner)
-        return [{**r, "evidence": json.loads(r["evidence"])} for r in self._kept(rows, "evidence", "advice")[:limit]]
+        return [{**r, "evidence": json.loads(r["evidence"])} for r in self._kept(rows, "observer_event")[:limit]]
 
     def metrics(self):
         return self._rows("select kind, sum(calls) calls, sum(chars) chars, sum(prompt_tokens) promptTokens, "
