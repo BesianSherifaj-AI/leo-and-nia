@@ -278,14 +278,29 @@ class _Studio:
 
 class _Gate:
     """As many answers at once as the model has slots. The most important question goes first,
-    and one slot in five stays free for the host, so an order never waits behind a daydream."""
+    and one slot in five stays free for the host, so an order never waits behind a daydream.
+    Thinking for oneself (rank 5 and later) gets a turn too: once such a question has waited ROTATE
+    seconds, and none of its kind began in that time, the next free place is kept for the one that
+    waited longest. Orders and conversation still go first. A long thought, which holds a place
+    for a minute, runs one at a time, so short questions keep moving."""
+    ROTATE = 8.0
 
     def __init__(self):
         self.ready = threading.Condition()
         self.line, self.count, self.busy, self.urgent = [], 0, 0, 0
         self.head_start_until = 0.0
+        self.since, self.background_at = {}, 0.0
+        self.long, self.longs = 0, set()
 
-    def enter(self, rank, slots, timeout):
+    def due(self, now):
+        """The background question whose turn it is, or None."""
+        if now - self.background_at < self.ROTATE:
+            return None
+        waiting = [(self.since[r[1]], r) for r in self.line if r[2] >= 5 and now - self.since[r[1]] >= self.ROTATE
+                   and not (r[1] in self.longs and self.long)]
+        return min(waiting)[1] if waiting else None
+
+    def enter(self, rank, slots, timeout, long=False):
         with self.ready:
             _require_current()
             self.count += 1
@@ -294,6 +309,9 @@ class _Gate:
             ticket = self.count
             me = (rank if rank < 1 else rank + ticket // (2 * slots), ticket, rank)
             heapq.heappush(self.line, me)
+            self.since[ticket] = time.monotonic()
+            if long and slots >= 3:
+                self.longs.add(ticket)
             # Reserve capacity for Orders. A running Order already occupies its
             # reservation, so a four-slot model can still serve three residents.
             ordinary = slots - (max(1, slots // 5) if slots >= 3 else 0)
@@ -303,6 +321,8 @@ class _Gate:
                 # Share reading speed with a new batch of orders for one second.
                 # A stalled answer must not silence every other mind after that.
                 def eligible(row):
+                    if row[1] in self.longs and self.long:
+                        return False
                     if row[2] < 1:
                         return self.urgent < urgent_limit
                     if row[2] >= 5 and self.urgent:
@@ -311,6 +331,15 @@ class _Gate:
                         if now < self.head_start_until or (reserve and self.busy >= slots - 1):
                             return False
                     return self.busy - self.urgent < ordinary
+                turn_of = self.due(now) if slots >= 3 else None
+                if turn_of is not None:
+                    # It keeps to the places ordinary work may have. What it may take is the place
+                    # that is otherwise held back for a second order while one order or talk runs.
+                    if turn_of == me:
+                        return self.busy < slots and self.busy - self.urgent < ordinary and not (me[1] in self.longs and self.long)
+                    # Everything but an order or conversation leaves the last ordinary place to it.
+                    if rank >= 1 and self.busy - self.urgent >= ordinary - 1:
+                        return False
                 return self.busy < slots and min((r for r in self.line if eligible(r)), default=None) == me
             try:
                 turn = _turn.get()
@@ -326,19 +355,30 @@ class _Gate:
                     wake = deadline
                     if rank >= 5 and self.urgent and now < self.head_start_until:
                         wake = min(wake, self.head_start_until)
+                    if rank >= 5 and slots >= 3:
+                        # Look again when this question, or the rotation, comes due.
+                        after = max(self.since[ticket], self.background_at) + self.ROTATE
+                        wake = min(wake, after if after > now else now + .25)
                     self.ready.wait(wake - now)
             finally:
+                self.since.pop(ticket, None)
+                held = ticket in self.longs
+                self.longs.discard(ticket)
                 self.line.remove(me)
                 heapq.heapify(self.line)
                 self.ready.notify_all()
             self.busy += 1
+            self.long += int(held)
+            if rank >= 5:
+                self.background_at = time.monotonic()
             if rank < 1 and not self.urgent:
                 self.head_start_until = time.monotonic() + 1.0
             self.urgent += int(rank < 1)
 
-    def leave(self, rank=5):
+    def leave(self, rank=5, long=False):
         with self.ready:
             self.busy -= 1
+            self.long -= int(bool(long) and self.long > 0)
             self.urgent -= int(rank < 1)
             self.ready.notify_all()
 
@@ -896,7 +936,7 @@ def complete(messages, *, temperature=.65, tokens=2500, timeout=150, rank=9, thi
         payload["chat_template_kwargs"] = {"enable_thinking": bool(thinking)}
     queued = time.monotonic()
     deadline = queued + max(.001, float(timeout))
-    _gate.enter(rank, server.slots, deadline - queued)
+    _gate.enter(rank, server.slots, deadline - queued, long=True)
     try:
         began = time.monotonic()
         if server is not _server:
@@ -907,7 +947,7 @@ def complete(messages, *, temperature=.65, tokens=2500, timeout=150, rank=9, thi
         response = server.request("/v1/chat/completions", payload, timeout=remaining)
         now = time.monotonic()
     finally:
-        _gate.leave(rank)
+        _gate.leave(rank, long=True)
     if server is not _server:
         raise RuntimeError("The local model changed during this thought.")
     _require_current()

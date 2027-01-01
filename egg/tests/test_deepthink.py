@@ -106,8 +106,8 @@ class DeepThinkTests(unittest.TestCase):
         self.assertEqual(seen["payload"]["max_tokens"], 2500)
         self.assertEqual(seen["payload"]["chat_template_kwargs"], {"enable_thinking": True})
         self.assertNotIn("response_format", seen["payload"])
-        gate.enter.assert_called_once_with(9, 3, 18.5)
-        gate.leave.assert_called_once_with(9)
+        gate.enter.assert_called_once_with(9, 3, 18.5, long=True)
+        gate.leave.assert_called_once_with(9, long=True)
 
     def test_lm_studio_thinking_flag_reaches_the_existing_loaded_model(self):
         server = deepthink.inference._Studio("maker/model", "loaded-id", "Loaded", 2, 24000, True, False)
