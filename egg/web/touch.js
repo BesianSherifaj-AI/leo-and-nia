@@ -1,6 +1,7 @@
 import {hugContact} from './motion/partner.js'
 // Worker-only observations. Pressure and fatigue are estimates from loads, never inferred emotions.
 import {freshBody} from './senses.js'
+import {dishHeat} from './world/heat-words.js'
 import {noRoom,onLadder} from './grid.js'
 import {inside,roomFurniture,surfaces} from './places.js'
 import {groundAt,footLevel} from './stride.js'
@@ -272,7 +273,7 @@ export function stepTouch(s,dt,events=[]){
       const h=p.motor?.[side],f=p[palm(side)],load=loads[side]+(attempt?.[side]||0)
       if(id||attempt?.[side]){
         const food=s.things?.find(t=>t.id===id)?.food
-        add(b,side+' hand',id||attempt.id,load*gravity,food?.hot>s.time?'hot':null)
+        add(b,side+' hand',id||attempt.id,load*gravity,food?dishHeat(s,id,food):null)
       }
       const lever=Math.hypot(f.x-p.x,f.z-p.z)
       const effort=clamp((load*9.81*lever/22)+.26*clamp((f.y-p.y+p.crouch-.85)/.7))

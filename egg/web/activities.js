@@ -20,6 +20,7 @@ import {itemHeight} from './item-spec.js'
 import {withoutAddress} from './spoken.js'
 import {create as freshGrowth,step as growBeds,dtMax as lightHold} from './world/growth.js'
 import {luxAt} from './world/lux.js'
+import {dishHeat,tasteOfHeat} from './world/heat-words.js'
 import {isMachine} from './circuits.js'
 import {lights} from './machineKit.js'
 import {controlPoint} from './workshop.js'
@@ -719,7 +720,7 @@ export function activity(s,n,p,a,dt,end,k){
       pose(slot==='held'?'right':'left',.03,1.2+.29*bite,.26,u);look(-.05)
       if(a.t<3.4)return
       // The taste stays on the tongue for a while.
-      const b=p.sense??=freshBody(),taste=dish?dish.text+(dish.state==='burnt'?', and burnt':dish.hot>s.time?', still hot':''):tasteText(foods[food]),name=dish?.dish||food
+      const b=p.sense??=freshBody(),taste=!dish?tasteText(foods[food]):dish.state==='burnt'?dish.text+', and burnt':tasteOfHeat(dish.text,dishHeat(s,food,dish)),name=dish?.dish||food
       b.taste={text:name+': '+taste,at:Math.round(s.time)};b.food=clamp(b.food+(dish?.fill||22),0,100)
       applyFood(s,n,food,dish)
       p[slot]=null
