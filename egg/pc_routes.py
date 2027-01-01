@@ -11,6 +11,8 @@ from computers import MAX_FILE, ComputerError, drive_path, failure, file_bytes
 from hostfiles import HostFileError
 
 
+MAX_SAVE = 256_000_000  # What the engine may save, see do_POST in server.py.
+BODY_WAIT = 30  # Seconds without one new byte of a request body.
 MAX_BODY = 4 * ((MAX_FILE + 2) // 3) + 4096
 HEX = re.compile(r'[0-9a-f]{64}')
 OWNER_FILES = ('filesStatus', 'filesSwitch', 'filesAdd', 'filesRemove', 'filesAllow', 'filesStop')  # the owner's own window only
@@ -63,20 +65,21 @@ def used_made(room, live):
     with room.lock:
         backups = room.data / 'backups'
         kept = list(islice(backups.glob('egg-*.json'), 9))
-        if backups.is_symlink() or len(kept) > 8 or next(room.data.glob('unreadable-*.json'), None):
+        if backups.is_symlink() or len(kept) > 8:
             return None
+        kept.extend(room.data.glob('unreadable-*.json'))  # A damaged save may still be repaired, so its creations stay.
         if room.save_file.exists():
             kept.append(room.save_file)
         try:
             for path in kept:
-                if path.is_symlink() or path.stat().st_size > 24_000_000:
+                if path.is_symlink() or path.stat().st_size > MAX_SAVE:
                     return None
                 tail = b''
                 read = 0
                 with path.open('rb') as file:
                     while chunk := file.read(65536):
                         read += len(chunk)
-                        if read > 24_000_000:
+                        if read > MAX_SAVE:
                             return None
                         for match in re.finditer(rb'"([0-9a-f]{64})"', tail + chunk):
                             used.add(match[1].decode('ascii'))
@@ -143,6 +146,21 @@ def computer_get(handler, url):
     return handler.respond(raw, kind='image/jpeg') if raw else handler.respond({}, 404)
 
 
+def read_body(handler, size):
+    """A sender that stops in the middle must not hold its thread for good. Work and answers have no such limit."""
+    line = getattr(handler, 'connection', None)
+    if line:
+        line.settimeout(BODY_WAIT)
+    try:
+        return handler.rfile.read(size)
+    except TimeoutError:
+        handler.close_connection = True
+        raise
+    finally:
+        if line:
+            line.settimeout(None)
+
+
 def computer_post(handler, size, resident):
     room = handler.server
     role = handler._key(handler.headers.get('X-Room-Key'))
@@ -153,9 +171,11 @@ def computer_post(handler, size, resident):
         handler.close_connection = True
         return handler.respond(failure('The computer request is too large.'), 413)
     try:
-        data = json.loads(handler.rfile.read(size))
+        data = json.loads(read_body(handler, size))
         if not isinstance(data, dict):
             return handler.respond(failure('The computer request must be an object.'), 400)
+    except TimeoutError:
+        return handler.respond(failure('The computer request did not arrive.'), 408)
     except (ValueError, RecursionError):
         return handler.respond(failure('The computer request must be valid JSON.'), 400)
     try:

@@ -36,7 +36,7 @@ import life
 from blackbox import Recorder
 from audience import Audience
 from computers import Computers
-from pc_routes import computer_get, computer_post
+from pc_routes import computer_get, computer_post, read_body
 from stagechat import StageChat
 from guard import Guard
 from hostfiles import HostFiles
@@ -481,7 +481,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond({}, 403)
         if url.path in ('/api/computer', '/api/resident-pc'):
             return computer_post(self, size, url.path == '/api/resident-pc')
-        body = self.rfile.read(size)
+        try:
+            body = read_body(self, size)
+        except TimeoutError:
+            return self.respond({"error": "The request did not arrive."}, 408)
         try:
             if url.path == "/push":
                 return self.push(url, body)
@@ -540,7 +543,7 @@ class Handler(BaseHTTPRequestHandler):
         Also "thanks":[{"user","what"}] for gifts and follows, and "overheard":[{"user","text"}] for up to 3 plain lines.
         "refused" in the answer counts the messages that led to nothing (word filter, waiting time, no request in it)."""
         origin = self.headers.get("Origin", "")
-        if self._key((parse_qs(url.query).get("view") or [self.headers.get("X-Room-Key", "")])[0]) != "stream" or origin.startswith("http") and origin != self.server.origin:
+        if self._key((parse_qs(url.query).get("view") or [self.headers.get("X-Room-Key", "")])[0]) != "stream" or origin.startswith(("http", "null")) and origin != self.server.origin:
             return self.respond({"error": "Use the stream key."}, 403)
         data = json.loads(body)
         platform = tidy(data.get("platform", "other"), 12).lower()
