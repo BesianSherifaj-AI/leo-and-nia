@@ -1,11 +1,12 @@
 // What an animal without a mind would do next: shelter, roost, drink, forage or idle.
 // Only a choice comes out. animals.js stays the owner of hunger, sleep, trust, mode and movement,
 // and of everything a dog does on an order; call this only for animals that are free to choose.
-// Own state, to live under s.worldSim.animalAi: {version:1,byId:{[id]:{thirst,lastChoice,holdS}}}.
+// Own state, living under s.worldSim.animalAi: {version:1,byId:{[id]:{thirst,lastChoice,holdS}}}.
 //
 // view.animals: [{id,kind,hunger,sleep,trustMax,env}], all animals each time, since a missing one is
 // forgotten. env: {lux,rainMmH,windMps,tempC,nearFoodM,nearWaterM,nearShelterM}. A distance is null
 // where there is none. Food means food this kind eats, water means the edge of the water.
+// env.night, true or false, says by the clock whether it is night. Without it the light decides.
 export const dtMax=.5
 const LIMIT=40,DT_LIMIT=3600
 // In the order that settles equal scores.
@@ -19,7 +20,8 @@ const kinds={
   fish:{hunger:-1,foodM:7,water:true}
 }
 // Game values, not measurements. Thirst runs from 0 to 100 and rises faster above 20 degrees.
-const THIRSTY=30,QUENCHED=5,START=20,THIRST_PER_S=.03,DRINK_PER_S=10,DRINK_REACH_M=.5,SEARCH_M=30
+export const THIRSTY=30
+const QUENCHED=5,THIRST_PER_S=.03,DRINK_PER_S=10,DRINK_REACH_M=.5,SEARCH_M=30
 const IDLE=.2,REST=.3,LEAST=.45
 // A new choice is held HOLD_S seconds. After that another one must lead by MARGIN, before it by URGENT.
 const HOLD_S=4,MARGIN=.05,URGENT=.3
@@ -43,23 +45,32 @@ function near(m,reach,name){
   return atLeast(m,0,name)>reach?0:1-.4*m/reach
 }
 
+// A first thirst of 1 to 20 by name, so that they do not all walk to the water in the same moment.
+const firstThirst=id=>1+7*[...id].reduce((n,c)=>n+c.charCodeAt(0),0)%20
+
+// How much the weather asks for cover, from 0 to 1. Animals that trust somebody stay calmer in wind.
+export function exposure(env,trustMax){
+  const tempC=finite(env.tempC,'tempC'),trust=clamp(finite(trustMax,'trustMax'),0,10)
+  const wet=ramp(atLeast(env.rainMmH,0,'rainMmH'),.5,3.5),blown=ramp(atLeast(env.windMps,0,'windMps'),5.5,9)*(1-.02*trust)
+  return 1-(1-wet)*(1-blown)*(1-Math.max(ramp(-tempC,5,20),ramp(tempC,32,40)))
+}
+
 export function create(){return {version:1,byId:{}}}
 
 export function scoreNeeds(animal,env){
   const k=Object.hasOwn(kinds,animal.kind??'')?kinds[animal.kind]:null
   if(!k)throw RangeError('Not an animal that chooses: '+animal.kind)
   const hunger=percent(animal.hunger,'hunger'),sleep=percent(animal.sleep,'sleep'),thirst=percent(animal.thirst,'thirst')
-  const trust=clamp(finite(animal.trustMax,'trustMax'),0,10),tempC=finite(env.tempC,'tempC')
-  const lux=atLeast(env.lux,0,'lux'),rain=atLeast(env.rainMmH,0,'rainMmH'),wind=atLeast(env.windMps,0,'windMps')
   const food=near(env.nearFoodM,k.foodM,'nearFoodM'),water=near(env.nearWaterM,SEARCH_M,'nearWaterM')
   const cover=near(env.nearShelterM,SEARCH_M,'nearShelterM')
   // Night from 10 lux down, day from 400 lux up, even to the eye in between.
-  const dark=1-ramp(Math.log(Math.max(1,lux)),Math.log(10),Math.log(400)),awake=k.day?1-dark:1
-  const wet=ramp(rain,.5,3.5),blown=ramp(wind,5.5,9)*(1-.02*trust),harsh=Math.max(ramp(-tempC,5,20),ramp(tempC,32,40))
+  const dark=typeof env.night==='boolean'?+env.night:
+    1-ramp(Math.log(Math.max(1,atLeast(env.lux,0,'lux'))),Math.log(10),Math.log(400))
+  const awake=k.day?1-dark:1,rough=exposure(env,animal.trustMax)
   return {
     forage:need(hunger,k.hunger,.9)*food*awake,
     drink:k.water?0:need(thirst,THIRSTY,.95)*water*awake,
-    shelter:k.water?0:(1-(1-wet)*(1-blown)*(1-harsh))*cover,
+    shelter:k.water?0:rough*cover,
     roost:k.water?0:k.day?dark:Math.max(REST*dark,sleep>k.nap?REST+REST*ramp(sleep,k.nap,100):0),
     idle:IDLE
   }
@@ -70,12 +81,14 @@ export function scoreNeeds(animal,env){
 const isAnimal=a=>!!a&&Object.hasOwn(kinds,a.kind??'')&&typeof a.id==='string'&&
   a.id.startsWith(a.kind)&&/^\d*$/.test(a.id.slice(a.kind.length))
 
+const score=(q,a)=>scoreNeeds({kind:a.kind,hunger:a.hunger,sleep:a.sleep,trustMax:a.trustMax,thirst:q.thirst},a.env)
+
 function decide(q,animal,dt){
   const {env}=animal,drinking=q.lastChoice==='drink'&&env.nearWaterM!==null&&env.nearWaterM<=DRINK_REACH_M
   const heat=clamp(1+.05*(finite(env.tempC,'tempC')-20),1,3)
   q.thirst=kinds[animal.kind].water?0:clamp(q.thirst+dt*(drinking?-DRINK_PER_S:THIRST_PER_S*heat),0,100)
   q.holdS=Math.max(0,q.holdS-dt)
-  const scores=scoreNeeds({kind:animal.kind,hunger:animal.hunger,sleep:animal.sleep,trustMax:animal.trustMax,thirst:q.thirst},env)
+  const scores=score(q,animal)
   let best='idle',own=scores[q.lastChoice]??0
   for(const k of order)if(scores[k]>scores[best]||scores[k]===scores[best]&&order.indexOf(k)<order.indexOf(best))best=k
   // Whoever is at the water drinks until it is enough, not just until the thirst drops below its limit.
@@ -84,7 +97,8 @@ function decide(q,animal,dt){
   return scores
 }
 
-// A longer dt is split. The inputs of the view count as constant over it.
+// A longer dt is split. The inputs of the view count as constant over it. In no time nothing is decided:
+// a held choice stays, and an animal without one is idle.
 export function step(state,view,dt){
   if(atLeast(dt,0,'dt')>DT_LIMIT)throw RangeError('Invalid dt')
   state??=create()
@@ -93,14 +107,22 @@ export function step(state,view,dt){
   for(const animal of view.animals){
     if(decisions.length===LIMIT)break
     if(!isAnimal(animal)||Object.hasOwn(next.byId,animal.id))continue
-    const was=Object.hasOwn(state.byId,animal.id)?state.byId[animal.id]:{thirst:START,lastChoice:null,holdS:0}
+    const was=Object.hasOwn(state.byId,animal.id)?state.byId[animal.id]:{thirst:firstThirst(animal.id),lastChoice:null,holdS:0}
     const q=next.byId[animal.id]={thirst:percent(was.thirst,'thirst'),
       lastChoice:order.includes(was.lastChoice)?was.lastChoice:null,holdS:clamp(finite(was.holdS,'holdS'),0,HOLD_S)}
-    let left=dt,scores
-    do{const h=Math.min(left,dtMax);scores=decide(q,animal,h);left-=h}while(left>0)
-    decisions.push({id:animal.id,choice:q.lastChoice,scores})
+    let scores=dt?null:score(q,animal)
+    for(let left=dt;left>0;left-=dtMax)scores=decide(q,animal,Math.min(left,dtMax))
+    decisions.push({id:animal.id,choice:q.lastChoice??'idle',scores})
   }
   return {state:next,decisions}
+}
+
+// What a save holds, made fit for step: a newer version stays as it is, a broken record is left out.
+export function mend(state){
+  if(!state||typeof state!=='object'||Array.isArray(state))return create()
+  if(state.version!==1)return Number.isFinite(state.version)?state:create()
+  const good=q=>q&&Number.isFinite(q.thirst)&&Number.isFinite(q.holdS)
+  return {version:1,byId:Object.fromEntries(Object.entries(state.byId??{}).filter(([,q])=>good(q)))}
 }
 
 export function read(state,id){

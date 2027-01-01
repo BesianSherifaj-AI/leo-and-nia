@@ -1,6 +1,8 @@
-import {land,pond,inside,trees,treeHidden} from './places.js'
-import {solidAt} from './grid.js'
-import {feelIt} from './senses.js'
+import {land,pond,ponds,inside,trees,treeHidden} from './places.js'
+import {count,solidAt} from './grid.js'
+import {feelIt,roofed,surroundingHeat} from './senses.js'
+import {liveAir} from './world/air.js'
+import * as needs from './world/animal-ai.js'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const kinds=new Set(['hen','cock','dog','cat','bird','fish','beetle','worm','butterfly'])
@@ -272,7 +274,7 @@ function dropFeed(s,a,kind,word=''){
 }
 function nearbyFood(s,a,range=2){
   let id=null,best=range
-  for(const f of s.wildlife.food)if(f.available){const d=Math.hypot(a.x-f.x,a.z-f.z);if(d<=best&&(id===null||d<best)){id=f.id;best=d}}
+  for(const f of s.wildlife.food)if(f.available&&foodFor[a.kind]?.includes(f.kind)){const d=Math.hypot(a.x-f.x,a.z-f.z);if(d<=best&&(id===null||d<best)){id=f.id;best=d}}
   const items=s.items||{},foods=foodFor[a.kind]||[]
   for(const key of pantryItems){const b=items[key];if(!b||b.hidden||!foods.includes(key))continue;const d=Math.hypot(a.x-b.x,a.z-b.z);if(d<=best&&(id===null||d<best)){id=key;best=d}}
   for(const f of s.wildlife.feed)if(f.available&&foods.includes(f.kind)){const b=items[f.id];if(!b||b.hidden)continue;const d=Math.hypot(a.x-b.x,a.z-b.z);if(d<=best&&(id===null||d<best)){id=f.id;best=d}}
@@ -301,18 +303,112 @@ function nearestItem(s,a,ids,range,pondOnly=false){
   for(const key of ids){const b=items[key];if(!b||b.hidden)continue;const d=dist(a,b);if(d>=best||pondOnly&&Math.hypot(b.x-pond.x,b.z-pond.z)>=pond.r)continue;id=key;item=b;best=d}
   return item?[id,item]:null
 }
-function moveToward(s,a,target,dt){
-  if(!target||a.cue==='stay')return false
+function moveToward(s,a,target,dt,dry=false){
+  if(!target||a.cue==='stay'){a.walk=0;return false}
   const d=dist(a,target);if(d<.12){a.walk=0;return true}
   const speed=a.kind==='dog'?2.25:a.kind==='cat'?1.35:a.kind==='bird'?3.2:a.kind==='fish'?.55:a.kind==='hen'||a.kind==='cock'?.68:.25
   const distance=Math.min(d,speed*dt),yaw=Math.atan2(target.x-a.x,target.z-a.z)
   const tries=[yaw,yaw+.66,yaw-.66,yaw+1.4,yaw-1.4,yaw+Math.PI]
   for(const dir of tries){const x=a.x+Math.sin(dir)*distance,z=a.z+Math.cos(dir)*distance
     if(a.kind==='fish'){if(Math.hypot(x-pond.x,z-pond.z)>pond.r-.25)continue}
-    else if(!posClear(s,x,z,null,a.id))continue
+    else if(dry&&inWater(x,z)||!posClear(s,x,z,null,a.id))continue
     a.yaw=dir;a.x=x;a.z=z;a.walk=distance/Math.max(dt,.001);a.headYaw=clamp((yaw-dir)*.5,-.45,.45);return false
   }
   a.walk=0;a.rest=(a.rest||0)+dt;return false
+}
+// ---------- What a free animal wants ----------
+// world/animal-ai.js chooses; here its choice gets a place to walk to. Foraging, roosting and idling are
+// what the animals below do anyway. Shelter is outdoors only: a built roof, or the leaves of a tree.
+const SHORE=.2,THERE=.12,FAR=20,LOOKS=3
+// These hold until another word comes. Any other order is over ten seconds after the call.
+const standing=new Set(['sit','down','stay','fetch'])
+const free=(s,a)=>!a.fetching&&!a.carrying&&!standing.has(a.cue)&&!(a.calling&&Math.abs(s.time-a.calling.at)<10)
+const inWater=(x,z)=>ponds.some(q=>Math.hypot(x-q.x,z-q.z)<q.r)
+// How far the leaves reach. The third kind of orchard.js is the slender cypress.
+const leaves=t=>t.k*7.31%1<.73?1.45:.75
+const underTree=(s,a)=>trees.some((t,i)=>dist(a,t)<leaves(t)&&!treeHidden(s,i))
+const covered=(s,a)=>roofed(s,a)||underTree(s,a)
+// Animals walk straight at a thing, so only what a straight dry walk reaches counts as reachable.
+function openWay(s,a,b){
+  const n=Math.ceil(dist(a,b)/.35)
+  for(let i=1;i<=n;i++){
+    const x=a.x+(b.x-a.x)*i/n,z=a.z+(b.z-a.z)*i/n
+    if(Math.hypot(x,z)<land.shell+.25||inWater(x,z)||solidAt(s,x,.25,z))return false
+  }
+  return true
+}
+// The free place on a ring that is nearest to the animal's own side.
+function placeAround(s,a,c,r){
+  const side=Math.atan2(a.x-c.x,a.z-c.z),gap=.45/r,n=Math.min(19,Math.floor(2*Math.PI/gap));let looks=LOOKS
+  for(let i=0;i<n;i++){
+    const turn=side+(i%2?1:-1)*Math.ceil(i/2)*gap,p={x:c.x+Math.sin(turn)*r,z:c.z+Math.cos(turn)*r}
+    if(!posClear(s,p.x,p.z,null,a.id))continue
+    if(openWay(s,a,p))return p
+    if(!--looks)return null
+  }
+  return null
+}
+const nearestOf=(a,list)=>list.map(p=>({p,d:dist(a,p)})).filter(q=>q.d<FAR).sort((x,y)=>x.d-y.d).map(q=>q.p)
+function waterFor(s,a){
+  for(const q of ponds)if(dist(a,q)<q.r+FAR){const p=placeAround(s,a,q,q.r+SHORE);if(p)return {...p,from:q}}
+  return null
+}
+// Built roofs around the yard, where the animals live.
+function roofsNear(s){
+  const list=[],home=areaFor('hen')
+  if(s.forms?.length||count(s))for(let i=-9;i<=9;i++)for(let j=-9;j<=9;j++){
+    const p={x:home.x+i,y:0,z:home.z+j}
+    if(i*i+j*j<=81&&Math.hypot(p.x,p.z)>land.shell+.25&&!solidAt(s,p.x,.25,p.z)&&roofed(s,p))list.push(p)
+  }
+  return list
+}
+function coverFor(s,a,roofs){
+  // Whoever stands dry stays there.
+  if(roofed(s,a)||!a.walk&&underTree(s,a))return {x:a.x,z:a.z}
+  // The quick songbirds go in to the trunk first, so that the ring of the larger ones has room.
+  const under=t=>a.kind==='bird'&&placeAround(s,a,t,.65)||placeAround(s,a,t,leaves(t)-.15)
+  const spots=nearestOf(a,trees.filter((t,i)=>dist(a,t)<FAR&&!treeHidden(s,i))).slice(0,2).map(under)
+  spots.push(nearestOf(a,roofs).filter(p=>posClear(s,p.x,p.z,null,a.id)).slice(0,LOOKS).find(p=>openWay(s,a,p)))
+  return nearestOf(a,spots.filter(Boolean))[0]||null
+}
+// One choice for every animal but the fish, as {choice,to}. Animals under an order only grow thirsty.
+function wishes(s,dt,night){
+  const out=new Map();let sim=s.worldSim,air,roofs
+  if(sim!=null&&(typeof sim!=='object'||Array.isArray(sim)))return out
+  try{air=liveAir(s)}catch{return out}
+  sim??=s.worldSim={version:1}
+  const state=needs.mend(sim.animalAi),animals=[]
+  for(const a of s.wildlife.list){
+    if(!alive(a)||!groundKinds.has(a.kind)||![a.x,a.z,a.hunger,a.sleep].every(Number.isFinite))continue
+    const tempC=surroundingHeat(s,a),was=needs.read(state,a.id),trustMax=Math.max(0,...Object.values(a.trust||{}).filter(Number.isFinite))
+    if(!Number.isFinite(tempC))continue
+    const env={night,rainMmH:air.rainMmH,windMps:air.windMps,tempC,nearFoodM:null,nearWaterM:null,nearShelterM:null},places={}
+    if(free(s,a)){
+      const id=a.kind==='bird'?null:nearbyFood(s,a,8),food=a.kind==='bird'?nearestItem(s,a,seedItems,14)?.[1]:s.wildlife.food.find(f=>f.id===id)||s.items?.[id]
+      // A dog that trusts somebody waits for a throw and looks for no food below, so food must not hold it here.
+      if(food&&!(a.kind==='dog'&&trusted(a)))env.nearFoodM=dist(a,food)
+      if(was&&(was.thirst>=needs.THIRSTY||was.lastChoice==='drink')&&(places.drink=waterFor(s,a))){
+        // Nobody drinks before standing there.
+        const d=dist(a,places.drink);env.nearWaterM=d<THERE?SHORE:d+.5
+      }
+      if(needs.exposure(env,trustMax)>0&&(places.shelter=coverFor(s,a,roofs??=roofsNear(s))))env.nearShelterM=dist(a,places.shelter)
+      out.set(a.id,places)
+    }
+    animals.push({id:a.id,kind:a.kind,hunger:a.hunger,sleep:a.sleep,trustMax,env})
+  }
+  const next=needs.step(state,{animals},dt);sim.animalAi=next.state
+  const wish=new Map(next.decisions.map(d=>[d.id,d.choice]))
+  for(const [id,places] of out){const choice=wish.get(id);out.set(id,{choice,to:places[choice]})}
+  return out
+}
+// On the way or there. The modes are the ones the bodies already show: a beak or a nose goes down to drink.
+function followWish(a,{choice,to},night){
+  const fowl=a.kind==='hen'||a.kind==='cock',drink=choice==='drink'
+  if(fowl){a.spot=null;a.until=0}
+  if(dist(a,to)>=THERE){a.mode='walk';return to}
+  if(drink)a.yaw=Math.atan2(to.from.x-a.x,to.from.z-a.z)
+  a.mode=fowl?drink?'peck':'idle':a.kind==='cat'?drink?'sniff':night?'sleep':'rest':drink?'drink':a.kind==='bird'?'perch':'rest'
+  return null
 }
 function doSpeech(s){
   const data=s.wildlife,rows=s.lines2||[]
@@ -342,7 +438,7 @@ function fowlStep(s,a,night){
   if(night){
     a.bite=a.spot=null;a.until=0;a.mode='roost'
     const perch={x:9.6+(a.phase%2)*.3,z:3.3}
-    if(dist(a,perch)<1.3){a.walk=0;return null}
+    if(dist(a,perch)<1.3||covered(s,a)){a.walk=0;return null}
     return perch
   }
   if(a.bite){
@@ -370,7 +466,7 @@ function fowlStep(s,a,night){
   }
   return a.mode==='peck'?stand('idle',1.5+chance()*3):stand('peck',2+chance()*3)
 }
-function updateAnimal(s,a,dt,day){
+function updateAnimal(s,a,dt,day,wish){
   if(!alive(a))return
   if(a.kind==='hen')laying(s,a,day)
   const hour=s.sky?.hour??12,night=hour<5.5||hour>20.5
@@ -380,14 +476,16 @@ function updateAnimal(s,a,dt,day){
   a.at=s.time
   let target=null
   if(a.kind==='hen'||a.kind==='cock'){
-    target=fowlStep(s,a,night)
+    target=wish?.to&&!night&&!a.bite?followWish(a,wish,night):fowlStep(s,a,night)
   }else if(a.kind==='dog'){
     const call=a.calling,p=s.people?.[call?.by]
+    if(!wish?.to&&(a.mode==='walk'||a.mode==='drink'))a.mode='rest'
     if(call&&p&&!p.away&&s.time-call.at<10&&a.trust?.[call.by]>=1&&a.cue!=='fetch'&&!a.fetching&&!a.carrying){a.mode=a.cue==='down'?'down':a.cue==='sit'?'sit':a.cue==='stay'?'stay':a.cue==='paw'?'paw':a.cue==='speak'?'speak':'follow';if(a.cue!=='stay')target={x:p.x-Math.sin(p.yaw)*1.1,z:p.z+Math.cos(p.yaw)*1.1};if(['paw','speak'].includes(a.cue)){a.lastAction=a.cue;a.lastActionAt=s.time}}
     else if(a.fetching){const b=s.items[a.fetching];if(!b){a.fetching=null;a.carrying=null}else if(dist(a,b)<.42){a.carrying=a.fetching;a.fetching=null;b.x=a.x;b.y=.12;b.z=a.z;b.vx=b.vy=b.vz=0;a.mode='fetch-return';const handler=s.people[a.calling?.by]||s.people.You;target=handler?{x:handler.x,z:handler.z}:null}else{a.mode='fetch';target=b}}
     else if(a.cue==='drop'&&a.carrying){const b=s.items[a.carrying];if(b){b.x=a.x+.35*Math.sin(a.yaw);b.y=.12;b.z=a.z+.35*Math.cos(a.yaw);b.vx=b.vy=b.vz=0}a.mode='drop';a.carrying=null;a.fetching=null;a.cue='';a.lastAction='dropped';a.lastActionAt=s.time;event(s,'soft',a)}
     else if(a.carrying){const b=s.items[a.carrying],handler=s.people[a.calling?.by]||s.people.You;if(b){b.x=a.x;b.y=.12;b.z=a.z;b.vx=b.vy=b.vz=0}if(handler&&dist(a,handler)<1.1){a.mode='drop';if(b){b.x=a.x+.5*Math.sin(a.yaw);b.z=a.z+.5*Math.cos(a.yaw)}a.carrying=null;a.fetching=null;a.cue='';a.lastAction='fetching';a.lastActionAt=s.time;event(s,'bark',a)}else{a.mode='fetch-return';target=handler}}
     else if(a.cue==='down'||a.cue==='sit'||a.cue==='stay'){a.mode=a.cue;target=null}
+    else if(wish?.to&&!(trusted(a)&&movingItem(s,a)))target=followWish(a,wish,night)
     else if(a.cue==='fetch'||trusted(a)){const thrown=movingItem(s,a);if(thrown){a.fetching=thrown[0];a.mode='fetch';target=thrown[1];const handler=trustedHandler(s,a);if(handler)a.calling={by:handler[0],at:s.time,word:'fetch',from:{x:handler[1].x,z:handler[1].z}}}}
     else if(a.hunger>38&&nearbyFood(s,a,7)){const item=nearbyFood(s,a,7);a.mode='sniff';target=s.items[item]}
     else if(a.hunger>58){const item=nearbyFood(s,a,8);if(item){const b=s.items[item];a.mode='sniff';target=b||a}else a.mode='sniff'}
@@ -396,7 +494,8 @@ function updateAnimal(s,a,dt,day){
   }else if(a.kind==='cat'){
     const item=nearestItem(s,a,catItems,5)
     const food=nearbyFood(s,a,6)
-    if(food&&a.hunger>30){a.mode='sniff';target=s.items[food]}
+    if(wish?.to)target=followWish(a,wish,night)
+    else if(food&&a.hunger>30){a.mode='sniff';target=s.items[food]}
     else if(item&&a.curiosity>35){a.mode='play';target=item[1]}
     else if(a.sleep>55||night){a.mode='sleep';target={x:10.8,z:4.7}}
     else if(a.curiosity>82){const tree=trees.filter((t,i)=>!treeHidden(s,i)&&Math.hypot(t.x-a.x,t.z-a.z)<12).sort((x,y)=>dist(a,x)-dist(a,y))[0];if(tree){a.mode='climb';const d=Math.max(.1,dist(a,tree));target={x:tree.x+(a.x-tree.x)/d*.65,z:tree.z+(a.z-tree.z)/d*.65,y:1.25}}else{a.mode='sun';target={x:11,z:4.6}}}
@@ -404,26 +503,28 @@ function updateAnimal(s,a,dt,day){
   }else if(a.kind==='bird'){
     const runner=runningPerson(s,a)
     if(runner){const p=runner[1],d=Math.max(1,dist(a,p));a.mode='fly';target={x:a.x+(a.x-p.x)/d*3.2,z:a.z+(a.z-p.z)/d*3.2,y:1.8}}
-    else{const seed=nearestItem(s,a,seedItems,14);if(seed){a.mode='forage';target=seed[1]}else{a.mode='perch';target={x:11+(a.phase%5)*.55,z:2.8+Math.floor(a.phase%2)*.6}}}
+    else if(wish?.to)target=followWish(a,wish,night)
+    else{const seed=wish?.choice==='roost'?null:nearestItem(s,a,seedItems,14);if(seed){a.mode='forage';target=seed[1]}else{a.mode='perch';target=wish?.choice==='roost'&&covered(s,a)?null:{x:11+(a.phase%5)*.55,z:2.8+Math.floor(a.phase%2)*.6}}}
   }else if(a.kind==='fish'){
     const crumb=nearestItem(s,a,fishItems,7,true);a.mode=crumb?'feed':'swim';target=crumb?.[1]||{x:pond.x+Math.sin(s.time*.005+a.phase)*2,z:pond.z+Math.cos(s.time*.004+a.phase)*2}
   }
   if(['bird','cat'].includes(a.kind)&&target?.y!=null)a.y+=clamp(target.y-a.y,-.8*dt,.8*dt);else if(a.kind==='fish')a.y=.18+Math.sin(s.time*.001+a.phase)*.05;else a.y=0
-  const done=moveToward(s,a,target,dt)
+  const done=moveToward(s,a,target,dt,!!target&&target===wish?.to)
   if(done){a.walk=0;if(['bird','cat'].includes(a.kind)&&['forage','sniff'].includes(a.mode)){const food=nearbyFood(s,a,.38);if(food)eatItem(s,a,food)}if(a.kind==='dog'&&a.mode==='sniff'){const food=nearbyFood(s,a,.38);if(food)eatItem(s,a,food)}if(a.kind==='fish'&&a.mode==='feed'){const item=nearbyFood(s,a,.38);if(item)eatItem(s,a,item)}}
   if(s.time-(a.lastSoundAt||-999)>8&&a.kind==='bird'&&a.mode==='perch'&&Math.floor(s.time/9+a.phase)%3===0){a.lastSoundAt=s.time;event(s,'chirp',a)}
 }
 export function stepAnimals(s,dt){
   const data=s.wildlife
-  if(!data||!data.enabled||s.practiceRoom)return
+  if(!data||!data.enabled||s.practiceRoom||dt===0)return
   if(s.time-(data.updated||0)<.45)return
   if(!Array.isArray(data.list)||!Array.isArray(data.food))initAnimals(s)
   const active=s.wildlife
   const elapsed=clamp(s.time-(active.updated||s.time-.5),.01,.8);active.updated=s.time
-  const day=dayOf(s)
+  const day=dayOf(s),hour=s.sky?.hour??12
   for(const f of active.food){if(!f.available&&s.time>=f.regrowAt){f.available=true;f.x=f.home.x;f.z=f.home.z}}
   doSpeech(s)
-  for(const a of active.list)updateAnimal(s,a,elapsed,day)
+  const wish=wishes(s,elapsed,hour<5.5||hour>20.5)
+  for(const a of active.list)updateAnimal(s,a,elapsed,day,wish.get(a.id))
   active.rev++
 }
 export function animalHeld(s,id){return !!s.wildlife?.list?.some(a=>a.carrying===id)}

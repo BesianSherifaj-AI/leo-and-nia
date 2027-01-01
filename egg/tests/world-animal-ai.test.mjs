@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {readFileSync} from 'node:fs'
-import {create,dtMax,read,scoreNeeds,step} from '../web/world/animal-ai.js'
+import {create,dtMax,mend,read,scoreNeeds,step} from '../web/world/animal-ai.js'
 import {initAnimals} from '../web/animals.js'
 
 const choices=['shelter','roost','drink','forage','idle']
@@ -160,4 +160,27 @@ test('save and reload, a missing state and a newer version',()=>{
   const newer=freeze({version:2,byId:{hen1:{thirst:5,other:true}}}),out=step(newer,view,.5)
   assert.equal(out.state,newer);assert.deepEqual(out.decisions,[]);assert.equal(read(newer,'hen1'),undefined)
   assert.equal(read(undefined,'hen1'),undefined);assert.equal(read(create(),'constructor'),undefined)
+})
+
+test('the water is within reach at 0.49 m and not at 0.51 m',()=>{
+  const after=nearWaterM=>read(step(saved(60,'drink'),one({},{nearWaterM}),dtMax).state,'hen1').thirst
+  assert.ok(after(.49)<60);assert.ok(after(.51)>60)
+})
+
+test('no time decides nothing: a held choice and its hold stay, and a new animal is idle',()=>{
+  const state=saved(60,'forage',2),out=step(state,one({hunger:0},{rainMmH:9}),0)
+  assert.deepEqual(out.state,state);assert.equal(out.decisions[0].choice,'forage')
+  const first=step(undefined,one({hunger:90}),0);assert.equal(first.decisions[0].choice,'idle');assert.equal(read(first.state,'hen1').lastChoice,null)
+  assert.throws(()=>step(state,one({},{tempC:NaN}),0),RangeError)
+})
+
+test('a given night goes before the light, in both directions',()=>{
+  assert.equal(best(scores({hunger:80},{lux:0,night:false})),'forage');assert.equal(best(scores({hunger:80},{night:true})),'roost')
+  assert.equal(best(scores({hunger:80},{lux:undefined,night:false})),'forage')
+})
+
+test('mend keeps good records, drops broken ones and leaves a newer version alone',()=>{
+  const good={thirst:5,lastChoice:'idle',holdS:1},newer={version:2,byId:{}}
+  assert.deepEqual(mend({version:1,byId:{hen1:good,hen2:{thirst:NaN,holdS:0},hen3:null}}),{version:1,byId:{hen1:good}})
+  assert.equal(mend(newer),newer);for(const bad of [undefined,null,7,'x',[],{},{version:'2'}])assert.deepEqual(mend(bad),create())
 })
