@@ -342,18 +342,22 @@ function leaveAction(s,n,p,a,ok,stopped=false){
   if(a?.op==='type'||a?.op==='perform')releaseKeys(p)
   if(a?.kind==='handshake'&&p.motor?.right)delete p.motor.right.gripAxis
   if(a?.kind==='shoulder touch')for(const side of ['left','right'])if(p.motor?.[side]){delete p.motor[side].gripAxis;delete p.motor[side].pads}
-  if(a?.contactBend)p.crouch=a.bend
+  // Stand up from a low touch through the legs, as after a build. A fall keeps its own bend.
+  const low=a?.contactBend&&!p.fall&&p.crouch-a.bend>.01?{origin:{...p.hand},bend:p.crouch,returnBend:a.bend,at:s.time,building:true}:null
+  if(a?.contactBend&&!low)p.crouch=a.bend
   p.walk=0;relax(s,p,a);p.action=null
   if(stopped){p.offer=null;delete p.lower}
+  if(low)p.lower=low
   // Preserve the last solved palm for the ordinary hand controller's
   // return. Otherwise rest() would show a one-frame jump on release.
-  const key=a?.press&&(a.side==='left'?'left':'hand')
-  const hand=key&&p[key],elbow=key&&p.elbows?.[a.side]
+  // A hand that filled up is no longer free to return: it carries.
+  const kept=(a?.press?[a.side]:Object.keys(a?.pads||{})).filter(side=>!p[grips[side].slot]&&p.elbows?.[side])
+    .map(side=>[side,p[grips[side].point],p.elbows[side]])
   moves.resolveGoals(p);rest(p)
-  if(key&&elbow){
-    p[key]=hand
-    ;(p.elbows??={})[a.side]=elbow
-    delete p.motor[a.side].gripAxis
+  for(const [side,hand,elbow] of kept){
+    p[grips[side].point]=hand
+    ;(p.elbows??={})[side]=elbow
+    delete p.motor[side].gripAxis
   }
   attach(s,p)
   if(q)finish(s,a.to,false,a.handshakeFailure||n+' ended the '+a.kind,true)

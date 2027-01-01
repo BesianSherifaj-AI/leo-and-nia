@@ -52,6 +52,17 @@ import {animalCommand,animalSpot,findAnimal} from './animals.js'
 import {fountainProblem} from './fountain.js'
 import {record} from './activities.js'
 export const openOps=['hair','arena','phone','garage','road','editor','material','control','animal','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','operate','press','assemble','make','fire','drink','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
+// Which hand of this greeting is full. An open shoulder touch takes either hand, so only two full ones count.
+function fullHand(n,p,a){
+  const sides=a.kind==='hug'?['right','left']:[a.kind==='shoulder touch'&&a.hand==='left'?'left':'right']
+  const side=sides.find(side=>side==='right'?p.held:p.heldLeft||p.brace)
+  return side?n+'’s '+side+' hand is holding the '+(side==='right'?p.held:p.heldLeft||p.held):''
+}
+function notReturned(a,q){
+  const open=a.kind==='shoulder touch'&&(!q.held||!q.heldLeft&&!q.brace)
+  const full=!open&&fullHand(a.to,q,{kind:a.kind})
+  return a.to+' did not return the '+a.kind+(full?'. '+full:'')
+}
 export const greetings=['handshake','high five','fist bump','hug','hold hands','shoulder touch']
 // Work that happens inside the Egg. The way there is walked first.
 const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
@@ -678,10 +689,17 @@ export function open(s,n,p,a,dt,end,k){
       // Without a wish the free hand does it, or the same hand as the other one's, so that the arms do not
       // cross. Once the hand is out it stays the same one.
       const same=q.action?.op==='greet'&&q.action.to===n&&q.action.kind===a.kind&&q.action.hand==='left'
-      if(touch&&!a.hand&&a.met==null&&(p.held||same)&&!p.heldLeft&&!p.brace)a.hand='left'
+      if(a.ownChoice&&a.met==null&&(p.heldLeft||p.brace)&&!p.held){delete a.hand;delete a.ownChoice}
+      if(touch&&!a.hand&&a.met==null&&(p.held||same)&&!p.heldLeft&&!p.brace){a.hand='left';a.ownChoice=true}
       const left=touch&&a.hand==='left'
-      if(left?p.heldLeft||p.brace:p.held||a.kind==='hug'&&p.heldLeft)return fail('Free the working hand first')
       const shake=a.kind==='handshake',gap=a.kind==='hug'||a.kind==='shoulder touch'?.5:a.kind==='hold hands'?.62:.86,mate=q.action?.op==='greet'&&q.action.to===n&&q.action.kind===a.kind?q.action:null
+      // A full hand is a fact about the body, never somebody's refusal. Once joined, both hear the same line.
+      const full=fullHand(n,p,a)
+      if(a.joined!=null&&!a.gripComplete){
+        const why=full||mate?.joined!=null&&fullHand(a.to,q,mate)
+        if(why)return fail(a.handshakeFailure='The '+a.kind+' broke off. '+why)
+      }
+      if(full)return fail('Free the working hand first. '+full)
       const separation=dist(p,q),adjusting=shake&&mate&&separation<=handshakeRange.max+.18
       if(shake&&!a.gripComplete&&(a.joined!=null||separation<=handshakeRange.max+.18)){
         const obstruction=handshakeObstruction(s,p,q)
@@ -702,7 +720,7 @@ export function open(s,n,p,a,dt,end,k){
       const waited=a.t-a.met
       if(left&&p.joints)delete p.joints.leftShoulderOut
       if(shake&&a.joined==null&&waited>(a.seconds||9))
-        return fail(a.to+(mate?' could not find clear space at handshake distance':' did not return the handshake'))
+        return fail(mate?a.to+' could not find clear space at handshake distance':notReturned(a,q))
       if(!face(p,q,dt,k)&&!a.joined)return
       // Naming a joint of the left arm marks it as posed, so that the hand solver leaves it to this action
       // and lets it sink back afterwards, as it does with the right hand.
@@ -736,7 +754,7 @@ export function open(s,n,p,a,dt,end,k){
         p[key]=k.mix(p[key],k.local(p,a.kind==='hug'?.3:left?-.1:.1,hold,gap*.46),u)
         if(a.kind==='hug')p.left=k.mix(p.left,k.local(p,-.3,hold,gap*.46),u)
         if(ready){a.joined=a.t;return}
-        if(waited>(a.seconds||9)){k.rest(p);return fail(a.to+' did not return the '+a.kind)}
+        if(waited>(a.seconds||9)){k.rest(p);return fail(notReturned(a,q))}
         return
       }
       const t=a.joinAt==null?a.t-a.joined:s.time-a.joinAt,length=a.kind==='hold hands'?(a.seconds||8):a.kind==='hug'?hugDuration:shake?2.1:a.kind==='shoulder touch'?shoulderDuration:1.1,u=ease(clamp(Math.min(t/.25,(length-t)/.3),0,1))

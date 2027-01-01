@@ -24,6 +24,19 @@ const pair=(s,n,who)=>partners.includes(n)&&partners.includes(who)&&n!==who&&s.p
 const palm=(p,side)=>side==='left'?p.left:p.hand
 const free=(p,side)=>side==='left'?!p.heldLeft&&!p.brace:!p.held&&!p.offer
 const availableArm=(p,side)=>free(p,side)&&!p.armsHeld?.[side]?.wait&&!p.armsHeld?.[side]?.drop&&!p.goals?.[side]
+const occupied=(n,side)=>line('{name}’s {hand} is occupied',{name:n,hand:line(side+' hand')})
+// The hand this resident's own motor picked. Until the palms meet, the other one may take over when it fills up.
+// The invitation stays the same one, so this neither asks again nor grants anything.
+function pickHand(p,a,near){
+  if(a.side)return
+  a.side=free(p,near)?near:near==='left'?'right':'left'
+  a.ownChoice=true
+}
+function changeHand(p,a,k){
+  if(!a.ownChoice||a.inContact||a.met||a.push||a.press?.time||a.press?.reason||free(p,a.side)||!free(p,a.side==='left'?'right':'left'))return
+  for(const key of ['side','ownChoice','press','pads','surface','approachPad','reachAt','miss'])delete a[key]
+  k.rest(p)
+}
 const standing=p=>!p.away&&!p.asleep&&!p.air&&!p.ride&&!p.fall&&!p.ground&&!p.recline&&!p.seated&&!p.sitProgress&&!p.flying
 const idle=a=>a?.op==='rest'||a?.op==='hold'
 const still=p=>(!p.queue.length||p.queue.length===1&&idle(p.queue[0]))&&(!p.action||idle(p.action)||p.action.op==='contact-stance')
@@ -209,10 +222,11 @@ function pads(s,p,q,a,carrying=false){
     return {left:pad(c,u,-.095),right:pad(c,u,.095)}
   }
   const goal=pad(c,u)
-  if(!a.side){
-    const near=(goal.x-p.x)*(-u.z)+(goal.z-p.z)*u.x>=0?'right':'left'
-    a.side=free(p,near)?near:near==='left'?'right':'left'
-  }
+  const aside=v=>(v.x-p.x)*(-u.z)+(v.z-p.z)*u.x,near=aside(goal)>=0?'right':'left'
+  // An arm that carries something in front of the body stands in the way on its side. Two leave no better side.
+  const carried=part==='torso'?[q.heldLeft&&q.left,q.held&&q.hand].filter(v=>v&&(v.x-p.x)*u.x+(v.z-p.z)*u.z>0&&gap(p,v)<gap(p,q)):[]
+  const clear=carried.length===1?aside(carried[0])>0?'left':'right':near
+  pickHand(p,a,free(p,clear)?clear:near)
   a.surface=part.endsWith('hand')?{a:bone.b,b:bone.b,r:bone.r}:bone
   return {[a.side]:goal}
 }
@@ -246,6 +260,7 @@ export function advanceContact(s,n,p,a,dt,k,end){
     return
   }
   if(carries.get(p)?.consent===a)return
+  changeHand(p,a,k)
   if(a.press){
     const c=a.press,v=q.gait?.balance
     c.tick=s.time
@@ -262,7 +277,7 @@ export function advanceContact(s,n,p,a,dt,k,end){
     return end(false,line('Both residents need to be standing and free to move.'))
   if(a.op==='resident-lift'&&(!free(p,'left')||!free(p,'right')))return end(false,line('Both hands must be free to lift.'))
   if(a.op!=='resident-lift'&&(a.side?!free(p,a.side):!free(p,'left')&&!free(p,'right')))
-    return end(false,line('Free one hand first.'))
+    return end(false,a.side?line('Free the {hand} first.',{hand:line(a.side+' hand')}):line('Free one hand first.'))
   if(a.t>45)return end(false,line('Contact timed out.'))
   const permissionNow=permission(s,n,q,a)
   if(permissionNow!==true){
@@ -297,7 +312,7 @@ export function advanceContact(s,n,p,a,dt,k,end){
     if(!availableArm(q,pressed))return end(false,line('{name} is using that arm or hand.',{name:a.to}))
     if(!q.elbows?.[pressed]||goal.y<q.y+1-q.crouch)return end(false,line('{name} needs to raise that arm first.',{name:a.to}))
     const near=distance(p.left,goal)<distance(p.hand,goal)?'left':'right'
-    a.side??=free(p,near)?near:near==='left'?'right':'left'
+    pickHand(p,a,near)
     if(a.approachPad||gap(p,goal)>.7){
       // Come alongside an outstretched arm instead of stretching the
       // bones or moving the other resident into range.
@@ -319,6 +334,7 @@ export function advanceContact(s,n,p,a,dt,k,end){
   }
   const turn=wrap(yaw-p.yaw)
   p.yaw=wrap(p.yaw+clamp(turn,-dt*4,dt*4))
+  if(p.held||p.heldLeft)k.rest(p) // The other hand turns with the body, and so does the thing in it.
   if(Math.abs(turn)>.12)return
   if(a.op==='resident-guide'&&a.t-a.reachAt>3)return end(false,line('The guided joint did not settle.'))
   a.reachAt??=a.t
@@ -364,8 +380,8 @@ export function solvePress(s,n,p,dt,k,events){
   else if(!still(q)||!room(p,q))releasePress(a,'moved apart')
   else if(c.tick!==s.time)releasePress(a,'interrupted')
   if(q.away||p.fall||q.fall){c.done=true;return}
-  if(!free(p,a.side)){releasePress(a,'hand occupied');c.done=true;return}
-  if(!availableArm(q,c.side))releasePress(a,'hand occupied')
+  if(!free(p,a.side)){releasePress(a,occupied(n,a.side));c.done=true;return}
+  if(!availableArm(q,c.side))releasePress(a,occupied(a.to,c.side))
   const drive=powered(s,n,p)*9*a.strength
   if(!drive)releasePress(a,'no effort')
   if(c.time>=1)releasePress(a,'complete')
@@ -458,6 +474,7 @@ export function advanceCarrier(s,n,p,dt,k,end){
   const goal=down?ground:p.y+.20
   q.y+=clamp(goal-q.y,-.42*dt,.42*dt);q.vy=0
   c.rise=Math.max(0,q.y-ground);q.air=c.rise>.004
+  k.rest(q) // Whoever is carried takes along what the hands hold.
   c.pads=pads(s,p,q,c.consent,true)
   if(down&&Math.abs(q.y-ground)<.001){
     q.y=ground;q.air=false
