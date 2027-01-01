@@ -501,7 +501,7 @@ class Mind:
         if not ident or status not in ("open", "kept", "broken", "dropped", "noted"):
             raise ValueError("Invalid social record.")
         at = _number(row.get("at"))
-        old = db.execute("select made_by, made_to, private, stale from social where id = ?", (ident,)).fetchone()
+        old = db.execute("select kind, made_by, made_to, private, stale from social where id = ?", (ident,)).fetchone()
         if old and old["stale"] and kind:
             # An older save was loaded and this number is given out again: the new record takes its place.
             db.execute("delete from social_seen where id = ?", (ident,))
@@ -515,6 +515,9 @@ class Mind:
                 raise ValueError("That record belongs to somebody else.")
             db.execute("update social set status = ?, closed = ?, version = version + 1, stale = 0 where id = ?",
                        (status, at if status != "open" else None, ident))
+            # How far a project is changes with the work. Only its maker writes that.
+            if kind == old["kind"] == "project" and old["made_by"] == self.owner and _text(row.get("text"), 300):
+                db.execute("update social set text = ? where id = ?", (_text(row["text"], 300), ident))
             return
         if kind not in ("promise", "project", "conversation", "lesson"):
             raise ValueError("Invalid social record.")
@@ -678,12 +681,16 @@ class Mind:
                  **({"told": True} if not r["uses"] else {})}
                 for r in ranked[:limit]]
 
-    def social(self, text="", now=0.0, limit=3):
+    def social(self, text="", now=0.0, limit=3, own=True):
         """Rank = relevance × recency. Relevance is shared words, plus 1.5 while a promise or project is still open.
-        Recency is the same half-life as for skills. A settled row with no shared word is left out."""
+        Recency is the same half-life as for skills. A settled row with no shared word is left out.
+        own=False leaves out the resident's own open projects: the engine brings those itself, with their progress."""
         rows = self._rows("select s.* from social s join social_seen n on n.id = s.id where n.owner = ? and s.stale = 0 "
                           "order by s.at desc", self.owner)
         rows = self._kept(rows, "social")[:120]
+        if not own:
+            rows = [r for r in rows if not (r["kind"] == "project" and r["status"] == "open"
+                                            and r["source"] == "own project" and r["made_by"] == self.owner)]
         want = words(text)
 
         def score(r):
@@ -716,7 +723,7 @@ class Mind:
         body = self.skills(key, order, now, private=private, target=target) if key else []
         return {"tasks": [{k: t[k] for k in ("id", "machine", "title", "summary", "version", "at")} for t in suspended[:3]],
                 "skills": body + (self.skills(machine, text, now, private=private) if machine else []),
-                "social": self.social(text, now)}
+                "social": self.social(text, now, own=False)}
 
 
 def _fresh(now, at):

@@ -11,7 +11,7 @@ from safety import speech
 
 # Characters: (roomy model, small model).
 LIMITS = {"resume": (800, 420), "tasks": (220, 140), "skill": (520, 320), "social": (520, 300),
-          "advice": (420, 280), "intent": (400, 240)}
+          "projects": (420, 240), "advice": (420, 280), "intent": (400, 240)}
 WHOLE = (1900, 1100)
 KINDS = ("act", "hear", "asked", "choose")
 # A lookup score below this has no alias hit: full-text noise only.
@@ -19,7 +19,7 @@ STRONG = 1.0
 # Stored lines that would look like a prompt heading if they started a line of their own.
 _HEADING = re.compile(
     r"^(?:how to use the |about the |you are back at work|a quiet check|this worked for you|from a similar order|you were told how|"
-    r"between you and the others|put aside for later|deep thinking|requested help|"
+    r"between you and the others|your own projects|put aside for later|deep thinking|requested help|"
     r"results, latest last|latest result|for focus:|your open intention)",
     re.I)
 
@@ -61,7 +61,8 @@ def _social(row):
         tail = {"open": "still open", "kept": "kept", "broken": "not kept", "dropped": "dropped"}.get(status, "")
         return f"{head}: {text}" + (f" ({tail})" if tail else "")
     if kind == "project":
-        return ("Your shared project: " if row.get("mine") else f"Shared project with {who}: ") + text
+        head = "Your own project: " if row.get("private") else "Your shared project: " if row.get("mine") else f"Shared project with {who}: "
+        return head + text + {"kept": " (finished)", "dropped": " (dropped)"}.get(status, "")
     if kind == "lesson":
         return ("You learned: " if row.get("mine") else who + " told you what they learned: ") + text
     return ("You said: " if row.get("mine") else who + " said: ") + text
@@ -298,6 +299,9 @@ def blocks(c, kind, small=False):
             left -= len(line) + 1
         if len(rows) > 1:
             out.append("\n".join(rows))
+    if c.get("ownProjects"):
+        head = "Your own projects: "
+        out.append(head + _fact(c["ownProjects"], size("projects") - len(head)))
     tasks = [r for r in recall.get("tasks") or [] if isinstance(r, dict)][:3]
     if tasks:
         out.append(mind.clip("Put aside for later: " + "; ".join(_say(t.get("title"), 60) for t in tasks) + ".", size("tasks")))
@@ -327,7 +331,7 @@ def size_of(line, small):
     """The tightest block limit that still fits this line's heading, else the whole-turn cap."""
     heads = (("A quiet check", "advice"), ("For this order", "intent"), ("You are back", "resume"),
              ("This worked", "skill"), ("From a similar order", "skill"), ("You were told how", "skill"),
-             ("Between you", "social"), ("Put aside", "tasks"))
+             ("Between you", "social"), ("Put aside", "tasks"), ("Your own projects", "projects"))
     for head, key in heads:
         if str(line).startswith(head):
             return LIMITS[key][1 if small else 0]

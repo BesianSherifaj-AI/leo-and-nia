@@ -66,6 +66,7 @@ import {blockForms} from './blockcatalog.js'
 import {createPlaces,placesOf} from './turnplaces.js'
 import {retryKind,waitingWords,orderParts,witness,judge,patience,hostStop,sleepIntent,deliveredOrder,asksWords,orderNeedsWords,missingOrderThing,conflictFact,otherOrderWord,remainingTrip,countedOrder,limitLaps,interruptedLaps,handOver,notHanded,replacesOrder,contradictsOrder,releases} from './orderbook.js'
 import {msg} from './lang.js'
+import {OPEN,openProject,closeProject,describe,projectRow,projectLine,projectOptions,mayOpen,measure,forgetProjects} from './projects.js'
 
 const pick=(list,r=Math.random)=>list[Math.floor(r()*list.length)]
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
@@ -876,6 +877,33 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       void flushMind(l.who)
     }
   }
+  // Own projects. Only the engine's results move them. The save holds them; the store gets its copy again after a load.
+  const copied=new WeakSet(),offered=new WeakMap()
+  function projects(n){
+    const m=s.minds[n],moved=measure(s,n)
+    if(m.projects&&!copied.has(m)){for(const p of m.projects)keepRow(m,projectRow(s,p));if(mind)void flushMind(n)}
+    copied.add(m)
+    for(const {project:p,text,finished} of moved){
+      if(finished){closeProject(m,p);live(s,n,'Your own project is finished. '+describe(p))}
+      else live(s,n,'Your own project moved on: '+text+'. '+describe(p))
+      keepRow(m,projectRow(s,p,finished?'kept':'open'))
+    }
+    if(moved.length){if(mind)void flushMind(n);changed()}
+  }
+  // Their own decision in free time: a new project from their own goal, or an end to one.
+  function projectChoice(n,chosen,title,r){
+    const m=s.minds[n]
+    if(chosen){
+      closeProject(m,chosen.project);keepRow(m,projectRow(s,chosen.project,'dropped'))
+      live(s,n,'You dropped your own project “'+chosen.project.title+'”.')
+    }else{
+      const share=String(r.with||'').split(/\s*,\s*/).filter(k=>k!==n&&idOf(k)),made=openProject(s,n,title,r.idea,share.map(idOf))
+      if(made.why)live(s,n,'Your project was not opened. '+made.why)
+      else{keepRow(m,projectRow(s,made.project));live(s,n,'You opened an own project'+(share.length?' and shared it with '+share.join(', '):'')+'. '+describe(made.project))}
+    }
+    if(mind)void flushMind(n)
+    hold[n]=s.time+1;changed()
+  }
   // How many decisions, how large and how long: summed per kind and written once a minute.
   const tally={}
   function counted(n,kind,c,ms){
@@ -919,6 +947,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     forgetReuse(m,word,s.time)
     m.forgetRevision=(m.forgetRevision||0)+1;m.archiveSearchRev=(m.archiveSearchRev||0)+1
     if(archive)archive('forget',{owner:m.residentId,word}).catch(e=>{if(s.minds[n]===m){m.archiveError=String(e.message||e).slice(0,120);changed()}})
+    for(const p of forgetProjects(m,word))keepRow(m,projectRow(s,p,'dropped'))
     keepRow(m,{type:'forget',word:String(word).slice(0,120),at:Math.round(s.time)})
     void flushMind(n)
     if(removed)changed()
@@ -1059,6 +1088,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       const recall=mind?await recallFor(n,c,kind,work,visibleTargets):null  // Without task memory the turn starts at once, as before.
       if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
       if(recall)c.recall=recall
+      // An order of the host has its turns for itself, unless he speaks of a project.
+      const plans=m.projects&&(kind==='choose'||kind==='act'&&work&&!root(work).must||kind==='hear'&&/project/i.test(c.text||''))&&projectLine(m)
+      if(plans)c.ownProjects=plans
       const notice=thoughtNotices.get(n)?.shift()
       if(notice)c.longThought=notice
       if(!thoughtNotices.get(n)?.length)thoughtNotices.delete(n)
@@ -1771,7 +1803,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!thread&&failure&&!demo()&&model()?.provider==='vast'&&monotonic()-failure.at<failure.seconds)return
     if(demo())return start(n,autopilot(n))
     const m=s.minds[n],data={}
-    let can,old,open_,putDown,options,list
+    let can,old,open_,putDown,options,list,plans,opening
     function prepare(){
       can=possible(s,n).filter(k=>named[k])
       old=latestPerKind(m.tasks.filter(q=>ripe(q)&&!q.secret&&(!q.from||q.voluntary&&q.state)&&(!ownerOutstanding(n)||ownerRow(q)&&runnable(q)))).slice(-3)
@@ -1779,8 +1811,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       // Full hands stop some work. Putting the thing down is a choice like any other.
       const p=s.people[n],full=[p.held,p.heldLeft].filter(Boolean)
       putDown=full.length?'put down '+full.map(id=>itemName(s,id)).join(' and '):''
+      // Orders of the host go first: meanwhile no own project is offered. A new goal is offered as a project once.
+      const busy=ownerOutstanding(n),asked=offered.get(m)
+      plans=busy?new Map():projectOptions(m,can)
+      opening=!busy&&mayOpen(m)&&!(asked?.goal===m.goal&&asked.times>1)?m.goal:''
       // No activity stands first by habit: the order of the list is new in every question.
-      options=shuffled([...can.map(k=>named[k]),...(putDown?[putDown]:[]),...old.map(q=>'go on with: '+q.text),...open_.filter(q=>can.includes('site')&&!old.some(o=>o.state?.make===q.id)).map(q=>'go on building “'+(q.name||q.idea)+'”')])
+      options=shuffled([...can.map(k=>named[k]),...(putDown?[putDown]:[]),...old.map(q=>'go on with: '+q.text),...open_.filter(q=>can.includes('site')&&!old.some(o=>o.state?.make===q.id)).map(q=>'go on building “'+(q.name||q.idea)+'”'),...plans.keys(),...(opening?[OPEN]:[])])
       const taken=['music','draw','hoops','computer','cook','stargaze'].filter(k=>!can.includes(k)&&users(n,k).length).map(k=>named[k]+' ('+users(n,k).join(', ')+')')
       data.sharedActivities=can.filter(k=>shared.has(k)).map(k=>named[k])
       list=wishes(n)
@@ -1794,16 +1830,21 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         live(s,n,'You turned down a wish of '+(wish.user||'a viewer')+': '+named[wish.kind]+' '+wish.idea)
         if(wish.who===n||crew().every(k=>wish.no.includes(k)))drop(wish.id)
       }
-      const accepted=wish&&r.accept===true,kind=accepted?wish.kind:can.find(k=>named[k]===r.do)
+      const accepted=wish&&r.accept===true,kind=accepted?wish.kind:can.find(k=>named[k]===r.do)||plans.get(r.do)?.step?.kind,own=!accepted&&plans.get(r.do)
       const row=old.find(q=>'go on with: '+q.text===r.do),make=open_.find(q=>'go on building “'+(q.name||q.idea)+'”'===r.do)
+      if(opening)offered.set(m,{goal:opening,times:r.do===OPEN?(offered.get(m)?.goal===opening?offered.get(m).times:0)+1:2})
       inner(n,r)
+      if(!accepted&&opening&&r.do===OPEN)return projectChoice(n,null,opening,r)
+      if(own&&!m.projects?.includes(own.project)){rest[n]=s.time+1;return}
+      if(own?.drop)return projectChoice(n,own)
+      if(own)own.project.worked=Math.round(s.time)
       if(!accepted&&row&&m.tasks.includes(row)&&ripe(row))return perform(n,row)
       if(!accepted&&putDown&&r.do===putDown)return start(n,goalFor('task',putDown,{data:{jobs:[{do:'drop'}],fin:true}}))
       if(!accepted&&make&&options.includes(r.do))return start(n,goalFor('site',make.name||make.idea,{data:{join:make.id}}))
       // An offered wish was already checked: a gesture wish names a gesture the game knows. Their yes starts it, no word in it does.
       const gesture=accepted&&wish.kind==='emote'
       if(!kind||!gesture&&!possible(s,n).includes(kind)){rest[n]=s.time+45;return}
-      const args=selection(n,kind,gesture?{...r,target:wish.idea}:r),idea=accepted?wish.idea:r.idea||''
+      const args=selection(n,kind,gesture?{...r,target:wish.idea}:r),idea=accepted?wish.idea:r.idea||own?.step?.text||''
       const goal=goalFor(kind,idea,{data:args,...(accepted?{ask:wish.user,request:wish.id,...streamSource(wish.user)}:{})})
       if(accepted)drop(wish.id)
       if(catalog[kind].duo)return pair(n,goal)
@@ -2224,7 +2265,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   const trayOpen=(from,id)=>s.people[from]?.action?.penAccess?.wait?.id===id
   function step(elapsed,workSeconds){
-    for(const n of crew()){potBack(s,n);watch(n)}
+    for(const n of crew()){potBack(s,n);watch(n);projects(n)}
     stepBand(s)
     // The worker passes real, unpaused seconds. Offline simulations supply only world time.
     const realSeconds=elapsed??Math.max(0,s.time-lastTime)/pace(s)
