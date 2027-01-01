@@ -81,7 +81,7 @@ const patch = {
     message_types: ['libraryPlace'], sources: ['egg/web/worker.js:libraryPlace']},
   'internal.directorMemory': {kind: 'internal', label: 'Saved Director layouts, open subpages and the finished tour', category: 'View',
     reason: 'The Director keeps its saved layouts, the subpage last opened and whether the tour was finished in this browser. They are remembered state, not controls of their own.',
-    storage_keys: ['egg.layouts', 'egg.subpages', 'egg.toured'], sources: ['']},
+    storage_keys: ['egg.layouts', 'egg.subpages', 'egg.toured'], sources: ['egg/web/public-schema.js']},
   'hostFiles.share': {kind: 'command', label: 'Share my files', scope: 'world', category: 'Computers',
     menu_path: 'Director > Computers > Files for residents', permission: 'owner only', route: 'command:/api/computer', risk: 'consequential',
     effect: 'Turns reading of the listed folders on or off. It starts off. Turning it off also ends an open grant at once.',
