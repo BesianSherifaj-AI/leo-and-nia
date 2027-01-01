@@ -34,6 +34,10 @@ const hands = {
 const point = p => p && [p.x, p.y, p.z].every(Number.isFinite)
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const own = (obj, key) => obj && Object.hasOwn(obj, key) ? obj[key] : undefined
+const missesContact = 'Move within reach of the console contact.'
+const blockedHand = 'Something blocks my hand from reaching the console contact.'
+const shortLead = 'This lead is too short to reach that port.'
+const invalidContact = 'The selected console contact could not be made.'
 const liveItem = (s, id) => {
   const item = own(s.items, id)
   return point(item) && !item.hidden && !item.lost ? item : null
@@ -102,15 +106,25 @@ export function contactTarget(s, link, event) {
   return at ? palmTarget(s, event, at) : null
 }
 
-function atContact(s, resident, hand, event, at) {
-  if (!point(resident) || resident.away || resident.fall) return false
+function blockedAt(s, resident, hand, event, from, to) {
+  return shellContact(s, from, to, 0) || obstacles(s, resident).some(box =>
+    box[0] !== event.deviceId && box[0] !== resident[hand.grip] && intersects(from, to, box, 0))
+}
+
+function contactRefusal(s, resident, hand, event, at) {
+  if (!point(resident) || resident.away || resident.fall) return missesContact
   const palm = resident[hand.palm]
-  if (!point(palm) || Math.hypot(palm.x - resident.x, palm.z - resident.z) > 1) return false
+  if (!point(palm) || Math.hypot(palm.x - resident.x, palm.z - resident.z) > 1) return missesContact
   const reach = event.op === 'button' ? .02 : .03
-  if (distance(palm, palmTarget(s, event, at)) > reach) return false
-  if (shellContact(s, palm, at.point, 0)) return false
-  return !obstacles(s, resident).some(box =>
-    box[0] !== event.deviceId && box[0] !== resident[hand.grip] && intersects(palm, at.point, box, 0))
+  if (distance(palm, palmTarget(s, event, at)) > reach) return missesContact
+  return blockedAt(s, resident, hand, event, palm, at.point) ? blockedHand : null
+}
+
+export function consoleReachRefusal(s, link, resident, event) {
+  const at = site(s, link, event), side = event.hand ?? 'right', hand = own(hands, side)
+  if (at && hand && (resident.motor?.[side]?.blocked ||
+      blockedAt(s, resident, hand, event, palmTarget(s, event, at), at.point))) return blockedHand
+  return missesContact
 }
 
 function cableLength(link, id) {
@@ -122,21 +136,39 @@ function anchor(s, link, endpoint) {
   return endpoint ? contactPoint(s, link, {...endpoint, op: 'plug'}) : null
 }
 
-function plugContact(s, link, resident, hand, event, at) {
+// If the sockets themselves cannot be joined, no valid palm position can
+// bring the plug there. Check before moving the hand can pull the far end out.
+export function consoleLeadRefusal(s, link, event) {
+  if (event.op !== 'plug') return null
+  const other = anchor(s, link, connections(link, event.cableId)?.[1 - event.end])
+  const at = contactPoint(s, link, event)
+  return at && other && distance(at, other) > cableLength(link, event.cableId) ? shortLead : null
+}
+
+function performPlugContact(s, link, resident, hand, event, at) {
   const {cableId, end, deviceId, port, op} = event
   const cable = liveItem(s, cableId)
   const pair = connections(link, cableId)
-  if (!cable || !pair || (end !== 0 && end !== 1) || resident[hand.grip] !== cableId) return false
-  if (distance(cable, resident[hand.palm]) > .1) return false
+  if (!cable || !pair || (end !== 0 && end !== 1)) return invalidContact
+  if (resident[hand.grip] !== cableId || distance(cable, resident[hand.palm]) > .1) {
+    return 'Take the cable in the selected hand first.'
+  }
 
+  const samePort = endpoint => endpoint?.deviceId === deviceId && endpoint.port === port
   if (op === 'unplug') {
-    return pair[end]?.deviceId === deviceId && pair[end].port === port && unplug(link, cableId, end)
+    return samePort(pair[end]) && unplug(link, cableId, end) ? null : 'That lead end is not connected to this port.'
+  }
+  if (pair[end]) return 'That lead end is already connected.'
+  if (Object.keys(lengths).some(role => connections(link, link.devices[role]).some(samePort))) {
+    return 'That console port is already occupied.'
   }
 
   const other = anchor(s, link, pair[1 - end])
   const palm = resident[hand.palm]
-  if (pair[1 - end] && (!other || distance(at.point, palm) + distance(palm, other) > cableLength(link, cableId))) return false
-  return plug(link, cableId, end, deviceId, port)
+  if (pair[1 - end] && !other) return 'The other end of the lead is not available.'
+  if (other && distance(at.point, palm) + distance(palm, other) > cableLength(link, cableId)) return shortLead
+  // A lead of the wrong kind keeps the general sentence: console-world.test.mjs holds it to that.
+  return plug(link, cableId, end, deviceId, port) ? null : invalidContact
 }
 
 function controllerContact(link, who, side, key, down) {
@@ -150,22 +182,29 @@ function controllerContact(link, who, side, key, down) {
   return true
 }
 
+// The existing Boolean API stays available to the fixture and host.
 export function contact(s, link, who, event) {
-  if (!event) return false
+  return performConsoleContact(s, link, who, event) === null
+}
+
+export function performConsoleContact(s, link, who, event) {
+  if (!event) return invalidContact
   const side = event.hand ?? 'right'
   const hand = own(hands, side)
-  if (!hand || typeof who !== 'string' || !who.trim()) return false
+  if (!hand || typeof who !== 'string' || !who.trim()) return invalidContact
   if (event.op === 'button' && event.deviceId === link.devices.controller && event.down === false) {
-    return controllerContact(link, who, side, event.key, false)
+    return controllerContact(link, who, side, event.key, false) ? null : 'There is no matching button contact.'
   }
   const at = site(s, link, event)
   const resident = own(s.people, who)
-  if (!at || !atContact(s, resident, hand, event, at)) return false
-  if (event.op === 'plug' || event.op === 'unplug') return plugContact(s, link, resident, hand, event, at)
-  if (resident[hand.grip]) return false
-  if (event.op === 'power') return setPower(link, event.deviceId, event.on)
-  if (event.op === 'input') return setTVInput(link, event.deviceId, event.input)
-  return event.down === true && controllerContact(link, who, side, event.key, true)
+  if (!at) return invalidContact
+  const reason = contactRefusal(s, resident, hand, event, at)
+  if (reason) return reason
+  if (event.op === 'plug' || event.op === 'unplug') return performPlugContact(s, link, resident, hand, event, at)
+  if (resident[hand.grip]) return 'Free the selected hand first.'
+  if (event.op === 'power') return setPower(link, event.deviceId, event.on) ? null : invalidContact
+  if (event.op === 'input') return setTVInput(link, event.deviceId, event.input) ? null : invalidContact
+  return event.down === true && controllerContact(link, who, side, event.key, true) ? null : invalidContact
 }
 
 function cableGrip(s, id) {
@@ -210,7 +249,7 @@ export function reconcile(s, link) {
   for (const {who, side, key} of (link.contacts ?? []).slice()) {
     const event = {op: 'button', deviceId: link.devices.controller, key}
     const resident = own(s.people, who), hand = own(hands, side), at = site(s, link, event)
-    if (!hand || !at || !atContact(s, resident, hand, event, at) || resident[hand.grip]) {
+    if (!hand || !at || contactRefusal(s, resident, hand, event, at) || resident[hand.grip]) {
       controllerContact(link, who, side, key, false)
     }
   }

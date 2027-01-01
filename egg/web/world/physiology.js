@@ -104,6 +104,9 @@ export function comfort({airC,windMps,humidity,met,wet,clo=CLO}){
 
 const thirstOf=waterDeficitL=>clamp((waterDeficitL/BODY_KG-THIRST_FROM)/(THIRST_FULL-THIRST_FROM),0,1)
 
+const sleepinessOf=(sleepPressure,hour)=>clamp(sleepPressure-CIRCADIAN*Math.cos(2*Math.PI*(hour-ALERT_HOUR)/24),0,1)
+const sleepFelt=sleepiness=>sleepiness<SLEEPY?'awake':sleepiness<VERY_SLEEPY?'sleepy':'very sleepy'
+
 function checkName(name){
   if(typeof name!=='string'||!name||name==='__proto__')throw RangeError('Invalid name')
   return name
@@ -144,20 +147,23 @@ export function step(state,view,dt){
     const hours=dt*clockRate/3600
     const sleepPressure=clamp(asleep?q.sleepPressure*Math.exp(-hours/SLEEP_H):
       q.sleepPressure-(1-q.sleepPressure)*Math.expm1(-hours/WAKE_H*(1+WORK_RISE*Math.max(0,met-STANDING))),0,1)
-    const sleepiness=clamp(sleepPressure-CIRCADIAN*Math.cos(2*Math.PI*(hour-ALERT_HOUR)/24),0,1)
+    const sleepiness=sleepinessOf(sleepPressure,hour)
     next.people[name]={waterDeficitL,sleepPressure}
     changes.push({name,
       foodDelta:0-Math.min(food,FOOD_PER_MET_S*met*dt),burnedKJ:met*MET_WM2*SKIN_M2*dt/1000,
       waterDeltaL:waterDeficitL-q.waterDeficitL,thirst:thirstOf(waterDeficitL),sweatLh,
       pmv,balanceWm2,felt,
-      sleepiness,sleepFelt:sleepiness<SLEEPY?'awake':sleepiness<VERY_SLEEPY?'sleepy':'very sleepy',
+      sleepiness,sleepFelt:sleepFelt(sleepiness),
       fatigue:1-(1-sleepiness)*energy/100})
   }
   return {state:next,changes}
 }
 
-export function read(state,name){
-  if(state?.version!==1||!Object.hasOwn(state.people,name))return undefined
-  const {waterDeficitL,sleepPressure}=state.people[name]
-  return {waterDeficitL,sleepPressure,thirst:thirstOf(waterDeficitL)}
+export function read(state,name,hour){
+  if(state?.version!==1||!state.people||!Object.hasOwn(state.people,name))return undefined
+  const {waterDeficitL,sleepPressure}=state.people[name]||{}
+  if(!Number.isFinite(waterDeficitL)||waterDeficitL<0||waterDeficitL>DEFICIT_MAX_L||
+    !Number.isFinite(sleepPressure)||sleepPressure<0||sleepPressure>1)return undefined
+  return {waterDeficitL,sleepPressure,thirst:thirstOf(waterDeficitL),
+    ...(Number.isFinite(hour)&&hour>=0&&hour<=24?{sleepFelt:sleepFelt(sleepinessOf(sleepPressure,hour))}:{})}
 }

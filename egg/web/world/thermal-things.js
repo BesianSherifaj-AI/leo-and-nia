@@ -1,4 +1,5 @@
 import {surroundingHeat} from '../senses.js'
+import {itemWidth,itemHeight,itemDepth} from '../item-spec.js'
 import {create} from './heat.js'
 import {materialSI} from './materials-si.js'
 
@@ -60,4 +61,63 @@ export function sweepHeat(s){
   without(next,gone)
   if(next.bodies.length)s.thermal=next
   else delete s.thermal
+}
+
+// Loose imports carry their real mass and stock material. They share the existing
+// thermal save format and local air rule. Do not infer a material from paint.
+const looseScans=new WeakMap()
+export function registerLooseHeat(s){
+  const things=s.things
+  if(!things?.length)return
+  const previous=looseScans.get(s)
+  if(previous?.things===things&&previous.count===things.length&&previous.rev===s.thingRev&&
+      s.time>=previous.at&&s.time<previous.at+1)return
+  looseScans.set(s,{things,count:things.length,rev:s.thingRev,at:s.time})
+  if(s.thermal!=null&&!Array.isArray(s.thermal.bodies))return
+  const existing=new Set((s.thermal?.bodies||[]).map(b=>b?.id))
+  for(const t of things){
+    if(existing.size>=BODY_LIMIT)return
+    if(t.food||t.big||!t.material||!/^t\d+$/.test(t.id)||existing.has(t.id))continue
+    const body=s.items?.[t.id],kg=body?.kg??t.kg
+    if(!body||body.hidden||body.lost||!Number.isFinite(kg)||kg<=0)continue
+    if(![body.x,body.y,body.z].every(Number.isFinite))continue
+    if(heatThing(s,t.id,{material:t.material,massKg:kg,tempC:placeAir(s)(t.id)}))existing.add(t.id)
+  }
+}
+
+// Runtime face contacts use the same axis-aligned half extents as loose-item physics.
+// Never save them: the next step reads both bodies' current positions and owners.
+export function contactLinks(s,thermal){
+  if(!s.items||!s.things?.length||thermal.bodies.length<2||!thermal.ambient?.conductanceWK)return []
+  const unavailable=new Set()
+  for(const p of Object.values(s.people||{}))for(const id of [p.held,p.heldLeft,p.belt,p.pocket])unavailable.add(id)
+  for(const a of s.wildlife?.list||[])unavailable.add(a.carrying)
+  for(const l of thermal.links){unavailable.add(l.a);unavailable.add(l.b)}
+  for(const source of thermal.sources)unavailable.add(source.id)
+  const candidates=new Map()
+  for(const {id,heatCapacityJK} of thermal.bodies){
+    const b=s.items[id]
+    if(!/^t\d+$/.test(id)||unavailable.has(id)||!b||b.hidden||b.lost||b.edgeTilt)continue
+    candidates.set(id,{id,b,heatCapacityJK})
+    if(candidates.size===2*BODY_LIMIT)break
+  }
+  if(candidates.size<2)return []
+  const items=[]
+  for(const t of s.things){
+    const q=candidates.get(t.id)
+    if(!q||t.big||(!t.material&&!t.food))continue
+    const {id,b}=q,half=[itemWidth(id,b),itemHeight(id,b),itemDepth(id,b)]
+    if(!half.every(v=>Number.isFinite(v)&&v>0)||![b.x,b.y,b.z].every(Number.isFinite))continue
+    items.push({...q,half})
+  }
+  const links=[]
+  for(let i=0;i<items.length;i++)for(let j=0;j<i;j++){
+    const a=items[i],b=items[j]
+    const overlap=['x','y','z'].map((axis,k)=>a.half[k]+b.half[k]-Math.abs(a.b[axis]-b.b[axis]))
+    // A face must touch within one millimetre, with positive area on both other axes.
+    if(!overlap.some((v,k)=>Math.abs(v)<=.001&&overlap[(k+1)%3]>.001&&overlap[(k+2)%3]>.001))continue
+    links.push({a:a.id,b:b.id,conductanceWK:Math.min(8,.5*a.heatCapacityJK,.5*b.heatCapacityJK)})
+    if(links.length===2*BODY_LIMIT)return links
+  }
+  return links
 }

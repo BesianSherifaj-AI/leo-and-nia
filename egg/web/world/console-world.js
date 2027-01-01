@@ -1,7 +1,7 @@
 import {isMachine, partSpec} from '../circuits.js'
 import {displays} from '../machineKit.js'
 import {consoleTVFrame} from '../console-tv.js'
-import {consoleThing, contact, contactTarget, reconcile} from './console-contact.js'
+import {consoleThing, contactTarget, performConsoleContact, consoleLeadRefusal, consoleReachRefusal, reconcile} from './console-contact.js'
 import {createConsoleLink, setPower} from './console-link.js'
 
 export const consoleOp = 'console-contact'
@@ -19,6 +19,7 @@ const available = object => object && !object.hidden && !object.lost && [object.
 const palm = (person, hand) => person[hand === 'left' ? 'left' : 'hand']
 const held = (person, hand) => person[hand === 'left' ? 'heldLeft' : 'held']
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+const rigNotReady = 'The console rig is not ready. Check that its connected props are in place.'
 
 function machinePart(s, objectId, partId) {
   const thing = consoleThing(s, objectId)
@@ -123,15 +124,20 @@ export function prepareConsoleAction(s, action) {
 // Entry for a host that already has a solved hand pose. The motor action uses
 // the same entry after its palm passes through the normal world hand solver.
 export function consoleWorldContact(s, name, who, event) {
+  return contactFailure(s, name, who, event) === null
+}
+
+function contactFailure(s, name, who, event) {
   let action
-  try { action = prepareConsoleAction(s, {rig: name, event}) } catch { return false }
+  try { action = prepareConsoleAction(s, {rig: name, event}) } catch { return 'Invalid console contact.' }
   const link = consoleLink(s, name)
   reconcileRig(s, link)
+  if (!link.ready) return rigNotReady
   if (action.event.cableId) {
     const role = cableRoles.find(key => link.devices[key] === action.event.cableId)
-    if (!propReady(s, link.devices, role)) return false
+    if (!propReady(s, link.devices, role)) return 'The selected lead is not available.'
   }
-  return link.ready && contact(s, link, who, action.event)
+  return performConsoleContact(s, link, who, action.event)
 }
 
 export function consoleHands(person) {
@@ -144,21 +150,25 @@ export function advanceConsoleAction(s, who, person, action, dt, kit, end) {
   const {event, hand, rig} = action
   if (!record(event)) return end(false, 'Invalid console contact.')
   if (event.op === 'button' && !event.down) {
-    const released = consoleWorldContact(s, rig, who, event)
-    return end(released, released ? 'Released the controller button.' : 'There is no matching button contact.')
+    const reason = contactFailure(s, rig, who, event)
+    return end(reason === null, reason ?? 'Released the controller button.')
   }
   delete action.consolePalm
   delete action.consoleApproach
   const link = consoleLink(s, rig)
   if (!link) return end(false, 'The console rig is missing.')
+  if (!ready(s, link.devices, link.kit.cables)) return end(false, rigNotReady)
   if (person.away || person.fall || person.air || person.ride || person.seated || person.sitProgress) return end(false, 'Stand near the console controls.')
   if (event.cableId ? held(person, hand) !== event.cableId : held(person, hand)) {
     return end(false, event.cableId ? 'Take the cable in the selected hand first.' : 'Free the selected hand first.')
   }
   const target = contactTarget(s, link, event)
-  if (!target) return end(false, 'The console contact point is unavailable.')
+  if (!target) return end(false, event.cableId ? 'That port is not on the selected device.' : 'The console contact point is unavailable.')
   const horizontal = Math.hypot(target.x - person.x, target.z - person.z)
-  if (horizontal > .69 || action.t > 1.7) return end(false, 'Move within reach of the console contact.')
+  if (horizontal > .69) return end(false, 'Move within reach of the console contact.')
+  if (action.t > 1.7) return end(false, consoleReachRefusal(s, link, person, event))
+  const reason = consoleLeadRefusal(s, link, event)
+  if (reason) return end(false, reason)
   const bend = Math.max(action.bend, Math.min(.68, 1.16 - (target.y - person.y)))
   if (bend > action.bend) action.contactBend = true
   const progress = Math.min(action.t / .48, 1)
@@ -178,8 +188,8 @@ export function advanceConsoleAction(s, who, person, action, dt, kit, end) {
 export function observeConsoleAction(s, who, person, finish) {
   const action = person.action
   if (action?.op !== consoleOp || !action.consolePalm || distance(palm(person, action.hand), action.consolePalm) > .015) return
-  const ok = consoleWorldContact(s, action.rig, who, action.event)
+  const reason = contactFailure(s, action.rig, who, action.event), ok = reason === null
   // Let the next solved idle movement leave the button from the contact pose.
   if (ok && action.event.op === 'button' && action.event.down) action.pads = {[action.hand]: true}
-  finish(s, who, ok, ok ? 'Console contact made.' : 'The selected console contact could not be made.')
+  finish(s, who, ok, reason ?? 'Console contact made.')
 }

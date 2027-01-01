@@ -1,3 +1,4 @@
+import {physiologyWords} from './world/physiology-words.js'
 import {environmentObservation} from './world/environment-live.js'
 import {heldCompassDeg} from './world/compass-live.js'
 import {liveAir} from './world/air.js'
@@ -101,6 +102,11 @@ function hands(s,p){
       return original.test(texture)?texture.replace(original,label):texture+', '+label
     }
     const t=s.things.find(t=>t.id===id),kind=id.replace(/\d+$/,'')
+    const mass=s.items?.[id]?.kg??t?.kg
+    if(t&&!t.food&&typeof t.material==='string'&&Number.isFinite(temp)&&Number.isFinite(mass)&&mass>0){
+      out.push('the '+t.name+' in your '+word+' hand, about '+Math.max(1,Math.round(mass*1000))+' g, '+feel(t.material)+(t.on?', and it trembles because it is running':''))
+      continue
+    }
     if(t){const metal=t.parts.some(q=>/^#(b9c1c7|d9a93a|8b949a)/i.test(q.color)),w=t.food?300:Math.round(t.parts.reduce((a,q)=>a+q.size[0]*q.size[1]*q.size[2],0)*(metal?4:1.6)/10)*10;out.push('the '+t.name+' in your '+word+' hand, about '+Math.max(40,Math.min(4000,w))+' g, '+feel(t.food?t.food.hot>s.time?'hot':'lukewarm':metal?'cool metal':'smooth')+(t.on?', and it trembles because it is running':''))}
     else out.push('the '+(kind==='ball'?'basketball':kind)+' in your '+word+' hand, '+(grams[kind]||'light')+', '+feel(skin[kind]||'smooth'))
   }
@@ -178,7 +184,7 @@ export function touch(s,n){
 }
 export const bodyText=(s,n)=>{
   const p=s.people[n],b=p.sense??=freshBody()
-  return 'The air feels '+heat(b.warm)+' ('+Math.round(surroundingHeat(s,p))+' °C). You are '+(b.food<15?'very hungry':b.food<38?'getting hungry':b.food<75?'not hungry':'full')+'.'
+  return 'The air feels '+heat(b.warm)+' ('+Math.round(surroundingHeat(s,p))+' °C). You are '+(b.food<15?'very hungry':b.food<38?'getting hungry':b.food<75?'not hungry':'full')+'.'+physiologyWords(s,n)
 }
 // All of it, for the mind and for the display in their eyes.
 export function senses(s,n){

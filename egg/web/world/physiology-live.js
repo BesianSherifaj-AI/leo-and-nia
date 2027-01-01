@@ -12,8 +12,7 @@
 // Only the cold of the place still counts there, in food.
 // sense.warm stays with bodyStep, and the temperature of a place with surroundingHeat. New state
 // is water and sleep pressure alone, in s.worldSim.physiology: {version:1,people,at}. Both are
-// kept and told to nobody, and nothing follows from them yet. No action is chosen, ended or
-// worded here.
+// read by the resident's own body sentence (physiology-words.js). No action is chosen or ended here.
 import {surroundingHeat,roofed} from '../senses.js'
 import {zone} from '../nav.js'
 import {noteSlowed,recoveryRate} from '../powers.js'
@@ -21,6 +20,7 @@ import {heavyLoad} from '../weight.js'
 import {byId} from '../garmentList.js'
 import {liveAir} from './air.js'
 import {activityMet,comfort,step,waterInL} from './physiology.js'
+import {off} from './physiology-words.js'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),part=(v,[a,b])=>clamp((v-a)/(b-a),0,1)
 // What bodyStep takes already, in food points a second. A test holds both against it.
@@ -68,7 +68,6 @@ function drunk(m,since,now){
   return Math.min(litres,10)
 }
 
-const off=new WeakMap()
 // Why physiology stands still in this world, or ''. Not saved: a world loaded anew tries again.
 export const physiologyOff=s=>off.get(s)||''
 
