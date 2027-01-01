@@ -13,8 +13,9 @@ function withinBudget(state,dt){
   return bodies.every(b=>dt*(rates.get(b.id)/b.heatCapacityJK)<=1024*.1)
 }
 
-// Opt-in for existing worlds. No ambient link means insulated.
-export function advanceThermal(s,dt){
+// Opt-in for existing worlds. No ambient link means insulated. airAt(id) may name the air
+// around one unlinked body; every other body meets the outdoor air.
+export function advanceThermal(s,dt,airAt){
   let thermal=s.thermal
   if(!thermal?.bodies?.length||dt===0)return
   if(!Number.isFinite(dt)||dt<0)throw RangeError('Invalid thermal duration')
@@ -33,7 +34,22 @@ export function advanceThermal(s,dt){
     {ambient:{tempC:airTemperature(s),conductanceWK:ambient.conductanceWK}}:null
   const h=dt/count
   try{
+    const apart=new Map()
+    if(view&&airAt){
+      const joined=new Set([...thermal.links.flatMap(l=>[l.a,l.b]),...thermal.sources.map(q=>q.id)])
+      for(const b of thermal.bodies){
+        const tempC=joined.has(b.id)?undefined:airAt(b.id)
+        // One body in steady air is exact over the whole duration.
+        if(Number.isFinite(tempC))apart.set(b.id,step({bodies:[b]},{ambient:{tempC,conductanceWK:ambient.conductanceWK}},dt).state.bodies[0])
+      }
+    }
+    const order=thermal.bodies
+    if(apart.size)thermal.bodies=order.filter(b=>!apart.has(b.id))
     for(let i=0;i<count;i++)thermal=step(thermal,view,h).state
+    if(apart.size){
+      const shared=new Map(thermal.bodies.map(b=>[b.id,b]))
+      thermal.bodies=order.map(b=>apart.get(b.id)||shared.get(b.id))
+    }
   }catch(error){
     if(error instanceof RangeError)return false
     throw error

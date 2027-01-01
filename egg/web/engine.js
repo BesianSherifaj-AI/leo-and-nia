@@ -40,6 +40,7 @@ import {inkOpacity,layers,ownerInk} from './strokes.js'
 import {wipePath,drawPath,sampleDrawing,boardOffset,drawingSize,boardSegment,coversOwnerInk} from './board.js'
 import {markerHeight,markerReach} from './motion/nib.js'
 import {advanceThermal} from './world/thermal-step.js'
+import {placeAir,sweepHeat} from './world/thermal-things.js'
 import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade as upgradeLife,lifeStep,inPlot,beginDrawingInk,clearDrawing,mayWipeDrawing,protectedDrawingReason} from './activities.js'
 import {roomSolids,roomTops,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops,treeHidden,treeAt,arenaSite,nearbyTrees,tarn} from './places.js'
 import {padContact} from './arenaSport.js'
@@ -2852,7 +2853,7 @@ export function tick(s,seconds,stage){
       }
     }
     if(!s.practiceRoom){
-      lifeStep(s,dt,kit);advanceThermal(s,dt);openTick(s,dt,kit)
+      lifeStep(s,dt,kit);sweepHeat(s);advanceThermal(s,dt,placeAir(s));openTick(s,dt,kit)
       // Vehicles publish the rider's final position in openTick, after the ordinary walking pass.
       for(const n in s.people)if(s.people[n].ride)stepFeet(s,n,0)
     }
