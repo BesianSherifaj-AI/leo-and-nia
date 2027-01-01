@@ -16,7 +16,8 @@ export function topAt(who,side,r,f){
   if(c.some(h=>!h)){const k=(a<.5?0:1)+(b<.5?0:2);return c[k]/1000}
   return (c[0]*(1-a)*(1-b)+c[1]*a*(1-b)+c[2]*(1-a)*b+c[3]*a*b)/1000
 }
-// The crown of the shoulder: where a resting palm belongs.
+// The crown of the shoulder: where a resting palm belongs. Equally far out on the left and the right: judged alone,
+// small folds of the shirt put one crown up against the neck and the other out on the arm.
 const crowns={}
 export function crown(who,side){
   const key=who+side
@@ -26,7 +27,7 @@ export function crown(who,side){
     // Level across the shoulder, and far enough out that the fingers stay off the neck.
     let f0=0,h=0
     for(let f=-.06;f<=.08;f+=.01){const y=topAt(who,side,r,f);if(y>h){h=y;f0=f}}
-    const slope=Math.abs(topAt(who,side,r-.03,f0)-topAt(who,side,r+.03,f0))
+    const slope=['left','right'].reduce((sum,each)=>sum+Math.abs(topAt(who,each,r-.03,f0)-topAt(who,each,r+.03,f0)),0)
     if(h&&topAt(who,side,r+.03,f0)&&(!best||slope<best.slope))best={r,f:f0,h,slope}
   }
   return crowns[key]=best
@@ -40,8 +41,10 @@ function normalAt(who,side,r,f){
 // Body measure to world metres. r is counted from the chest line towards this shoulder.
 function frame(b,size,side){
   const m=b.motor||{},c=Math.cos(b.yaw),s=Math.sin(b.yaw),sign=side==='right'?1:-1,lean=m.lean||0
+  // The surface was measured on a level stance. The shoulder above the loaded leg hangs lower.
+  const sink=.03*Math.max(0,sign*(m.pose?.weight||0))
   const point=q=>{
-    const r=sign*q.r*size+(m.shift||0),up=q.h*size-(b.crouch||0)-(m.drop||0)
+    const r=sign*q.r*size+(m.shift||0),up=(q.h-sink)*size-(b.crouch||0)-(m.drop||0)
     const f=q.f*size+(m.advance||0)+Math.max(0,up-.91)*Math.sin(lean)
     return {x:b.x+c*r+s*f,y:b.y+up,z:b.z+s*r-c*f}
   }

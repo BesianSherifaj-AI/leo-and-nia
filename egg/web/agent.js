@@ -459,7 +459,7 @@ export function compile(s,n,step){
       if(!p.ground)up()
       return job('lie down on the floor',p.ground?[{op:'lie'}]:[{op:'sitdown'},{op:'lie'}])
     case 'catch':up();return job('catch '+step.what,[{op:'catch',target:ref(step.what),amount:2}])
-    case 'greet':up();return job('offer '+step.who+' a '+step.how,[{op:'greet',to:named(step.who),kind:step.how,seconds:14}])
+    case 'greet':up();return job('offer '+step.who+' a '+step.how,[{op:'greet',to:named(step.who),kind:step.how,seconds:14,...(step.how==='shoulder touch'&&step.hand?{hand:step.hand}:{})}])
     case 'contact stance':return job(String(msg('set contact stance')),[{op:'contact-stance',to:named(step.who),mode:step.mode,tension:step.tension}])
     case 'push resident':up();return job(String(msg('push {name}',{name:step.who})),[{op:'resident-push',to:named(step.who),part:step.part,direction:step.direction,strength:step.strength}])
     case 'guide resident':up();return job(String(msg('guide {name}',{name:step.who})),[{op:'resident-guide',to:named(step.who),part:step.part,angle:step.angle,secondary:step.secondary}])

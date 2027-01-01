@@ -381,7 +381,8 @@ def steps_schema(c, *, listed=False):
         add("lie down")
         if people:
             add("follow", who=one(people), seconds=number(0, 600))
-            add("greet", who=one(people), how=one(GREET))
+            rows.append({**obj(do=one(["greet"]), who=one(people) if listed else words(96), how=one([*GREET, "shoulder touch"]),
+                               hand=one(["left", "right"])), "required": ["do", "who", "how"]})
         if not c.get("full"):
             add("take", what=one(small))
             catchable = [v for v in small if v in ("ball", "basketball", "football", "apple", "orange")]
