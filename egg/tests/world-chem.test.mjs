@@ -140,9 +140,126 @@ test('iron rusts only when wet, by the stated estimate, with oxygen as the only 
   assert.equal(gone.ironKg,0);close(gone.rustKg,RUST_PER_IRON,1e-12)
 })
 
-test('water another file already removed is not removed again',()=>{
-  const r=step(one(100,{waterKg:1}),{tempC:{pot:100},waterRemovedKg:{pot:.1}},.1)
-  close(family(pot(r.state)),1,1e-12);assert.equal(r.books.massOutKg,0)
+test('water another file took leaves once, with its own heat, and both books say so',()=>{
+  const gone=(tempC,more,kg)=>step(one(tempC,more),{tempC:{pot:tempC},waterRemovedKg:{pot:kg}},.1)
+  for(const [tempC,more] of [[100,{waterKg:1}],[20,{waterKg:1}],[0,{iceKg:.5,waterKg:.5}],[100,{waterKg:.6,steamKg:.4,saltKg:.02}]]){
+    const r=gone(tempC,more,.1),c=pot(r.state)
+    close(c.waterKg,more.waterKg-.1,1e-12);close(c.iceKg,more.iceKg??0,1e-12);close(c.steamKg,more.steamKg??0,1e-12)
+    close(c.tempC,tempC,1e-9);closed(r)
+    close(r.books.massOutKg,.1,1e-15);close(r.books.enthalpyOutJ,.1*4180*tempC,1e-9)
+    assert.equal(r.heatJ.pot,0);assert.deepEqual(r.heatSources,[])
+  }
+  const empty=pot(gone(37,{waterKg:.3},.3).state)
+  assert.equal(empty.massKg,0);assert.equal(empty.enthalpyJ,0)
+  // Only liquid can be taken, never more than is there, and not in no time.
+  for(const [tempC,more] of [[20,{waterKg:.05}],[-5,{iceKg:1}],[120,{steamKg:1}]])assert.throws(()=>gone(tempC,more,.1),RangeError)
+  assert.throws(()=>step(one(20,{waterKg:1}),{tempC:{pot:20},waterRemovedKg:{pot:.1}},0),RangeError)
+  // It goes at the start of the step, so a split step takes it in the first part.
+  const start=one(20,{waterKg:1}),view={tempC:{pot:90},conductanceWK:{pot:40}},take={...view,waterRemovedKg:{pot:.1}}
+  let state=step(start,take,1).state
+  for(let i=1;i<10;i++)state=step(state,view,1).state
+  const whole=pot(step(start,take,10).state)
+  close(pot(state).enthalpyJ,whole.enthalpyJ,1e-6);close(pot(state).waterKg,.9,1e-12);close(whole.waterKg,.9,1e-12)
+})
+
+test('a small heat body never pays more heat than it holds',()=>{
+  // One tick of both files: chemistry first, its bill in the heat tick that follows.
+  const tick=(state,tempC,heatCapacityJK,k,dt)=>{
+    const r=step(state,{tempC:{pot:tempC},heatCapacityJK:{pot:heatCapacityJK},conductanceWK:{pot:k}},dt)
+    const h=heat.step(heat.create({bodies:[{id:'pot',heatCapacityJK,tempC}],sources:r.heatSources}),null,dt)
+    const moved=Math.max(1,Math.abs(r.heatJ.pot))
+    close(-h.storedJ,r.heatJ.pot,1e-6*moved);closed(r)
+    return {state:r.state,tempC:heat.read(h.state,'pot').tempC,heatJ:r.heatJ.pot}
+  }
+  const cold=one(20,{waterKg:1}),r=tick(cold,80,1,100,.1),middle=(80+20*4180)/4181
+  close(r.tempC,middle+(80-middle)*Math.exp(-10*4181/4180),1e-9)
+  // However good the contact, both end at the shared temperature and pass no mark on the way.
+  for(const k of [100,1e9]){
+    const end=tick(cold,80,1,k,1e4)
+    close(end.tempC,middle,1e-8);close(pot(end.state).tempC,middle,1e-9)
+  }
+  const slush=tick(one(0,{iceKg:1}),50,100,20,1e4)
+  close(slush.tempC,0,1e-9);close(pot(slush.state).waterKg,5000/L_FUS_J_KG,1e-9)
+  // The other way round: a hot cell cannot overheat a small body.
+  const hot=tick(one(100,{waterKg:.01,steamKg:.01}),0,100,50,1e4)
+  close(hot.tempC,pot(hot.state).tempC,1e-8);assert.ok(hot.tempC<=100)
+  // One step equals many when the body temperature is carried along.
+  for(const [first,tempC] of [[one(-20,{iceKg:.01,cookAlpha:0}),600],[one(110,{steamKg:.01,cookAlpha:0}),-60]]){
+    const whole=tick(first,tempC,90,2,200)
+    let part={state:first,tempC}
+    for(let i=0;i<400;i++)part=tick(part.state,part.tempC,90,2,.5)
+    const a=pot(whole.state),b=pot(part.state)
+    for(const key of ['iceKg','waterKg','steamKg','cookAlpha'])close(b[key],a[key],1e-9)
+    close(b.tempC,a.tempC,1e-6);close(part.tempC,whole.tempC,1e-6)
+  }
+  const both=heatCapacityJK=>step(cold,{tempC:{pot:80},heatCapacityJK:{pot:heatCapacityJK},conductanceWK:{pot:1}},1)
+  for(const n of [0,-1,NaN,Infinity])assert.throws(()=>both(n),RangeError)
+  // A burner under a pan heats the pan in heat.js, not the cell past it.
+  assert.throws(()=>step(cold,{tempC:{pot:80},heatCapacityJK:{pot:9},conductanceWK:{pot:1},heatInJ:{pot:5}},1),RangeError)
+})
+
+test('food cooks by its own temperature, not by the pan',()=>{
+  const food=tempC=>one(tempC,{waterKg:1,cookAlpha:0}),alpha=r=>pot(r.state).cookAlpha
+  const rate=tempC=>chem.COOK_A*Math.exp(-chem.COOK_EA_J_MOL/(chem.R_GAS*(tempC+273.15)))
+  assert.equal(alpha(step(food(20),{tempC:{pot:100}},60)),0)
+  // Cold food in a hot pan has not begun after a second; hot food in cold air goes on.
+  assert.equal(alpha(step(food(20),{tempC:{pot:250},conductanceWK:{pot:10}},1)),0)
+  close(alpha(step(food(90),{tempC:{pot:20}},60)),-Math.expm1(-60*rate(90)),1e-9)
+  // Water holds the food at 100 C over any pan.
+  close(alpha(step(food(100),{tempC:{pot:250},conductanceWK:{pot:10}},60)),-Math.expm1(-1),1e-9)
+  // The dose follows the whole path: an independent fine sum over warming, and uneven splits.
+  const view={tempC:{pot:95},conductanceWK:{pot:20}},dt=900,n=2e5
+  let sum=0
+  for(let i=0;i<n;i++){
+    const t=95-75*Math.exp(-20/4180*(i+.5)*dt/n)
+    if(t>=60)sum+=rate(t)*dt/n
+  }
+  const whole=alpha(step(food(20),view,dt))
+  close(whole,-Math.expm1(-sum),1e-6)
+  let state=food(20)
+  for(const part of [1,2,3,170,24,300,.5,399.5])state=step(state,view,part).state
+  close(pot(state).cookAlpha,whole,1e-9)
+  // A short warm-up is not lost in a long wait, heating without a body counts, and so does cooling.
+  const quick={tempC:{pot:62},conductanceWK:{pot:4180}},long=alpha(step(food(20),quick,1000))
+  state=food(20)
+  for(let i=0;i<1000;i++)state=step(state,quick,1).state
+  close(long,pot(state).cookAlpha,1e-9)
+  for(const [from,heatInJ] of [[20,80*4180+1e5],[100,-80*4180]]){
+    const once=alpha(warm(food(from),heatInJ,600))
+    state=food(from)
+    for(let i=0;i<60;i++)state=warm(state,heatInJ/60,10).state
+    assert.ok(once>.01);close(pot(state).cookAlpha,once,1e-9)
+  }
+})
+
+test('an open pan vents after the step, and the two books together close',()=>{
+  const start=one(100,{waterKg:1}),r=warm(start,L_VAP_J_KG),out=vent(r.state.cells[0])
+  close(pot(r.state).steamKg,1,1e-9);assert.equal(family(out.cell),0);close(out.steamKg,1,1e-9)
+  close(out.enthalpyJ,418000+L_VAP_J_KG,1e-3)
+  close(r.books.enthalpyStoredJ-out.enthalpyJ+start.cells[0].enthalpyJ,out.cell.enthalpyJ,1e-3)
+  // Nothing is left to heat: no steam at 110 C out of an empty pan.
+  assert.throws(()=>step({cells:[out.cell]},{tempC:{pot:100},heatInJ:{pot:chem.CP_STEAM*10}},.1),RangeError)
+  const dry=step({cells:[out.cell]},{tempC:{pot:200},conductanceWK:{pot:10}},1)
+  assert.equal(dry.tempC.pot,null);assert.equal(dry.heatJ.pot,0)
+})
+
+test('salt counts in a mix by its labelled heat capacity',()=>{
+  const [a,b]=create({cells:[{id:'a',tempC:80,waterKg:1},{id:'b',tempC:20,waterKg:1,saltKg:.1}]}).cells
+  const want=cp=>(80*4180+20*(4180+.1*cp))/(8360+.1*cp),got=read({cells:[mix(a,b)]},{id:'a'}).tempC
+  close(got,want(chem.CP_SALT),1e-9);assert.ok(got<50)
+  close(want(880)-want(864),-.0057,2e-4)
+})
+
+test('solid salt has the heat capacity NIST tabulates',()=>{
+  close(chem.CP_SALT,50.5/.058443,1)
+})
+
+test('salt alone cannot be asked for at a melting or boiling point of water',()=>{
+  for(const tempC of [chem.T_MELT_C,chem.T_BOIL_C])assert.throws(()=>one(tempC,{saltKg:.1}),RangeError)
+  close(pot(one(20,{saltKg:.1})).tempC,20,1e-12);close(pot(one(150,{saltKg:.1})).tempC,150,1e-12)
+  // Salt left behind by a pan boiled dry is at 100 C by its enthalpy, and stays usable.
+  const left=vent(create({cells:[cell(100,{steamKg:1,saltKg:.1})]}).cells[0]).cell
+  close(pot(step({cells:[left]},{tempC:{pot:100}},1).state).tempC,100,1e-6)
 })
 
 test('one long step equals many short ones, through every change of phase',()=>{

@@ -3,9 +3,10 @@
 //
 // Who owns what. This file owns the phase, salt, iron and rust masses, cookAlpha and the
 // enthalpy of a cell. A cell stores enthalpyJ, never a temperature: tempC is always derived.
-//   heat.js           body temperatures. view.tempC is read, heatSources go to its NEXT tick.
+//   heat.js           body temperatures. view.tempC is read before its tick, and that NEXT tick
+//                     must apply heatSources exactly, over the same dt. One cell per body.
 //   water.js, fluid.js  tank litres, rain and evaporation below boiling. waterRemovedKg is water
-//                     they already took; pass the cell net of it, it is not taken twice.
+//                     they took from their litres; step takes it from the cell, so never do both.
 //   materials-si.js   specific heats and densities of water, ice and iron.
 //   machinePlant.js   d.celsius and wet(). wetFraction is an input here.
 //   senses.js cook()  taste and raw, done or burnt. Nothing reads cookAlpha yet.
@@ -13,8 +14,10 @@
 //
 // Approximations: one temperature per cell, constant specific heats, plateaus at 0 and 100 C
 // whatever the air pressure or salt, unlimited oxygen, no reaction heat from rust or cooking.
-// Every formula is exact over dt while the view is constant, so dt is never split. The one
-// coupling left out within a step is the heat capacity of the oxygen that joins the rust.
+// Oxygen that joins the rust brings heat at CP_IRON, because rust is counted at CP_IRON.
+// Every formula is exact over dt while the view is constant (the cooking integral to about
+// 1e-11), so dt is never split. The one coupling left out within a step is the heat capacity
+// of the oxygen that joins the rust.
 // Later home: s.worldSim={version:1,chem:{cells:[...]}}.
 import {dtMax} from './heat.js'
 import {materialSI} from './materials-si.js'
@@ -27,9 +30,9 @@ export const L_FUS_J_KG=333427 // IAPWS R10-06(2009), ice Ih at normal pressure,
 export const L_VAP_J_KG=2256400 // NISTIR 5078 (IAPWS-95) saturation table at 100 C
 export const CP_WATER=materialSI('water').specificHeatJkgK
 export const CP_ICE=ice.specificHeatJkgK
-export const CP_STEAM=1996 // mean from 100 to 200 C at 0.1 MPa, NISTIR 5078 gives about 1997
+export const CP_STEAM=1996 // ESTIMATE, mean from 100 to 200 C at 0.1 MPa: enthalpy rises about 199.7 kJ/kg there (from memory, unchecked)
 export const CP_IRON=iron.specificHeatJkgK // group ESTIMATE, also used for rust
-export const CP_SALT=880 // ESTIMATE, solid NaCl near room temperature
+export const CP_SALT=864 // NIST WebBook, solid NaCl at 298 K: 50.50 J/(mol K) / 58.443 g/mol; ESTIMATE once dissolved
 export const RHO_WATER=waterDensity,RHO_IRON=iron.density,RHO_ICE=ice.density
 export const M_FE=.055845,M_FE2O3=.15969 // kg/mol, rounded standard atomic weights
 export const RUST_PER_IRON=M_FE2O3/(2*M_FE) // 4 Fe + 3 O2 -> 2 Fe2O3; real rust also holds water
@@ -38,7 +41,7 @@ export const COOK_ON_C=60 // ESTIMATE, teaching gate
 export const COOK_EA_J_MOL=1e5 // ESTIMATE, inside the wide range reported for browning
 export const COOK_K_100=1/60 // ESTIMATE, 1/s at 100 C
 export const COOK_A=COOK_K_100*Math.exp(COOK_EA_J_MOL/(R_GAS*373.15))
-export const RUST_UM_YEAR_WET=12 // ESTIMATE inside ISO 9223:2012 steel category C2, 1.3 to 25 um/a
+export const RUST_UM_YEAR_WET=12 // ESTIMATE inside ISO 9223:2012 steel category C2, 1.3 to 25 um/a; a first-year rate, real rust slows over decades
 export const SECONDS_PER_YEAR=31557600 // Julian year
 export const DT_MAX=dtMax
 
@@ -97,6 +100,7 @@ function makeCell(input){
   const {tempC:t,enthalpyJ}=input
   if(t===undefined){c.enthalpyJ=finite(enthalpyJ,'tempC or enthalpyJ');return settle(c)}
   atLeast(t,absoluteZeroC,'tempC')
+  if(c.saltKg&&!(c.iceKg+c.waterKg+c.steamKg)&&(t===T_MELT_C||t===T_BOIL_C))throw RangeError('Salt alone has no melting or boiling point of water')
   if(c.iceKg&&t>T_MELT_C||c.waterKg&&(t<T_MELT_C||t>T_BOIL_C)||c.steamKg&&t<T_BOIL_C)throw RangeError('Phases do not exist at this tempC')
   c.enthalpyJ=(c.saltKg*CP_SALT+(c.ironKg+c.rustKg)*CP_IRON+c.waterKg*CP_WATER)*t+
     c.iceKg*(CP_ICE*t-L_FUS_J_KG)+
@@ -137,50 +141,81 @@ export function vent(from,steamKg){
   return {cell:settle(left),steamKg,enthalpyJ}
 }
 
-// dH/dt = conductance*(bathC - tempC) + powerW, solved stretch by stretch along the curve.
-// Constant power only shifts the temperature the cell is heading for.
-function exchange(c,bathC,conductanceWK,powerW,dt){
-  const line=curve(c),{heat,marks}=line
-  let h=c.enthalpyJ
-  if(!conductanceWK)return h+powerW*dt
-  if(!heat[0]){
-    if(powerW)throw RangeError('An empty cell holds no heat')
-    return h
+const cookRate=tempC=>COOK_A*Math.exp(-COOK_EA_J_MOL/(R_GAS*(tempC-absoluteZeroC)))
+// Integral of f from a to b by three-point Gauss, halved until both halves agree with the whole.
+// settleS is the time constant of f: the early part is always looked at on that scale.
+function integral(f,a,b,settleS,depth=48){
+  const gauss=(a,b)=>{
+    const m=(a+b)/2,r=(b-a)/2,d=r*Math.sqrt(.6)
+    return r*(5*f(m-d)+8*f(m)+5*f(m+d))/9
   }
-  const goalC=finite(bathC+powerW/conductanceWK,'driving temperature')
-  const up=goalC>tempOf(line,h)
-  for(let left=dt,i=0;left>0&&i<=marks.length;i++){
-    const t=tempOf(line,h),gap=goalC-t
-    if(!gap)break
-    const at=up?marks.findIndex(m=>h<m):marks.findLastIndex(m=>h>m)
-    const part=at<0?(up?4:0):up?at:at+1,mark=marks[at]
-    const edgeC=at<0?(up?Infinity:-Infinity):tempOf(line,mark)
-    const C=heat[part]
-    let seconds=Infinity
-    if(!C)seconds=(mark-h)/(conductanceWK*gap)
-    else if(up?goalC>edgeC:goalC<edgeC)seconds=-C/conductanceWK*Math.log((goalC-edgeC)/gap)
-    if(seconds>left)return h+(C?C*gap*-Math.expm1(-conductanceWK*left/C):conductanceWK*gap*left)
-    h=mark
-    left-=seconds
-  }
-  return h
+  const m=(a+b)/2,whole=gauss(a,b),halves=gauss(a,m)+gauss(m,b)
+  if(!depth||b-a<=settleS+a&&!(Math.abs(halves-whole)>1e-11*halves))return halves
+  return integral(f,a,m,settleS,depth-1)+integral(f,m,b,settleS,depth-1)
 }
 
-// view, each a record by cell id: tempC of the heat body (required, also sets the cooking rate),
-// conductanceWK between body and cell (default 0: no exchange), heatInJ already paid for by
-// somebody else over this dt, wetFraction 0..1, waterRemovedKg.
+// dH/dt = conductance*(body - cell) + powerW, solved stretch by stretch along the curve. The
+// body cools by what it gives, unless bodyJK is Infinity. Within a stretch the heat flow decays
+// at one constant pace, or stays constant at pace 0. Also returns the cooking dose of the path.
+function exchange(c,bodyC,conductanceWK,powerW,bodyJK,dt){
+  const line=curve(c),{heat,marks}=line,start=c.enthalpyJ
+  let h=start,dose=0,left=dt
+  if(!heat[0]){
+    if(powerW)throw RangeError('An empty cell holds no heat')
+    return {h,dose}
+  }
+  const flow=()=>finite(conductanceWK*(bodyC-(h-start)/bodyJK-tempOf(line,h))+powerW,'heat flow')
+  const up=flow()>0
+  for(let i=0;left>0&&i<=marks.length;i++){
+    const watts=flow(),t=tempOf(line,h)
+    if(!watts||watts>0!==up)break
+    const at=up?marks.findIndex(m=>h<m):marks.findLastIndex(m=>h>m)
+    const C=heat[at<0?(up?4:0):up?at:at+1]
+    const pace=conductanceWK*((C&&1/C)+1/bodyJK)
+    const secondsTo=joules=>{
+      if(!pace)return joules/watts
+      const share=joules*pace/watts
+      return share<1?-Math.log1p(-share)/pace:Infinity
+    }
+    const joulesAt=s=>pace?watts/pace*-Math.expm1(-pace*s):watts*s
+    const seconds=at<0?Infinity:secondsTo(marks[at]-h),s=Math.min(left,seconds)
+    if(c.cookAlpha!==undefined){
+      const tempAt=s=>C?t+joulesAt(s)/C:t
+      const gate=()=>Math.min(s,secondsTo((COOK_ON_C-t)*C))
+      const from=t>=COOK_ON_C?0:tempAt(s)>=COOK_ON_C?gate():s
+      const to=tempAt(s)>=COOK_ON_C?s:t>=COOK_ON_C?gate():s
+      if(to>from)dose+=integral(s=>cookRate(tempAt(s)),from,to,C&&pace?1/pace:Infinity)
+    }
+    if(seconds>left)return {h:h+joulesAt(left),dose}
+    h=marks[at]
+    left-=seconds
+  }
+  // Nothing flows any more.
+  const t=tempOf(line,h)
+  if(c.cookAlpha!==undefined&&t>=COOK_ON_C)dose+=cookRate(t)*left
+  return {h,dose}
+}
+
+// view, each a record by cell id: tempC of the heat body (required),
+// conductanceWK between body and cell (default 0: no exchange), heatCapacityJK of that body
+// (left out: a bath that never changes, such as the air; give it for every body of heat.js, or a
+// small one is charged more than it holds), heatInJ already paid for by somebody else over this
+// dt (a burner under a finite body heats that body in heat.js instead), wetFraction 0..1,
+// waterRemovedKg of liquid, which leaves at the start of the step with its sensible heat only.
 // heatJ is what the cell took from its heat body, and heatSources charges the body for it.
+// Steam stays in the cell, as under a lid. An open pan calls vent after every step and adds what
+// vent returns to massOutKg and enthalpyOutJ.
 export function step(state,view,dt){
   atLeast(dt,0,'dt')
   if(!Number.isSafeInteger(Math.ceil(dt/DT_MAX)))throw RangeError('Chemistry step is too long')
   const next=create(state),ids=new Set(next.cells.map(c=>c.id))
   const temps=record(record(view,'a view').tempC,'view.tempC')
   const inputs={}
-  for(const k of ['conductanceWK','heatInJ','wetFraction','waterRemovedKg']){
+  for(const k of ['conductanceWK','heatCapacityJK','heatInJ','wetFraction','waterRemovedKg']){
     inputs[k]=record(view[k]??{},'view.'+k)
     for(const [id,n] of Object.entries(inputs[k])){
       if(!ids.has(id))throw RangeError('Unknown cell in view.'+k)
-      within(n,k==='heatInJ'?-Infinity:0,k==='wetFraction'?1:Infinity,k)
+      within(n,k==='heatInJ'?-Infinity:k==='heatCapacityJK'?Number.MIN_VALUE:0,k==='wetFraction'?1:Infinity,k)
     }
   }
   const tempC={},heatJ={},heatSources=[]
@@ -189,19 +224,26 @@ export function step(state,view,dt){
   for(const c of next.cells){
     const {id}=c,bodyC=atLeast(temps[id],absoluteZeroC,'view.tempC of '+id)
     const heatInJ=inputs.heatInJ[id]??0,before=c.enthalpyJ,beforeKg=sum(c)
-    if(dt===0&&heatInJ)throw RangeError('Heat needs a duration')
+    const removedKg=within(inputs.waterRemovedKg[id]??0,0,c.waterKg,'waterRemovedKg of '+id)
+    if(dt===0&&(heatInJ||removedKg))throw RangeError('Heat and removed water need a duration')
     heatJ[id]=0
     if(dt>0){
       const k=inputs.conductanceWK[id]??0
-      c.enthalpyJ=finite(exchange(c,bodyC,k,heatInJ/dt,dt),'enthalpyJ')
-      if(k)heatJ[id]=c.enthalpyJ-before-heatInJ
+      const bodyJK=inputs.heatCapacityJK[id]??Infinity
+      if(k&&heatInJ&&bodyJK<Infinity)throw RangeError('Give heatInJ to the heat body, not past it')
+      if(removedKg){
+        const tookJ=removedKg*CP_WATER*tempOf(curve(c),before)
+        c.waterKg-=removedKg;c.enthalpyJ=sum(c)?before-tookJ:0
+        books.massOutKg+=removedKg;books.enthalpyOutJ+=tookJ
+        settle(c)
+      }
+      const held=c.enthalpyJ,{h,dose}=exchange(c,bodyC,k,heatInJ/dt,bodyJK,dt)
+      c.enthalpyJ=finite(h,'enthalpyJ')
+      if(k)heatJ[id]=h-held-heatInJ
       if(heatJ[id])heatSources.push({id,powerW:finite(-heatJ[id]/dt,'powerW')})
       pay(heatInJ);pay(heatJ[id])
       settle(c)
-      if(c.cookAlpha!==undefined&&bodyC>=COOK_ON_C){
-        const rate=COOK_A*Math.exp(-COOK_EA_J_MOL/(R_GAS*(bodyC-absoluteZeroC)))
-        c.cookAlpha=1-(1-c.cookAlpha)*Math.exp(-rate*dt)
-      }
+      if(dose)c.cookAlpha=1-(1-c.cookAlpha)*Math.exp(-dose)
       const depthM=RUST_UM_YEAR_WET*1e-6*(inputs.wetFraction[id]??0)*(dt/SECONDS_PER_YEAR)
       const lossKg=Math.min(c.ironKg,depthM*c.areaM2*RHO_IRON)
       if(lossKg>0){
