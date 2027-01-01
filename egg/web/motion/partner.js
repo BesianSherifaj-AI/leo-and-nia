@@ -201,6 +201,41 @@ function shoulder(a,b,who,body,own,t,dt,x,z,side='right',lane=lanes.alone){
   if(a.action.shoulderContact)a.action.contact=true
 }
 
+// A clasp of two right hands, in each hand's own terms: where its palm lies from the point between the two (back
+// towards its owner, off the plane the palms meet in, up), how the hand lies, and how far each finger closes.
+// apart: what is added to that while the hands are still, or again, away from each other.
+// Found by measuring the drawn figures against each other with tests/lab/contact-yard.mjs. Metres and radians at size 1.
+export const clasp={
+  height:.981,
+  man:{back:.028,off:.016,up:.005,pitch:.343,tilt:.198,roll:-.323,index:.599,middle:.714,ring:.343,pinky:.016,thumb:.697,spread:.08},
+  woman:{back:.034,off:.021,up:.014,pitch:.608,tilt:.098,roll:-.046,index:.75,middle:.652,ring:.599,pinky:.702,thumb:.154,spread:.4},
+  apart:{aside:.042,behind:.12,above:-.048,pitch:.4,tilt:.05,open:.15}
+}
+function handshake(s,p,q,n,k,t,dt,x,z){
+  const release=smooth((t-1.76)/.34)
+  const stroke=.03*Math.sin(11*t)*Math.sin(Math.PI*clamp((t-.5)/1.2))**2
+  const mid={x:(p.x+q.x)*.5,y:(p.y+q.y)*.5+clasp.height+stroke,z:(p.z+q.z)*.5}
+  // Each hand comes along its own reach, a little to its own side, and the fingers begin to close while the palms
+  // still have some centimetres to go: closed palms leave open fingers no room to wrap. The way out runs backwards.
+  const meet=smooth((t-.3)/.28)*(1-smooth((t-1.62)/.24)),wrap=smooth((t-.44)/.16)*(1-smooth((t-1.62)/.16))
+  for(const [u,sign,name] of [[p,1,n],[q,-1,k]]){
+    const {small,size}=build(s,name,true),c=small?clasp.woman:clasp.man,fx=x*sign,fz=z*sign,nx=fz,nz=-fx,h=u.motor.right
+    const load=smooth(t/.43)*(1-release)
+    u.motor.lean+=load*((sign>0?.115:.09)-stroke*.61)
+    u.motor.turn-=load*(.105+stroke*.83)
+    const w=clasp.apart,away=1-meet,pitch=c.pitch+w.pitch*away,tilt=c.tilt+w.tilt*away
+    const cp=Math.cos(pitch),sp=Math.sin(pitch),off=c.off*size+w.aside*away,back=c.back*size+w.behind*away
+    const goal={x:mid.x-fx*back-nx*off,y:mid.y+c.up*size+sign*w.above*away,z:mid.z-fz*back-nz*off}
+    const normal={x:nx+fx*(cp*tilt+sp*c.roll),y:-sp*tilt+cp*c.roll,z:nz+fz*(cp*tilt+sp*c.roll)}
+    h.gripAxis={x:fx*cp,y:-sp,z:fz*cp,weight:smooth(t/.3)*(1-release)}
+    const rest=trunk(u,-.07,.24,.075)
+    const error=reach(u,'right',mix(goal,rest,release),normal,dt,-fz,fx,.55,1,.10)
+    for(const digit in h.curl)h.curl[digit]=w.open+wrap*(c[digit]-w.open)
+    h.spread=c.spread
+    u.action.gripContact=meet===1&&wrap===1&&release===0&&error<=.004
+  }
+}
+
 export function resolvePartners(s,dt){
   // Contact is instantaneous, even when the other action disappeared.
   for(const n in s.people){
@@ -245,45 +280,27 @@ export function resolvePartners(s,dt){
       shoulder(q,p,n.toLowerCase(),own,other,t,dt,-x,-z,sides[1],theirs)
       continue
     }
-    const high=kind==='high five',shake=kind==='handshake'
-    if(!high&&!shake&&kind!=='hold hands')continue
+    if(kind==='handshake'){handshake(s,p,q,n,k,t,dt,x,z);continue}
+    const high=kind==='high five'
+    if(!high&&kind!=='hold hands')continue
     const nx=high?x:z,nz=high?z:-x
-    const y=(p.y+q.y)*.5+(high?1.64:shake?1.07:.98)
-    const stroke=shake?.036*Math.sin(11*t)*Math.sin(Math.PI*clamp((t-.29)/1.54))**2:0
-    const mid={x:(p.x+q.x)*.5,y:y+stroke,z:(p.z+q.z)*.5}
+    const y=(p.y+q.y)*.5+(high?1.64:.98)
+    const mid={x:(p.x+q.x)*.5,y,z:(p.z+q.z)*.5}
     const close=smooth((.20-distance(a.gripPose?.hand||p.hand,b.gripPose?.hand||q.hand))/.16)
     const release=legacy?(a.hit?smooth((a.t-a.done+.32)/.32):0):
-      smooth((t-(high?.583:shake?1.76:(a.seconds||8)-.34))/.34)
-    const space=(shake?.016+.0025*clamp((d-.86)/.08):pad)+(high?.103*(1-smooth((t-.39)/.18)):0)
-    for(const [u,sign,name] of [[p,1,n],[q,-1,k]]){
+      smooth((t-(high?.583:(a.seconds||8)-.34))/.34)
+    const space=pad+(high?.103*(1-smooth((t-.39)/.18)):0)
+    for(const [u,sign] of [[p,1],[q,-1]]){
       if(high&&!legacy){
         const drive=smooth(t/.47)*(1-smooth((t-.535)/.36))
         u.motor.lean+=drive*(sign>0?.115:.072)
         u.motor.turn-=drive*(sign>0?.11:.16)
       }
-      if(shake){
-        // Share the load through the shoulder girdle while the grip is
-        // closed. A small following movement keeps the feet planted.
-        const load=smooth(t/.43)*(1-release)
-        u.motor.lean+=load*((sign>0?.115:.09)-stroke*.61)
-        u.motor.turn-=load*(.105+stroke*.83)
-      }
       const goal={x:mid.x-sign*nx*space,y:mid.y,z:mid.z-sign*nz*space}
       const rest=trunk(u,-.07,.24,.075)
       const normal={x:nx*sign,y:0,z:nz*sign}
-      let curl=high?.035:.16+.41*close
-      if(shake){
-        // Stagger the palms along the reach so the fingers close around
-        // their far edges. An identical half-closed pose meshes the fingers.
-        const stagger=.0165-.0012*clamp((.70-d)/.12)
-        goal.x+=x*sign*stagger;goal.y-=sign*.0059;goal.z+=z*sign*stagger
-        normal.x+=x*sign*.1625;normal.y=-sign*.20;normal.z+=z*sign*.1625
-        const grip=smooth((t-.26)/.35)*(1-release)
-        curl=.10+grip*((build(s,name).small?.208:.32)-.14*clamp((.70-d)/.12))
-        u.motor.right.gripAxis={x:x*sign,y:-.91,z:z*sign,weight:smooth(t/.43)*(1-release)}
-      }
-      const error=reach(u,'right',mix(goal,rest,release),normal,dt,-z*sign,x*sign,high?.49:.55,1,curl)
-      if(shake){u.motor.right.curl.thumb*=.25;u.action.gripContact=t>=.61&&release===0&&error<=.004}
+      const curl=high?.035:.16+.41*close
+      reach(u,'right',mix(goal,rest,release),normal,dt,-z*sign,x*sign,high?.49:.55,1,curl)
     }
     if(legacy&&distance(p.hand,q.hand)<=.037&&t>.35)a.contact=b.contact=true
   }

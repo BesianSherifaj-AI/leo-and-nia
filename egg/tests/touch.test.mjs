@@ -4,6 +4,7 @@ import {createWorld,enqueue,tick,snapPose} from '../web/engine.js'
 import {stepTouch,balance,resolvePairs,feelText} from '../web/touch.js'
 import {stepFeet} from '../web/stride.js'
 import {put} from '../web/grid.js'
+import {clasp} from '../web/motion/partner.js'
 
 const dt=1/60
 const hit=(s,x)=>stepTouch(s,dt,[{name:'Leo',part:'body',other:'cube',impulseNs:{x,y:0,z:0}}])
@@ -98,7 +99,7 @@ for(const kind of ['handshake','high five','hug'])test(kind+' meets in either up
       if(here&&there){
         met=true
         if(kind==='handshake'){
-          const staggered={x:b.hand.x+.033,y:b.hand.y-.0118,z:b.hand.z+.032}
+          const {man,woman}=clasp,staggered={x:b.hand.x-man.back-woman.back,y:b.hand.y+man.up-woman.up,z:b.hand.z+man.off+woman.off}
           assert.ok(distance(a.hand,staggered)<=.005001)
         }else if(kind==='high five')assert.ok(Math.abs(distance(a.hand,b.hand)-.032)<=.005001)
       }
