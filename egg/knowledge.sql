@@ -697,6 +697,131 @@ insert into fault values
   ('openscad', 'The longest side must be 5 to 400 mm', 'Change the longest side in case.scad to 5–400 millimetres, then export again.'),
   ('openscad', 'free of 240', 'Leave the desk and check the queue. Wait for jobs or refill the spools, then retry the refused transfer.');
 
+-- ---------- The body and things in the hand ----------
+-- Unknown names, empty hands, blocked floor and a seat that must be left keep the rows of go, hands, walk and drop.
+-- They stand before the everyday steps, so their own refusals are found before the general ones of go and walk.
+insert into topic values
+  ('body', 'command', 'Move your own arms, fingers, head, back or legs in one to six poses.',
+   'Each pose names at least one part. What it leaves out stays as it is. both_arms, right_arm or left_arm: rest, forward, side, up, bent, on hip, to face, to head, behind back, point ahead, wave. '
+   || 'fingers: open, fist, thumb up, peace, point. head: straight, down, up, left, right, nod, shake. legs: stand, crouch, jump, lift left, lift right or step forward, back, left, right. tenths is the time. '
+   || 'When it ends an order of your host, the arms stay up until an arm pose rest.',
+   '{"do":"body","poses":[{"both_arms":"up","tenths":10}]}', null),
+  ('catch', 'command', 'Catch a basketball, football, apple or orange that is flying to you.',
+   'Your right hand must be empty and the thing already in the air. You stay where you are and try for two seconds. '
+   || 'A soft throw from 2 to 4 metres away is the easiest. What lies still is picked up with take.',
+   '{"do":"catch","what":"apple"}', null),
+  ('circle', 'command', 'Walk in a ring around a person, place or thing.',
+   'around takes a listed name, times is 1 to 20 whole rounds. You go to the ring by yourself. It needs free floor on all sides, so nothing that stands at the wall, like the piano. '
+   || '“Walked around” tells the rounds.',
+   '{"do":"circle","around":"table","times":2}', null),
+  ('clap', 'command', 'Clap your hands once. Both hands must be empty.',
+   'No other fields. For more claps repeat the step. It works while you stand or sit on the ground. On the bench get up first. You read “clap done”.',
+   '{"do":"clap"}', null),
+  ('contact stance', 'communication', 'Say whether the other resident may touch you, and how stiff you are.',
+   'who is the other resident, never your host. yield allows every push, guiding and lifting while you stand. brace agrees to the one push just asked and holds against it. '
+   || 'withdraw refuses. neutral ends the permission, so each touch is asked for again. tension is 0 to 1. It stays until you set another one.',
+   '{"do":"contact stance","who":"Nia","mode":"yield","tension":0.2}', null),
+  ('express', 'communication', 'Show something with your face, a hand or your eyes, without words.',
+   'moves lists parts like smile, frown, surprise, doubt, wink or pout, each with amount 0 to 1. right or left takes fist, point, open, thumbs up, peace, pinch, beckon or count 1 to count 5. '
+   || 'look takes {"at":"Nia"}. It lasts 1.5 seconds unless you give seconds. No line tells that it worked, only a wrong name is reported. An arm is moved with body.',
+   '{"do":"express","moves":[{"part":"smile","amount":0.8}],"seconds":4}', null),
+  ('hold hand at exact height', 'command', 'Raise one hand to a height in centimetres above the floor. It comes down again by itself.',
+   'hand is left or right, centimetres a whole number. Standing you reach 90 to 197. Sitting the hand ends lower than the number. It may hold something. '
+   || 'The result tells the measured height. For an arm that stays up use body.',
+   '{"do":"hold hand at exact height","hand":"right","centimetres":150}', null),
+  ('kick', 'command', 'Kick the football towards a person, place or thing. Only outside, so go to the pitch first.',
+   'to takes a listed name such as red goal, blue goal or Nia. power is 0 to 100. Up to 70 the ball stays low, above that it flies up to about a metre high. '
+   || 'You run to the ball by yourself. The result says Goal! or how far the ball is from the target.',
+   '{"do":"kick","to":"red goal","power":50}', null),
+  ('lie down', 'command', 'Lie down on the floor where you are, awake. Real sleep is start with the activity sleep.',
+   'No other fields. Your hands must be empty and a metre and a half of floor free in front of you and behind you. You stay down until {"do":"stand"} or a step that walks.',
+   '{"do":"lie down"}', null),
+  ('point', 'communication', 'Point with your arm at a person, place or thing.',
+   'at takes a listed name, seconds is 1 to 20. Standing you turn to it, then the arm comes down again. It also works while you sit. '
+   || 'When only the right hand is full the left one points.',
+   '{"do":"point","at":"Nia","seconds":2}', null),
+  ('sit on the ground', 'command', 'Sit down on the floor or the grass right where you are.',
+   'No other fields. You need no seat and keep what you hold. {"do":"stand"} or a step that walks gets you up again. The bench is {"do":"sit"}.',
+   '{"do":"sit on the ground"}', null),
+  ('throw', 'command', 'Throw what you hold at a person, place or thing. Take it first if your hands are empty.',
+   'at takes a listed name, power is 10 to 100. 50 is meant to arrive, less falls short, more flies past. The right hand throws, or the left when the right is empty. '
+   || 'So that somebody can catch it, use 20 at 2 metres, 30 at 3 and 40 at 4. To hand it over use give.',
+   '{"do":"throw","at":"Nia","power":30}', null),
+  ('wardrobe', 'tool', 'Change single clothes at the wardrobe mirror in the Egg. open walks there, the other commands work only there.',
+   'wear tee jeans boots replaces everything, put hoodie adds or replaces one layer, off boots removes it, close ends. '
+   || 'There are tee, knit-top, hoodie, pullover, training-shirt, jeans, slim-jeans, chinos, training-shorts, summer-dress, sneakers and boots. '
+   || 'design coast tee #236775 stripes long saves an own cut that put coast wears. lend coast Nia lends it once you took it off.',
+   '{"do":"wardrobe","command":"open"}', null),
+  ('wear', 'command', 'Change your whole outfit at once, or your hair at the mirror.',
+   'outfit is casual, sporty or evening and works anywhere. For hair give style, hair and roots together, empty keeps it: {"do":"wear","style":"bob","hair":"red","roots":""}. You walk to the mirror and stay 3 to 5 seconds. '
+   || 'Styles: short, bob, long, curly, spiky, cap, bald, ponytail, halfup, part, fade, tied, curls. For single clothes use wardrobe.',
+   '{"do":"wear","outfit":"sporty"}', null);
+
+insert into alias values
+  ('raise your arm', 'body', 1), ('raise your arms', 'body', 1), ('raise your hand', 'body', 1), ('raise your hands', 'body', 1),
+  ('arms up', 'body', 1), ('hands up', 'body', 1), ('shake your head', 'body', 1), ('crouch down', 'body', 1),
+  ('wave', 'body', 0), ('nod', 'body', 0), ('crouch', 'body', 0), ('arm', 'body', 0), ('arms', 'body', 0),
+  ('catch', 'catch', 0), ('catch it', 'catch', 1), ('catch the', 'catch', 1),
+  ('circle around', 'circle', 1), ('walk around the', 'circle', 1), ('run around the', 'circle', 1), ('go around the', 'circle', 1), ('laps around', 'circle', 1),
+  ('clap', 'clap', 1), ('applaud', 'clap', 0),
+  ('contact stance', 'contact stance', 1), ('brace yourself', 'contact stance', 1), ('stand firm', 'contact stance', 1), ('stance', 'contact stance', 0),
+  ('facial expression', 'express', 1), ('make a face', 'express', 1), ('smile at', 'express', 1), ('wink at', 'express', 1), ('thumbs up', 'express', 1),
+  ('smile', 'express', 0), ('frown', 'express', 0), ('wink', 'express', 0), ('pout', 'express', 0),
+  ('exact height', 'hold hand at exact height', 1), ('raise your hand to', 'hold hand at exact height', 1),
+  ('raise your left hand to', 'hold hand at exact height', 1), ('raise your right hand to', 'hold hand at exact height', 1),
+  ('kick', 'kick', 0), ('kick it', 'kick', 1), ('kick the', 'kick', 1),
+  ('lie down', 'lie down', 1), ('lay down', 'lie down', 1), ('lie on the floor', 'lie down', 1),
+  ('point at', 'point', 1), ('point to', 'point', 1),
+  ('sit on the ground', 'sit on the ground', 1), ('sit on the floor', 'sit on the ground', 1), ('sit on the grass', 'sit on the ground', 1),
+  ('throw', 'throw', 0), ('throw it', 'throw', 1), ('throw the', 'throw', 1), ('throw me', 'throw', 1),
+  ('wardrobe', 'wardrobe', 1), ('change clothes', 'wardrobe', 1), ('change your clothes', 'wardrobe', 1),
+  ('clothes', 'wardrobe', 0), ('boots', 'wardrobe', 0), ('jeans', 'wardrobe', 0), ('hoodie', 'wardrobe', 0), ('sneakers', 'wardrobe', 0),
+  ('outfit', 'wear', 1), ('hairstyle', 'wear', 1), ('haircut', 'wear', 1), ('dye your hair', 'wear', 1), ('wear', 'wear', 0), ('hair', 'wear', 0);
+
+insert into procedure values
+  ('body', 1, '{"do":"body","poses":[{"both_arms":"up","tenths":10}]}', 'Did the movement, 1 poses.', null),
+  ('catch', 1, '{"do":"catch","what":"apple"}', 'Caught apple', null),
+  ('circle', 1, '{"do":"circle","around":"table","times":2}', 'Walked around table 2 times', null),
+  ('clap', 1, '{"do":"clap"}', 'clap done', null),
+  ('contact stance', 1, '{"do":"contact stance","who":"Nia","mode":"yield","tension":0.2}', 'Muscle tension 0.20, stance yield with Nia.', null),
+  ('hold hand at exact height', 1, '{"do":"hold hand at exact height","hand":"right","centimetres":150}', 'right hand reached 1.50 m', null),
+  ('kick', 1, '{"do":"go","to":"pitch"}', 'Arrived at pitch', null),
+  ('kick', 2, '{"do":"kick","to":"red goal","power":50}', 'The ball went into the red goal', null),
+  ('lie down', 1, '{"do":"lie down"}', 'Lying on the floor', null),
+  ('point', 1, '{"do":"point","at":"Nia","seconds":2}', 'Pointed at Nia with the', null),
+  ('sit on the ground', 1, '{"do":"sit on the ground"}', 'Sitting on the ground', null),
+  ('throw', 1, '{"do":"throw","at":"Nia","power":30}', 'Threw it to Nia', null),
+  ('wardrobe', 1, '{"do":"wardrobe","command":"open"}', 'At the wardrobe', null),
+  ('wardrobe', 2, '{"do":"wardrobe","command":"wear tee jeans boots"}', 'Wearing tee, jeans, boots.', null),
+  ('wardrobe', 3, '{"do":"wardrobe","command":"close"}', 'Closed the wardrobe.', null),
+  ('wear', 1, '{"do":"wear","outfit":"sporty"}', 'Wearing sporty', null);
+
+insert into fault values
+  ('body', 'That pose names no part of the body', 'Every pose needs a part and its value, like "right_arm":"up" or "head":"nod".'),
+  ('body', 'jump(s) did not take off', 'You cannot jump from a seat. Get up with {"do":"stand"} first.'),
+  ('catch', 'Need a free hand and a loose object', 'Empty your right hand with {"do":"drop"}. If somebody still holds the thing, catch only once it flies.'),
+  ('catch', '. Closest hand distance ', 'It went past you. Pick it up with {"do":"take","what":"apple"}, or ask for a softer throw from 2 to 4 metres.'),
+  ('catch', 'Use Take for a stationary object', 'It lies still. Pick it up with {"do":"take","what":"apple"}.'),
+  ('circle', 'It took too long. Walked ', 'There is no free ring around it. Choose something that stands free, like {"do":"circle","around":"table","times":1}.'),
+  ('circle', 'Something is in the way around ', 'There is no free ring around it. Choose something that stands free, like {"do":"circle","around":"table","times":1}.'),
+  ('clap', 'Clap needs two free hands', 'Empty both hands with {"do":"drop"}, then clap.'),
+  ('contact stance', 'The other resident is away', 'Nobody is there to touch you. Set it when the other one is back.'),
+  ('hold hand at exact height', ' the requested height', 'Your hand cannot get there. Stand up and choose 90 to 197, like {"do":"hold hand at exact height","hand":"left","centimetres":120}.'),
+  ('kick', ' holding the football', 'If you hold it, {"do":"drop"} it. If somebody else does, ask for it or wait.'),
+  ('kick', 'Could not get to the ball', 'The door is locked or the way is blocked. Wait until it is open, then kick again.'),
+  ('lie down', 'Need the floor and free hands', 'Empty both hands with {"do":"drop"}, then lie down.'),
+  ('wardrobe', 'Use wardrobe open to walk to the mirror first', 'Walk there with {"do":"wardrobe","command":"open"}, then give the command again.'),
+  ('wardrobe', 'Choose a piece from your rack', 'That name is not on the rack. Use a listed piece, like {"do":"wardrobe","command":"put hoodie"}.'),
+  ('wardrobe', 'You are not wearing ', 'You have that piece off already. See what you wear with {"do":"wardrobe","command":"look"}.'),
+  ('wardrobe', 'is on loan to ', 'The other one has it. Choose another piece, like {"do":"wardrobe","command":"put hoodie"}.'),
+  ('wardrobe', 'Lend an unworn piece of your own', 'Take it off first, like {"do":"wardrobe","command":"off tee"}, and name another resident.'),
+  ('wardrobe', 'Choose an unused one-word name and an existing cut', 'Use a new single word and a listed piece, like {"do":"wardrobe","command":"design sea tee #236775"}.'),
+  ('wardrobe', ' at the wardrobe. It has one place', 'Wait until the place at the mirror is free, or ask that person to step aside. Then open it again.'),
+  ('wear', 'Choose a style from ', 'Take a style from that list, like {"do":"wear","style":"bob","hair":"","roots":""}.'),
+  ('wear', 'Use a named hair colour or #RRGGBB', 'Name a plain colour or six hex digits, like {"do":"wear","style":"","hair":"#743e2c","roots":""}.'),
+  ('wear', 'Use a named root colour, #RRGGBB or default', 'Name a plain colour, or remove the tint: {"do":"wear","style":"","hair":"red","roots":"default"}.'),
+  ('wear', 'No way to the wardrobe mirror', 'The mirror is in the Egg and the door is locked or the way blocked. Wait until it is open, then try again.');
+
 -- ---------- Everyday steps ----------
 -- take and the remedy for empty hands are in hands. wait also occurs in the printer procedure.
 insert into topic values

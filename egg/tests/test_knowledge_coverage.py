@@ -12,9 +12,8 @@ sys.path.insert(0, str(EGG))
 import act
 import knowledge
 
-STEPS = set("""animal|arena|ask|body|catch|circle|clap|contact stance|control|drive|express|garage|get off
-guide resident|hold hand at exact height|kick|lie down|lift resident|material|passenger|point|ride|road
-set down resident|sit on the ground|throw|wardrobe|wear""".replace("\n", "|").split("|"))
+STEPS = set("""animal|arena|ask|control|drive|garage|get off|guide resident|lift resident|material
+passenger|ride|road|set down resident""".replace("\n", "|").split("|"))
 ACTIVITIES = set("""draw|build|outside build|invent|football|music|dance|hoops|tic-tac-toe|telescope|talk|sleep
 gallery|lights|walk|rest awake|watch""".replace("\n", "|").split("|"))
 STATIONS = set()
