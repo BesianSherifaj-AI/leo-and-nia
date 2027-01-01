@@ -44559,6 +44559,24 @@
       "note": "Fields are per-shot internal requests; these lines do not establish user-facing options."
     },
     {
+      "id": "internal.directorMemory",
+      "label": "Saved Director layouts, open subpages and the finished tour",
+      "category": "View",
+      "kind": "internal",
+      "reason": "The Director keeps its saved layouts, the subpage last opened and whether the tour was finished in this browser. They are remembered state, not controls of their own.",
+      "aliases": [],
+      "sources": [
+        ""
+      ],
+      "effect": "unknown",
+      "scope": "unknown",
+      "storage_keys": [
+        "egg.layouts",
+        "egg.subpages",
+        "egg.toured"
+      ]
+    },
+    {
       "id": "internal.drawing.geometry",
       "label": "Shape geometry parsing",
       "category": "drawing",
