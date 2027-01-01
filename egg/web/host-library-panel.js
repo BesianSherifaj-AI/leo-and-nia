@@ -1,4 +1,4 @@
-import {h,button,group,note} from './ui.js'
+import {h,button,group,note,text} from './ui.js'
 import {msg} from './lang.js'
 
 export function modelLibraryPanel(c,room){
@@ -10,15 +10,18 @@ export function modelLibraryPanel(c,room){
   async function load(){
     if(loading||loaded)return
     loading=true
-    status.textContent='Loading models…'
+    text(status,msg('Loading…'))
     try{
       const r=await room.api('computer',{op:'libraryList'})
-      if(!r?.ok)throw Error(r?.why||'The library is unavailable.')
-      models.replaceChildren(...r.models.map(m=>h('li',null,h('div',null,m.name,h('small',null,m.triangles.toLocaleString('en')+' triangles')),
+      if(!r?.ok)throw Error(r?.why||'unavailable')
+      models.replaceChildren(...r.models.map(m=>h('li',null,h('div',null,m.name,h('small',null,msg('{count} triangles',{count:m.triangles}))),
         button(msg('Place'),()=>room.send('libraryPlace',m.id)))))
-      status.textContent='Place near you, or near a present resident when you are outside the world.'
+      text(status,msg('Place near you, or near a present resident when you are outside the world.'))
       loaded=true
-    }catch(e){status.replaceChildren(e.message,' ',button(msg('Retry'),load))}
+    }catch(e){
+      text(status,'')
+      status.append(h('span',null,msg(e.message||'unavailable')),' ',button(msg('Reload'),load))
+    }
     finally{loading=false}
   }
   c.onOpen(load)

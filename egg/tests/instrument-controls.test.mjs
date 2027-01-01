@@ -16,7 +16,7 @@ test('the Things panel keeps the model library and both console buttons beside t
   document.body.append(...panel.make.things({...controls([]),onOpen:f=>opens.push(f),onClose(){}}))
   for(const open of opens)await open()
   const buttons=document.querySelectorAll('button')
-  const click=label=>{const b=buttons.find(b=>b.textContent===label);assert.ok(b,label);b.click()}
+  const click=label=>{const b=buttons.find(b=>b.getAttribute('data-en-label')===label);assert.ok(b,label);b.click()}
   assert.ok(document.body.textContent.includes('Listed model'))
   assert.deepEqual(requests,[['computer',{op:'libraryList'}]])
   click('Place');click('Place console props');click('Install console from placed props…');click('Install light meter…')

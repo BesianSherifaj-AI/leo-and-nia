@@ -58,7 +58,7 @@ test('Director lists 50 models from metadata and sends only the chosen id',async
       assert.ok(rows[i].textContent.includes(m.triangles.toLocaleString('en')+' triangles'))
     }
     rows[0].querySelector('button').click()
-    panel.querySelectorAll('button').find(b=>b.textContent==='Remove').click()
+    panel.querySelector('[data-en-label="Remove"]').click()
     assert.deepEqual(sent,[['libraryPlace',listing.models[0].id],['thing','drop','t3']])
   }finally{delete globalThis.document}
 })

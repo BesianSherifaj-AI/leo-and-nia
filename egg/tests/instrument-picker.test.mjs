@@ -45,7 +45,7 @@ test('a lamp on the reader itself cannot be submitted and Cancel sends nothing',
   assert.equal(get('source').disabled,true)
   assert.match(dialog.querySelector('[role="alert"]').textContent,/No eligible powered lamp/)
   select('source','one.bulb');submit()
-  dialog.querySelectorAll('button').find(b=>b.textContent==='Cancel').click()
+  dialog.querySelector('[data-en-label="Cancel"]').click()
   assert.equal(dialog.open,false)
   assert.deepEqual(calls,[])
 })
