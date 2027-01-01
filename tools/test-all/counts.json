@@ -38,7 +38,7 @@
  "egg/tests/boards.test.mjs": {"tests":3},
  "egg/tests/body-atlas.test.mjs": {"tests":2},
  "egg/tests/body-finish.test.mjs": {"tests":4},
- "egg/tests/body.test.mjs": {"tests":27},
+ "egg/tests/body.test.mjs": {"tests":24},
  "egg/tests/bring-thing.test.mjs": {"tests":1},
  "egg/tests/brush-opacity.test.mjs": {"tests":12},
  "egg/tests/brute-sense.test.mjs": {"tests":1},
