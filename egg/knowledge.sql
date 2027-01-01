@@ -705,7 +705,7 @@ insert into topic values
   ('body', 'command', 'Move your own arms, fingers, head, back or legs in one to six poses.',
    'Each pose names at least one part. What it leaves out stays as it is. both_arms, right_arm or left_arm: rest, forward, side, up, bent, on hip, to face, to head, behind back, point ahead, wave. '
    || 'fingers: open, fist, thumb up, peace, point. head: straight, down, up, left, right, nod, shake. legs: stand, crouch, jump, lift left, lift right or step forward, back, left, right. tenths is the time. '
-   || 'When it ends an order of your host, the arms stay up until an arm pose rest.',
+   || 'When it ends an order of your host, the arms stay up until an arm pose rest or, unless told to keep them, another one of your own. Otherwise they sink back.',
    '{"do":"body","poses":[{"both_arms":"up","tenths":10}]}', null),
   ('catch', 'command', 'Catch a basketball, football, apple or orange that is flying to you.',
    'Your right hand must be empty and the thing already in the air. You stay where you are and try for two seconds. '
@@ -780,7 +780,7 @@ insert into alias values
   ('outfit', 'wear', 1), ('hairstyle', 'wear', 1), ('haircut', 'wear', 1), ('dye your hair', 'wear', 1), ('wear', 'wear', 0), ('hair', 'wear', 0);
 
 insert into procedure values
-  ('body', 1, '{"do":"body","poses":[{"both_arms":"up","tenths":10}]}', 'Did the movement, 1 poses.', null),
+  ('body', 1, '{"do":"body","poses":[{"both_arms":"up","tenths":10}]}', 'Did the movement, 1 poses. My arms stay as they are until I change them.', null),
   ('catch', 1, '{"do":"catch","what":"apple"}', 'Caught apple', null),
   ('circle', 1, '{"do":"circle","around":"table","times":2}', 'Walked around table 2 times', null),
   ('clap', 1, '{"do":"clap"}', 'clap done', null),

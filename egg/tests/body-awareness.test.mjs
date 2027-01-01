@@ -1,13 +1,13 @@
 // What Leo and Nia are told about their own body, compared with the body itself.
 // "Told" is the text that every decision carries without asking: place and arms (whereText), the visible face and
 // hands (selfText), the short line of face and hands (expressionState) and the measured contacts (contactFacts).
-// Tests marked todo are known gaps in the line of held arms. They describe the wanted behaviour and fail today.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,enqueue,snapPose,tick,upgrade} from '../web/engine.js'
 import {compile,peopleLines,whereText} from '../web/agent.js'
 import {attention} from '../web/attention.js'
 import {bodyNow} from '../web/bodynow.js'
+import {armsText} from '../web/heldarms.js'
 import {resolve} from '../web/cues.js'
 import {expressionResult,expressionState,restHands,seenText,selfText,start,step} from '../web/express.js'
 import {createLife} from '../web/life.js'
@@ -203,26 +203,35 @@ test('the other one sees the eyebrow that is really raised, by eye, and nothing 
   assert.equal(seenText(s,'Nia','Leo'),'')
 })
 
-// ---------- Told from the body since bodynow.js; the three todos wait for heldarms.js ----------
-test('an arm still on its way up is not told as up',{todo:'armsText names the goal from the first moment of the pose'},()=>{
+// ---------- Told from the body since bodynow.js ----------
+test('an arm still on its way up is not told as up',()=>{
   const s=fresh(),p=s.people.Leo,end=order(s,'Leo',{right_arm:'up',tenths:20})
-  let early=0
-  advance(s,4,()=>{if(!high(p,'right')&&/right arm is up/i.test(whereText(s,'Leo')))early++})
+  let early=0,rising=0
+  advance(s,4,()=>{
+    if(!high(p,'right')&&/right arm is up/i.test(whereText(s,'Leo')))early++
+    if(/Your right arm: asked up, now at (hip|chest|shoulder|head) height, rising\./.test(whereText(s,'Leo')))rising++
+  })
   end()
   assert.ok(high(p,'right'))
-  assert.ok(early<10,early+' ticks told as up with the palm below the head')
+  assert.equal(early,0,early+' ticks told as up with the palm below the head')
+  assert.ok(rising>20,'the way up is told '+rising)
+  assert.match(whereText(s,'Leo'),/Your right arm is up and stays so, for \d+ s now\./)
 })
 
-test('an arm that sinks for the next step is not told as up and staying',{todo:'armsText does not look at the lowering'},()=>{
+test('an arm that sinks for the next step is not told as up and staying',()=>{
   const s=fresh(),p=s.people.Leo
   hold(s,'Leo',{right_arm:'up'})
   command(s,'Leo',{do:'greet',who:'Nia',how:'high five'})
-  let wrong=0
-  advance(s,1.2,()=>{if(palm(p,'right').y<p.y+1&&/right arm is up/i.test(whereText(s,'Leo')))wrong++})
+  let wrong=0,down=0
+  advance(s,1.2,()=>{
+    if(palm(p,'right').y<p.y+1&&/right arm is up/i.test(whereText(s,'Leo')))wrong++
+    if(/Your right arm: asked up, now [^.]*, going down\./.test(whereText(s,'Leo')))down++
+  })
   assert.equal(wrong,0,wrong+' ticks told as up with the palm at the hip')
+  assert.ok(down>5,'the way down is told '+down)
 })
 
-test('an arm pressed down by the other one is told where it is, not where it was asked to be',{todo:'armsText reads the name of the pose, never the joints'},async()=>{
+test('an arm pressed down by the other one is told where it is, not where it was asked to be',async()=>{
   const s=pair(.94),q=s.people.Nia
   const ph=await initPhysics(s)
   try{
@@ -233,6 +242,7 @@ test('an arm pressed down by the other one is told where it is, not where it was
     advance(s,6,()=>{if(q.hand.y<low){low=q.hand.y;said=whereText(s,'Nia')}})
     assert.ok(from-low>.2,'the press moved the hand '+(from-low))
     assert.doesNotMatch(said,/arms are stretched forward and stay so/)
+    assert.match(said,/Your right arm: asked forward, now at (hip|chest) height, pressed by Leo\./,said)
   }finally{ph?.dispose?.()}
 })
 
@@ -393,4 +403,44 @@ test('“already so” counts for a lifted arm only when the arm really hangs',(
   const s=guided(),q=createQuick(s)
   assert.equal(q.isSo('Nia',{right_arm:'rest'}),false)
   assert.equal(q.isSo('Nia',{left_arm:'rest'}),true)
+})
+
+// ---------- The line of ordered arms ----------
+test('the told height of a held hand is the height of the palm',()=>{
+  for(const pose of ['up','forward','side','bent']){
+    const s=fresh(),p=s.people.Leo,end=order(s,'Leo',{both_arms:pose,tenths:20}),seen={}
+    advance(s,4,()=>{
+      const at=/now (at \w+ height|above the head)/.exec(whereText(s,'Leo'))?.[1]
+      if(at)(seen[at]??=[]).push(palm(p,'right').y-p.y)
+    })
+    end()
+    const bounds={'at hip height':[.5,1.12],'at chest height':[.9,1.45],'at shoulder height':[1.2,1.65],'at head height':[1.4,1.95],'above the head':[1.6,2.3]}
+    assert.ok(Object.keys(seen).length,pose)
+    for(const [at,list] of Object.entries(seen))
+      assert.ok(Math.min(...list)>=bounds[at][0]&&Math.max(...list)<=bounds[at][1],pose+' '+at+' '+Math.min(...list)+' to '+Math.max(...list))
+  }
+})
+
+test('arms that are on their way never make the line longer than 160 characters',()=>{
+  const names=['up','forward','side','bent','on hip','to face','to head','behind back','point ahead','other'],levels=[0,40,80,120,170]
+  let longest=''
+  for(const r of names)for(const l of names)for(const a of levels)for(const b of levels)for(const press of [false,true]){
+    const s=fresh(),p=s.people.Leo
+    const arm=(side,name)=>({name,at:0,persist:true,goal:{[side+'Shoulder']:name==='up'?170:90},now:{}})
+    p.armsHeld={right:arm('right',r),left:arm('left',l)};p.joints={rightShoulder:a,leftShoulder:b};s.time=12345
+    if(press)s.people.Nia.action={op:'contact',to:'Leo',inContact:true,press:{side:'right'}}
+    const line=bodyNow(p,{held:armsText(s,'Leo')})
+    if(/: asked/.test(line)&&line.length>longest.length)longest=line
+  }
+  assert.ok(longest.length>100&&longest.length<=160,longest.length+' '+longest)
+})
+
+test('somebody who lies on the floor is not seen as sitting',()=>{
+  const s=pair(1.5)
+  command(s,'Nia',{do:'sit on the ground'});advance(s,6)
+  assert.match(focused(s,'Leo','person:Nia'),/Sitting on the ground/)
+  command(s,'Nia',{do:'lie down'});advance(s,8)
+  assert.ok(s.people.Nia.recline>.9)
+  assert.match(focused(s,'Leo','person:Nia'),/Lying on the ground/)
+  assert.doesNotMatch(focused(s,'Leo','person:Nia'),/Sitting/)
 })

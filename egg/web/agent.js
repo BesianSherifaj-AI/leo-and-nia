@@ -141,8 +141,9 @@ export function candidates(s,n){
   }
   for(const [who,b] of Object.entries(s.people)){
     if(who===n||b.away)continue
+    const rest=restNow(b)
     add('person:'+who,who,eyePoint(s,who),d=>[
-      b.seated?'Seated':b.ground?'Sitting on the ground':b.ride?'Riding':b.air?'In the air':'',
+      rest.kind==='lying'?rest.text[0].toUpperCase()+rest.text.slice(1):b.seated?'Seated':b.ground?'Sitting on the ground':b.ride?'Riding':b.air?'In the air':'',
       d<10&&[b.held,b.heldLeft].filter(Boolean).map(id=>'Holding '+label(s,id)).join(', '),
       who==='You'?'':seenText(s,n,who)])
   }

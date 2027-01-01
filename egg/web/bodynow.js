@@ -3,11 +3,20 @@
 const sides=['right','left'],rad=Math.PI/180
 const MOST=160 // Characters that the limbs may add to a question.
 
-// The shape of one arm. Two equal links from the shoulder give the place of the hand, in arm lengths.
+// Two equal links from the shoulder give the place of the hand, in arm lengths. up is -1 when the arm hangs.
+function reach(j={},side){
+  const lift=(j[side+'Shoulder']||0)*rad,out=(j[side+'ShoulderOut']||0)*rad,elbow=j[side+'Elbow']||0
+  const a=Math.cos(lift),b=Math.cos(lift+elbow*rad)
+  return {bent:elbow>=45,up:-Math.cos(out)*(a+b)/2,ahead:(Math.sin(lift)+Math.sin(lift+elbow*rad))/2,aside:Math.sin(out)*(a+b)/2}
+}
+// How high the hand is on the own body, for these joints.
+export function handHeight(joints,side){
+  const {up}=reach(joints,side)
+  return {up,text:up>.6?'above the head':up>.2?'at head height':up>-.2?'at shoulder height':up>-.65?'at chest height':'at hip height'}
+}
+// The shape of one arm.
 export function armNow(p,side){
-  const j=p.joints||{},lift=(j[side+'Shoulder']||0)*rad,out=(j[side+'ShoulderOut']||0)*rad,elbow=j[side+'Elbow']||0
-  const a=Math.cos(lift),b=Math.cos(lift+elbow*rad),bent=elbow>=45
-  const up=-Math.cos(out)*(a+b)/2,ahead=(Math.sin(lift)+Math.sin(lift+elbow*rad))/2,aside=Math.sin(out)*(a+b)/2
+  const {bent,up,ahead,aside}=reach(p.joints,side)
   if(up>.5)return bent?'raised and bent':'raised'
   if(bent)return 'bent'
   if(ahead>.6)return 'stretched forward'

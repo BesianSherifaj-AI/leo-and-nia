@@ -1,5 +1,6 @@
 import {jointLimits} from './joints.js'
 import {feelIt} from './senses.js'
+import {handHeight} from './bodynow.js'
 
 const sides=['right','left']
 const suffixes=['Shoulder','ShoulderOut','Elbow','Wrist','Hand','Thumb','Index','Middle','Ring','Pinky']
@@ -323,27 +324,47 @@ export function settleArms(s,n,p,a){
   }
 }
 
-// Describe a resident's current held arms in plain language.
+const poseWords={
+  up:'up',forward:'stretched forward',side:'stretched out to the side',bent:'bent',
+  'on hip':'on the hip','to face':'at the face','to head':'at the head',
+  'behind back':'behind the back','point ahead':'pointing ahead',wave:'raised'
+}
+const askedWords={forward:'forward',side:'out to the side'}
+
+// Where a held arm is while it is not in its pose, and why. Empty when the arm is where it was asked to be.
+function offPose(s,n,p,side){
+  const h=p.armsHeld[side],low=lowering(p,side)
+  if(!low&&['Shoulder','ShoulderOut','Elbow'].every(end=>Math.abs((p.joints?.[side+end]||0)-(h.goal[side+end]||0))<=12))return null
+  const now=handHeight(p.joints,side),goal=handHeight(h.goal,side).up,other=n==='Leo'?'Nia':'Leo',peer=s.people[other]?.action,a=p.action
+  const why=low?'going down':peer?.to===n&&peer.inContact&&peer.press?.side===side?'pressed by '+other:
+    armUse(p,side)==='own'&&!(a.op==='body'&&a.i===a.frames?.length-1)?'moving':
+      goal-now.up>.15?'rising':now.up-goal>.15?'sinking':'moving'
+  return {at:now.text,why}
+}
+
+// Describe a resident's current held arms in plain language: where they are, and what was asked when that differs.
 export function armsText(s,n){
   const p=s.people[n]
   const hs=sides.filter(side=>p?.armsHeld?.[side]&&!p.armsHeld[side].drop)
   if(!hs.length)return ''
-  const word={
-    up:'up',forward:'stretched forward',side:'stretched out to the side',bent:'bent',
-    'on hip':'on the hip','to face':'at the face','to head':'at the head',
-    'behind back':'behind the back','point ahead':'pointing ahead',wave:'raised'
-  }
+  const off=Object.fromEntries(hs.map(side=>[side,p.armsHeld[side].wait?null:offPose(s,n,p,side)]))
+  const some=hs.some(side=>off[side]),{right,left}=p.armsHeld
   const age=side=>Math.max(0,Math.floor(s.time-(p.armsHeld[side].at||s.time)))
-  const desc=side=>(word[p.armsHeld[side].name]||'held')+' and stay so, for '+age(side)+' s now'
-  if(hs.length===2&&p.armsHeld.right.name===p.armsHeld.left.name&&!hs.some(side=>p.armsHeld[side].wait)){
-    const note=p.armsHeld.right.persist&&p.armsHeld.left.persist?' Your host asked you to keep them there.':''
-    return 'Your arms are '+desc('right')+'.'+note
+  const asked=h=>poseWords[h.name]?'asked '+(askedWords[h.name]||poseWords[h.name]):'asked to keep its pose'
+  const pair=hs.length===2&&right.name===left.name&&!hs.some(side=>p.armsHeld[side].wait)
+  if(pair&&!some){
+    const note=right.persist&&left.persist?' Your host asked you to keep them there.':''
+    return 'Your arms are '+(poseWords[right.name]||'held')+' and stay so, for '+age('right')+' s now.'+note
   }
+  if(pair&&off.right?.at===off.left?.at&&off.right?.why===off.left?.why)
+    return 'Your arms: '+asked(right).replace('its pose','their pose')+', now '+off.right.at+', '+off.right.why+'.'
   return hs.map(side=>{
     const h=p.armsHeld[side]
     if(h.wait)return 'Your '+side+' arm is busy and goes back up afterwards.'
-    const note=h.persist?' Your host asked you to keep it there.':''
-    return 'Your '+side+' arm is '+(word[h.name]||'held')+' and stays so, for '+age(side)+' s now.'+note
+    if(off[side])return 'Your '+side+' arm: '+asked(h)+', now '+off[side].at+', '+off[side].why+'.'
+    // Beside an arm that is on its way, the short form keeps the line small.
+    const more=some?'.':', for '+age(side)+' s now.'+(h.persist?' Your host asked you to keep it there.':'')
+    return 'Your '+side+' arm is '+(poseWords[h.name]||'held')+' and stays so'+more
   }).join(' ')
 }
 
