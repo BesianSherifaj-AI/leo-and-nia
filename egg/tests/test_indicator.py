@@ -1,4 +1,4 @@
-"""Replay the recorded ngspice 47 prints without running ngspice."""
+"""Replay the recorded ngspice 47 prints without running ngspice or KiCad."""
 import hashlib
 import io
 import json
@@ -21,6 +21,9 @@ from pc_routes import computer_transfer
 
 SPICE = HERE / "fixtures" / "spice"
 NETLIST = SPICE / "led.cir"
+SCHEMATIC = HERE.parent / "linux" / "indicator-kicad" / "indicator.kicad_sch"
+# Placeholder for the first real out.cir from check.sh on the resident machine.
+EXPORT = HERE / "fixtures" / "kicad" / "indicator.cir"
 RECORDING = (SPICE / "ngspice-47-results.txt").read_text(encoding="utf-8-sig")
 PRINTS = dict(block.split("\n", 1) for block in RECORDING.split("=== ")[1:])
 VERSION = "******\n** ngspice-47 : Circuit level simulation program\n"
@@ -40,6 +43,39 @@ def replay():
         raise AssertionError(f"unexpected ngspice call or netlist {argv}")
 
     return indicator.solve(NETLIST, 220, run), indicator.parse_point(PRINTS["ctl=1 R=440"])
+
+
+def replay_kicad():
+    """Use the real helper CLI with the predicted export and existing 220 ohm prints."""
+    states = iter(("0", "1"))
+
+    def run(argv, **kwargs):
+        if argv[:-2] == ["kicad-cli", "sch", "erc", "--exit-code-violations", "-o"]:
+            assert argv[-1] == str(SCHEMATIC)
+            return ""
+        if argv[:-2] == ["kicad-cli", "sch", "export", "netlist", "--format", "spice", "-o"]:
+            assert argv[-1] == str(SCHEMATIC)
+            Path(argv[-2]).write_bytes(EXPORT.read_bytes())
+            return ""
+        if argv == ["ngspice", "--version"]:
+            return VERSION
+        if argv[:-1] == ["ngspice", "-n", "-b"]:
+            deck = Path(argv[-1]).read_text().lower()
+            ctl = next(states)
+            assert f"v2 ctl 0 dc {ctl}\n" in deck
+            assert "r1 n1 n2 220" in deck and "d1 n2 0 " in deck
+            assert ".control\nop\nprint i(v1) v(n2) v(n1) @d1[id]\n.endc\n.end" in deck
+            return PRINTS[f"ctl={ctl} R=220"]
+        raise AssertionError(argv)
+
+    with tempfile.TemporaryDirectory(dir=HERE) as folder:
+        output = Path(folder) / "out.json"
+        with patch("indicator.subprocess.check_output", side_effect=run) as calls:
+            status = indicator.main(["kicad", str(SCHEMATIC), "-o", str(output)])
+        assert status == 0
+        assert [c.args[0][2] for c in calls.call_args_list[:2]] == ["erc", "export"]
+        assert (output.parent / "led.cir").read_bytes() == EXPORT.read_bytes()
+        return json.loads(output.read_text())
 
 
 def desk_steps():
@@ -75,6 +111,13 @@ class IndicatorTransfer(unittest.TestCase):
         self.computers.guest_access.side_effect = [7, 7, ComputerError("Private screen.")]
         self.assertEqual(self.bring(), {"ok": False, "why": "Private screen."})
 
+    def test_kicad_export_binds_only_its_own_result(self):
+        self.solve = replay_kicad()
+        deck = EXPORT.read_bytes()
+        path = "/drive/world/indicator-kicad/out.json"
+        self.assertEqual(self.bring(deck=deck, path=path), {"ok": True, "indicator": self.solve})
+        self.assertIn("stale result", self.bring(deck=deck.replace(b"220", b"440"), path=path)["why"])
+
     def test_reject_stale_failed_and_unrelated_data_without_exposing_file_text(self):
         self.assertIn("stale result", self.bring(deck=NETLIST.read_bytes() + b"\n")["why"])
         solve = self.solve
@@ -94,6 +137,70 @@ class IndicatorTransfer(unittest.TestCase):
 
 
 class IndicatorTests(unittest.TestCase):
+    def test_kicad_solves_the_export_and_hashes_its_unmodified_bytes(self):
+        capture = replay()[0]
+        self.assertEqual(replay_kicad(), dict(capture, netlistHash=hashlib.sha256(EXPORT.read_bytes()).hexdigest()))
+        for value in (b"440", b"0.44k", b"4.4e2"):
+            with self.subTest(value=value):
+                ohms, deck = indicator.parse_kicad(EXPORT.read_bytes().replace(b"220", value))
+                self.assertEqual(ohms, 440)
+                self.assertIn(value, deck)
+
+    def test_kicad_bad_export_never_launches_ngspice(self):
+        raw = EXPORT.read_bytes()
+        for before, after, reason in [
+                (b"R1 /n1 /n2 220", b"* R1 /n1 /n2 220", "R1"),
+                (b"220", b"bad", "R1"), (b"220", b"0", "R1"), (b"220", b"1e500", "R1"),
+                (b"D1 /n2 0", b"* D1 /n2 0", "LED"), (b"D1 /n2 0", b"D1 0 /n2", "LED"),
+                (b".model __D1 D", b"* .model __D1 D", "LED"),
+                (b"V2 /ctl", b"* V2 /ctl", "V2"), (b"S1 /bat", b"* S1 /bat", "S1"),
+                (b".end", b"R1 /n1 /n2 440\n.end", "repeated R1")]:
+            with self.subTest(before=before, after=after), tempfile.TemporaryDirectory(dir=HERE) as folder:
+                def run(argv):
+                    self.assertEqual(argv[0], "kicad-cli")
+                    if argv[2] == "export":
+                        Path(argv[-2]).write_bytes(raw.replace(before, after))
+                    return ""
+
+                result = indicator.solve(Path(folder) / "led.cir", run=run, schematic=SCHEMATIC)
+                self.assertIn(reason, result["error"])
+                json.dumps(result, allow_nan=False)
+
+    def test_kicad_failures_replace_old_json_and_stop_at_the_failed_step(self):
+        for responses, reason in [
+                ([FileNotFoundError()], "kicad-cli not found"),
+                ([subprocess.CalledProcessError(5, ["kicad-cli", "sch", "erc"])], "ERC failed"),
+                (["", subprocess.CalledProcessError(1, ["kicad-cli", "sch", "export"])], "SPICE export failed"),
+                (["", ""], "nonempty KiCad")]:
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory(dir=HERE) as folder:
+                output = Path(folder) / "out.json"
+                output.write_text(json.dumps(replay()[0]))
+                deck = output.with_name("led.cir")
+                deck.write_bytes(NETLIST.read_bytes())
+                with patch("indicator.subprocess.check_output", side_effect=responses) as calls:
+                    with patch("sys.stderr", new_callable=io.StringIO) as terminal:
+                        self.assertEqual(indicator.main(["kicad", str(SCHEMATIC), "-o", str(output)]), 1)
+                self.assertEqual(calls.call_count, len(responses))
+                failed = json.loads(output.read_text())
+                self.assertIn(reason, failed["error"])
+                self.assertIn(reason, terminal.getvalue())
+                self.assertNotIn("closed", failed)
+                self.assertEqual(deck.read_bytes(), NETLIST.read_bytes())
+
+    def test_kicad_cannot_overwrite_the_residents_spice_template(self):
+        def run(argv):
+            self.assertEqual(argv[0], "kicad-cli")
+            if argv[2] == "export":
+                Path(argv[-2]).write_bytes(EXPORT.read_bytes())
+            return ""
+
+        with tempfile.TemporaryDirectory(dir=HERE) as folder:
+            deck = Path(folder) / "led.cir"
+            deck.write_bytes(NETLIST.read_bytes())
+            result = indicator.solve(deck, run=run, schematic=SCHEMATIC)
+            self.assertIn("separate output folder", result["error"])
+            self.assertEqual(deck.read_bytes(), NETLIST.read_bytes())
+
     def test_recorded_currents_and_voltages(self):
         result, closed440 = replay()
         self.assertNotIn("error", result)

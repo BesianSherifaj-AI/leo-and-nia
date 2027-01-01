@@ -109,7 +109,7 @@ class Knowledge(unittest.TestCase):
                             ("electric current", "workshop"), ("give me the apple", "hands"),
                             ("Leo, design a case", "openscad"), ("OpenSCAD", "openscad"),
                             ("design a printable part", "openscad"), ("simulate the circuit", "ngspice"),
-                            ("ngspice", "ngspice"), ("circuit simulation", "ngspice")):
+                            ("ngspice", "ngspice"), ("circuit simulation", "ngspice"), ("KiCad", "kicad")):
             found = knowledge.lookup(text)
             self.assertEqual(found[0]["id"], first, text)
             self.assertEqual(found[0].keys(), {"id", "kind", "purpose", "score"})
@@ -127,7 +127,7 @@ class Knowledge(unittest.TestCase):
         self.assertEqual(knowledge.prerequisites("workshop")[0].keys(), {"needs", "get"})
         self.assertEqual((knowledge.prerequisites("oven"), knowledge.procedure("oven")), ([], []))
         c = {**NEAR, **HANDY}
-        said = [r["get"] for s in ("printer", "workshop", "ngspice", "openscad") for r in knowledge.prerequisites(s)]
+        said = [r["get"] for s in ("printer", "workshop", "ngspice", "openscad", "kicad") for r in knowledge.prerequisites(s)]
         said += [r["step"] for r in knowledge.dump()["procedure"]] + [r["example"] for r in knowledge.dump()["topic"]]
         for step in map(json.loads, said):
             if "sheet" not in step and form(step) == "act":
@@ -181,7 +181,7 @@ class Knowledge(unittest.TestCase):
 
 class Engineering(unittest.TestCase):
     def test_the_order_gets_a_desk_then_the_desk_gets_the_command(self):
-        for words, tool in (("simulate the circuit", "ngspice"), ("design a case", "openscad")):
+        for words, tool in (("simulate the circuit", "ngspice"), ("design a case", "openscad"), ("KiCad", "kicad")):
             row, = knowledge.rows("select * from topic where id = ?", tool)
             for small, limit in ((False, 850), (True, 520)):
                 foot = knowledge.guide({"text": words}, small)
@@ -208,7 +208,7 @@ class Engineering(unittest.TestCase):
         self.assertLessEqual(len(both), 1400)
 
     def test_both_procedures_fit_the_actual_desk_answers_on_each_screen(self):
-        for name, tool in (("Leo", "ngspice"), ("Nia", "openscad")):
+        for name, tool in (("Leo", "ngspice"), ("Nia", "openscad"), ("Nia", "kicad")):
             screen, app, seated = "linux", "home", True
             for row in knowledge.procedure(tool):
                 step = json.loads(row["step"])

@@ -12,11 +12,12 @@ import {controlReading,makerInput} from '../web/makerInput.js'
 import {sheet,lines} from '../web/sheet.js'
 import {apply,control,gear,init,sheetRequest} from '../web/workshop.js'
 
-// Pass the Python helper's JSON straight to the engine. Only the ngspice calls are replayed.
-const [[solved,closed440],[build,bring,switches]]=JSON.parse(execFileSync(process.platform==='win32'?'py':'python3',
-  ['-B','-c','import json, test_indicator as t; print(json.dumps([t.replay(), t.desk_steps()]))'],
+// Pass the Python helper's JSON straight to the engine. Replay KiCad and ngspice offline.
+const [[solved,closed440],[build,bring,switches],kicad]=JSON.parse(execFileSync(process.platform==='win32'?'py':'python3',
+  ['-B','-c','import json, test_indicator as t; print(json.dumps([t.replay(), t.desk_steps(), t.replay_kicad()]))'],
   {cwd:new URL('./',import.meta.url),encoding:'utf8'}))
-const netlistHash=createHash('sha256').update(readFileSync(new URL('./fixtures/spice/led.cir',import.meta.url))).digest('hex')
+const hash=file=>createHash('sha256').update(readFileSync(new URL('./fixtures/'+file,import.meta.url))).digest('hex')
+const netlistHash=hash('spice/led.cir')
 const close=(a,b)=>assert.ok(Math.abs(a-b)<2e-12,a+' vs '+b)
 function rig(extra=''){
   const ops=sheet(lines('add b battery; add sw switch on b top; add lp lamp on b right; power b sw lp; wire sw.out lp.in'+extra))
@@ -36,7 +37,7 @@ function dark(q){
   assert.equal(q.lp.lumens,0)
 }
 
-function desk(t,who,design=build){
+function desk(t,who,design=build,{path='/drive/world/out.json',result=solved}={}){
   const s=createWorld(),pc=who.toLowerCase(),p=s.people[who]
   Object.assign(p,deskSpot(pc,s),{seated:'computer',seatAnchor:{pc,desk:true}})
   const made=apply(s,who,sheetRequest(s,who,design).workshop)
@@ -45,8 +46,8 @@ function desk(t,who,design=build){
   p.held=lamp.id
   const desktop=createLinuxDesktop(s,{api:async(route,request)=>{
     assert.equal(route,'resident-pc')
-    assert.deepEqual(request,{op:'bring',path:'/drive/world/out.json',place:'indicator',guest:false,pc})
-    return {ok:true,indicator:structuredClone(solved)}
+    assert.deepEqual(request,{op:'bring',path,place:'indicator',guest:false,pc})
+    return {ok:true,indicator:structuredClone(result)}
   }})
   t.after(()=>desktop.close())
   async function bind(options={}){
@@ -81,6 +82,21 @@ test('the catalogue sheets and Linux bring bind the held lamp for either residen
     assert.ok(control(copy,who,lamp.id,'sw',1).ok)
     assert.equal(runDevices(copy,.1).signals[lamp.id].lp.lit,solved.closed.ledA/.02)
   }
+})
+
+test('bringing the KiCad solve binds the exported netlist and R1 to the held lamp',async t=>{
+  const path='/drive/world/indicator-kicad/out.json'
+  const {s,lamp,bind}=desk(t,'Nia',build,{path,result:kicad})
+  const {ok,told}=await bind({path})
+  assert.ok(ok,told)
+  const binding=s.work.devices[lamp.id].indicator
+  assert.equal(binding.netlistHash,hash('kicad/indicator.cir'))
+  assert.equal(binding.rOhm,220)
+  dark(runDevices(s,.1).signals[lamp.id])
+  assert.ok(control(s,'Nia',lamp.id,'sw',1).ok)
+  const q=runDevices(s,.1).signals[lamp.id]
+  assert.equal(q.lp.amps,1.827876e-2)
+  close(q.lp.lit,q.lp.amps/.02)
 })
 
 test('bringing JSON cannot target a remote machine, a non-lamp or a switch powered only by signal',async t=>{

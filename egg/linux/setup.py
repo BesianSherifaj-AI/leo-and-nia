@@ -17,7 +17,8 @@ NAME = "LeoNia"  # replaced below by the name that belongs to --data
 IMAGE = "archlinux-2026.12.01.184269.wsl"
 SHA256 = "6708abd8ea7ed1af3b9eb7f424d0eb8afe28ae329d7187454c3d9e6bf6b3c698"
 MIRRORS = ("https://geo.mirror.pkgbuild.com/wsl/2026.12.01.184269/", "https://geo.mirror.pkgbuild.com/wsl/latest/")
-FILES = ("inside.sh", "desktop.sh", "web.py", "bridge.py", "indicator.py", "led.cir")
+FILES = ("inside.sh", "desktop.sh", "web.py", "bridge.py", "indicator.py", "led.cir",
+         "indicator-kicad/indicator.kicad_pro", "indicator-kicad/indicator.kicad_sch", "indicator-kicad/check.sh")
 CONF = """[boot]
 systemd=true
 
@@ -82,7 +83,8 @@ def download(folder):
 def copy_in():
     for name in FILES:
         data = (HERE / name).read_bytes().replace(b"\r\n", b"\n")
-        code, text = inside("sh", "-c", f"mkdir -p /opt/egg && cat > /opt/egg/{name}.new && chmod 755 /opt/egg/{name}.new && mv /opt/egg/{name}.new /opt/egg/{name}", data=data)
+        dest = pathlib.PurePosixPath("/opt/egg") / name
+        code, text = inside("sh", "-c", f"mkdir -p {dest.parent} && cat > {dest}.new && chmod 755 {dest}.new && mv {dest}.new {dest}", data=data)
         if code:
             stop("The programs could not be copied: " + text[-300:])
     inside("sh", "-c", "cat > /opt/egg/bridge && chmod 755 /opt/egg/bridge", data=b"#!/bin/sh\nexec python3 -I /opt/egg/bridge.py\n")

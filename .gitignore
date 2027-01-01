@@ -37,6 +37,11 @@
 !/egg/linux/*.py
 !/egg/linux/*.sh
 !/egg/linux/led.cir
+!/egg/linux/indicator-kicad/
+/egg/linux/indicator-kicad/*
+!/egg/linux/indicator-kicad/indicator.kicad_pro
+!/egg/linux/indicator-kicad/indicator.kicad_sch
+!/egg/linux/indicator-kicad/check.sh
 
 /room/*
 !/room/*.js

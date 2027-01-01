@@ -1,0 +1,21 @@
+{
+  "meta": {
+    "filename": "indicator.kicad_pro",
+    "version": 3
+  },
+  "schematic": {
+    "top_level_sheets": [
+      {
+        "uuid": "7bd4adbc-b30f-406b-a604-e4587b041034",
+        "name": "indicator",
+        "filename": "indicator.kicad_sch"
+      }
+    ]
+  },
+  "sheets": [
+    [
+      "7bd4adbc-b30f-406b-a604-e4587b041034",
+      "Root"
+    ]
+  ]
+}

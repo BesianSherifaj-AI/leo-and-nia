@@ -112,8 +112,10 @@ E
 E
   printf '[org.xfce.mousepad.preferences.file]\nsession-restore="never"\n' > $B/usr/share/glib-2.0/schemas/90_egg.gschema.override
   arch-chroot $B glib-compile-schemas /usr/share/glib-2.0/schemas
-  mkdir -p $B/usr/local/share/egg
+  mkdir -p $B/usr/local/share/egg/indicator-kicad
   install -m644 $D/led.cir $B/usr/local/share/egg/led.cir
+  install -m644 $D/indicator-kicad/indicator.kicad_{pro,sch} $B/usr/local/share/egg/indicator-kicad/
+  install -m755 $D/indicator-kicad/check.sh $B/usr/local/share/egg/indicator-kicad/
   cat > $B/usr/local/share/egg/start.html <<'E'
 <!doctype html><meta charset=utf-8><title>Start</title><style>body{margin:0;height:100vh;display:grid;place-content:center;background:#17313a;color:#f3eddf;font:20px/1.6 "Noto Sans",sans-serif;text-align:center}
 input{width:520px;padding:14px 18px;border:0;border-radius:12px;font:inherit}a{color:#f4b942;margin:0 12px}</style><h1>Your own computer</h1>

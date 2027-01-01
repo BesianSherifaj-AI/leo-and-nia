@@ -564,8 +564,14 @@ insert into alias values
 
 -- ---------- Linux at the desk, then the workshop or the printer ----------
 insert into topic values
+  ('kicad', 'tool',
+   'Check and simulate the 6 V indicator schematic. For a workshop lamp wait "help kicad".',
+   'Edit R1 in /drive/world/indicator-kicad/indicator.kicad_sch and rerun the command. Keep the exported led.cir beside out.json. '
+   || 'For the lamp follow "help ngspice" from step 2. At step 6 use bring world/indicator-kicad/out.json place t1.lp with your device and lamp IDs.',
+   '{"do":"linux","steps":[{"op":"run","command":"cd /drive/world && (test -d indicator-kicad || cp -r /usr/local/share/egg/indicator-kicad .) && cd indicator-kicad && python3 /usr/local/bin/indicator.py kicad indicator.kicad_sch -o out.json && cat out.json","wait":60}]}',
+   'computer'),
   ('ngspice', 'tool',
-   'Solve a 6 V LED circuit, switch open and closed. For a workshop lamp wait "help ngspice".',
+   'Solve a 6 V LED circuit, switch open and closed. For a workshop lamp wait "help ngspice". For the schematic wait "help kicad".',
    'In /drive/world keep {CTL} and {R} in led.cir. Run python3 /usr/local/bin/indicator.py solve led.cir --r 220 -o out.json. '
    || 'R1 is in ohms, n1V and n2V in volts, ledA and supplyA in amps. '
    || 'Hold it, list devices back at the desk, then bring world/out.json place t1.lp with your device and lamp IDs. Solve and bind again after edits.',
@@ -580,12 +586,14 @@ insert into topic values
    'computer');
 
 insert into alias values
+  ('kicad', 'kicad', 1), ('indicator.kicad_sch', 'kicad', 1),
   ('ngspice', 'ngspice', 1), ('circuit simulation', 'ngspice', 1), ('simulate the circuit', 'ngspice', 1),
   ('simulate a circuit', 'ngspice', 1), ('simulate circuit', 'ngspice', 1), ('led.cir', 'ngspice', 1),
   ('openscad', 'openscad', 1), ('design a case', 'openscad', 1), ('design the case', 'openscad', 1),
   ('printable part', 'openscad', 1), ('case.scad', 'openscad', 1), ('case.stl', 'openscad', 1);
 
 insert into prerequisite values
+  ('kicad', 1, 'A free desk with Linux.', '{"do":"start","activity":"computer","screen":"linux"}', null),
   ('ngspice', 1, 'A free desk with Linux.', '{"do":"start","activity":"computer","screen":"linux"}', null),
   ('ngspice', 2, 'Stop after step 1 for simulation alone. For a new lamp start with empty hands and a clear printer.', '{"do":"put on","where":"floor"}', null),
   ('openscad', 1, 'A free desk with Linux.', '{"do":"start","activity":"computer","screen":"linux"}', null),
@@ -593,7 +601,7 @@ insert into prerequisite values
   ('openscad', 3, 'A free hand to collect the case.', '{"do":"put on","where":"floor"}', null);
 
 -- The first command seeds a missing source and keeps any edits. Stop after the solve for a simulation alone.
-insert into procedure select id, 1, example, 'Terminal exit code 0', null from topic where id in ('ngspice', 'openscad');
+insert into procedure select id, 1, example, 'Terminal exit code 0', null from topic where id in ('kicad', 'ngspice', 'openscad');
 insert into procedure select 'ngspice', 4, example, 'Made “lamp”', null from topic where id = 'workshop';
 insert into procedure values
   ('ngspice', 2, '{"do":"egg"}', 'Current window: home', null),
