@@ -53,6 +53,18 @@ function ownChoice(s,n,a){
   return true
 }
 
+// Is this what a viewer or the other resident asked for? Such a step may borrow an arm and never ends a pose of the host.
+function forOthers(s,n){
+  const mind=s.minds?.[n]
+  if(mind?.aside)return true
+  if(byHost(s,n))return false
+  for(let d=mind?.doing;d;d=d.under)for(const q of [d,taskRow(mind,d)]){
+    const from=q?.from||q?.data?.from
+    if(q?.sourceKind==='stream'||q?.sourceKind==='resident'&&q.sourceName!==n||from&&from!==n&&from!=='You')return true
+  }
+  return false
+}
+
 // Identify actions that occupy or briefly use a resident's arm.
 export function armUse(p,side){
   const a=p.action
@@ -106,6 +118,8 @@ const stayPut=new RegExp(lead+'(?:stay|remain|freeze|wait|hold|don\'t move)(?: t
 const notDown=new RegExp(lead+'(?:don\'t|never) (?:(?:ever|you|dare|let) )*(?:lower|drop|put|take|move|relax|rest|release|bring) ('+ofArms+'|it|them)\\b')
 const taking=new RegExp('^(?:take|grab|pick|bring|carry|fetch|get|give|hold)\\b(?! (?:'+ofArms+'|it|them|that|still)\\b)')
 const asking=/^(?:(?:can|could|will|would|do|does|did|are|is|should|shall|may) (?:you|i|we|your|the)|why|how|what|who|where)\b/
+// “Can you keep them up?” asks for it. “Can you tell me …” and “would you … if I asked” stay questions.
+const polite=/^((?:(?:please|now|then|just|also|so|hey|ok|okay|leo|nia) )*)(?:(?:can|could|will|would) you|(?:would|do) you mind)(?! (?:mind|(?:please )?(?:tell|say|explain|describe|show|see|feel|remember|think|know|believe|guess|imagine))\b)(?! .*\bif (?:i|we)\b) (?:(?:please|just|kindly|maybe|perhaps) )*(?=\w)/
 const allowed=/\byou (?:can|may|could) (?:\w+ )?(?:lower|drop|put|take|move|relax|rest|change)\b/
 const onMyWord=/\b(?:when|once|after|if|as soon as) i\b/
 
@@ -113,14 +127,15 @@ const onMyWord=/\b(?:when|once|after|if|as soon as) i\b/
 function asksToKeep(text,side){
   const words=String(text||'').toLowerCase().replace(/[’‘`]/g,"'").replace(/["“][^"”]*["”]/g,' ')
     .replace(/\b(?:do not|dont)\b/g,"don't").replace(/…/g,'.')
-    .replace(/[, ]+(?:ok|okay|alright|right|please|understood)\s*\?+/g,'.')
+    .replace(/[, ]+(?:ok|okay|alright|right|please|understood|(?:can|could|will|would) you(?: please)?)\s*\?+/g,'.')
     .replace(/\b(?:left|right)(?: (?:arm|hand))? and (?:(?:your|the) )?(?:left|right)\b/g,'both')
     .replace(/\b(?:arms and hands|hands and arms)\b/g,'arms').replace(/\bwhile (?=keeping|holding)/g,', ')
   // What “it” and “them” mean (the order posed the arms, so those at first), the arm named last, and whether the clause just before posed the arms.
   let about='arms',last='',posed=false,found=[]
   for(const [sentence] of words.matchAll(/[^.!?\n]+[.!?\n]*/g)){
-    const clauses=sentence.replace(/[.!?\n]+$/,'').split(/[,;:]|\b(?:and|then|but)\b/).map(q=>q.replace(/\s+/g,' ').trim()).filter(Boolean)
-    const question=sentence.includes('?')||clauses.some(q=>asking.test(q))
+    const spoken=sentence.replace(/[.!?\n]+$/,'').split(/[,;:]|\b(?:and|then|but)\b/).map(q=>q.replace(/\s+/g,' ').trim()).filter(Boolean)
+    const clauses=spoken.map(q=>q.replace(polite,'$1').replace(/^not (?=\w)/,"don't "))
+    const question=sentence.includes('?')&&!spoken.some(q=>polite.test(q))||clauses.some(q=>asking.test(q))
     let first=false
     for(const clause of clauses){
       const told=untilTold.exec(clause),head=(told?clause.slice(0,told.index):clause).trim()
@@ -206,8 +221,9 @@ export function beginArms(s,n,p,action){
     if(!h)continue
     const use=armUse(p,side)
     if(!use||action.op==='body')continue
-    // Walking and sitting leave a raised arm alone. A step that needs this arm ends the pose, unless he asked to keep it.
-    if(!h.persist)dropArm(p,side)
+    // Walking and sitting leave a raised arm alone. A step that needs this arm ends the pose, unless he asked to keep it
+    // or the step is for a viewer or the other resident.
+    if(!h.persist&&!forOthers(s,n))dropArm(p,side)
     if(use==='own')continue
     clear(p,side)
     if(h.drop||!p.armsHeld[side])delete p.armsHeld[side]
@@ -347,7 +363,7 @@ export function settleArms(s,n,p,a){
     const last=[...a.frames].reverse().find(frame=>frame.named?.[side]!=null)
     if(last)names[side]=last.named[side]
   }
-  if(!byHost(s,n)&&!(a.host&&!source)){
+  if(!byHost(s,n)&&!(a.host&&!source&&!forOthers(s,n))){
     // They may lower or change their arms themselves, unless the host asked to keep them there. A wave changes nothing.
     if(ownChoice(s,n,a))letArms(p,sides.filter(side=>{
       const h=p.armsHeld?.[side]

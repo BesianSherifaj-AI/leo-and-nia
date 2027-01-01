@@ -214,3 +214,50 @@ test('host rest, a new host pose and stop end a kept pose',()=>{
   createLife(s,{brain:async()=>({}),ready:()=>true,demo:()=>false,picture:()=>null,eyes:()=>null,engaged:()=>false,changed(){},speak(){}}).stop('Leo')
   settle(s);assert.equal(s.people.Leo.armsHeld,undefined)
 })
+
+// ---------- A polite request is the order, a question about the arms is not ----------
+const politeWords=[
+  'Can you keep your arms up until I say?','Could you hold your hands up till I tell you','Leo, can you please keep both arms up until I say stop?',
+  'Would you keep your arms up?','Will you raise your arms and keep them up until I say?','Please could you leave your hands up until I tell you?',
+  'Would you mind keeping your arms up until I say?','Can you not lower your arms until I say?','Raise your arms. Can you keep them up?',
+  'Keep your arms up until I say, will you?','Raise your arms, could you hold them there until I say?']
+const armQuestions=[
+  'Are your arms up?','Raise your arms. Are you keeping them up until I say?','Raise your arms. How long can you keep your arms up?',
+  'Raise your arms. Can you tell me if you keep your arms up until I say?','Raise your arms. Would you keep your arms up if I asked?',
+  'Raise your arms. Do you keep your arms up until I say?','Can you raise your arms?','Could you keep your arms up for ten seconds?',
+  'Can you keep your arms up until you are tired?']
+for(const words of politeWords)test('a polite request to keep them counts: '+words,()=>{
+  const s=raised(null,words),p=s.people.Leo
+  s.minds.Leo.doing={...own};go(s,{do:'body',poses:[{both_arms:'rest'}]});settle(s)
+  assert.ok(p.armsHeld?.right?.persist&&p.armsHeld?.left?.persist);assert.ok(arms(p)>1.6)
+})
+for(const words of armQuestions)test('no order to keep them, asked: '+words,()=>{
+  const p=raised(null,words).people.Leo
+  assert.equal(p.armsHeld.right.persist,false);assert.equal(p.armsHeld.left.persist,false)
+})
+
+// ---------- Only the host, or the resident's own choice, ends the host's pose ----------
+const brief={wave:[{op:'wave',target:'right'}],salute:[{op:'salute',target:'right'}],clap:[{op:'emote',target:'clap'}],'high five':[{op:'greet',to:'Nia',kind:'high five',seconds:2}]}
+const others={viewer:{kind:'task',host:true,sourceKind:'stream',sourceName:'Sam',data:{must:true}},
+  'the other resident':{kind:'task',sourceKind:'resident',sourceName:'Nia'},'the other resident, older save':{kind:'task',data:{from:'Nia'}}}
+function steps(s,ops){const p=s.people.Leo;enqueue(s,'Leo',structuredClone(ops));for(let i=0;i<3600&&(p.action||p.queue.length);i++)tick(s,1/60)}
+for(const [who,doing] of Object.entries(others))test('what '+who+' asks for only borrows the arms of an ordinary host pose',()=>{
+  for(const [name,ops] of Object.entries(brief)){
+    const s=raised(),p=s.people.Leo;s.minds.Leo.doing=structuredClone(doing)
+    steps(s,ops);s.minds.Leo.doing=null;settle(s)
+    assert.ok(p.armsHeld?.right&&p.armsHeld?.left,name);assert.ok(arms(p)>1.6,name+' '+arms(p))
+  }
+  const s=raised(),p=s.people.Leo;s.minds.Leo.doing=structuredClone(doing)
+  go(s,{do:'body',relax:true,host:true,poses:[{right_arm:'wave'}]});s.minds.Leo.doing=null;settle(s)
+  assert.ok(arms(p)>1.6,'a wave with relax '+arms(p))
+})
+test('an answer to the other resident in between leaves the host pose too',()=>{
+  const s=raised(),p=s.people.Leo,m=s.minds.Leo;m.aside=true
+  steps(s,brief['high five']);m.aside=false;settle(s);assert.ok(arms(p)>1.6)
+})
+test('a wave step of the host, also one he only asked for, still ends it as before',()=>{
+  for(const doing of [host,{kind:'task',sourceKind:'unknown',data:{from:'You'}}]){
+    const s=raised(),p=s.people.Leo;s.minds.Leo.doing=structuredClone(doing)
+    steps(s,brief.wave);settle(s);assert.equal(p.armsHeld?.right,undefined);assert.ok(low(p.hand)&&high(p.left))
+  }
+})
