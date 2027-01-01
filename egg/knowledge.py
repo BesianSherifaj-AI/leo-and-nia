@@ -126,20 +126,47 @@ def manual(machine):
     return "\n".join(lines)
 
 
+def _linux_remedy(receipt):
+    """A failed step or command can suggest a catalogue fix. The receipt stays private."""
+    last = re.split(r"(?m)^(?=Step \d+ failed\. |Terminal exit code |Command still running\.)", receipt)[-1]
+    if not re.match(r"Step \d+ failed\. |Terminal exit code [1-9]", last):
+        return ""
+    fixes = rows("""select remedy from fault join topic on topic.id = fault.machine
+                    where json_extract(example, '$.do') = 'linux' and instr(lower(?), lower(says)) > 0
+                    order by length(says) desc limit 1""", last)
+    return fixes[0]["remedy"] if fixes else ""
+
+
 def _topics(c, order, result, small):
     """A topic called by name, its open editor while that is empty, or one line after its refusal."""
     named, out = mentioned(order, 1), []
-    for topic in rows("select * from topic order by rowid"):
+    help_key = str(c.get("help") or "")
+    manual_id = find(help_key) if help_key else ""
+    linux = c.get("linux") or {}
+    if linux.get("input") == "linux" and (fix := _linux_remedy(str(linux.get("text") or ""))):
+        return ["After that refusal: " + fix]
+    for topic in rows("select *, json_extract(example, '$.do') as action from topic order by rowid"):
         id = topic["id"]
+        # A reach or stock refusal outside Linux can also be ordinary workshop or printer work.
+        if topic["action"] == "linux" and id not in named:
+            continue
         editor = c.get(id) if isinstance(c.get(id), dict) else None  # The engine sends an open editor under its name.
         if editor is not None and (c.get("app") or id) != id:
             continue
         if fix := after(id, result):
             return ["After that refusal: " + fix]
-        offered = not topic["activity"] or topic["activity"] in c.get("available", [topic["activity"]])
-        if str(c.get("help") or "").startswith(id) or (editor.get("kind") if editor is not None else c.get("app") or not offered or id not in named):
+        if help_key.startswith(id) or manual_id == id:
             continue
-        first = prerequisites(id)[:1] if editor is None else []
+        if editor is not None:
+            if editor.get("kind"):
+                continue
+        elif id not in named:
+            continue
+        at_desk = linux and topic["action"] == "linux"
+        offered = not topic["activity"] or topic["activity"] in c.get("available", [topic["activity"]])
+        if editor is None and not at_desk and (c.get("app") or not offered):
+            continue
+        first = prerequisites(id)[:1] if editor is None and not at_desk else []
         out.append("\n".join(filter(None, [f"About the {id}: " + topic["purpose"], "" if small else topic["basics"],
                                            "Example " + (first[0]["get"] if first else topic["example"])])))
     return out

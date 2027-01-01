@@ -362,28 +362,56 @@ function temperature(c,p,amps,excess,reason){
   faults.push(fault(id,'plus','smoke',id+' damaged by '+reason+' at '+digits(amps)+' A. Replace the part'))
 }
 
-// One device.indicator maps V1, S1 and D1 to built parts. The expected template
-// hash and R1 belong to the binding. Read the result afresh even on a cached assembly.
+// One device.indicator maps V1, S1 and D1 to built parts. Verify the same
+// wires and operating points at binding and on each tick, even on a cached assembly.
+function indicatorFault({byId,inputs,nets},{battery,switch:sw,lamp,netlistHash,rOhm,ratedA=.02,result}){
+  if(byId.get(lamp)?.kind!=='lamp')return 'needs a lamp'
+  if(byId.get(sw)?.kind!=='switch')return 'needs a wire from a switch output to '+lamp+'.in'
+  const supply=nets.find(g=>g.cells.length===1&&g.cells[0].id===battery&&g.cells[0].kind==='battery')
+  // A signal cable can power ordinary controls. Here both poles must really be wired.
+  if(!supply||supply.short||![sw,lamp].every(id=>supply.pos.has(id+'.plus')&&supply.neg.has(id+'.minus')))
+    return 'needs both poles of '+sw+' and '+lamp+' wired to '+(battery?'the single battery '+battery:'a single battery')
+  if(inputs.get(lamp+'.in')!==sw+'.out')return 'needs a wire from '+sw+'.out to '+lamp+'.in'
+  if(!result)return 'is missing its ngspice result'
+  if(result.error!=null)return 'ngspice solve failed'
+  if(typeof netlistHash!=='string'||!/^[a-f0-9]{64}$/.test(netlistHash)||result.netlistHash!==netlistHash||
+    !Number.isFinite(rOhm)||rOhm<=0||result.rOhm!==rOhm)return 'has a stale result. Solve again with the current netlist and R1'
+  if(!Number.isFinite(ratedA)||ratedA<=0)return 'has an invalid rated LED current'
+  if(typeof result.ngspice!=='string'||!result.ngspice.trim())return 'is missing the ngspice version'
+  for(const state of ['open','closed']){
+    const point=result[state]
+    if(!point||![point.ledA,point.supplyA,point.n1V,point.n2V].every(v=>Number.isFinite(v)&&v>=0))
+      return 'has a missing or invalid '+state+' current or voltage'
+  }
+}
+
+export function connectIndicator(s,id,lamp,result){
+  const t=built(s,id)
+  if(!t)throw Error(id+' is not a reachable built device.')
+  const box=circuit(s,t)
+  const sw=box.inputs.get(lamp+'.in')?.split('.')[0]
+  const supply=box.nets.find(g=>g.pos.has(lamp+'.plus')&&g.neg.has(lamp+'.minus'))
+  const battery=supply?.cells[0]?.id
+  const binding={battery,switch:sw,lamp,netlistHash:result?.netlistHash,rOhm:result?.rOhm,result}
+  const why=indicatorFault(box,binding)
+  if(why)throw Error(lamp+' indicator '+why)
+  device(s,id).indicator=binding
+  return 'Bound '+id+'.'+lamp+' to ngspice at '+binding.rOhm+' ohms, switch '+id+'.'+sw+'.'
+}
+
 function prepareIndicator(c){
-  const {d,byId,signals,inputs,nets,faults}=c
+  const {d,byId,signals,faults}=c
   const {battery,switch:sw,lamp,ratedA=.02,result}=d.indicator
-  const fail=text=>faults.push(fault(lamp,'in','spice',lamp+' indicator '+text))
+  const why=indicatorFault(c,d.indicator)
+  if(why)faults.push(fault(lamp,'in','spice',lamp+' indicator '+why))
   const lampPart=byId.get(lamp),control=byId.get(sw)
-  if(lampPart?.kind!=='lamp')return fail('needs a lamp')
+  if(lampPart?.kind!=='lamp')return
   // Reserve the branch even on failure, so the ordinary lamp rule cannot light it.
   const branch=c.indicator={lamp:lampPart,ratedA,ledA:0,supplyA:0}
   const q=signals[lamp]
   q.in=q.lit=q.lumens=0
-  if(control?.kind!=='switch')return fail('needs a switch at '+sw)
-  branch.switch=control
-  const supply=nets.find(g=>g.cells.length===1&&g.cells[0].id===battery&&g.cells[0].kind==='battery')
-  // A signal cable can power ordinary controls. Here both poles must really be wired.
-  if(!supply||supply.short||![sw,lamp].every(id=>supply.pos.has(id+'.plus')&&supply.neg.has(id+'.minus')))
-    return fail('needs both poles of '+sw+' and '+lamp+' wired to the single battery '+battery)
-  if(inputs.get(lamp+'.in')!==sw+'.out')return fail('needs a wire from '+sw+'.out to '+lamp+'.in')
-  const error=indicatorError(d.indicator)
-  if(error)return fail(error)
-  if(d.damage[battery]||d.damage[sw]||d.damage[lamp]||!d.chargeJ[battery])return
+  if(control?.kind==='switch')branch.switch=control
+  if(why||d.damage[battery]||d.damage[sw]||d.damage[lamp]||!d.chargeJ[battery])return
   // S1 follows the handle now, with the same threshold as the workshop switch.
   q.in=Number(d.controls[sw]>.5)
   const point=q.in?result.closed:result.open
@@ -486,7 +514,8 @@ function power(c){
       q.amps=offered?q.availableA*(1-spare/offered):0;q.plus=volts;q.powered=q.availableA>0
     }
     for(const p of live){
-      const {id}=p,amps=batteryA?Math.max(0,current-offered)*available(p)/batteryA:0
+      // Compute the share first so a single cell keeps the exact solved supply current.
+      const {id}=p,amps=batteryA?Math.max(0,current-offered)*(available(p)/batteryA):0
       // The cell also pays for heat lost inside a current-limited supply.
       d.chargeJ[id]=Math.max(0,d.chargeJ[id]-6*amps*.1)
       if(d.chargeJ[id]<1e-10)d.chargeJ[id]=0

@@ -562,6 +562,78 @@ insert into topic values
 insert into alias values
   ('pressing', 'pressing', 1), ('press', 'pressing', 0), ('pressure', 'pressing', 0), ('push down', 'pressing', 1), ('press down', 'pressing', 1);
 
+-- ---------- Linux at the desk, then the workshop or the printer ----------
+insert into topic values
+  ('ngspice', 'tool',
+   'Solve a 6 V LED circuit, switch open and closed. For a workshop lamp wait "help ngspice".',
+   'In /drive/world keep {CTL} and {R} in led.cir. Run python3 /usr/local/bin/indicator.py solve led.cir --r 220 -o out.json. '
+   || 'R1 is in ohms, n1V and n2V in volts, ledA and supplyA in amps. '
+   || 'Hold it, list devices back at the desk, then bring world/out.json place t1.lp with your device and lamp IDs. Solve and bind again after edits.',
+   '{"do":"linux","steps":[{"op":"run","command":"cd /drive/world && (test -e led.cir || cp /usr/local/share/egg/led.cir .) && python3 /usr/local/bin/indicator.py solve led.cir --r 220 -o out.json && cat out.json","wait":40}]}',
+   'computer'),
+  ('openscad', 'tool',
+   'Design a case in OpenSCAD. For printer steps wait "help openscad".',
+   'In /drive/world edit case.scad in millimetres. Subtract a raised inner cube to leave a floor. '
+   || 'Run openscad -o case.stl case.scad. On success use bring world/case.stl place printer once. Omit size. PLA is default. '
+   || 'Leave and check status. Wait for Tray # to match Queued #. Use that id instead of 1. KiCad and FreeCAD are also installed.',
+   '{"do":"linux","steps":[{"op":"run","command":"cd /drive/world && (test -e case.scad || echo ''difference(){cube([60,40,20]); translate([2,2,2]) cube([56,36,20]);}'' > case.scad) && openscad -o case.stl case.scad","wait":60}]}',
+   'computer');
+
+insert into alias values
+  ('ngspice', 'ngspice', 1), ('circuit simulation', 'ngspice', 1), ('simulate the circuit', 'ngspice', 1),
+  ('simulate a circuit', 'ngspice', 1), ('simulate circuit', 'ngspice', 1), ('led.cir', 'ngspice', 1),
+  ('openscad', 'openscad', 1), ('design a case', 'openscad', 1), ('design the case', 'openscad', 1),
+  ('printable part', 'openscad', 1), ('case.scad', 'openscad', 1), ('case.stl', 'openscad', 1);
+
+insert into prerequisite values
+  ('ngspice', 1, 'A free desk with Linux.', '{"do":"start","activity":"computer","screen":"linux"}', null),
+  ('ngspice', 2, 'Stop after step 1 for simulation alone. For a new lamp start with empty hands and a clear printer.', '{"do":"put on","where":"floor"}', null),
+  ('openscad', 1, 'A free desk with Linux.', '{"do":"start","activity":"computer","screen":"linux"}', null),
+  ('openscad', 2, 'Free spool stock and room in the queue.', '{"do":"operate","what":"printer","op":"status"}', null),
+  ('openscad', 3, 'A free hand to collect the case.', '{"do":"put on","where":"floor"}', null);
+
+-- The first command seeds a missing source and keeps any edits. Stop after the solve for a simulation alone.
+insert into procedure select id, 1, example, 'Terminal exit code 0', null from topic where id in ('ngspice', 'openscad');
+insert into procedure select 'ngspice', 4, example, 'Made “lamp”', null from topic where id = 'workshop';
+insert into procedure values
+  ('ngspice', 2, '{"do":"egg"}', 'Current window: home', null),
+  ('ngspice', 3, '{"do":"open app","name":"workshop"}', 'Opened workshop.', null),
+  -- The first turn after fabrication is still at the printer. A desk operation walks back with the lamp.
+  ('ngspice', 5, '{"ops":[{"op":"list","what":"devices"}]}', 't1 lamp by', null),
+  ('ngspice', 6, '{"do":"linux","steps":[{"op":"bring","path":"world/out.json","place":"t1.lp"}]}', 'Bound t1.lp', null),
+  ('ngspice', 7, '{"do":"egg"}', 'Current window: home', null),
+  ('ngspice', 8, '{"do":"open app","name":"workshop"}', 'Opened workshop.', null),
+  ('ngspice', 9, '{"sheet":"set t1.sw 1"}', 'lp lamp lit', null),
+  ('ngspice', 10, '{"sheet":"set t1.sw 0"}', 'lp lamp dark', null),
+  ('openscad', 2, '{"do":"linux","steps":[{"op":"bring","path":"world/case.stl","place":"printer"}]}', 'Queued #', null),
+  ('openscad', 3, '{"do":"leave"}', 'at the computer: finished', null),
+  ('openscad', 4, '{"do":"operate","what":"printer","op":"status"}', 'Tray #', null),
+  ('openscad', 5, '{"do":"operate","what":"printer","op":"take","id":1}', 'Took 1 case', null);
+
+insert into fault values
+  ('ngspice', 'R1 must be a positive finite resistance', 'Give --r a positive number of ohms, for example --r 220.'),
+  ('ngspice', 'expected {CTL} and {R}', 'Restore {CTL} on Vctl and {R} on R1. Compare led.cir with /usr/local/share/egg/led.cir.'),
+  ('ngspice', 'missing ngspice value', 'Restore the .control block from the starter, including print i(V1) v(n2) v(n1) @d1[id]. Solve again.'),
+  ('ngspice', 'choose an output path different from the netlist', 'Keep led.cir as the source and use -o out.json.'),
+  ('ngspice', 'ngspice solve failed', 'Read the error in out.json privately. Fix led.cir or --r, solve again and check both points before binding.'),
+  ('ngspice', 'Use only the indicator JSON', 'Use bring world/out.json place t1.lp with the actual device and lamp IDs. Omit size, material and name.'),
+  ('ngspice', 'Use the complete JSON written by indicator.py', 'Run the solver again. Keep both open and closed points in the same out.json.'),
+  ('ngspice', 'indicator needs a lamp', 'Select the lamp part such as t1.lp. The switch controls it through its signal wire.'),
+  ('ngspice', 'Keep led.cir beside', 'Use the same /drive/world folder for led.cir and out.json. Solve there again.'),
+  ('ngspice', 'has a stale result', 'Solve the current led.cir again at the chosen R1. Bring the new out.json to the same lamp.'),
+  ('ngspice', 'needs both poles of', 'Use one cell and connect both parts with power b sw lp. Test, save and build again.'),
+  ('ngspice', 'needs a wire from', 'Use wire sw.out lp.in for the control. Test, save and build again.'),
+  ('ngspice', 'is not a reachable built device', 'Read the built ID in Workshop. Use it in place of t1 in t1.lp and hold that device.'),
+  ('ngspice', 'Touch within 0.16 m or hold the device', 'Bring the device back to the desk in your hand, then bind the lamp.'),
+  ('openscad', 'The printer needs an STL file', 'Export case.scad with openscad -o case.stl case.scad and bring the .stl.'),
+  ('openscad', 'Omit size. The printer uses the STL millimetres', 'Use bring world/case.stl place printer. Change the dimensions in case.scad and export again to resize.'),
+  ('openscad', 'Choose PLA, ABS or PETG', 'Omit material for PLA, or choose abs or petg.'),
+  ('openscad', 'Use a nonempty STL up to 4 MB', 'Check the export succeeded and reduce detail before exporting again.'),
+  ('openscad', '20000 input triangles', 'Reduce curved detail with $fn = 24 and export again.'),
+  ('openscad', 'Open or broken shell', 'Use closed solids with positive wall thickness. Extend cutters through the wall and export again.'),
+  ('openscad', 'The longest side must be 5 to 400 mm', 'Change the longest side in case.scad to 5–400 millimetres, then export again.'),
+  ('openscad', 'free of 240', 'Leave the desk and check the queue. Wait for jobs or refill the spools, then retry the refused transfer.');
+
 insert into search
   select id, (select group_concat(word, ' ') from alias where machine = topic.id), purpose, basics
   from topic where id not in (select id from search);

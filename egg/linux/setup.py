@@ -17,7 +17,7 @@ NAME = "LeoNia"  # replaced below by the name that belongs to --data
 IMAGE = "archlinux-2026.12.01.184269.wsl"
 SHA256 = "6708abd8ea7ed1af3b9eb7f424d0eb8afe28ae329d7187454c3d9e6bf6b3c698"
 MIRRORS = ("https://geo.mirror.pkgbuild.com/wsl/2026.12.01.184269/", "https://geo.mirror.pkgbuild.com/wsl/latest/")
-FILES = ("inside.sh", "desktop.sh", "web.py", "bridge.py")
+FILES = ("inside.sh", "desktop.sh", "web.py", "bridge.py", "indicator.py", "led.cir")
 CONF = """[boot]
 systemd=true
 
@@ -37,7 +37,7 @@ generateResolvConf=true
 [user]
 default=root
 """
-SHOWN = {"tools": "programs around the computers", "base": "Arch Linux with desktop, browser, Blender and more (about 1.5 GB download)", "dress": "desktop and rules", "pc leo": "Leo's computer", "pc nia": "Nia's computer"}
+SHOWN = {"tools": "programs around the computers", "base": "Arch Linux with desktop, browser, Blender and engineering tools", "dress": "desktop and rules", "pc leo": "Leo's computer", "pc nia": "Nia's computer"}
 
 
 def wsl(*args, data=None, timeout=120, show=False):

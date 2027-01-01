@@ -230,8 +230,13 @@ export function createLinuxDesktop(s,{api,canSee=()=>true,changed=()=>{},notify=
         }
         if(step.op==='run'&&jobs.size>=32)fail('32 terminal jobs are still pending.')
         const printing=step.op==='bring'&&step.place==='printer'&&/\.stl$/i.test(step.path)
+        const indicator=step.op==='bring'&&/\.json$/i.test(step.path)
         let request=step
-        if(step.op==='bring')request={op:'bring',path:step.path,...(printing?{place:'printer'}:{used:liveAssets(s)})}
+        if(indicator){
+          if(typeof step.place!=='string'||!/^t\d+\.[A-Za-z][\w-]{0,23}$/.test(step.place)||
+            step.name!=null||step.size!=null||step.material!=null)fail('Use only the indicator JSON and a built lamp, e.g. bring world/out.json place t1.lp.')
+          request={op:'bring',path:step.path,place:'indicator'}
+        }else if(step.op==='bring')request={op:'bring',path:step.path,...(printing?{place:'printer'}:{used:liveAssets(s)})}
         if(step.op==='export'){
           const {exportImported}=await import('./deskexport.js')
           request={op:'export',...await exportImported(s,n,step,{headers,modelRoot})}
@@ -269,6 +274,11 @@ export function createLinuxDesktop(s,{api,canSee=()=>true,changed=()=>{},notify=
           const {printSTL}=await import('./modeller.js')
           check()
           lines.push(await printSTL(s,n,r,step,check))
+          changed()
+        }else if(indicator){
+          const {bindIndicator}=await import('./workshop.js')
+          check()
+          lines.push(bindIndicator(s,n,step.place,r.indicator))
           changed()
         }else if(step.op==='bring'){
           const {placeImported}=await import('./imports.js')

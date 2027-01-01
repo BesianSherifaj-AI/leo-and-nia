@@ -1,15 +1,23 @@
 """The SQL instructions reach a resident when they help, stay away otherwise, and refuse wrong commands early."""
+import json
 import sqlite3
 import sys
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import act
+import ability_computer
 import knowledge
 import resident
+from linux import indicator
 from resident_help import help_for
+
+with patch.dict(sys.modules, inference=SimpleNamespace()):
+    import life
 
 AWAY = dict(people=["You", "Nia"], contactPeers=["Nia"], small=["apple"], rides=[], places=["fabricator", "computer"], stations=[{"id": "printer", "near": False}])
 NEAR = {**AWAY, "stations": [{"id": "printer", "near": True, "state": "Filament 120+120, reserve 720. Tray empty. Queue empty."}]}
@@ -20,11 +28,13 @@ def operate(**fields):
 
 
 HANDY = dict(agency=2, targetsByActivity={"snack": ["apple", "orange"]}, holding="apple", food=True, phone=True, labels=["sign 1"], usable=["lever 1", "drink from fountain t1", "water bed 1 from fountain t1"])
-DESK = {"run", "build it", "save it", "open app", "put it on the chip", "open a file", "edit lines", "replace", "test", "undo", "key", "mouse", "display", "leave"}
+DESK = {"run", "build it", "save it", "open app", "put it on the chip", "open a file", "edit lines", "replace", "test", "undo", "key", "mouse", "display", "leave", "linux", "egg"}
 
 
 def form(step):
     """Which answer form this row of the catalogue belongs to."""
+    if "ops" in step:
+        return "code"
     return "cook" if "put" in step else "step" if "next" in step else "code" if step.get("do") in DESK else "act"
 
 
@@ -65,7 +75,6 @@ class Knowledge(unittest.TestCase):
         self.assertNotIn("How to use the printer", asked)
 
     def test_every_example_fits_the_answer_form(self):
-        import json
         schema = act.steps_schema(NEAR)
         for row in knowledge.dump()["operation"]:
             step = json.loads(row["example"])
@@ -97,7 +106,10 @@ class Knowledge(unittest.TestCase):
     def test_lookup_finds_the_subject(self):
         for text, first in (("Leo, print four bricks", "printer"), ("go to the workshop", "workshop"), ("Bau eine Maschine", "workshop"),
                             ("build a machine with a battery", "workshop"), ("is there brick in the chest", "chest"),
-                            ("electric current", "workshop"), ("give me the apple", "hands")):
+                            ("electric current", "workshop"), ("give me the apple", "hands"),
+                            ("Leo, design a case", "openscad"), ("OpenSCAD", "openscad"),
+                            ("design a printable part", "openscad"), ("simulate the circuit", "ngspice"),
+                            ("ngspice", "ngspice"), ("circuit simulation", "ngspice")):
             found = knowledge.lookup(text)
             self.assertEqual(found[0]["id"], first, text)
             self.assertEqual(found[0].keys(), {"id", "kind", "purpose", "score"})
@@ -110,13 +122,12 @@ class Knowledge(unittest.TestCase):
         self.assertEqual(len(knowledge.lookup(both, limit=1)), 1)
 
     def test_prerequisites_and_procedure_are_ordered_and_can_be_said(self):
-        import json
         self.assertEqual([json.loads(r["step"])["sheet"].split()[0] for r in knowledge.procedure("workshop")],
                          ["new", "add", "test", "save", "build", "set"])
         self.assertEqual(knowledge.prerequisites("workshop")[0].keys(), {"needs", "get"})
         self.assertEqual((knowledge.prerequisites("oven"), knowledge.procedure("oven")), ([], []))
         c = {**NEAR, **HANDY}
-        said = [r["get"] for s in ("printer", "workshop") for r in knowledge.prerequisites(s)]
+        said = [r["get"] for s in ("printer", "workshop", "ngspice", "openscad") for r in knowledge.prerequisites(s)]
         said += [r["step"] for r in knowledge.dump()["procedure"]] + [r["example"] for r in knowledge.dump()["topic"]]
         for step in map(json.loads, said):
             if "sheet" not in step and form(step) == "act":
@@ -166,6 +177,84 @@ class Knowledge(unittest.TestCase):
             text = help_for(c, "workshop")
             for row in knowledge.procedure("workshop"):
                 self.assertIn(row["step"], text)
+
+
+class Engineering(unittest.TestCase):
+    def test_the_order_gets_a_desk_then_the_desk_gets_the_command(self):
+        for words, tool in (("simulate the circuit", "ngspice"), ("design a case", "openscad")):
+            row, = knowledge.rows("select * from topic where id = ?", tool)
+            for small, limit in ((False, 850), (True, 520)):
+                foot = knowledge.guide({"text": words}, small)
+                self.assertIn('"screen":"linux"', foot)
+                self.assertLessEqual(len(foot), limit)
+                desk = dict(task=words, linux=dict(input="linux", state="on"))
+                told = knowledge.guide(desk, small)
+                self.assertIn(row["example"], told)
+                self.assertLessEqual(len(told), limit)
+                self.assertNotIn('"do":"start"', told)
+                self.assertEqual(knowledge.guide(dict(desk, help=words), small), "")
+            self.assertEqual(knowledge.guide({"text": words, "available": ["draw"]}), "")
+            for request in (tool, words):
+                full = help_for(NEAR, request)
+                self.assertIn(row["basics"], full)
+                for step in knowledge.procedure(tool):
+                    self.assertIn(step["step"], full)
+        for words in ("print four bricks", "read an egg file", "build a lamp in the workshop", "start Linux", "in case it rains"):
+            for facts in ({"text": words}, {"task": words, "linux": {"input": "linux"}}):
+                self.assertNotRegex(knowledge.guide(facts), r"(?i)ngspice|openscad|kicad|freecad|indicator\.py|case\.stl")
+        both = knowledge.guide(dict(task="Simulate the circuit and design a case", linux=dict(input="linux")))
+        self.assertIn("indicator.py solve", both)
+        self.assertIn("openscad -o", both)
+        self.assertLessEqual(len(both), 1400)
+
+    def test_both_procedures_fit_the_actual_desk_answers_on_each_screen(self):
+        for name, tool in (("Leo", "ngspice"), ("Nia", "openscad")):
+            screen, app, seated = "linux", "home", True
+            for row in knowledge.procedure(tool):
+                step = json.loads(row["step"])
+                if form(step) != "code" and "sheet" not in step:
+                    continue  # On-foot forms are checked against act.steps_schema above.
+                facts = dict(name=name, agency=2, task=tool, attention={}, app=app, computer=dict(seated=seated))
+                if seated:
+                    facts["linux"] = dict(input=screen, pc=name.lower(), installed=True, state="on")
+                if app == "workshop":
+                    facts["workshop"] = dict(rev=1, kind="assembly", summary="Indicator")
+
+                def decide(messages, schema, **options):
+                    self.assertTrue(resident._fits(step, schema), (screen, step))
+                    return step.copy()
+
+                with patch.object(life, "inference", SimpleNamespace(room=lambda: 48000, decide=decide)):
+                    result = life.think("code", facts)
+                if "sheet" in step:
+                    self.assertEqual(result["workshop"]["ops"][0]["text"], step["sheet"])
+                    seated = not step["sheet"].endswith("build")
+                elif "ops" in step:
+                    self.assertEqual(result["workshop"]["ops"], step["ops"])
+                    seated = True
+                elif step["do"] == "linux":
+                    self.assertEqual([s["op"] for s in result["steps"]], [s["op"] for s in step["steps"]])
+                    screen = "linux"
+                elif step["do"] == "egg":
+                    screen, app = "egg", "home"
+                elif step["do"] == "open app":
+                    app = step["name"]
+
+    def test_linux_refusals_give_only_a_catalogue_fix(self):
+        def guide(text):
+            return knowledge.guide({"linux": {"input": "linux", "text": text}})
+
+        for row in knowledge.rows("select * from fault where machine in ('ngspice','openscad')"):
+            receipt = "Step 2 failed. " + row["says"] + " · private text"
+            self.assertEqual(guide(receipt), "After that refusal: " + row["remedy"])
+            self.assertEqual(guide("Terminal exit code 0\n" + row["says"]), "")
+        error, = ability_computer.parse_steps("bring world/case.stl place printer size 0.2")
+        self.assertIn("bring world/case.stl place printer", guide("Step 1 failed. " + error["why"]))
+        failed = "Terminal exit code 1\n" + indicator.solve("led.cir", 0, self.fail)["error"]
+        self.assertIn("--r 220", guide(failed))
+        self.assertEqual(guide(failed + "\nTerminal exit code 0\nOK"), "")
+        ordinary = "Workshop error: Hand 2.5 m away from t3.motor. Touch within 0.16 m or hold the device."
+        self.assertEqual(knowledge.guide({"done": [ordinary]}), "")
 
 
 # ---------- OPUS rows ----------

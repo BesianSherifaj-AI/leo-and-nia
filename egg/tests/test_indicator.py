@@ -1,16 +1,23 @@
 """Replay the recorded ngspice 47 prints without running ngspice."""
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parent / "linux"))
 import indicator
+from ability_computer import parse_steps
+from computers import ComputerError
+from knowledge import procedure
+from pc_routes import computer_transfer
 
 SPICE = HERE / "fixtures" / "spice"
 NETLIST = SPICE / "led.cir"
@@ -33,6 +40,57 @@ def replay():
         raise AssertionError(f"unexpected ngspice call or netlist {argv}")
 
     return indicator.solve(NETLIST, 220, run), indicator.parse_point(PRINTS["ctl=1 R=440"])
+
+
+def desk_steps():
+    """The workshop sheets and resident Linux step used by spice-lamp.test.mjs."""
+    rows = [(json.loads(row["step"]), row["feedback"]) for row in procedure("ngspice")]
+    build = next(row["sheet"] for row, _ in rows if "new assembly" in row.get("sheet", ""))
+    bring = next(step for row, _ in rows if row.get("do") == "linux"
+                 for step in parse_steps(row["steps"]) if step["op"] == "bring")
+    switches = [(row["sheet"], feedback) for row, feedback in rows if row.get("sheet", "").startswith("set ")]
+    return build, bring, switches
+
+
+class IndicatorTransfer(unittest.TestCase):
+    def setUp(self):
+        self.computers = Mock()
+        self.computers.guest_access.return_value = 7
+        self.solve, _ = replay()
+
+    def bring(self, raw=None, deck=None, path="/drive/world/out.json"):
+        self.computers.transfer.side_effect = [
+            ({"ok": True}, json.dumps(self.solve).encode() if raw is None else raw),
+            ({"ok": True}, NETLIST.read_bytes() if deck is None else deck)]
+        return computer_transfer(SimpleNamespace(computers=self.computers), "bring",
+                                 dict(pc="nia", path=path, place="indicator", guest=True))
+
+    def test_step_and_transfer_check_access_to_both_files(self):
+        self.assertEqual(parse_steps("bring world/out.json place t1.lp"), [desk_steps()[1]])
+        self.assertEqual(self.bring(path="/drive/world/rev/out.json"), {"ok": True, "indicator": self.solve})
+        self.assertEqual(self.computers.mock_calls, [
+            call.guest_access("nia"), call.transfer("get", "nia", "/drive/world/rev/out.json"),
+            call.guest_access("nia", 7), call.transfer("get", "nia", "/drive/world/rev/led.cir"),
+            call.guest_access("nia", 7)])
+        self.computers.guest_access.side_effect = [7, 7, ComputerError("Private screen.")]
+        self.assertEqual(self.bring(), {"ok": False, "why": "Private screen."})
+
+    def test_reject_stale_failed_and_unrelated_data_without_exposing_file_text(self):
+        self.assertIn("stale result", self.bring(deck=NETLIST.read_bytes() + b"\n")["why"])
+        solve = self.solve
+        for bad in (b"{}" * 2100, b"not JSON", {"error": "private text"},
+                    dict(solve, notes="private text"), dict(solve, ngspice="private text"),
+                    dict(solve, rOhm=True), dict(solve, closed=None),
+                    dict(solve, open=dict(solve["open"], supplyA=-1)),
+                    dict(solve, closed=dict(solve["closed"], ledA=float("inf")))):
+            with self.subTest(bad=type(bad)):
+                response = self.bring(bad if isinstance(bad, bytes) else json.dumps(bad).encode())
+                self.assertFalse(response["ok"])
+                self.assertNotIn("indicator", response)
+                self.assertNotIn("private text", response["why"])
+        self.computers.transfer.reset_mock()
+        self.assertFalse(self.bring(path="/drive/world/../out.json")["ok"])
+        self.computers.transfer.assert_not_called()
 
 
 class IndicatorTests(unittest.TestCase):
@@ -79,9 +137,11 @@ class IndicatorTests(unittest.TestCase):
                             "Error: failed analysis\n" + closed, closed.replace("1.827876e-02", "nan")):
                 with self.subTest(failure=failure), patch("indicator.subprocess.check_output",
                                                           side_effect=[VERSION, opened, failure]):
-                    self.assertEqual(indicator.main(args), 1)
+                    with patch("sys.stderr", new_callable=io.StringIO) as terminal:
+                        self.assertEqual(indicator.main(args), 1)
                     failed = json.loads(result.read_text())
                     self.assertTrue(failed["error"])
+                    self.assertIn(failed["error"], terminal.getvalue())
                     self.assertNotIn("closed", failed)
                     self.assertNotIn("open", failed)
             self.assertEqual(path.read_bytes(), NETLIST.read_bytes())

@@ -124,6 +124,16 @@ def seen(label, messages):
 
 
 class TurnFacts(unittest.TestCase):
+    def test_linux_tools_follow_the_order_and_stay_out_of_the_reusable_prompt(self):
+        for room in (4096, 48000):
+            for order, command in (("Simulate the circuit", "indicator.py solve led.cir --r 220 -o out.json"),
+                                   ("Design a case", "openscad -o case.stl case.scad")):
+                with self.subTest(room=room, order=order):
+                    messages = prompt_for("linux", room, task=order, source="host", must=True)
+                    self.assertIn(command, prompt_text(messages[-1:]))
+                    self.assertNotIn(command, prompt_text(messages[:-1]))
+                    self.assertNotIn(command, prompt_text(prompt_for("linux", room)))
+
     def test_shared_contact_counts_once_while_the_order_row_is_active(self):
         self.check_completed_contact(
             "Leo, put your hand on Nia's shoulder.",

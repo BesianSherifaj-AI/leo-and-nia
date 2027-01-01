@@ -8,7 +8,7 @@ import {compileSolid} from './solids.js'
 import {saveAsset,resolve,importSolid} from './shelf.js'
 import {bindForms} from './forms.js'
 import {runProgram} from './chips.js'
-import {isMachine,parts,partSpec,checkAssembly,runDevices,resetDevices,setControl,transfer,replacePart,handled,restsAt} from './circuits.js'
+import {isMachine,parts,partSpec,checkAssembly,runDevices,resetDevices,setControl,connectIndicator,transfer,replacePart,handled,restsAt} from './circuits.js'
 import {sample,advance,dispose} from './mechanics.js'
 import {workImage} from './own.js'
 import {h,group,text} from './ui.js'
@@ -122,6 +122,13 @@ function reachable(s,n,id,part){
   const position=controlPoint(s,t,part)
   const distance=Math.min(...[p.hand,p.left].filter(Boolean).map(h=>Math.hypot(h.x-position.x,h.y-position.y,h.z-position.z)))
   if(!(distance<=.16))fail('Hand '+(Number.isFinite(distance)?distance.toFixed(2)+' m away from ':'not at ')+id+'.'+part+'. Touch within 0.16 m or hold the device.',{part})
+}
+export function bindIndicator(s,who,target,result){
+  const [id,lamp]=target.split('.')
+  reachable(s,who,id,lamp)
+  const text=connectIndicator(s,id,lamp,result)
+  s.work.rev++
+  return text
 }
 export function control(s,who,id,part,value){
   try{

@@ -783,6 +783,31 @@ def validate_print_stl(path, raw):
     return name
 
 
+def validate_indicator(path, raw):
+    """Only the two numeric operating points and their revision may leave the desk."""
+    require(name_and_ext(path)[1] == ".json", "Use the indicator result in a .json file.")
+    require(0 < len(raw) <= 4096, "Use a nonempty indicator result up to 4096 bytes.")
+    try:
+        result = json.loads(text_file(raw, "Indicator result"), object_pairs_hook=no_duplicates)
+    except (ValueError, RecursionError):
+        raise AssetError("Invalid indicator JSON.") from None
+    require(isinstance(result, dict), "Invalid indicator JSON.")
+    require("error" not in result, "Indicator ngspice solve failed.")
+    require(result.keys() == {"netlistHash", "rOhm", "ngspice", "open", "closed"},
+            "Use the complete JSON written by indicator.py.")
+    require(isinstance(result["netlistHash"], str) and HEX.fullmatch(result["netlistHash"]),
+            "Invalid indicator netlist hash.")
+    require(checked_number(result["rOhm"]) and result["rOhm"] > 0, "Invalid indicator R1.")
+    require(isinstance(result["ngspice"], str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", result["ngspice"]),
+            "Invalid ngspice version.")
+    for state in ("open", "closed"):
+        point = result[state]
+        require(isinstance(point, dict) and point.keys() == {"ledA", "supplyA", "n1V", "n2V"}
+                and all(checked_number(v) and v >= 0 for v in point.values()),
+                f"Indicator has a missing or invalid {state} current or voltage.")
+    return result
+
+
 def validate_export(path, raw):
     require(name_and_ext(path)[1] in {".glb", ".png"}, "Export needs a .glb or .png path.")
     validate(path, raw)

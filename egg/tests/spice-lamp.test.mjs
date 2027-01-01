@@ -4,12 +4,17 @@ import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {checkAssembly,device,runDevices,setControl} from '../web/circuits.js'
+import {deskSpot} from '../web/deskstations.js'
+import {createWorld} from '../web/engine.js'
+import {spawnThing} from '../web/kits.js'
+import {createLinuxDesktop} from '../web/linuxdesktop.js'
+import {controlReading,makerInput} from '../web/makerInput.js'
 import {sheet,lines} from '../web/sheet.js'
-import {gear} from '../web/workshop.js'
+import {apply,control,gear,init,sheetRequest} from '../web/workshop.js'
 
 // Pass the Python helper's JSON straight to the engine. Only the ngspice calls are replayed.
-const [solved,closed440]=JSON.parse(execFileSync(process.platform==='win32'?'py':'python3',
-  ['-B','-c','import json, test_indicator; print(json.dumps(test_indicator.replay()))'],
+const [[solved,closed440],[build,bring,switches]]=JSON.parse(execFileSync(process.platform==='win32'?'py':'python3',
+  ['-B','-c','import json, test_indicator as t; print(json.dumps([t.replay(), t.desk_steps()]))'],
   {cwd:new URL('./',import.meta.url),encoding:'utf8'}))
 const netlistHash=createHash('sha256').update(readFileSync(new URL('./fixtures/spice/led.cir',import.meta.url))).digest('hex')
 const close=(a,b)=>assert.ok(Math.abs(a-b)<2e-12,a+' vs '+b)
@@ -30,6 +35,67 @@ function dark(q){
   assert.equal(q.lp.lit,0)
   assert.equal(q.lp.lumens,0)
 }
+
+function desk(t,who,design=build){
+  const s=createWorld(),pc=who.toLowerCase(),p=s.people[who]
+  Object.assign(p,deskSpot(pc,s),{seated:'computer',seatAnchor:{pc,desk:true}})
+  const made=apply(s,who,sheetRequest(s,who,design).workshop)
+  assert.ok(made.job,made.text)
+  const lamp=spawnThing(s,made.job.thing,{x:0,z:0},0,who)
+  p.held=lamp.id
+  const desktop=createLinuxDesktop(s,{api:async(route,request)=>{
+    assert.equal(route,'resident-pc')
+    assert.deepEqual(request,{op:'bring',path:'/drive/world/out.json',place:'indicator',guest:false,pc})
+    return {ok:true,indicator:structuredClone(solved)}
+  }})
+  t.after(()=>desktop.close())
+  async function bind(options={}){
+    const {ok}=await desktop.run(who,[{...bring,...options}])
+    const [{told}]=desktop.takeRows(who)
+    return {ok,told}
+  }
+  return {s,p,lamp,bind}
+}
+
+test('the catalogue sheets and Linux bring bind the held lamp for either resident and survive reload',async t=>{
+  for(const who of ['Leo','Nia']){
+    const {s,lamp,bind}=desk(t,who)
+    const rev=s.work.rev
+    const {ok,told}=await bind()
+    assert.ok(ok,told)
+    assert.equal(s.work.rev,rev+1)
+    assert.match(told,/Bound t1\.lp to ngspice at 220 ohms/)
+    dark(runDevices(s,.1).signals[lamp.id])
+    assert.equal(switches.length,2)
+    for(const [i,[line,feedback]] of switches.entries()){
+      const {action}=makerInput(s,who,sheetRequest(s,who,line))
+      assert.ok(control(s,who,action.thing,action.part,action.value).ok)
+      const q=runDevices(s,.1).signals[lamp.id],point=i===0?solved.closed:solved.open
+      assert.equal(q.lp.amps,point.ledA)
+      assert.equal(q.b.amps,point.supplyA)
+      const reading=controlReading(s,lamp.id)
+      assert.ok(reading.includes(feedback),reading)
+    }
+    const copy=JSON.parse(JSON.stringify(s))
+    init(copy)
+    assert.ok(control(copy,who,lamp.id,'sw',1).ok)
+    assert.equal(runDevices(copy,.1).signals[lamp.id].lp.lit,solved.closed.ledA/.02)
+  }
+})
+
+test('bringing JSON cannot target a remote machine, a non-lamp or a switch powered only by signal',async t=>{
+  const {s,p,lamp,bind}=desk(t,'Leo')
+  assert.match((await bind({place:'floor'})).told,/built lamp/)
+  assert.match((await bind({place:'t1.sw'})).told,/needs a lamp/)
+  p.held=null
+  assert.match((await bind()).told,/hold the device/)
+  assert.equal(s.work.devices[lamp.id]?.indicator,undefined)
+  const other=desk(t,'Nia',build.replace('power b sw lp','power b lp'))
+  assert.match((await other.bind()).told,/needs both poles/)
+  other.lamp.links=other.lamp.links.filter(l=>!l.b.endsWith('.plus'))
+  assert.match((await other.bind()).told,/needs both poles/)
+  assert.equal(other.s.work.devices[other.lamp.id]?.indicator,undefined)
+})
 
 test('off, on, off selects D1 immediately and debits only V1, including open leakage',()=>{
   const {s,d}=rig()

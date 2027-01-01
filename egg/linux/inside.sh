@@ -11,6 +11,7 @@ EGG=/var/lib/egg; B=$EGG/base; SHIFT=1000000; SIZE=${EGG_DISK:-80G}
 export LC_ALL=C.UTF-8
 mkdir -p $EGG/log $EGG/pc $EGG/shared
 PACKAGES="base sudo nano vim git base-devel python python-pip python-numpy python-pillow python-websockets nodejs npm tmux htop wget curl openssh unzip zip rsync man-db less which
+ ngspice openscad kicad kicad-library freecad
  xfwm4 xfce4-panel xfdesktop xfce4-settings xfce4-terminal thunar mousepad ristretto xdotool wmctrl xorg-xrandr xorg-xset xorg-xauth xterm xdg-utils xdg-user-dirs
  mesa dbus noto-fonts ttf-dejavu ttf-liberation papirus-icon-theme chromium blender gimp ffmpeg imagemagick luanti openttd openttd-opengfx teeworlds gnuchess xboard"
 
@@ -70,6 +71,7 @@ dress() {
   local D="$(dirname "$(readlink -f "$0")")"
   install -m755 $D/desktop.sh $B/usr/local/bin/egg-desktop
   install -m755 $D/web.py $B/usr/local/bin/egg-web
+  install -m755 $D/indicator.py $B/usr/local/bin/indicator.py
   echo 'en_US.UTF-8 UTF-8' > $B/etc/locale.gen; echo 'LANG=en_US.UTF-8' > $B/etc/locale.conf
   arch-chroot $B locale-gen >/dev/null
   # The work of a very first boot is done here once, so a fresh computer starts as fast as an old one.
@@ -111,6 +113,7 @@ E
   printf '[org.xfce.mousepad.preferences.file]\nsession-restore="never"\n' > $B/usr/share/glib-2.0/schemas/90_egg.gschema.override
   arch-chroot $B glib-compile-schemas /usr/share/glib-2.0/schemas
   mkdir -p $B/usr/local/share/egg
+  install -m644 $D/led.cir $B/usr/local/share/egg/led.cir
   cat > $B/usr/local/share/egg/start.html <<'E'
 <!doctype html><meta charset=utf-8><title>Start</title><style>body{margin:0;height:100vh;display:grid;place-content:center;background:#17313a;color:#f3eddf;font:20px/1.6 "Noto Sans",sans-serif;text-align:center}
 input{width:520px;padding:14px 18px;border:0;border-radius:12px;font:inherit}a{color:#f4b942;margin:0 12px}</style><h1>Your own computer</h1>

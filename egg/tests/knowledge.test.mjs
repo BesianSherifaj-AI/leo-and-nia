@@ -3,9 +3,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import {execFileSync} from 'node:child_process'
 import {DatabaseSync} from 'node:sqlite'
 import {createWorld,tick} from '../web/engine.js'
 import {createLife} from '../web/life.js'
+import {createLinuxDesktop} from '../web/linuxdesktop.js'
+import {installNodeModeller} from './lab/node-modeller.mjs'
 import {compile,scene} from '../web/agent.js'
 import {attention} from '../web/attention.js'
 import {printerCommand,printerState} from '../web/printer.js'
@@ -252,6 +255,70 @@ const promised=(id,log)=>{
   let from=0
   for(const r of steps(id)){const at=log.findIndex((line,i)=>i>=from&&line.includes(r.feedback));assert.ok(at>=0,id+': '+r.feedback+' in '+log.join('\n'));from=at}
 }
+// Replay just the Linux responses. The desk, travel, workshop, printer and hands run as usual.
+async function engineering(t,id,text,command,bring){
+  const s=world(),log=[],rows=steps(id).map(r=>JSON.parse(r.step))
+  const start=JSON.parse(needs(id,1).get)
+  const desktop=createLinuxDesktop(s,{api:async(route,req)=>{
+    assert.equal(route,'resident-pc')
+    if(req.op==='context')return {ok:true,state:'on',installed:true}
+    if(req.op==='run'){
+      assert.match(req.command,command)
+      return {ok:true,done:true,code:0,text:'private terminal receipt'}
+    }
+    assert.equal(req.op,'bring')
+    return bring(req)
+  }})
+  t.after(()=>desktop.close())
+  const life=createLife(s,{desktop,ready:()=>true,model:()=>({ready:true,sees:false}),engaged:()=>false,changed(){},
+    async brain(kind,c){
+      if(kind==='code'){
+        if(c.linux)log.push(c.linux.text)
+        log.push(...c.done||[])
+        if(c.app)log.push('Current window: '+c.app)
+        const r=rows.shift()||{do:'leave'}
+        if(r.do==='linux'||r.do==='egg')assert.ok(c.linux,'the resident is seated for '+r.do)
+        if(r.sheet||r.ops)return {do:'workshop',workshop:{rev:c.workshop.rev,ops:r.ops||[{op:'sheet',text:r.sheet}]}}
+        return r
+      }
+      if(kind==='act'){
+        log.push(...c.done)
+        if(!rows.length)return {steps:[],then:'finished'}
+        return {steps:[rows.shift()],then:'keep going'}
+      }
+      return {mode:'pass'}
+    }})
+  const task=life.order('Leo',{text,steps:[start],fin:false})
+  for(let i=0;i<6000&&task.status!=='done';i++){
+    tick(s,.05);life.step()
+    await new Promise(setImmediate)
+  }
+  promised(id,log)
+  assert.ok(!JSON.stringify(s).includes('private terminal receipt'))
+  return s
+}
+test('the OpenSCAD procedure goes from the Linux desk to one live job, status and pickup',async t=>{
+  t.after(installNodeModeller())
+  const s=await engineering(t,'openscad','Design a case and get it from the printer.',/cd \/drive\/world .*openscad -o case\.stl case\.scad/,req=>{
+    assert.equal(req.place,'printer')
+    assert.equal(req.path,'world/case.stl')
+    return {ok:true,name:'case',stl:fs.readFileSync(new URL('fixtures/scad/case.stl',import.meta.url),'base64')}
+  })
+  assert.equal(s.grid.fabricator.serial,1)
+  assert.equal(s.people.Leo.held,s.things.find(q=>q.name==='case').id)
+})
+test('the ngspice procedure returns with the built lamp, binds it and reads both switch positions',async t=>{
+  const indicator=JSON.parse(execFileSync(process.platform==='win32'?'py':'python3',
+    ['-B','-c','import json, test_indicator; print(json.dumps(test_indicator.replay()[0]))'],
+    {cwd:new URL('./',import.meta.url),encoding:'utf8'}))
+  const s=await engineering(t,'ngspice','Simulate the circuit and test a workshop lamp.',/cd \/drive\/world .*indicator\.py solve led\.cir --r 220 -o out\.json/,req=>{
+    assert.equal(req.place,'indicator')
+    assert.equal(req.path,'world/out.json')
+    return {ok:true,indicator}
+  })
+  assert.deepEqual(s.work.devices.t1.indicator.result,indicator)
+  assert.equal(s.things.length,1)
+})
 // What knowledge.after gives somebody who reads this line: the first topic that knows it, a fault before a missing step.
 const way=line=>{
   for(const {id} of all('select id from topic order by rowid')){

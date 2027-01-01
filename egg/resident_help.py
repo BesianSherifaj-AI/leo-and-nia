@@ -135,6 +135,8 @@ def help_for(c, target):
         lines.append("Available for focus. No other operation confirmed.")
     if lines:
         return key + ": " + "\n".join(lines)
+    if machine and knowledge.rows("select 1 from topic where id = ?", machine):
+        return knowledge.manual(machine)
     if deeper := _catalogue(key, c):
         return deeper
     return "Unavailable or unknown id: " + tidy(key, 96)

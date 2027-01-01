@@ -1,5 +1,6 @@
 """Permission checks and HTTP payloads for the desks and their world assets."""
 import base64
+import hashlib
 from itertools import islice
 import json
 import re
@@ -108,7 +109,7 @@ def computer_post(handler, size, resident):
 
 
 def computer_transfer(room, op, data):
-    from imports import AssetError, validate_export, validate_print_stl
+    from imports import AssetError, validate_export, validate_indicator, validate_print_stl
     computers = room.computers
     try:
         pc = data.get('pc')
@@ -129,6 +130,17 @@ def computer_transfer(room, op, data):
         if data.get('place') == 'printer':
             name = validate_print_stl(path, raw)
             return {'ok': True, 'name': name, 'stl': base64.b64encode(raw).decode('ascii')}
+        if data.get('place') == 'indicator':
+            solve = validate_indicator(path, raw)
+            # The revision belongs to the resident's actual template, not a hash supplied on trust.
+            result, deck = computers.transfer('get', pc, path.rsplit('/', 1)[0] + '/led.cir')
+            if guest:
+                computers.guest_access(pc, epoch)
+            if not result['ok']:
+                return failure('Keep led.cir beside the indicator result.')
+            if hashlib.sha256(deck).hexdigest() != solve['netlistHash']:
+                return failure('Indicator has a stale result. Solve again with the current netlist and R1.')
+            return {'ok': True, 'indicator': solve}
         asset = made_assets(room).put(path, raw, used=lambda: used_made(room, data.get('used')))
         return {'ok': True, 'asset': asset}
     except (AssetError, ComputerError) as exc:

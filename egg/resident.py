@@ -250,9 +250,11 @@ def _evidence(c, kind, labels):
         lines.append("Requested help:\n" + (ability_look.HELP if c["help"] == "eyes" else express.RULES if c["help"] == "expression" else help_for(c, c["help"])))
     if kind in ("act", "hear") and (how := knowledge.guide(c, small)):
         lines.append(how)
-    # At the desk the step operate is not on offer, so only the workshop's own rows come.
-    if kind == "code" and c.get("app") in (None, "workshop") and (how := knowledge.guide({**c, "stations": []}, small)):
-        lines.append(how)
+    # At the desk operate is unavailable. The project may be a standalone subject or part of an order.
+    if kind == "code" and (c.get("app") in (None, "workshop") or c.get("linux")):
+        desk = {**c, "stations": [], "task": c.get("task") or c.get("subject")}
+        if how := knowledge.guide(desk, small):
+            lines.append(how)
     lines.extend(context.blocks(c, kind, small))
     if c.get("thoughtRecall"):
         lines.append("Your last longer thoughts, newest last:\n" + speech(mind.clip(c["thoughtRecall"], 2100 if small else 6500), 6500))

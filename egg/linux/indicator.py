@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Solve the two DC points of the Egg's 6 V indicator in the resident's Linux."""
 import argparse
 import hashlib
@@ -6,6 +7,7 @@ import math
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 
@@ -79,7 +81,10 @@ def main(argv=None):
         parser.error("choose an output path different from the netlist")
     result = solve(args.netlist, args.r)
     output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    return int("error" in result)
+    if "error" in result:
+        print(result["error"], file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

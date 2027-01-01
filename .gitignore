@@ -36,6 +36,7 @@
 /egg/linux/*
 !/egg/linux/*.py
 !/egg/linux/*.sh
+!/egg/linux/led.cir
 
 /room/*
 !/room/*.js
