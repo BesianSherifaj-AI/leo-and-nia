@@ -1,0 +1,53 @@
+name: CPU regression checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, ci/leo-nia-cpu-smoke]
+    paths:
+      - '.github/workflows/cpu-regression.yml'
+      - 'egg/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/cpu-regression.yml'
+      - 'egg/**'
+permissions:
+  contents: read
+concurrency:
+  group: cpu-regression-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cognition:
+    name: Python cognition and knowledge (CPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline Python tests
+        run: |
+          python -m unittest discover -s egg/tests -p 'test_gate_lanes.py'
+          python -m unittest discover -s egg/tests -p 'test_deepthink.py'
+          python -m unittest discover -s egg/tests -p 'test_knowledge*.py'
+          python -m unittest discover -s egg/tests -p 'test_mindstore.py'
+          python -m unittest discover -s egg/tests -p 'test_mind_rank.py'
+  engine:
+    name: Node headless engine (CPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline engine tests
+        run: node --test egg/tests/physics.test.mjs egg/tests/vehiclephysics.test.mjs egg/tests/weight-physics.test.mjs egg/tests/cook-failure.test.mjs
