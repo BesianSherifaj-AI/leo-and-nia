@@ -1,4 +1,8 @@
 import {isBenchPiece,isBenchTool} from './world/bench.js'
+import {connections,frame as consoleFrame,plug as fitsSocket} from './world/console-link.js'
+import {consoleLink} from './world/console-world.js'
+import {planConsoleApproach} from './world/console-approach.js'
+import {residentConsoleEvent} from './world/console-resident.js'
 import {homeTrip} from './nav.js'
 import {isMachine,handled} from './circuits.js'
 // From a decision to a moving body, and back to plain facts. A mind names small steps
@@ -16,7 +20,7 @@ import {survey,placements,missingText,programView} from './siteSurvey.js'
 import {formsIn,frameOf} from './forms.js'
 import {availableControls,controlOf,gear} from './workshop.js'
 import {spec} from './vehicle.js'
-import {senses,feelIt,sightLine,eyePoint} from './senses.js'
+import {senses,heldReading,feelIt,sightLine,eyePoint} from './senses.js'
 import {partFact} from './machineFacts.js'
 import {seenArms,seenText,selfText,faceMemory,expressionStep} from './express.js'
 import {outfits} from './cast.js'
@@ -203,6 +207,58 @@ function benchFacts(s,here){
   }
   return out.tools.length||out.seated.length||out.blocks.length?{bench:out}:{}
 }
+const sockets={supply:['1','2'],console:['power','pad','video'],tv:['power','video'],controller:['out']}
+// The installed game console a few steps away, with its live ids. A turn without a ready one has no such field.
+function consoleFacts(s,n,seen){
+  const links=s.worldSim?.version===1&&s.worldSim.consoleLinks,p=s.people[n]
+  if(!links||typeof links!=='object'||s.practiceRoom||p.ride)return {}
+  let best
+  for(const rig of Object.keys(links)){
+    const link=consoleLink(s,rig)
+    if(link?.ready!==true)continue
+    const ids=Object.values(link.devices),spots=ids.filter(id=>s.items[id]&&!s.items[id].hidden&&zone(s.items[id])===zone(p))
+    const mine=ids.some(id=>p.held===id||p.heldLeft===id),far=Math.min(...spots.map(id=>dist(p,s.items[id])))
+    if(!(far<8)||!(mine||far<1.5||spots.some(id=>seen(s.items[id]))))continue
+    const rank=mine?-1:far
+    if(!best||rank<best.rank)best={rank,rig,link}
+  }
+  if(!best)return {}
+  const {rig,link}=best,{kit}=link,at=role=>({role,id:link.devices[role],name:toolName(s,link.devices[role])})
+  const fits=(id,end)=>Object.entries(sockets).flatMap(([role,ports])=>ports.filter(port=>
+    fitsSocket({...link,kit:{...kit,cables:structuredClone(kit.cables)}},id,end,link.devices[role],port)).map(port=>({deviceId:link.devices[role],port})))
+  return {console:{rig,input:link.tvInput,
+    ...(seen(s.items[link.devices.tv]||null)?{picture:consoleFrame(link,link.devices.tv).mode}:{}),
+    devices:['supply','console','tv','controller'].map(role=>({...at(role),...(role==='controller'?{}:{on:kit[role]===true})})),
+    leads:['powerLead1','powerLead2','controllerCable','videoCable'].map(role=>{
+      const lead=at(role),ends=connections(link,lead.id),open=ends.indexOf(null),who=carrier(s,lead.id)
+      return {...lead,ends,fits:open<0?[]:fits(lead.id,open),
+        ...(who===n?{hand:p.held===lead.id?'right':'left'}:who?{by:who}:!s.items[lead.id]||s.items[lead.id].hidden?{gone:true}:{})}
+    }),
+    pressed:(link.contacts||[]).filter(c=>c.who===n).map(c=>c.key)}}
+}
+// One contact with the installed console: the hand is the one that holds the lead, pressed the button, or is free.
+function consoleStep(s,n,step){
+  const p=s.people[n],{rig,op,deviceId,cableId,end,port,on,input,key,down}=step,about='console '+text(op,12)
+  const no=result=>({text:about,ops:[],result,bad:true})
+  const link=typeof rig==='string'?consoleLink(s,rig):null
+  if(!link)return no('There is no such game console here')
+  if(link.ready!==true)return no('The game console is not ready. Every device and connected lead has to be in place')
+  if(p.ride)return no('Get off first')
+  const release=op==='button'&&down===false,lead=op==='plug'||op==='unplug'
+  if(!release&&(p.seated||p.sitProgress||p.ground))return no('Stand up first')
+  let hand
+  if(release)hand=link.contacts?.find(c=>c.who===n&&c.key===key)?.side
+  else if(lead)hand=p.held===cableId?'right':p.heldLeft===cableId?'left':''
+  else hand=!p.held?'right':!p.heldLeft?'left':''
+  if(release&&!hand)return no('You are not pressing that button')
+  if(lead&&!hand)return no(Object.values(link.devices).includes(cableId)?'Take '+toolName(s,cableId)+' first':'That lead does not belong to this game console')
+  if(!hand)return no('Free a hand first')
+  const event=residentConsoleEvent(s,n,rig,{op,deviceId,cableId,end,port,on,input,key,down,hand})
+  if(!event)return no(op==='plug'?'That lead end does not go in there, or the end or the socket is in use':
+    op==='unplug'?'That lead end is not in that socket':'This game console has no such control')
+  const ops=planConsoleApproach(s,n,rig,event)
+  return ops?{text:about,ops}:no('There is no free place to stand in front of it')
+}
 export function surroundings(s,n){
   const p=s.people[n],place=zone(p),near=[],names={people:[],places:[],small:[],rides:[],usable:[],animals:[]},parts=nearParts(s,p)
   const behind=[]
@@ -353,7 +409,7 @@ export function scene(s,n,attention,helpId){
     // Somebody at work knows where the bench pieces lie that they saw there a moment ago, also while looking up.
     const onBench=(id,b)=>visible(b)||isBenchPiece(b)&&dist(p,b)<3&&!!m.map?.[id]&&dist(m.map[id],b)<.3
     const held=[p.held,p.heldLeft].filter(Boolean),parts=nearParts(s,p,16,Infinity).filter(o=>lens.sees(o.q,null,true))
-    const help=helpId&&helpState(s,n,helpId,{parts})
+    const help=helpId&&helpState(s,n,helpId,{parts}),reading=heldReading(s,n)
     const people=Object.keys(s.people).filter(k=>k!==n&&!s.people[k].away),animals=animalsNear(s,n,12).filter(visible)
     const places=new Set([...Object.keys(indoors).map(k=>official[k]||k),...Object.keys(worldLandmarks(s)),'home','garden board'])
     if(!deskSolid('nia',s))places.delete('nia computer')
@@ -409,17 +465,19 @@ export function scene(s,n,attention,helpId){
       small.add(name)
       if(edible(s,id))foodNames.push(name)
     }
-    return {...wardrobeView(s,n),...stationsOf(s,p),...benchFacts(s,(id,b)=>held.includes(id)||!carrier(s,id)&&onBench(id,b)),controls,attention,arena:arenaInfo(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',
+    const game=consoleFacts(s,n,visible)
+    for(const lead of game.console?.leads||[])if(!lead.by&&!lead.gone)small.add(lead.name)
+    return {...wardrobeView(s,n),...stationsOf(s,p),...benchFacts(s,(id,b)=>held.includes(id)||!carrier(s,id)&&onBench(id,b)),...game,controls,attention,arena:arenaInfo(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',
       feeling:m.feeling||'',goal:m.goal||'',thought:attention.focus?'':m.thought||'',book:(m.book||[]).map(r=>r.text),
       heldNames:held.map(id=>label(s,id)),helpName:attention.targets?.find(t=>t.id===helpId)?.label||helpId,
        people,contactPeers:contactPeers(s,n),...(m.vision===false?{}:{others:peopleLines(s,n)}),places:[...places],small:[...small],rides,machines,animals:animals.map(a=>a.name),animalFacts:animalFacts(s,n),animalNames:animalNames(s),animalsElsewhere:animalsElsewhere(s,n),
       objects:things.map(t=>({id:t.id,name:t.name,label:thingName(s,t)})),
       labels:parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name),usable:[...modelActions(s,n),...names,...things.flatMap(t=>fountainActions(s,p,t)),...parts.map(o=>o.name)],
       foodNames,food:held.some(id=>edible(s,id)),holding:!!held.length,full:held.length===2,
-      atVehicle:!!p.ride||things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,...known,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
+      atVehicle:!!p.ride||things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,...known,ball:!!s.items.football&&zone(p)!=='in',...(reading?{reading}:{}),...(help?{helpByTarget:{[helpId]:help}}:{})}
   }
   const around=surroundings(s,n)
-  return {...wardrobeView(s,n),...stationsOf(s,p),...benchFacts(s,(id,b)=>[p.held,p.heldLeft].includes(id)||!carrier(s,id)&&dist(p,b)<16),arena:arenaInfo(s,n),controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>edible(s,id)),
+  return {...wardrobeView(s,n),...stationsOf(s,p),...benchFacts(s,(id,b)=>[p.held,p.heldLeft].includes(id)||!carrier(s,id)&&dist(p,b)<16),...consoleFacts(s,n,q=>!!q),arena:arenaInfo(s,n),controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>edible(s,id)),
      feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',others:around.others,things:around.things,people:around.people,contactPeers:contactPeers(s,n),places:around.places,small:around.small,rides:around.rides,usable:around.usable,animals:around.animals,animalFacts:around.animalFacts,animalNames:around.animalNames,animalsElsewhere:around.animalsElsewhere,
     heard:m.hearing===false?[]:m.heard.filter(h=>s.time-h.at<25&&!/^picked up/.test(h.what)).slice(-5).map(h=>h.what),
     holding:!!(p.held||p.heldLeft),full:!!(p.held&&p.heldLeft),atVehicle:!!p.ride||s.things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,...seating(s,n),ball:!!s.items.football&&zone(p)!=='in',
@@ -486,6 +544,7 @@ export function compile(s,n,step){
       if(!availableControls(s,n).some(c=>c.thing===thing&&c.part===step.part))up()
       return job('control '+thing+'.'+step.part,[{op:'control',thing,part:step.part,value:step.value}])
     }
+    case 'console':return consoleStep(s,n,step)
     case 'go':{
       // On a vehicle, going somewhere means driving there, except into the Egg.
       const t=p.ride&&byId(s,p.ride),to=t&&t.does?.some(d=>d==='drive'||d==='fly')&&whereIs(s,n,ref(step.to))

@@ -186,12 +186,17 @@ export const bodyText=(s,n)=>{
   const p=s.people[n],b=p.sense??=freshBody()
   return 'The air feels '+heat(b.warm)+' ('+Math.round(surroundingHeat(s,p))+' °C). You are '+(b.food<15?'very hungry':b.food<38?'getting hungry':b.food<75?'not hungry':'full')+'.'+physiologyWords(s,n)
 }
+// What the instrument in their own hand shows to open eyes, or an empty string.
+export function heldReading(s,n){
+  if(!(s.worldSim?.compass||s.worldSim?.environmentMeter)||!eyesOpen(s,n))return ''
+  const bearing=s.worldSim.compass?heldCompassDeg(s,n):null
+  return ((bearing==null?'':'Your compass needle points '+(Math.round(bearing)%360)+'° clockwise from north.')
+    +(s.worldSim.environmentMeter?environmentObservation(s,n):'')).trim()
+}
 // All of it, for the mind and for the display in their eyes.
 export function senses(s,n){
   const b=s.people[n].sense??=freshBody()
-  const bearing=s.worldSim?.compass&&eyesOpen(s,n)?heldCompassDeg(s,n):null
-  const body=bodyText(s,n)+(bearing==null?'':' Your compass needle points '+(Math.round(bearing)%360)+'° clockwise from north.')
-    +(s.worldSim?.environmentMeter&&eyesOpen(s,n)?environmentObservation(s,n):'')
+  const reading=heldReading(s,n),body=bodyText(s,n)+(reading&&' '+reading)
   return {hear:sounds(s,n),touch:touch(s,n),smell:smells(s,n),taste:b.taste?[b.taste.text]:[],body,warm:Math.round(surroundingHeat(s,s.people[n])),food:Math.round(b.food),wet:Math.round(b.wet*100)}
 }
 

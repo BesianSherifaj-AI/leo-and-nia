@@ -141,6 +141,79 @@ def _bench(c, order):
     return None
 
 
+# Only these words speak of it. "console", "power", "light" or "play" alone mean other things here.
+GAME_CONSOLE = re.compile(r"\b(?:game|gaming|video ?game) console\b|\bspiel(?:e)?konsole\b|\bkonsol(?:ë|a|ën|ës) e? ?lojërave\b", re.I)
+WIRE, SWITCH, VIDEO, BEACON = "wire the game console", "switch on the game console", "select game console video", "light a game console beacon"
+
+
+def _console_help(intent):
+    return [{**json.loads(row.pop("fields")), **row} for row in
+            rows("select instruction, device_role, cable_role, fields from console_help where intent = ? order by position", intent)]
+
+
+def _console_wire(c, game):
+    """(instruction, step) for the next lead. Both ends of a lead and the two power leads can change places,
+    and a connection that is right stays. None when every lead is in or somebody else has what is missing."""
+    ids = {d["role"]: d["id"] for d in game["devices"]}
+    help_rows, leads = _console_help(WIRE), game["leads"]
+    at = lambda lead: {end["deviceId"] for end in lead["ends"] if end}
+    for pair in zip(help_rows[::2], help_rows[1::2]):
+        ends = {ids[row["device_role"]] for row in pair}
+        if any(at(lead) == ends for lead in leads):
+            continue
+        fits = [lead for lead in leads if not all(lead["ends"]) and at(lead) <= ends and not lead.get("by") and not lead.get("gone")
+                and any(fit["deviceId"] in ends for fit in lead["fits"])]
+        if not fits:
+            continue
+        lead = max(fits, key=lambda row: (bool(row.get("hand")), bool(at(row)), row["role"] == pair[0]["cable_role"]))
+        if not lead.get("hand"):
+            if c.get("full"):
+                return "Free a hand first.", _said(do="drop")
+            return f"Take the lead {lead['name']}.", _said(do="take", what=lead["name"])
+        row = next(row for row in pair if ids[row["device_role"]] not in at(lead))
+        ident = ids[row["device_role"]]
+        ports = [fit["port"] for fit in lead["fits"] if fit["deviceId"] == ident]
+        if not ports:
+            continue
+        port = row["port"] if row["port"] in ports else ports[0]
+        end = row["end"] if not lead["ends"][row["end"]] else 1 - row["end"]
+        same = (row["cable_role"], row["end"], row["port"]) == (lead["role"], end, port)
+        return (row["instruction"] if same else f"Plug the loose end into {row['device_role']} {port}.",
+                _said(do="console", rig=game["rig"], op="plug", cableId=lead["id"], end=end, deviceId=ident, port=port))
+    return None
+
+
+def _console(c, order):
+    """The next missing step of the game console that is here, when the order speaks of it. Otherwise nothing."""
+    game = c.get("console")
+    if not game or c.get("app") or c.get("linux") or not GAME_CONSOLE.search(order):
+        return ""
+    device = {d["role"]: d for d in game["devices"]}
+
+    def contact(row):
+        fields = {k: v for k, v in row.items() if k not in ("instruction", "device_role", "cable_role")}
+        return row["instruction"], _said(do="console", rig=game["rig"], op=fields.pop("op"), deviceId=device[row["device_role"]]["id"], **fields)
+
+    def connected(a, b):
+        return any({end["deviceId"] for end in lead["ends"] if end} == {device[a]["id"], device[b]["id"]} for lead in game["leads"])
+
+    move = _console_wire(c, game)
+    if not move:
+        if not all(connected(*pair) for pair in (("supply", "console"), ("supply", "tv"), ("controller", "console"), ("console", "tv"))):
+            return ""  # Somebody else has the lead that is missing.
+        off = [row for row in _console_help(SWITCH) if not device[row["device_role"]]["on"]]
+        press, release = _console_help(BEACON)
+        if off:
+            move = contact(off[0])
+        elif game.get("input") != "video":
+            move = contact(_console_help(VIDEO)[0])
+        elif re.search(r"\bbeacons?\b", order, re.I):
+            move = contact(release if "light" in game.get("pressed", []) else press)
+        if move and c.get("full") and '"down":false' not in move[1]:
+            move = "Free a hand first.", _said(do="drop")
+    return f"About the game console, next: {move[0]} {move[1]}" if move else ""
+
+
 def for_reader(step, c):
     """The examples speak of Nia. Nia herself reads the name of somebody else who is here."""
     people = c.get("people") or []
@@ -319,6 +392,8 @@ def guide(c, small=False):
         out.append("\n".join(lines))
     if not told:
         out += _topics(c, order, result, small)
+    if game := _console(c, order):
+        out.append(game)
     kept = ""
     for text in out:  # A whole block or none, half an instruction misleads.
         if len(text) <= MACHINE[small] and len(kept) + len(text) < TOTAL:

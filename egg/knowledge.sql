@@ -1123,6 +1123,34 @@ insert into fault values
   ('bench tools', 'Wrong tool for this fastening.', 'A hammer drives a nail that is in the block, a screwdriver a screw that is in the block.'),
   ('bench tools', 'Workpiece occupied.', 'Wait until nobody holds the block, the nail or the screw, then try again.');
 
+-- Host contact templates for a selected installed game console. These are not
+-- resident Python actions. Look up only an exact console intent after checking
+-- the scene. Resolve device_role and cable_role against that rig at use time.
+create table console_help (
+  intent text not null,
+  position integer not null check (position > 0),
+  instruction text not null,
+  device_role text not null,
+  cable_role text,
+  fields text not null check (json_valid(fields)),
+  primary key (intent, position)
+);
+
+insert into console_help values
+  ('wire the game console',1,'Take the first power lead and plug one end into supply socket 1.','supply','powerLead1','{"op":"plug","end":0,"port":"1"}'),
+  ('wire the game console',2,'Plug its other end into console power.','console','powerLead1','{"op":"plug","end":1,"port":"power"}'),
+  ('wire the game console',3,'Take the second power lead and plug one end into supply socket 2.','supply','powerLead2','{"op":"plug","end":0,"port":"2"}'),
+  ('wire the game console',4,'Plug its other end into TV power.','tv','powerLead2','{"op":"plug","end":1,"port":"power"}'),
+  ('wire the game console',5,'Connect the controller cable to controller out.','controller','controllerCable','{"op":"plug","end":0,"port":"out"}'),
+  ('wire the game console',6,'Connect its other end to the console pad socket.','console','controllerCable','{"op":"plug","end":1,"port":"pad"}'),
+  ('wire the game console',7,'Connect the video cable to console video.','console','videoCable','{"op":"plug","end":0,"port":"video"}'),
+  ('wire the game console',8,'Connect its other end to TV video.','tv','videoCable','{"op":"plug","end":1,"port":"video"}'),
+  ('switch on the game console',1,'With the supply live and a hand free, switch on the console.','console',null,'{"op":"power","on":true}'),
+  ('switch on the game console',2,'Switch on the TV.','tv',null,'{"op":"power","on":true}'),
+  ('select game console video',1,'Select the video input on the TV.','tv',null,'{"op":"input","input":"video"}'),
+  ('light a game console beacon',1,'At an unlit beacon, press light on the controller.','controller',null,'{"op":"button","key":"light","down":true}'),
+  ('light a game console beacon',2,'Release light with the same hand.','controller',null,'{"op":"button","key":"light","down":false}');
+
 -- ---------- Activities with the step start ----------
 -- These rows stand after the last fill of the search index on purpose. Their words (dance, walk, build, watch) are everyday
 -- words, so only the phrases below find them, and no other subject changes its rank. A phrase with names 0 never wins

@@ -118,7 +118,7 @@ def menu(c):
         ("Travel", "ride passenger drive| get off"), ("Speak or wait", "say ask write wait"),
     ]
     lines = ["Available steps (each has do):"]
-    listed = {"start", "express", "operate"}  # Express is described in the current question.
+    listed = {"start", "express", "operate", "console"}  # Express is described in the current question.
     for label, names in groups:
         names, *extra = names.split("|")
         keys = names.split() if label != "Put away" else [names]
@@ -135,6 +135,9 @@ def menu(c):
         lines.append('drive · coordinates are separate numbers, e.g. {"do":"drive","x":12,"z":15,"kmh":8,"style":"careful"}. Only named places use to.')
     if "operate" in present:
         lines.append("operate · work a machine: " + ", ".join(knowledge.here(c)) + ". It walks there.")
+    if "console" in present:
+        lines.append("console · one contact with the game console, by its live ids. It walks there. plug and unplug need that lead in your hand, "
+                     "power, input and button a free hand. button: down true presses, down false releases.")
     if "garage" in present:
         lines.append("garage · place a vehicle outside. road · place roads and signs with [x,z] points.")
     starts = available(c)
@@ -287,6 +290,67 @@ def _rows(c, key, n, limit=200):
     return "\n".join(mind.clip(t, limit) for t in (c.get(key) or [])[-n:])
 
 
+PADS = ["left", "right", "up", "down", "light", "restart"]
+
+
+def _console_text(game):
+    """The installed game console with the ids its step takes, and what is plugged in where."""
+    devices = [f"{d['role']} {d['id']}" + ("" if "on" not in d else (", live" if d["on"] else ", dead") if d["role"] == "supply" else ", switched " + ("on" if d["on"] else "off"))
+               + (", input " + tidy(game.get("input"), 8) if d["role"] == "tv" else "") for d in game["devices"]]
+    leads = []
+    for lead in game["leads"]:
+        ends = [f"end {i} " + (f"in {end['deviceId']} {end['port']}" if end else "loose") for i, end in enumerate(lead["ends"])]
+        where = f", in your {lead['hand']} hand" if lead.get("hand") else f", {tidy(lead['by'], 20)} has it" if lead.get("by") else ", not here" if lead.get("gone") else ""
+        leads.append(f"{lead['role']} “{tidy(lead['name'], 40)}” {lead['id']}, " + ", ".join(ends) + where)
+    return (f"Game console, rig {game['rig']}: " + "; ".join(devices) + ". Leads: " + "; ".join(leads) + "."
+            + (" TV picture: " + game["picture"] + "." if game.get("picture") else "")
+            + (" You are pressing " + ", ".join(game["pressed"]) + "." if game.get("pressed") else ""))
+
+
+def _console_rows(game):
+    """One form for every contact that is possible now, so that no other socket or id can be written."""
+    def contact(op, **fields):
+        rows.append(obj(do=one(["console"]), rig=one([game["rig"]]), op=one([op]), **fields))
+
+    rows, role = [], {d["role"]: d["id"] for d in game["devices"]}
+    leads = [lead for lead in game["leads"] if not lead.get("by") and not lead.get("gone")]
+    for ident, port in dict.fromkeys((fit["deviceId"], fit["port"]) for lead in leads for fit in lead["fits"]):
+        fit = {"deviceId": ident, "port": port}
+        mine = [lead for lead in leads if fit in lead["fits"]]
+        ends = sorted({i for lead in mine for i, end in enumerate(lead["ends"]) if not end})
+        contact("plug", cableId=one([lead["id"] for lead in mine]), end={"type": "integer", "enum": ends}, deviceId=one([ident]), port=one([port]))
+    for lead in leads:
+        for i, end in enumerate(lead["ends"]):
+            if end:
+                contact("unplug", cableId=one([lead["id"]]), end={"type": "integer", "enum": [i]}, deviceId=one([end["deviceId"]]), port=one([end["port"]]))
+    contact("power", deviceId=one([role["console"], role["tv"]]), on={"type": "boolean"})
+    contact("input", deviceId=one([role["tv"]]), input=one(["video", "other"]))
+    contact("button", deviceId=one([role["controller"]]), key=one(PADS), down={"type": "boolean"})
+    return rows
+
+
+def _check_console(c, step, before):
+    """Ids of this rig only, a plug end that is free, and the lead in the hand or taken earlier in the plan."""
+    game = c.get("console")
+    if not game:
+        raise UnresolvedReference("There is no game console ready here.")
+    lead = next((lead for lead in game["leads"] if lead["id"] == step.get("cableId")), None)
+    known = [d["id"] for d in game["devices"]]
+    if step.get("rig") != game["rig"] or step.get("deviceId") not in known or "cableId" in step and not lead:
+        raise UnresolvedReference(f"console takes the ids of rig {game['rig']} only. Devices: " + ", ".join(known)
+                                  + ". Leads: " + ", ".join(row["id"] for row in game["leads"]) + ".")
+    fixed = {k: v for k, v in step.items() if k != "end"}
+    if not any(all(k in row["properties"] and ("enum" not in row["properties"][k] or v in row["properties"][k]["enum"]) for k, v in fixed.items())
+               and fixed.keys() >= set(row["required"]) - {"end"} for row in _console_rows(game)):
+        raise UnresolvedReference("console: that contact is not possible now. Check which ends and sockets are free.")
+    if lead:
+        end = step.get("end")
+        if end not in (0, 1) or (step["op"] == "plug") == bool(lead["ends"][end]):
+            raise UnresolvedReference(f"console: end {end} of {lead['id']} is " + ("in a socket already." if step["op"] == "plug" else "not plugged in."))
+        if not lead.get("hand") and not any(s["do"] == "take" for s in before):
+            raise ValueError("console " + step["op"] + ' needs the lead in your hand. Put {"do":"take","what":"' + tidy(lead["name"], 40) + '"} before it.')
+
+
 def scene(c):
     """What a resident knows and perceives right now, in plain lines. The engine measured every one of them."""
     out = [_text(c, "where", 900)]
@@ -297,6 +361,8 @@ def scene(c):
                    + ("Valve and tap 0 closed, 1 open. " if any(p.get("kind") in ("valve", "tap") for p in c["controls"]) else "")
                    + "A machine does nothing until its input is moved. It walks over and reaches if needed: "
                    + ", ".join((f"{p['name']} ({p['thing']})" if p.get("name") else p["thing"]) + "." + p["part"] + " " + p["kind"] + (f" at {p['at']:g}" if isinstance(p.get("at"), (int, float)) else "") + (", nobody has moved it yet" if p.get("fresh") else "") for p in c["controls"]))
+    if c.get("console"):
+        out.append(_console_text(c["console"]))
     feel = {} if c.get("attention") else c.get("senses") or {}
     for key, head in (("hear", "You hear"), ("touch", "You feel"), ("smell", "You smell"), ("taste", "You taste")):
         rows = [mind.clip(t, 160) for t in feel.get(key) or []]
@@ -304,6 +370,8 @@ def scene(c):
             out.append(head + ": " + "; ".join(rows) + ".")
     if feel.get("body"):
         out.append(mind.clip(feel["body"], 220))
+    if c.get("attention") and c.get("reading"):  # The full view has it among the senses already.
+        out.append(_text(c, "reading", 220))
     if c.get("contactFacts"):
         out.extend(mind.clip(row, 180) for row in c["contactFacts"][:8])
         if not c.get("contactAsk"):
@@ -408,6 +476,8 @@ def steps_schema(c, *, listed=False):
         add("examine", what=one(anything))
         if operate := knowledge.step(c):
             rows.append(operate)
+        if c.get("console"):
+            rows.extend(_console_rows(c["console"]))
         labels = names("labels")
         if labels:
             add("set text", what=one(labels), text=words(1500))
@@ -616,8 +686,11 @@ def _check_references(c, steps):
     check_hand(steps, c.get("holding"))
     food = bool(c.get("food"))
     edible = c.get("foodNames", ["apple", "orange"])
-    for step in steps:
+    for at, step in enumerate(steps):
         op = step["do"]
+        if op == "console":
+            _check_console(c, step, steps[:at])
+            continue
         if op == "material":
             ability_material.checked(step)
         if op == "control":
