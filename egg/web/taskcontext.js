@@ -29,28 +29,29 @@ export function machineOf(m,row,state){
   return used||(a?.job?.workshop||a?.workshop?'workshop':a?.kind&&a.kind!=='task'?a.kind:'')
 }
 const line=r=>text(r.result,200)
-// The steps the plan still holds, as the resident wrote them.
+// The activity in hand and the steps the plan still holds, as the resident wrote them.
+const named=j=>j?.text||(j?.do?Object.values(plainStep(j)).filter(v=>['string','number'].includes(typeof v)).join(' '):j?.wait?'wait '+Math.round(j.wait)+' seconds':'')
 function waiting(state){
   const out=[]
-  for(let a=state;a;a=a.under)for(const j of [a.job,...(a.jobs||[])]){const label=j?.text||(j?.wait?'wait '+Math.round(j.wait)+' seconds':'');if(label)out.push(text(label,80))}
+  for(let a=state;a;a=a.under)for(const j of [a.kind!=='task'&&{text:a.kind+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')},a.job,...(a.jobs||[])]){const label=named(j);if(label)out.push(text(label,80))}
   return out.slice(0,6)
 }
 
 // Put aside: what was confirmed, what is still open, what comes next.
 export function checkpoint(s,n,row,state,{status='suspended',station='',dry=false}={}){
-  const m=s.minds[n],a=top(state),work=workOf(m,row)
+  const m=s.minds[n],a=top(state),used=workOf(m,row),work=used.length?used:a?.stepReceipts?.rows||[]  // Without a machine: the steps of the body.
   const ok=work.filter(r=>r.ok),last=work.at(-1),left=waiting(state)
   const log=(a?.log||[]).slice(-4).map(l=>text(String(l).replace(/^- /,''),160))
-  const confirmed=ok.map(line),results=[...new Set([...confirmed,...log.filter(l=>!confirmed.some(c=>l.includes(c.slice(0,60))))])].slice(-8)
+  const confirmed=ok.map(line).filter(Boolean),results=[...new Set([...confirmed,...log.filter(l=>!confirmed.some(c=>l.includes(c.slice(0,60))))])].slice(-8)
   const parts=[]
-  if(ok.length)parts.push('Confirmed: '+ok.slice(-3).map(line).join(' | '))
+  if(confirmed.length)parts.push('Confirmed: '+confirmed.slice(-3).join(' | '))
   else if(log.length)parts.push('So far: '+log.slice(-2).join(' | '))
   if(last&&!last.ok)parts.push('Last refusal: '+line(last))
   if(station)parts.push('Machine when you left: '+text(station,220))
-  parts.push(left.length?'Still to do: '+left.join(', '):state?.nextStep?'Next: '+text(state.nextStep,160):'')
+  parts.push(left.length?'Still to do when you left: '+left.join(', '):state?.nextStep?'Next: '+text(state.nextStep,160):'')
   const record={type:'task',id:row.id,status,machine:machineOf(m,row,state),kind:a?.kind||'task',title:text(row.text||a?.idea,160),
     summary:text(parts.filter(Boolean).join('. ').replace(/\.\./g,'.'),700),
-    checkpoint:{left,turn:a?.turn||0,next:text(state?.nextStep,160),steps:ok.map(stepOf).filter(Boolean).slice(-12)},results,at:Math.round(s.time),...(row.secret?{secret:true}:{})}
+    checkpoint:{left,turn:a?.turn||0,next:text(state?.nextStep,160),steps:ok.map(r=>r.step||stepOf(r)).filter(Boolean).slice(-12)},results,at:Math.round(s.time),...(row.secret?{secret:true}:{})}
   if(!dry)queueMind(m,record)
   return record
 }
