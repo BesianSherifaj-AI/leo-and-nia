@@ -192,12 +192,21 @@ class Knowledge(unittest.TestCase):
         self.assertEqual(knowledge.prerequisites("workshop")[0].keys(), {"needs", "get"})
         self.assertEqual((knowledge.prerequisites("oven"), knowledge.procedure("oven")), ([], []))
         c = {**NEAR, **HANDY}
+        parked = {"rides": ["Tide electric"]}
+        aboard = {"riding": True}
+        scenes = {"ride": parked, "passenger": parked, "drive": aboard, "get off": aboard,
+                  "animal": {"animals": ["Juniper"]},
+                  "control": {"controls": [{"thing": "t1", "name": "lamp", "part": "sw", "kind": "switch"}]}}
         said = [r["get"] for s in ("printer", "workshop", "ngspice", "openscad", "kicad") for r in knowledge.prerequisites(s)]
         said += [r["step"] for r in knowledge.dump()["procedure"]] + [r["example"] for r in knowledge.dump()["topic"]]
         for step in map(json.loads, said):
             if "sheet" not in step and form(step) == "act":
-                self.assertTrue(resident._fits(step, act.steps_schema(c)), step)
-                act._check_references(c, [step])
+                scene = c
+                if step["do"] in scenes:
+                    self.assertFalse(resident._fits(step, act.steps_schema(c)), step)
+                    scene = {**c, **scenes[step["do"]]}
+                self.assertTrue(resident._fits(step, act.steps_schema(scene)), step)
+                act._check_references(scene, [step])
 
     def test_a_topic_is_told_when_named_open_or_refused(self):
         self.assertIn('"activity":"computer"', knowledge.guide({"text": "Go to the workshop"}))

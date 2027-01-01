@@ -80,6 +80,23 @@ def procedure(id):
     return rows("select step, feedback from procedure where subject = ? order by position", id)
 
 
+def first_step(id, c, order=""):
+    """The step that comes first where the resident is now. None when the topic is not told there, and "" when it
+    makes no difference between places."""
+    places = {row["place"]: row["step"] for row in rows(
+        "select place, step from scene join procedure using (subject, position) where subject = ?", id)}
+    if not places:
+        return ""
+    if "controls" in places:
+        return places["controls"] if c.get("controls") else None
+    rides = c.get("rides") or []
+    step = places.get("aboard") if c.get("riding") else (places.get("parked") if rides else None) or places.get("foot")
+    if step and rides and json.loads(step)["do"] in ("ride", "passenger"):  # The vehicle that is here, and the one asked for if several are.
+        what = next((r for r in rides if str(r).lower() in str(order).lower()), rides[0])
+        step = json.dumps({**json.loads(step), "what": what}, ensure_ascii=False, separators=(",", ":"))
+    return step
+
+
 def _operations(machine):
     return rows("select op, does, example from operation where machine = ? order by position", machine)
 
@@ -167,20 +184,25 @@ def _topics(c, order, result, small):
                 continue
         elif id not in named:
             continue
+        start = first_step(id, c, order)
+        if start is None:
+            continue
         at_desk = linux and topic["action"] == "linux"
         offered = not topic["activity"] or topic["activity"] in c.get("available", [topic["activity"]])
         if editor is None and not at_desk and (c.get("app") or not offered):
             continue
         first = prerequisites(id)[:1] if editor is None and not at_desk else []
         out.append("\n".join(filter(None, [f"About the {id}: " + topic["purpose"], "" if small else topic["basics"],
-                                           "Example " + (first[0]["get"] if first else topic["example"])])))
+                                           "Example " + (first[0]["get"] if first else start or topic["example"])])))
     return out
 
 
 def guide(c, small=False):
     """Short instructions for what somebody stands at or was asked to use. Otherwise nothing."""
-    if c.get("riding"):
-        return ""
+    if c.get("riding"):  # Aboard only the way out of a refusal by a step that is taken there.
+        result = (c.get("done") or [""])[-1] or c.get("feedback")
+        moves = (after(row["subject"], result) for row in rows("select subject from scene where place = 'aboard' order by rowid"))
+        return next(("After that refusal: " + move for move in moves if move), "")
     order = " ".join(str(c.get(key) or "") for key in ("text", "task", "instruction"))
     asked = mentioned(order)
     result = (c.get("done") or [""])[-1] or c.get("feedback")
@@ -267,4 +289,4 @@ def check(value):
 def dump():
     """For the test that holds these rows against the engine."""
     return {name: rows(f"select * from {name}") for name in
-            ("machine", "topic", "alias", "operation", "uses", "argument", "fault", "prerequisite", "procedure")}
+            ("machine", "topic", "alias", "operation", "uses", "argument", "fault", "prerequisite", "procedure", "scene")}

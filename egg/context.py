@@ -124,13 +124,16 @@ def intent(c, small=False):
     best = found[0]
     if _guide_covers(c, small, best["id"]):
         return ""
+    start = knowledge.first_step(best["id"], c, order)
+    if start is None:  # Not a step of the place where the resident is.
+        return ""
     limit = LIMITS["intent"][1 if small else 0]
     lines = [f"For this order, the {best['id']}: " + _fact(best.get("purpose"), 160)]
     if need := _unmet(c, best["id"]):
         lines.append("Needed first: " + _fact(need.get("needs"), 80) + " " + _fact(need.get("get"), 120))
     steps = knowledge.procedure(best["id"])
     if steps:
-        lines.append("First step: " + _fact(steps[0].get("step"), 140))
+        lines.append("First step: " + _fact(start or steps[0].get("step"), 140))
     return mind.clip(" ".join(lines), limit)
 
 

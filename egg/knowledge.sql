@@ -82,6 +82,17 @@ create table procedure (
   primary key (subject, position)
 );
 
+-- A topic without rows here may be told anywhere. One with rows is told only in the scenes it names, and position
+-- is the step of its procedure that comes first there. foot also serves beside a vehicle when parked has no row.
+-- controls stands for any place where a machine input is listed.
+create table scene (
+  subject text not null,
+  place text not null check (place in ('foot', 'parked', 'aboard', 'controls')),
+  position integer not null,
+  primary key (subject, place),
+  foreign key (subject, position) references procedure (subject, position)
+);
+
 -- ---------- The printer ----------
 insert into machine values ('printer', 'fabricator',
   'Prints blocks, parts, drawings, gadgets and saved solids. The print lies on its tray until taken.',
@@ -924,6 +935,163 @@ insert into fault values
   ('jump', 'energy needs 1.00 points', 'Let your energy recover with {"do":"wait","seconds":5}, then try one jump.'),
   ('jump', 'Both hands support the cube. Drop it first.', 'If the floor is clear, release the cube with {"do":"drop"} first.'),
   ('walk', 'Blocked by ', 'Make room for yourself and anything you carry. Move away from the obstacle before walking or turning again.');
+
+-- ---------- Vehicles and roads ----------
+insert into topic values
+  ('garage','command','Place a vehicle on clear ground, or a boat in water.',
+   'Give kind, x and z in metres. The example places a car with a cabin. Other cabin models include offroad, pickup, sports and van. Kart, bicycle, scooter and tractor have one seat. Use the lowercase kind. For custom, name a saved solid in body, a motor-and-wheel assembly in assembly, and give bodyKg. The placement reply names your vehicle.',
+   '{"do":"garage","kind":"electric","x":5,"z":30}',null),
+  ('ride','command','Get into the driver seat of a stopped vehicle.',
+   'Name the vehicle in what. Empty both hands and leave room at the driver door. The seat reply confirms boarding. Use get off to leave once stopped.',
+   '{"do":"ride","what":"Tide electric"}',null),
+  ('passenger','command','Take the passenger seat of a stopped vehicle.',
+   'Name a two-seat vehicle in what. Empty both hands and leave room at the passenger door. A driver can board separately. Use get off when stopped.',
+   '{"do":"passenger","what":"Tide electric"}',null),
+  ('drive','command','Drive a vehicle from its driver seat.',
+   'Give a destination in to or coordinates x and z in metres, from -130 to 130. For a chosen pace give kmh from 1 to 90 and style careful or fast. A route can finish short of a blocked destination. Use stop to brake, park to park, turn with degrees, or honk to sound the horn. Ring, circuit and outer laps start on their respective roads.',
+   '{"do":"drive","x":5,"z":23,"kmh":12,"style":"careful"}',null),
+  ('road','command','Lay a road or place a roadside fixture on clear land.',
+   'Give 1 to 24 [x,z] pairs in metres, from -130 to 130. A path or street needs at least two points. A crossing, sign, lamp or parking place needs one. Ring lays a preset loop. For circuit, the first point sets its centre. The placement reply gives the road id. The resident form offers placement only.',
+   '{"do":"road","kind":"path","points":[[3,28],[3,32]]}',null);
+
+insert into alias values
+  ('place a vehicle','garage',1), ('place a car','garage',1), ('place a boat','garage',1),
+  ('driver seat','ride',1), ('get in the car','ride',1),
+  ('passenger seat','passenger',1),
+  ('drive to','drive',1), ('drive the car','drive',1),
+  ('lay a path','road',1), ('lay a road','road',1), ('build a road','road',1);
+
+-- Each guide starts in a fresh world, with room at the sample placement.
+with travel(subject,position,action,feedback) as (values
+  ('garage',1,'garage','Placed Tide electric ('),
+  ('ride',1,'garage','Placed Tide electric ('), ('ride',2,'ride','In the rider seat of Tide electric, belt fastened.'),
+  ('passenger',1,'garage','Placed Tide electric ('), ('passenger',2,'passenger','In the passenger seat of Tide electric, belt fastened.'),
+  ('drive',1,'garage','Placed Tide electric ('), ('drive',2,'ride','In the rider seat of Tide electric, belt fastened.'),
+  ('drive',3,'drive','Drove to that spot'), ('road',1,'road','Placed path rd')
+)
+insert into procedure select subject,position,example,feedback,null from travel join topic on topic.id=travel.action;
+
+insert into scene values
+  ('garage','foot',1), ('road','foot',1),
+  ('ride','foot',1), ('ride','parked',2), ('passenger','foot',1), ('passenger','parked',2),
+  ('drive','foot',1), ('drive','parked',2), ('drive','aboard',3);
+
+insert into fault values
+  ('drive','Get on something first','Board the driver seat with {"do":"ride","what":"Tide electric"}.'),
+  ('drive','Only the driver can steer.','Ask the driver to steer, or get off and board the free driver seat with ride.'),
+  ('drive','Close the boot first.','While stopped, use {"do":"drive","command":"boot"} to close it, then drive.'),
+  ('garage','Choose a spot on the land.','Choose coordinates inside the land with room for the vehicle.'),
+  ('ride','There is nothing like that to ride','Place a vehicle with garage, then give its name in what.'),
+  ('ride','Free both hands to board.','Release what you hold with {"do":"drop"} before boarding.'),
+  ('passenger','There is only one seat.','Choose a vehicle with a passenger seat, such as Tide electric.'),
+  ('road','Give a start and end.','Supply two distinct [x,z] points on clear ground for the path or street.'),
+  ('road','Give one location.','Use one [x,z] pair for a crossing, sign, lamp or parking place.'),
+  ('road','Road points are too close together.','Separate consecutive points by at least 0.05 metres.');
+
+insert into topic values
+  ('ask', 'communication', 'Ask another resident a question aloud.',
+   'In a public order, use who for the resident and text for the question. The form takes up to 140 characters. The engine trims and folds spaces and keeps up to 200. A reply is a separate event.',
+   '{"do":"ask","who":"Nia","text":"Are you ready?"}', null),
+  ('guide resident', 'command', 'Guide the other resident’s head, arm or hand to two angles.',
+   'Both residents stand free to move. You need one free hand and their agreement. Name the head, left arm, right arm, left hand or right hand in part. Set angle and secondary in degrees from -180 to 180. The joint can reach only its own limits.',
+   '{"do":"guide resident","who":"Nia","part":"right arm","angle":30,"secondary":20}', null),
+  ('lift resident', 'command', 'Lift the other resident with both hands.',
+   'Both must stand free to move. The other resident must agree and your strength must support their weight and load. Keep both hands empty.',
+   '{"do":"lift resident","who":"Nia"}', null),
+  ('set down resident', 'command', 'Lower the resident you are carrying until their feet have support.',
+   'Use their name in who. Set where to here to lower them in place, or name a destination to walk there first.',
+   '{"do":"set down resident","who":"Nia","where":"here"}', null),
+  ('get off', 'command', 'Leave what you are riding.',
+   'No other fields. The form offers this step while riding. On a vehicle, stop and leave space at the door. On foot the step ends immediately.',
+   '{"do":"get off"}', null);
+
+insert into alias values
+  ('ask a resident', 'ask', 1),
+  ('guide resident', 'guide resident', 1), ('lift resident', 'lift resident', 1),
+  ('set down resident', 'set down resident', 1), ('get off the vehicle', 'get off', 1),
+  ('get off the car', 'get off', 1), ('get out of the car', 'get off', 1);
+
+with replies(id,feedback) as (values
+  ('ask', 'asked Nia: “Are you ready?”'),
+  ('guide resident', 'Guided Nia right arm to '),
+  ('lift resident', 'Lifted Nia '),
+  ('set down resident', 'Set Nia down at x '),
+  ('get off', 'Got off')
+)
+insert into procedure select id,1,example,feedback,null from topic join replies using (id);
+
+insert into scene values
+  ('guide resident', 'foot', 1), ('lift resident', 'foot', 1), ('set down resident', 'foot', 1), ('get off', 'aboard', 1);
+
+insert into fault values
+  ('guide resident', 'is using that arm or hand.', 'Ask which limb is free. With consent, choose a free limb.'),
+  ('lift resident', 'Both hands must be free to lift.', 'Release what you hold with {"do":"drop"} before lifting.'),
+  ('set down resident', 'You are not carrying ', 'Check who you are carrying. If nobody is in your arms there is nobody to lower.'),
+  ('get off', 'Stop before using the door.', 'Wait until the vehicle has stopped, then get off.');
+
+-- ---------- The habitat, arena and workshop controls ----------
+insert into topic values
+  ('animal', 'command', 'Call, pet, feed, lead, play with or praise an animal. Tell gives a dog a learned word.',
+   'Use a listed animal name, an action, and word (empty unless you have a word to use). The step approaches the animal. Call and tell reach 12 m with a clear path. Pet, feed, lead, play and praise reach 1.45 m. '
+   || 'Feed uses the food you hold, such as an apple for Juniper. The result tells you what happened and reports trust or hunger.',
+   '{"do":"animal","animal":"Juniper","action":"pet","word":""}', null),
+  ('arena', 'activity', 'Invite another player to a game and agree to start together.',
+   'command takes status or invite NAME GAME, with optional rounds and seconds after the game. The invitee can accept, refuse or do nothing. '
+   || 'Go to the arena before each player chooses ready. Stand with hands free, near the table for chess or draughts. Both ready starts a three-second countdown. '
+   || 'Timeout pauses. Both players must resume. Either can quit.',
+   '{"do":"arena","command":"invite Nia chess 1 60"}', null),
+  ('control', 'command', 'Move a built machine input with your hand.',
+   'Use the listed thing ID and part ID while you hold the device or can touch the input. A switch, slider, lever or dimmer takes a number from -1 to 1. '
+   || 'A joystick or remote takes x and y from -1 to 1. A button takes 1 to press or 0 to release. A button or stick returns when you release it. '
+   || 'The result gives the set value. The input needs a signal wire to steer another part.',
+   '{"do":"control","thing":"t1","part":"sw","value":1}', null),
+  ('material', 'tool', 'Try a material on the workshop wall, or save a recipe to use in builds.',
+   'recipe is a JSON object written as text. Use action list with optional group, sample with base, tap with name, save with a new name and base, or give with your recipe name and another resident in to. '
+   || 'A sample reports density, strength and other properties. Treat oak with lacquer using treat and amount from 0 to 1. Use help for the recipe fields.',
+   '{"do":"material","recipe":"{\"action\":\"sample\",\"base\":\"oak\"}"}', null);
+
+insert into alias values
+  ('teach the dog', 'animal', 1), ('lead the animal', 'animal', 1), ('praise the animal', 'animal', 1),
+  ('arena match', 'arena', 1), ('chess match', 'arena', 1),
+  ('machine input', 'control', 1), ('move the joystick', 'control', 1),
+  ('material recipe', 'material', 1), ('sample a material', 'material', 1);
+
+insert into procedure values
+  ('animal', 1, '{"do":"animal","animal":"Juniper","action":"call","word":""}', 'Juniper heard Leo', null),
+  ('animal', 2, '{"do":"animal","animal":"Juniper","action":"pet","word":""}', 'You touched Juniper', null),
+  ('animal', 3, '{"do":"take","what":"apple"}', 'Right hand holds apple', null),
+  ('animal', 4, '{"do":"animal","animal":"Juniper","action":"feed","word":""}', 'Juniper ate 1 apple', null),
+  ('arena', 1, '{"do":"arena","command":"invite Nia chess 1 60"}', 'Leo invites Nia to chess, 1 × 60 s. Accept, refuse or do nothing.', null),
+  ('arena', 2, '{"do":"arena","command":"accept"}', 'Nia accepted. Both choose ready when in place.', null),
+  ('arena', 3, '{"do":"arena","command":"ready"}', 'Leo ready. Waiting for the other player.', null),
+  ('arena', 4, '{"do":"arena","command":"ready"}', 'Both ready. Three seconds to start.', null),
+  ('control', 1, '{"do":"control","thing":"t1","part":"sw","value":1}', 'sw set to 1', null),
+  ('material', 1, '{"do":"material","recipe":"{\"action\":\"list\",\"group\":\"wood\"}"}', 'oak, walnut, pine', null),
+  ('material', 2, '{"do":"material","recipe":"{\"action\":\"sample\",\"base\":\"oak\"}"}', 'Sample on the workshop wall. oak', null),
+  ('material', 3, '{"do":"material","recipe":"{\"action\":\"save\",\"name\":\"shore oak\",\"base\":\"oak\",\"treat\":\"lacquer\",\"amount\":0.4}"}', 'Saved shoreoak.', null),
+  ('material', 4, '{"do":"material","recipe":"{\"action\":\"tap\",\"name\":\"shore oak\"}"}', 'shore oak makes a knock when struck.', null),
+  ('material', 5, '{"do":"material","recipe":"{\"action\":\"give\",\"name\":\"shore oak\",\"to\":\"Nia\"}"}', 'Nia has your shore oak recipe in the shared library.', null);
+
+insert into scene values ('material', 'foot', 1), ('control', 'controls', 1);
+
+insert into fault values
+  ('animal', 'That animal is not here.', 'Choose an animal from the available names, such as Juniper if she is here.'),
+  ('animal', 'The animal simulation is off.', 'Wait until the host turns the animal simulation on, then try again.'),
+  ('animal', 'Hold suitable food to feed ', 'Take a food the animal eats. For Juniper, take an apple and try feeding her again.'),
+  ('animal', ' m away; pet reaches ', 'Move a little closer and try pet again. The distance is rounded in the reply.'),
+  ('animal', ' is not a dog.', 'Tell is for a dog. Use call to get this animal’s attention.'),
+  ('arena', 'There is no room for an arena yet. The host can place it in the world editor when space opens.', 'Wait until the host places the arena in the world editor.'),
+  ('arena', 'Choose another present player.', 'Invite a different player who is here.'),
+  ('arena', 'Choose a listed game.', 'Use a game the arena lists, such as chess.'),
+  ('arena', 'Choose 15–3600 seconds. One round, or up to five in sparring.', 'For chess, use one round and a time such as 60 seconds.'),
+  ('arena', 'Stand on the mat with empty hands, near the table for boards.', 'For chess, go to the table at the arena with empty hands, then choose ready.'),
+  ('control', 'No available control ', 'Choose the ID and part of a built input that you can reach.'),
+  ('control', 'Stand with a free hand to reach ', 'Free a hand and get within reach, or hold the device itself.'),
+  ('control', 'Use -1 to 1', 'Use a number from -1 to 1 for a switch, slider, lever or dimmer.'),
+  ('material', 'Use a JSON material recipe.', 'Write recipe as JSON text, such as {"action":"sample","base":"oak"}.'),
+  ('material', 'Unknown base material.', 'Use list to find a base, or sample oak.'),
+  ('material', 'Choose a recipe you own.', 'Save your own recipe with a new name before you give it.'),
+  ('material', 'Choose another resident.', 'Give the recipe to a different resident, such as Nia if you are Leo.');
 
 insert into search
   select id, (select group_concat(word, ' ') from alias where machine = topic.id), purpose, basics
