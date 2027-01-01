@@ -150,7 +150,7 @@ export function witness(s,n,row){
   if(p.action)saw.last=words(p.action)
 }
 // “Bring me the apple.” Who is to get which thing, or null. Only a plain clause that begins with
-// one of these verbs and names the receiver counts. A thing that is never taken is not judged here.
+// one of these verbs and names the receiver counts.
 const handVerb='(?:bring|fetch|hand|give|pass)(?: over| back)?'
 export function handOver(s,n,words){
   const raw=String(words||'').replace(/[’]/g,"'").replace(/["“][^"”]*["”]/g,' ').toLowerCase()
@@ -168,7 +168,8 @@ export function handOver(s,n,words){
   }
   return null
 }
-// The thing of such an order that is still in a hand although no give to that person was measured.
+// The thing of such an order that did not reach that person: still in a hand, or, with empty hands,
+// a loose thing of the room that was neither given nor put down beside them.
 export function notHanded(s,n,row){
   const hand=handOver(s,n,row.check||row.instruction||row.text),p=s.people[n]
   if(!hand||row.saw?.did?.some(q=>q.ok&&q.op==='give'&&same(q.target,hand.who)))return null
@@ -179,7 +180,16 @@ export function notHanded(s,n,row){
       return {fact:'You still hold the '+label(s,id)+'; it was not given to '+hand.who+'.',
         why:n+' still holds the '+label(s,id)+'. It was not given to '+(hand.who==='You'?'the host':hand.who)+'.'}
   }
-  return null
+  // Without a record of what was done, as in an older save, nobody can say.
+  const to=s.people[hand.who]
+  if(p.held||p.heldLeft||pronoun||!row.hand||!row.saw||!to)return null
+  const ids=Object.keys(s.items||{}).filter(id=>[label(s,id),String(id).replace(/\d+$/,'')].some(t=>new RegExp('\\b'+escaped(t.toLowerCase())+'s?$').test(hand.thing)))
+  if(!ids.length||ids.some(id=>to.held===id||to.heldLeft===id))return null
+  const did=(row.saw.did||[]).filter(q=>q.ok)
+  if(did.some(q=>['toss','kick'].includes(q.op)&&same(q.to||q.target,hand.who)))return null
+  if(did.some(q=>['place','drop'].includes(q.op))&&ids.some(id=>!s.items[id].hidden&&flat(s.items[id],to)<=1.65))return null
+  const name=label(s,ids[0])
+  return {fact:'The '+name+' was not given to '+hand.who+'.',why:'The '+name+' was not given to '+(hand.who==='You'?'the host':hand.who)+'.'}
 }
 const same=(a,b)=>String(a||'').toLowerCase()===String(b||'').toLowerCase()
 const seatWords=k=>k==='ground'?'on the ground':k==='computer'?'at the desk':'on the '+k
@@ -228,6 +238,12 @@ export function judge(s,n,row){
       const arrival=did.findIndex((a,i)=>i>=next&&['go','station','approach'].includes(a.op)&&(same(a.to,q.place)||same(a.target,q.place)))
       if(route&&arrival>=0)next=arrival+1
       ok=arrival>=0||!route&&saw.places?.[q.place]===0
+      // The look at places is generous. For a single trip, standing in that wide circle from the
+      // start is no walk: somebody came closer, moved by choice, or really stands at the place.
+      if(ok&&arrival<0&&parts.length===1&&!rest&&!known(far)&&!did.some(a=>['go','station','approach','walk','sidestep','sit','follow'].includes(a.op))){
+        const spot=whereIs(s,n,q.place)
+        ok=!!spot&&flat(s.people[n],spot)<=spot.near+.3
+      }
       // A skipped detour cannot deliver a visit by starting nearby. Keep
       // measured arrivals, including relative steps that really reached it.
       const task=s.minds?.[n]?.doing
