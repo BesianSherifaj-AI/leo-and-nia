@@ -72,6 +72,21 @@ function describes(after,others=[],opening=false){
   return aboutWords.test(word)||word.length>=5&&/ed$/.test(word)&&!/eed$/.test(word)
 }
 
+export function calledLater(text,names){
+  // Listeners named in a later sentence of their own, read like any address:
+  // "Nia is waiting. Leo, go to her.", "Nia is waiting. Leo, Nia, come here."
+  // Only names set apart by a comma count there. What follows them is not parsed again, so a remark about
+  // somebody behind the listener adds nobody: "Nia is waiting. Leo, Nia has the ball?" is for Leo.
+  // The longest name first and whole names only, so that "Leonard," is not Leo.
+  const any='(?:'+[...names].sort((a,b)=>b.length-a.length).map(n=>n.replace(/[^\p{L}\p{N} ]/gu,'.')).join('|')+')(?![\\p{L}\\p{N}])',later=[]
+  for(const m of text.matchAll(new RegExp('[.!?;\\n]\\s*(?:(?:and|then|dhe)\\s+)?((?:'+any+'\\s*[,:]\\s*)+)','giu')))
+    for(const [said] of m[1].matchAll(new RegExp('(?<![\\p{L}\\p{N}])'+any,'giu'))){
+      const n=names.find(x=>x.toLowerCase()===said.toLowerCase())
+      if(n&&!later.includes(n))later.push(n)
+    }
+  return later
+}
+
 export function addressed(text,names){
   const found=matchingNames(text,names),lower=text.toLowerCase()
   if(!found.length)return groupWord(text)?{names:[...names],all:true}:{names:[],all:false}
@@ -94,19 +109,9 @@ export function addressed(text,names){
   }
   if(groupWord(text))return {names:[...names],all:true}
   if(lead){
-    // Listeners named later in a sentence of their own still count, and are read like any address:
-    // "Nia is waiting. Leo, go to her.", "Nia is waiting. Leo, Nia, come here."
-    // Only names set apart by a comma count there. What follows them is not parsed again, so a remark about
-    // somebody behind the listener adds nobody: "Nia is waiting. Leo, Nia has the ball?" is for Leo.
-    // The longest name first and whole names only, so that "Leonard," is not Leo.
-    const any='(?:'+[...names].sort((a,b)=>b.length-a.length).map(n=>n.replace(/[^\p{L}\p{N} ]/gu,'.')).join('|')+')(?![\\p{L}\\p{N}])',later=[]
-    for(const m of text.matchAll(new RegExp('[.!?;\\n]\\s*(?:(?:and|then|dhe)\\s+)?((?:'+any+'\\s*[,:]\\s*)+)','giu')))
-      for(const [said] of m[1].matchAll(new RegExp('(?<![\\p{L}\\p{N}])'+any,'giu'))){
-        const n=names.find(x=>x.toLowerCase()===said.toLowerCase())
-        if(n&&!later.includes(n))later.push(n)
-      }
+    // Listeners named later in a sentence of their own still count.
     // opened: the name the sentence began with and did not address. A private box of somebody else needs it.
-    return {names:later,all:false,opened:lead}
+    return {names:calledLater(text,names),all:false,opened:lead}
   }
   const last=found.at(-1)
   if(/^\W*(?:please\W*)?$/.test(lower.slice(last[1]+last[0].length))&&/(?:^|[,.!?\s])$/.test(lower.slice(0,last[1]))&&!/\b(?:about|with|to|at|for|from|of|like|is|are|and|or|than|by|around|behind|near|towards?|circle|me|follow|meet|find|hug|high ?five|fist ?bump|tell|ask|help)\s+$/.test(lower.slice(0,last[1])))return {names:[last[0]],all:false}

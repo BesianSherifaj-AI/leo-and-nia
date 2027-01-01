@@ -38,7 +38,7 @@ import {boardSegment} from './board.js'
 import {layers,ownerInk,visibleInk} from './strokes.js'
 import {msg} from './lang.js'
 
-import {addressed,called,doubtfulAddress,withoutAddress,stopping,stopTargets,calledOnOwnLine,spokenTarget,haltNames,groupCalls,laterCalls} from './spoken.js'
+import {addressed,called,calledLater,doubtfulAddress,withoutAddress,stopping,stopTargets,calledOnOwnLine,spokenTarget,haltNames,groupCalls,laterCalls} from './spoken.js'
 
 const num=(v,a,b,d)=>Number.isFinite(Number(v))&&v!==null&&v!==''?Math.max(a,Math.min(b,Number(v))):d
 const line=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
@@ -126,6 +126,9 @@ export function god(s,life){
   }
   // ---------- Talking ----------
   const named=text=>addressed(text,crew()).names
+  // Room words that open by naming nobody: "Sit down. Nia, come here." Nia hears them, and so does the resident
+  // chosen in the list, who the first sentence may be for.
+  const laterNamed=(text,to)=>{const later=to==='everyone'?[]:calledLater(text,crew());return later.length&&is(to)?[to,...later.filter(n=>n!==to)]:later}
   // A Stop must be a complete instruction. Skip leading addresses before
   // splitting, so the "and" in "Leo and Nia" belongs to the address.
   function stopOrder(text){
@@ -174,7 +177,8 @@ export function god(s,life){
       return 'Message not sent. Check the text and recipient.'
     const asking=manner==='ask',stop=!asking&&stopOrder(text),afterStop=stop?.after
     const address=stop?.address||text
-    const names=stop?.names||(channel==='Room'||manual?named(text):[])
+    let names=stop?.names||(channel==='Room'||manual?named(text):[])
+    if(channel==='Room'&&!manual&&!stop&&!names.length)names=laterNamed(text,to)
     const all=channel==='Room'&&(to==='everyone'&&(!manual&&!stop||!names.length)||addressed(address,crew()).all)
     const selected=channel!=='Room'?channel:(manual||stop)&&is(to)?to:null
     const targets=selected?[selected]:all?crew():names.length?names:is(to)?[to]:null
@@ -229,6 +233,8 @@ export function god(s,life){
     const pair=stop&&!stop.only&&stopOrder(text)
     const address=stop?.only?stopTargets(text,names,stop):pair?.names.length?{names:pair.names,all:addressed(pair.address,names).all}:
       called(text,names,!!extra.unsure,channel==='Room'&&is(to)?to:undefined)
+    // Doubtful words add no audience to the chosen resident.
+    if(channel==='Room'&&!stop&&!address.names.length&&!(extra.unsure&&is(to)))address.names=laterNamed(text,to)
     const result=(did,who,stopped)=>({ref:extra.ref,did,who,unsure:!!extra.unsure,...(stopped?.length?{stopped}:{})})
     const who=channel!=='Room'?[channel]:address.names.length?address.names:is(to)?[to]:stop||to==='everyone'?names:[listener()]
     const pushLine=(lineTo)=>{s.chat.push({...hostLine(channel,text,lineTo),spoken:true,...(extra.unsure?{unsure:true}:{})});if(s.chat.length>900)s.chat.splice(0,100)}

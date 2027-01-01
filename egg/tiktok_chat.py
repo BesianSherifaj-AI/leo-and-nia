@@ -52,19 +52,51 @@ def clean_name(name):
     return name if name and allowed(name) else "a viewer"
 
 
+# The rules of web/spoken.js in short: a name counts when it is called, not when it is only talked about.
+_OPENING = re.compile(r"[^\w@]*(?:(?:hey|hi|hello|ok|okay|so|yo|dear|please|now|just|and|then)\b[^\w@]*)*@?(leo|nia)\b")
+_APART = re.compile(r"(?:^|[.!?;:,])\s*(?:(?:hey|hi|hello|ok|okay|yo|dear|and|then)\s+)*(leo|nia)\s*(?:[,:.!?]|$)|@(leo|nia)\b")
+_CLOSING = re.compile(r"\b(leo|nia)\W*(?:please\W*)?$")
+_ABOUT_END = re.compile(
+    r"\b(?:about|with|to|at|for|from|of|like|is|are|am|and|or|than|by|around|behind|near|towards?|circle|me|follow|meet|find|hug|tell|ask|help)\s+$")
+_HELPER = r"(?:is|was|has|had|does|did|will|would|can|could|may|might|isn't|wasn't|hasn't|doesn't|didn't|won't|can't|couldn't|wouldn't)"
+_ASKS = re.compile(r"\s+" + _HELPER + r"\s+(?:(?:you|we|i|he|she|they|anyone|anybody|everyone|everybody|leo|nia)\b(?!'s)|it\s+\w|there\s+(?:a|an|any\w*|some\w*|no|more|enough)\b)"
+                   r"|\s+(?:has|had|needs)\s+to\b")
+_DESCRIBES = re.compile(
+    r"'s\b|\s+s\s|\s+" + _HELPER + r"(?!\S)|\s+(?:wants|needs|holds|raises|lifts|stands|sits|waits|looks|seems|says|said|asks|likes|loves|goes|went|"
+    r"comes|came|takes|took|gives|gave|gets|got|makes|made|keeps|feels|felt|thinks|knows|sees|hears|tells|tries|moves|falls|fell)\b|\s+(?!\w*eed\b)\w{3,}ed\b")
+
+
+def _plain(text):
+    return text.casefold().replace("\u2019", "'")
+
+
+def _about(rest):
+    return not _ASKS.match(rest) and bool(_DESCRIBES.match(rest))
+
+
 def hint(text):
-    """Who is plainly named. None when the model should decide."""
-    low = text.casefold()
-    leo, nia = re.search(r"\bleo\b", low), re.search(r"\bnia\b", low)
-    if re.match(r"\s*(both|you two|you guys|guys|leo (and|&) nia|nia (and|&) leo)\b", low) or (leo and nia):
+    """Who is plainly called. None when the model should decide."""
+    low = _plain(text)
+    if re.match(r"\s*(both|you two|you guys|guys|leo (and|&) nia|nia (and|&) leo)\b", low):
         return "both"
-    if leo or nia:
-        return "leo" if leo else "nia"
-    return None
+    names, rest = set(), low
+    while (m := _OPENING.match(rest)) and not _about(rest[m.end():]):
+        names.add(m[1])
+        rest = rest[m.end():]
+    names.update(m[1] or m[2] for m in _APART.finditer(low))
+    end = _CLOSING.search(low)
+    if end and not _ABOUT_END.search(low[:end.start()]):
+        names.add(end[1])
+    if len(names) == 1:
+        return names.pop()
+    return "both" if names or len(set(re.findall(r"\b(leo|nia)\b", low))) == 2 else None
 
 
 def strip_target(text):
-    return re.sub(r"^\s*@?(leo|nia|both)\b[\s,:]*", "", text, flags=re.I).strip() or text
+    m = re.match(r"\s*@?(leo|nia|both)\b", text, flags=re.I)
+    if not m or _about(_plain(text[m.end():])):
+        return text
+    return text[m.end():].lstrip(" \t,:") or text
 
 
 def plain_kind(text):

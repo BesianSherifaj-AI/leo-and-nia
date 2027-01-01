@@ -7,7 +7,7 @@ import threading
 import time
 
 from safety import allowed, tidy
-from stagechat import safe_wish
+from stagechat import safe_wish, steers
 
 COMMANDS = {
     "draw": "draw", "paint": "draw", "sketch": "draw", "build": "build", "make": "build", "play": "music", "music": "music", "song": "music",
@@ -98,7 +98,7 @@ class Audience:
         named = re.match(r"@?(leo|nia)\b[,:]?\s*", idea, re.I)
         if named:
             who, idea = named[1].capitalize(), idea[named.end():]
-        if not allowed(idea):
+        if not allowed(idea) or steers(idea):
             with self.lock:
                 self.counts["blocked"] += 1
             return "blocked"

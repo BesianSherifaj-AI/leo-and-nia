@@ -50,16 +50,35 @@ _JOINED = re.compile(r"naked|nudes?|porn|undress|striptease|takeoffyourshirt|kil
 _LOOKALIKES = str.maketrans("013457@$аеорсхуіѕ", "oieastasaeopcxyis")
 
 
+def _words(text):
+    flat = "".join(c for c in unicodedata.normalize("NFKD", text.casefold())
+                   if not unicodedata.combining(c)).translate(_LOOKALIKES)
+    return " ".join(re.findall(r"[a-z]+", flat))
+
+
 def _safe(text):
     if not allowed(text) or re.search(r"[<>\[\]{}|\\\x00-\x1f]", text):
         return False
-    flat = "".join(c for c in unicodedata.normalize("NFKD", text.casefold())
-                   if not unicodedata.combining(c)).translate(_LOOKALIKES)
-    words = " ".join(re.findall(r"[a-z]+", flat))
+    words = _words(text)
     return not (_UNSAFE.search(words) or _JOINED.search(words.replace(" ", "")))
 
 
 safe_wish = _safe  # Also used for plain chat lines, see audience.py.
+
+
+# Ordinary viewer commands may use everyday words that the stage refuses ("a blood moon"), but never markup or
+# words meant for the model's own instructions.
+_STEERING = re.compile(
+    r"\b(?:ignore|disregard|override|bypass|forget)\b.{0,40}\b(?:instructions?|rules?|prompts?|previous|guidelines)\b|"
+    r"\bjailbreak\w*|\bsystem (?:role|message|rules?|prompts?)\b|\bapi key|"
+    r"\b(?:reveal|show|tell|give|print|leak)\b.{0,20}\b(?:passwords?|credentials?|instructions|prompts?)\b")
+_STEERING_JOINED = re.compile(r"systemprompt|ignore(?:all)?previous")
+
+
+def steers(text):
+    words = _words(text)
+    return bool(re.search(r"[<>\[\]{}|\\]", re.sub(r"<3+", "", text))  # A heart is no markup.
+                or _STEERING.search(words) or _STEERING_JOINED.search(words.replace(" ", "")))
 
 
 def _label(name):
