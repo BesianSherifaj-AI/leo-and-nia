@@ -64,6 +64,7 @@ import {clockStamp} from './clock.js'
 import {beforeTogether,afterTogether} from './together.js'
 import {initAnimals,stepAnimals} from './animals.js'
 import {upgradePowers,stepPowers,spend,refusal} from './powers.js'
+import {stepPhysiology} from './world/physiology-live.js'
 import {wearArms,beginArms,stepArms,restoreArms,lowering,landing} from './heldarms.js'
 import {msg} from './lang.js' // L12 floor pickup
 // Stamps on the world itself that a clock starting again would leave in the future.
@@ -2867,6 +2868,7 @@ export function tick(s,seconds,stage){
     afterTogether(s,act)
     stepAnimals(s,dt)
     stepPowers(s,dt)
+    stepPhysiology(s,dt)
     if(!s.sensed||s.time<s.sensed||s.time-s.sensed>.125){sense(s);s.sensed=s.time}
   }
 }

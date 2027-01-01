@@ -1,0 +1,125 @@
+// The resident body of physiology.js in the running world. Called once per engine step, after
+// bodyStep and stepPowers. It changes two needs that exist already, and only by what work and
+// temperature add to them:
+// - sense.food: bodyStep takes .006 a second, .011 for somebody busy. What the work and the cold
+//   of this second cost beyond that is taken here, so a second is never charged twice and quiet
+//   life keeps its rate.
+// - mood.energy: cold, heat and hard effort take back up to half of what stepPowers gave. Running,
+//   flying and heavy loads have their own price in powers.js, which stays the only one meanwhile.
+//   Somebody who recovers always keeps recovering.
+// sense.warm stays with bodyStep, and the temperature of a place with surroundingHeat. New state
+// is water and sleep pressure alone, in s.worldSim.physiology: {version:1,people,at}. Both are
+// kept and told to nobody, and nothing follows from them yet. No action is chosen, ended or
+// worded here.
+import {surroundingHeat,roofed} from '../senses.js'
+import {zone} from '../nav.js'
+import {recoveryRate} from '../powers.js'
+import {heavyLoad} from '../weight.js'
+import {byId} from '../garmentList.js'
+import {liveAir} from './air.js'
+import {activityMet,comfort,step,waterInL} from './physiology.js'
+
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),part=(v,[a,b])=>clamp((v-a)/(b-a),0,1)
+// What bodyStep takes already, in food points a second. A test holds both against it.
+const IDLE_FOOD=.006,BUSY_FOOD=.011
+// Full drive of a stride is 1.65 m/s (stride.js). A run is about twice as fast.
+const DRIVE_MPS=1.65,RUN_MPS=3.3
+// Indoor air is still. The weather's wind blows ten metres up: at body height, between houses and
+// trees, less than half of it is left, and under a roof less again. Game estimates.
+const INDOOR_HUMIDITY=.5,OPEN_WIND=.4,ROOF_WIND=.15
+// Game estimates: how hard these steps are, 0 to 1, between handling things and heavy work.
+const HARD={climb:1,push:.7,jump:.7,kick:.7,dribble:.7,dance:.5,guard:.5,shoot:.4,throw:.4}
+// Game estimates: cold beyond this many W/m2 makes a body shiver, which covers half of the rest
+// with up to 1.5 met. Cold and heat tire from the first limit on and fully at the second, in W/m2
+// missing or left over. With effort they take back at most half of the recovery.
+const SHIVER_SHARE=.5,SHIVER_MAX=1.5,COLD=[25,175],HEAT=[15,75],ENERGY_SHARE=.5
+const STANDING=1.2,MET_WM2=58.15,MAX_STEP=2,MAX_PEOPLE=16
+// Insulation in clo by layer, rounded from the lists of ISO 9920 (from memory). Underwear and
+// shoes are counted for everybody; with a shirt and trousers that makes the usual .6.
+const CLO=.6,BASE_CLO=.15
+
+function clothing(s,n){
+  const ids=s.cast?.[n]?.look?.wear?.ids
+  if(!Array.isArray(ids)||!ids.length)return CLO
+  let clo=BASE_CLO
+  for(const id of ids){
+    const g=byId.get(id),slot=g?.kinds[0]
+    clo+=slot==='top'?g.fabric==='knit'||g.cut==='hood'?.3:.2:slot==='bottom'?g.cut==='shorts'?.1:.25:
+      slot==='full'?.3:slot==='outer'?.35:0
+  }
+  return clo
+}
+const busyBody=p=>!!p.action&&!['idle','rest'].includes(p.action.op)
+function effortOf(s,n,p){
+  const match=s.arena?.match,i=match?.players?.indexOf(n)??-1,fight=match?.fighters?.[i]?.effort
+  return Math.max(Number.isFinite(fight)?clamp(fight,0,1):0,Object.hasOwn(HARD,p.action?.op)?HARD[p.action.op]:0)
+}
+// What was eaten and drunk since the last look, read from the results the body already keeps.
+function drunk(m,since,now){
+  let litres=0
+  for(let i=(m.practice?.length||0)-1;i>=0&&m.practice[i].at>since;i--){
+    const r=m.practice[i];if(!r.ok||r.at>now)continue
+    if(r.op==='drink')litres+=waterInL.glass
+    else if(r.op==='eat')litres+=Object.hasOwn(waterInL,r.food)?waterInL[r.food]:waterInL.dish
+  }
+  return Math.min(litres,10)
+}
+
+const off=new WeakMap()
+// Why physiology stands still in this world, or ''. Not saved: a world loaded anew tries again.
+export const physiologyOff=s=>off.get(s)||''
+
+function advance(s){
+  const sim=s.worldSim
+  if(sim!=null&&(typeof sim!=='object'||Array.isArray(sim)))throw RangeError('Invalid worldSim')
+  const saved=sim?.physiology
+  // A newer version is left as it is.
+  if(sim?.version>1||saved?.version>1)return
+  if(saved!=null&&(saved.version!==1||saved.at!==undefined&&!Number.isFinite(saved.at)))throw RangeError('Invalid physiology state')
+  // The clock of results has two decimals, and so has this one.
+  const now=Math.round(s.time*100)/100,since=saved?.at
+  const keep=state=>{(s.worldSim??={version:1}).physiology={version:1,people:state?.people??{},at:now}}
+  // The first look, or a clock that was set back: only remember when.
+  if(!(since<=now))return keep(saved)
+  const dt=Math.min(MAX_STEP,now-since)
+  if(!dt)return
+  const air=liveAir(s),people=[],facts=[]
+  for(const [n,m] of Object.entries(s.minds||{})){
+    const p=s.people?.[n],b=p?.sense
+    if(!b||p.away||!m.mood||people.length>=MAX_PEOPLE)continue
+    const busy=busyBody(p),effort=effortOf(s,n,p),indoors=zone(p)==='in'
+    const carried=p.ride||p.air||p.flying,running=!!p.action?.run&&p.motor?.drive>.9
+    const met=activityMet({asleep:!!p.asleep,reclining:!!p.recline,seated:!!(p.seated||p.ground||p.ride),busy,effort,
+      speedMps:carried?0:running?RUN_MPS:clamp(p.motor?.drive||0,0,1)*DRIVE_MPS,loadKg:b.body?.loadKg||0})
+    const place={airC:surroundingHeat(s,p),windMps:indoors?0:air.windMps*(roofed(s,p)?ROOF_WIND:OPEN_WIND),
+      humidity:indoors?INDOOR_HUMIDITY:air.humidity,wet:b.wet,clo:clothing(s,n)}
+    // Whoever sits or sleeps makes themselves comfortable, so rest alone never counts as cold.
+    const felt=comfort({...place,met:Math.max(met,STANDING)}).balanceWm2
+    const shiver=clamp((-felt-COLD[0])*SHIVER_SHARE/MET_WM2,0,SHIVER_MAX)
+    const rate=s.sky.sync?1:clamp((s.sky.rate??1)*60,0,86400)
+    people.push({name:n,asleep:!!p.asleep,met:Math.min(12,met+shiver),...place,food:b.food,energy:m.mood.energy,
+      hour:s.sky.hour,clockRate:rate,drunkL:drunk(m,since,now)})
+    const paid=running||p.flying||heavyLoad(s,n)
+    // The heat of one's own work is part of that work. Only a hot place tires by itself.
+    const hot=!paid&&felt>HEAT[0]?comfort({...place,met:STANDING}).balanceWm2:0
+    const strain=paid?0:part(-felt,COLD)+part(hot,HEAT)+effort
+    facts.push({b,mood:m.mood,charged:(busy?BUSY_FOOD:IDLE_FOOD)*dt,
+      tired:s.settings?.freeEnergy?0:ENERGY_SHARE*Math.min(1,strain)*recoveryRate(s,n)*dt})
+  }
+  const {state,changes}=step(saved,{people},dt)
+  if(facts.some(f=>!Number.isFinite(f.tired)))throw RangeError('Invalid recovery')
+  // Nothing is written before everything has been worked out.
+  changes.forEach((c,i)=>{
+    const {b,mood,charged,tired}=facts[i],more=Math.max(0,-c.foodDelta-charged)
+    if(more>1e-9)b.food=clamp(b.food-more,0,100)
+    if(tired)mood.energy=clamp(mood.energy-tired,0,100)
+  })
+  keep(state)
+}
+
+// bodyStep runs about once a second and then sets s.bodyAt to 0. Following it gives both the same
+// second and the same action, without a second counter.
+export function stepPhysiology(s,dt){
+  if(!(dt>0)||s.bodyAt!==0||s.practiceRoom||off.has(s))return
+  try{advance(s)}catch(e){off.set(s,String(e?.message||e))}
+}
