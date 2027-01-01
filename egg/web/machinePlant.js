@@ -224,7 +224,8 @@ export function instruments(c){
       case 'hopper':{
         const feed=d.grams??={}
         const grams=feed[id]??r.grams
-        q.gramsSec=Math.min(grams*10,.5*u);q.grams=feed[id]=grams-q.gramsSec*.1
+        // What it can give. The stock falls below, by what a head takes.
+        q.gramsSec=Math.min(grams*10,.5*u);q.grams=feed[id]=grams
         break
       }
     }
@@ -237,7 +238,11 @@ export function instruments(c){
   for(const p of c.parts)if(p.kind==='printerHead'){
     const q=signals[p.id],feed=c.parts.find(h=>h.kind==='hopper'&&signals[h.id].gramsSec>0)
     q.gramsSec=q.powered&&feed?Math.min(signals[feed.id].gramsSec,c.specs.get(p.id).ratings.gramsSec*clamp(q.in??1)):0
-    if(feed)signals[feed.id].gramsSec-=q.gramsSec
+    if(feed){
+      const h=signals[feed.id]
+      h.gramsSec-=q.gramsSec
+      h.grams=d.grams[feed.id]=Math.max(0,h.grams-.1*q.gramsSec)
+    }
     q.printedG=(d.signals[p.id]?.printedG??0)+.1*q.gramsSec
     if(!feed&&q.powered)warn(c,p.id,'in','feed','needs a dispensing hopper.')
   }
