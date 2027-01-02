@@ -28,7 +28,7 @@ export function planConsoleApproach(s, who, rig, event) {
           !obstacleAt(s, who, outer.x, outer.z, person.y, false, false, true)) {
         steps.push({op: 'go', how: 'walk', to: outer, near: .12})
       }
-      steps.push({op: 'go', how: 'walk', to: {x, z, yaw}, near: .012}, action)
+      steps.push({op: 'go', how: 'walk', to: {x, z, yaw}, near: .002}, action)
       return steps
     }
   }

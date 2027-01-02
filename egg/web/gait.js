@@ -51,6 +51,20 @@ export function runPace(a,speed,d,dt){
   a.runSpeed=Math.min(speed,(a.runSpeed||0)+dt*8.2,Math.sqrt(16*a.runLeft))
   return a.runSpeed
 }
+// A body takes a moment to come round and to gather pace. Both states live
+// on the action, so a new errand starts from rest.
+export function turnPace(a,left,most,dt){
+  const want=Math.max(-most,Math.min(most,left*10)),rate=a.turnRate||0
+  a.turnRate=rate+Math.max(-32*dt,Math.min(32*dt,want-rate))
+  const step=a.turnRate*dt
+  return step*left>0?Math.sign(left)*Math.min(Math.abs(step),Math.abs(left)):0
+}
+// Walk on through a shallow corner and slow down for a sharp one.
+export function walkPaceNow(a,speed,left,turn,dt){
+  const off=Math.abs(turn),through=off>1.15?0:speed*Math.min(1,1.21-.6*off)
+  const pace=a.paceNow||0,aim=Math.min(through,Math.sqrt(10*Math.max(0,left))+.02)
+  return a.paceNow=Math.max(Math.min(pace+5*dt,aim),pace-13*dt,0)
+}
 const smoothLift=t=>{const u=unit(t/.42);return u*u*(3-2*u)}
 export function transfer(a,t,length,rise,small){
   const run=a.run||0,push=a.push||0,side=a.side==='left'?1:-1

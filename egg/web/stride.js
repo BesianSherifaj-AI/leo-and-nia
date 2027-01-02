@@ -156,7 +156,7 @@ function gaitState(p){
 const contactNumber=f=>typeof f?.contact==='string'?Number(f.contact.slice(1))||0:0
 const careful=op=>op==='approach'||op==='scope'||op==='ride'
 // Small steps let the hips turn in the narrow gap by the drawing tray.
-const closeSteps=a=>a?.op==='scope'||a?.op==='approach'&&
+export const closeSteps=a=>a?.op==='scope'||a?.op==='approach'&&
   (a.target==='board'||a.target==='pen'||a.target==='eraser'||a.target==='spray')
 function approachFootprint(goal,support,small,close){
   const x=goal.x-support.x,z=goal.z-support.z
@@ -1053,6 +1053,35 @@ export function stepFeet(s,n,dt,correction,before){
         a.dest.yaw=a.start.yaw+yaw+change
         a.yawSpan=(a.yawSpan??yaw)+change
       }
+      // The route stopped or turned on the spot under a stride that was
+      // aimed ahead. Bring this shoe down beneath the hips instead.
+      const reachOut=a.moving&&!a.run&&!a.writing&&!a.launch&&task!=='blocks'&&!p.ride&&speed<.12&&Math.abs(spin)>.02&&
+        a.duration-a.elapsed>.05&&Math.hypot(a.dest.x-p.x,a.dest.z-p.z)
+      if(reachOut>.27){
+        const left=clamp(a.duration-a.elapsed,.17,.24)
+        a.release=p.feet[a.side].roll||0;a.strike=p.feet[a.other].roll||0;a.fromDrop=g.lastDrop||0
+        a.start=resting(p.feet[a.side]);a.dest=land(s,p,neutral(a.side,left))
+        a.elapsed=0;a.duration=left;a.push=0;a.planned=false;a.vx=a.vz=0
+        delete a.yawSpan;delete a.cornerVX;delete a.cornerVZ
+      }
+      else if(a.moving&&!a.planned&&!a.run&&!a.writing&&!a.launch&&!correction&&speed>.25&&
+        !['blocks','dance','ride','scope','push','resident-carry'].includes(task)){
+        // A stride opens before the walk has its speed. Quicken it with the
+        // body and land ahead of where the hips will be, not behind them.
+        const due=period(speed,spin,across,0,small,g.steps)
+        const quick=clamp(a.duration/due,1,1.5)
+        a.elapsed+=dt*(quick-1)
+        const left=Math.max(0,a.duration-a.elapsed)/quick,ahead=left+.43*due
+        const q=neutral(a.side,ahead)
+        q.x+=vx*ahead;q.z+=vz*ahead
+        if(careful(task))approachFootprint(q,a.base,small,closeSteps(p.action))
+        const behind=(q.x-a.dest.x)*vx+(q.z-a.dest.z)*vz
+        if(behind>0||Math.hypot(q.x-a.dest.x,q.z-a.dest.z)>.24){
+          const k=(1-Math.exp(-16*dt))*(1-smooth(unit((a.elapsed/a.duration-.7)/.3)))
+          a.dest.x+=(q.x-a.dest.x)*k;a.dest.z+=(q.z-a.dest.z)*k
+          land(s,p,a.dest)
+        }
+      }
       const t=unit(((a.elapsed+=dt)+1e-9)/a.duration)
       const {start:b,dest:d,base,side,other}=a
       const length=gap(b,d),arc=Math.sin(Math.PI*t)**2
@@ -1101,8 +1130,14 @@ export function stepFeet(s,n,dt,correction,before){
         if(!shoeHit(near(1))){
           let lo=0,hi=1
           for(let i=0;i<6;i++){const u=(lo+hi)/2;if(shoeHit(near(u)))lo=u;else hi=u}
+          // The shoe clears the furniture at once and eases back afterwards.
+          a.tuck=hi
           Object.assign(foot,near(hi));blocked=false
         }
+      }else if(a.tuck){
+        a.tuck=Math.max(0,a.tuck-dt*7)
+        const home=neutral(side)
+        foot.x+=(home.x-foot.x)*a.tuck;foot.z+=(home.z-foot.z)*a.tuck
       }
       if(blocked){
         if(t>=1)p.feet[side]=sole(resting(p.feet[side]))
