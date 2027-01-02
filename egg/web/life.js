@@ -701,7 +701,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function think(n,kind,c,first,generation,eyeCapturedAt){
     const turn=thinking[n]
     return brain(kind,c,first,undefined,generation,eyeCapturedAt,sent=>{
-      if(turn&&thinking[n]===turn){turn.sent=sent;changed()}
+      if(turn&&thinking[n]===turn){turn.sent=sent;turn.began=monotonic();changed()}
     })
   }
   const ask=async(n,kind,data)=>pcs.clean(n,await think(n,kind,{...facts(n),...data}))
@@ -1003,21 +1003,27 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function standing(n){
     const m=s.minds[n]
     let row=stands.get(m)
-    if(!row)stands.set(m,row={since:s.time,spoken:0,quiet:0,chosenAt:-1,results:m.results||0,wall:0})
+    if(!row)stands.set(m,row={since:s.time,spoken:0,quiet:0,chosenAt:-1,results:m.results||0,wall:0,shared:0})
     return row
   }
   const bodyBusy=p=>!!(p.action||p.queue.length||p.air||p.lower||p.ride||p.asleep||p.away)
   // Who waits too long for something that does not come is let go, with the reason in the log and in
   // the next question. What to do then is the resident's own decision, like every other one.
-  const patienceWall={thought:600,lost:120,stand:60,shared:240,computer:240}
+  const patienceWall={thought:600,lost:120,stand:60,accepted:120,shared:240,computer:240}
   function release(n,reason){
     const m=s.minds[n]
-    standing(n).wall=0
+    Object.assign(standing(n),{wall:0,shared:0})
     m.notice=reason;live(s,n,reason);released(n,reason);changed()
   }
   function watchStand(n,seconds){
     const m=s.minds[n],p=s.people[n],row=standing(n),a=m.doing,now=thinking[n]
     if(bodyBusy(p)||(m.results||0)!==row.results)Object.assign(row,{since:s.time,spoken:0,results:m.results||0})
+    // A conversation or a turn at the desk is an activity too, although no limb moved for it.
+    if(a&&a.kind!=='rest')row.worked=true
+    // Shared work goes on as long as the other one thinks or moves for it.
+    const mate=a?.with&&s.people[a.with]
+    if(!a?.with&&a?.kind!=='talk'||now||bodyBusy(p)||mate&&(thinking[a.with]||bodyBusy(mate)))row.shared=0
+    else row.shared+=Math.max(0,Math.min(1,seconds))
     if(now){
       row.wall=0
       // A thought has its own deadline at the model. This one is for a thought that was lost on the way there or back.
@@ -1036,21 +1042,23 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       p.offer=null
       return release(n,who+' did not take the '+item+'. The offer ended.')
     }
-    if(m.pair&&!ownerPair(m)&&!thinkingOf(m.pair)){
+    if(m.pair&&!ownerPair(m)&&!thinkingOf(m.pair)&&row.wall>=(m.pair.accepted?patienceWall.accepted:patienceWall.stand)){
       const mate=m.pair.mate,accepted=m.pair.accepted
       retireInvitation(n,accepted?mate+' said yes, but is still busy. The invitation ended.':mate+' gave no answer. The invitation ended.')
       return release(n,accepted?mate+' is still busy. You are free again.':'You waited for '+mate+' long enough. You are free again.')
     }
     if(a?.pending&&row.wall>=(a.kind==='computer'?patienceWall.computer:patienceWall.stand)){
-      a.pending=false
+      // Its late result must not close a newer step.
+      preempt(n)
       return release(n,'A step of your work brought no result and was given up.')
     }
-    if((a?.with||a?.kind==='talk')&&row.wall>=patienceWall.shared&&!crew().some(k=>thinking[k])){
-      a.failure='Nobody went on for '+Math.round(row.wall/60)+' minutes.'
+    if((a?.with||a?.kind==='talk')&&row.shared>=patienceWall.shared&&!crew().some(k=>thinking[k])){
+      a.failure='Nobody went on for '+Math.round(row.shared/60)+' minutes.'
       return release(n,a.failure)
     }
     const until=Math.max(rest[n]||0,hold[n]||0)
-    if(until>s.time+30*Math.max(1,pace(s))){rest[n]=hold[n]=0;return release(n,'A pause without a reason ended.')}
+    // A wait somebody chose as a step lasts at most sixty seconds of the world.
+    if(until>s.time+60*Math.max(1,pace(s))){rest[n]=hold[n]=0;return release(n,'A pause without a reason ended.')}
     if(!a&&m.pending.some(q=>q.kind==='choose'&&q.due>s.time+30*Math.max(1,pace(s)))){
       for(const q of m.pending)if(q.kind==='choose')q.due=s.time
       row.wall=0
@@ -1059,8 +1067,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   const thinkingOf=pair=>thinking[pair.mate]?.invitation?.pair===pair.id
   // A rest of their own choice lasts as long as they chose. Every few minutes they look up and read what is there.
   function lookUp(n,seconds){
-    const a=s.minds[n].doing
-    if(a?.kind!=='rest'||a.since===undefined||a.stay===false||root(a).must||thinking[n]||s.minds[n].pending.some(q=>q.data?.resting))return
+    const m=s.minds[n],a=m.doing,top=a&&root(a)
+    if(a?.kind!=='rest'||a.since===undefined||a.stay===false||top.must||top.host||thinking[n]||s.people[n].asleep||
+      !m.initiative||!s.settings.auto||m.stoppedUntil>s.time||s.minds[n].pending.some(q=>q.data?.resting))return
     const waited=(restAsked.get(a)||0)+Math.max(0,Math.min(1,seconds))
     restAsked.set(a,waited)
     if(waited<240)return
@@ -1069,7 +1078,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   function facing(n,options=[],tasks=s.minds[n].tasks.filter(q=>ripe(q)&&!q.secret&&!q.must&&!q.from).map(q=>q.text)){
     const row=standing(n)
-    return freshFacts(s,n,{since:row.since,spoken:row.spoken,quiet:row.quiet,options,tasks})
+    const near=eyesOpen(s,n)?surroundings(s,n).near.slice(0,6):[]
+    return freshFacts(s,n,{since:row.since,spoken:row.spoken,quiet:row.quiet,options:shuffled(options),tasks,near})
   }
   // Only the next ordinary free choice becomes eligible. Never queue a
   // replacement turn, resume failed work or reuse a picture here.
@@ -1968,9 +1978,10 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       list=wishes(n)
       // After a while without a step, or a choice that came to nothing, the question says what there is.
       const row=standing(n)
-      if(row.chosenAt!==s.time){
-        row.quiet=row.chosenAt>=0&&(m.results||0)===row.before?row.quiet+1:0
-        row.chosenAt=s.time;row.before=m.results||0
+      // A second look at the same question is not a second decision.
+      if(!thread&&row.chosenAt!==s.time){
+        row.quiet=row.chosenAt>=0&&!row.worked&&(m.results||0)===row.before?row.quiet+1:0
+        row.chosenAt=s.time;row.before=m.results||0;row.worked=false
       }
       if(row.quiet||s.time-row.since>=45)data.freshFacts=facing(n,can.filter(k=>!['rest','nap','task'].includes(k)).map(k=>({kind:k,name:named[k]})),busy?[]:old.filter(q=>!q.must).map(q=>q.text))
       else delete data.freshFacts

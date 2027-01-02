@@ -11,7 +11,7 @@ export function freshFacts(s,n,{since,spoken=0,quiet=0,options=[],tasks=[],near=
   const people=Object.keys(s.people).filter(k=>k!==n&&!s.people[k].away).map(k=>({k,d:Math.hypot(s.people[k].x-p.x,s.people[k].z-p.z)}))
     .filter(q=>q.d<40).sort((a,b)=>a.d-b.d).slice(0,4)
   if(people.length)out.push('Near you: '+people.map(({k,d})=>(k==='You'?'your host':k)+' '+d.toFixed(0)+' m away'+(s.people[k].asleep?', asleep':'')).join('; ')+'.')
-  if(near.length)out.push('In sight and free to use: '+near.slice(0,6).map(q=>clean(q,40)).join(', ')+'.')
+  if(near.length)out.push('In view around you: '+near.slice(0,6).map(q=>clean(q,60)).join('; ')+'.')
   const open=[...new Set(tasks.map(q=>clean(q,90)).filter(Boolean))].slice(-3)
   if(open.length)out.push('Unfinished work of yours: '+open.join('; ')+'.')
   const beds=(s.garden||[]).filter(b=>b&&(b.water<.35||b.grown>=1))

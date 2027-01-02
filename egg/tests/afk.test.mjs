@@ -2,10 +2,11 @@
 // The stand-ins answer like a lazy, a slow, a failing and a malformed model. They choose; the engine only asks.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createWorld,tick} from '../web/engine.js'
+import {createWorld,enqueue,tick} from '../web/engine.js'
 import {createLife} from '../web/life.js'
 import {createEvents} from '../web/thoughtEvents.js'
 import {freshFacts} from '../web/freshfacts.js'
+import {createRecorder} from '../web/recorder.js'
 
 // Real seconds pass at 1/20 s a step; the world goes `speed` times as fast.
 function world(brain,{speed=1,seed=3,mono}={}){
@@ -157,4 +158,100 @@ test('a hand flickering on the other one no longer freezes both, as in the log o
     const q=w.s.people.Nia.sense;if(q?.body)q.body={...q.body,contacts:Math.floor(now*2)%2?[{part:'right hand',other:"Leo's side"}]:[]}
   })
   assert.ok(acted.Leo>40&&acted.Nia>40,JSON.stringify(acted)+w.s.minds.Nia.error)
+})
+
+// ---- Added by the checker ----
+function still(extra={},speed=1){
+  const {asked,brain}=recording(()=>({mode:'pass'}))
+  const w=world(extra.brain||brain,{speed});w.asked=asked
+  return w
+}
+test('a picture that expired in a long queue does not make the watchdog throw the host order away',async()=>{
+  const s=createWorld(),released=[],calls=[],clock={t:0};s.rng=3
+  for(const m of Object.values(s.minds))m.initiative=false
+  let slot,fail
+  const life=createLife(s,{ready:()=>true,demo:()=>false,model:()=>({ready:true,sees:true,provider:'local',generation:1}),
+    brain:(kind,c,first,timeout,generation,at,onRequest)=>new Promise((yes,no)=>{
+      calls.push(kind);onRequest?.(true)
+      fail=()=>{onRequest?.(false);no(Error('Eye picture expired before inference.'))}
+    }),
+    waitForSlot:()=>new Promise(r=>{slot=r}),picture:()=>null,eyes:()=>'data:image/jpeg;base64,AAAA',engaged:()=>false,
+    changed(){},speak(){},monotonic:()=>clock.t,released:(n,why)=>released.push(why)})
+  const go=async k=>{for(let i=0;i<k;i++){tick(s,.05);life.step(.05);clock.t+=.05;for(let j=0;j<12;j++)await null}}
+  life.hear('Leo','Room','Please wave to me.','Leo')
+  await go(40)
+  assert.equal(calls[0],'hear')
+  clock.t+=200;fail();await go(20)
+  assert.ok(slot,'it waits for a free place')
+  assert.deepEqual(released,[])
+  slot();await go(20)
+  assert.deepEqual(calls,['hear','hear']);assert.deepEqual(released,[])
+})
+
+test('an offer nobody takes ends after a minute, and the reason is known',async()=>{
+  const w=still(),{Leo:p,Nia:q}=w.s.people
+  for(const m of Object.values(w.s.minds))m.initiative=m===w.s.minds.Leo
+  Object.assign(p,{x:0,z:1.5});Object.assign(q,{x:0,z:.6})
+  p.held='apple';enqueue(w.s,'Leo',[{op:'give',target:'Nia'}])
+  await w.run(50);assert.equal(p.offer,'Nia');assert.equal(w.released.length,0)
+  await w.run(20)
+  assert.equal(p.offer,null)
+  assert.ok(w.released.some(([n,why])=>n==='Leo'&&/Nia did not take the apple/.test(why)),JSON.stringify(w.released))
+})
+
+const shared=()=>({kind:'draw',with:'Nia',mine:true,pending:true,at:0,log:[],jobs:[],ops:[]})
+test('a work step without a result is let go, and so is shared work nobody continues',async()=>{
+  const w=still(),m=w.s.minds.Leo
+  w.s.minds.Nia.initiative=false
+  m.doing={kind:'computer',mine:true,pending:true,at:w.s.time,log:[],jobs:[]}
+  await w.run(230);assert.equal(w.released.length,0)
+  await w.run(20);assert.match(w.released[0]?.[1]||'',/brought no result/)
+})
+
+test('shared work is not broken off while the other one is busy with it',async()=>{
+  const run=async busy=>{
+    const w=still();w.s.minds.Nia.initiative=false
+    const a=w.s.minds.Leo.doing={...shared(),kind:'talk',pending:false,revisit:{kind:'line',due:1e9}}
+    await w.run(300,undefined,()=>{w.s.people.Nia.queue=busy?[{op:'emote',target:'nod'}]:[]})
+    return a.failure
+  }
+  assert.equal(await run(true),undefined)
+  assert.match(await run(false)||'',/Nobody went on/)
+})
+
+test('a resident whose own initiative is off is not asked about the rest',async()=>{
+  const {asked,brain}=recording(kind=>kind==='choose'?{do:'nothing',minutes:0}:{mode:'pass'})
+  const w=world(brain)
+  await w.run(10);assert.equal(w.s.minds.Leo.doing?.kind,'rest')
+  for(const m of Object.values(w.s.minds))m.initiative=false
+  await w.run(300)
+  assert.equal(asked.filter(q=>q[0]==='look').length,0)
+})
+
+test('an activity without a body step is not counted as a decision that led to nothing',async()=>{
+  const w=still(),m=w.s.minds.Leo
+  const quiet=()=>chooses(w.asked).filter(q=>q[2].name==='Leo').at(-1)[1].freshFacts?.find(t=>/led to no activity/.test(t))
+  await w.run(60);assert.match(quiet()||'',/free decisions led to no activity/)
+  const before=chooses(w.asked).length
+  m.doing={kind:'computer',mine:true,pending:true,at:w.s.time,log:[],jobs:[]}
+  await w.run(2);m.doing=null
+  while(chooses(w.asked).filter(q=>q[2].name==='Leo').length&&chooses(w.asked).slice(before).every(q=>q[2].name!=='Leo'))await w.run(1)
+  assert.equal(quiet(),undefined)
+})
+
+test('the facts name the things in view, and the list of other activities is not always the same six',async()=>{
+  const w=still()
+  await w.run(150)
+  const facts=chooses(w.asked).map(q=>q[1].freshFacts).filter(Boolean)
+  assert.ok(facts.some(f=>f.some(t=>/^In view around you: /.test(t))),JSON.stringify(facts.at(-1)))
+  assert.ok(new Set(facts.map(f=>f.find(t=>/not done by you lately/.test(t)))).size>1)
+})
+
+test('the flight recorder keeps the kind of wait and never the sentence',()=>{
+  const sent=[],r=createRecorder(async(path,body)=>{sent.push(body)},()=>createWorld())
+  r.released('Leo','Nia did not take the secret letter. The offer ended.')
+  return r.close().then(()=>{
+    const text=JSON.stringify(sent)
+    assert.match(text,/"source":"watchdog"/);assert.match(text,/"kind":"offer"/);assert.doesNotMatch(text,/secret letter/)
+  })
 })
