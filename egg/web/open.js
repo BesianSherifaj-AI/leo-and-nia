@@ -338,8 +338,9 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
     // Side steps can succeed between collisions, resetting stuck indefinitely.
     if((a.contacts=(a.contacts||0)+1)>24||a.stuck>1.5)return failWalk(String(msg('Blocked by {obstacle}',{obstacle:who})))
     const clear=(x,z,y)=>!k.blocked(s,n,x,z,y)
-    if(s.time>=(a.pedestrianReplan||0)){
-      a.pedestrianReplan=s.time+.5
+    // Even with successful side steps, try a detour part-way through the contact budget.
+    if((a.stuck>.45||a.contacts>=12)&&s.time>=(a.pedestrianReplan||0)){
+      a.pedestrianReplan=s.time+1.2
       const r=plan(s,n,p,leg,close,clear,600)
       if(r.path?.length){a.way=r.path;a.bypass=null;return}
     }
