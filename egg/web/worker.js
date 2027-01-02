@@ -77,9 +77,10 @@ setFeelText(feelText)
 connectComputer({control:bench.control,send(s,by,to,text){sendMail(s,by,to,text);return {ok:true}}})
 
 window.boot=async function(key,url,{requireMigrationSave=false}={}){
+  const deadlines={load:30000,status:15000,save:30000,quit:8000,blackbox:5000,stagefeed:5000}
   const api=async(path,data={})=>{
     const response=await fetch('/api/'+path,{method:'POST',headers:{'X-Room-Key':key,'Content-Type':'application/json'},body:JSON.stringify(data),
-      ...(path==='stagefeed'?{signal:AbortSignal.timeout(5000)}:{})})
+      ...(Object.hasOwn(deadlines,path)?{signal:AbortSignal.timeout(deadlines[path])}:{})})
     const result=await response.json()
     if(!response.ok)throw Object.assign(Error(result.error||'Local server unavailable'),{conflict:result.conflict})
     if(path==='save'&&result?.revision!==data.revision+1)throw Error('The server did not confirm the save.')
@@ -963,16 +964,19 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
       // Another window can still Stop, or a build can finish during the write.
       let saved=await save()
       if(saved)await recorder.close()
-      // No await between the last clean snapshot and the closed broadcast.
-      while(saved&&dirty)saved=await save()
-      if(!saved){
+      let accepted=false
+      try{
+        if(saved)accepted=(await api('quit',{prepare:true})).ok===true
+        // Stop and pause still win while the acknowledgement is in flight.
+        while(accepted&&saved&&dirty)saved=await save()
+        if(accepted&&saved)socket.send('A{"closed":true}')
+      }catch{accepted=false}
+      if(!saved||!accepted){
         if(recorder.closed)recorder=createRecorder(api,()=>s)
         lastTick=performance.now();quitting=false;paused=conflict||wasPaused||s.paused
-        throw Error(closeFailure)
+        throw Error(saved?msg('Not connected right now.').english:closeFailure)
       }
       clearInterval(loop);closeEyes();desktop.close()
-      post('A',{closed:true})
-      await api('quit')
     }
   }
   const invalidAddresses=new Set()
@@ -1020,7 +1024,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
   socket.onclose=()=>{clearInterval(loop);recorder.close().catch(()=>{});closeEyes();desktop.close();doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'));physics?.dispose()}
   // The server waits for the next number. A slow step is not a broken engine, a lost line is.
   let steps=1
-  window.beat=old=>quitting?'closing':socket.readyState>1||socket.readyState===0&&performance.now()-connectedAt>8000?'lost':steps!==old&&steps
+  window.beat=old=>socket.readyState>1||socket.readyState===0&&performance.now()-connectedAt>8000?'lost':quitting?'closing':steps!==old&&steps
   let publish=0,wasHidden=!!document.hidden
   const visibility=()=>{wasHidden=!!document.hidden;lastTick=performance.now()}
   document.addEventListener?.('visibilitychange',visibility)

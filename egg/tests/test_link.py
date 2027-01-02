@@ -218,6 +218,19 @@ class Link(unittest.TestCase):
         self.assertEqual(self.lists(), 8)
         self.assertTrue(120 < self.clock.now - 1000 < 180)
 
+    def test_local_selection_survives_studio_close_and_reconnects(self):
+        rt = self.room.runtime = object.__new__(runtime.Runtime)
+        rt.lock, rt.closed, rt.worker = threading.RLock(), threading.Event(), object()
+        stream = Mock(host=False)
+        rt.windows = {stream}
+        self.router.detached(self.room, "Studio closed", studio=True)
+        self.assertIs(inf._server, self.first)
+        self.assertFalse(rt.provider_live())
+        self.assertEqual(self.turn()[2], {"ok": True})
+        rt.windows.clear()
+        self.router.lose(self.first, "temporary failure")
+        self.assert_back()
+
     def test_window_goes_and_comes_back(self):
         here, seen = [False], []
         self.live = lambda: here[0]
@@ -444,7 +457,7 @@ class Link(unittest.TestCase):
         paid = p.Model("vast", "k", p.NATIVE_ALIAS, p.LABEL, 4, 144000, True, None)
         self.router.vast, asked = Mock(), []
         self.router.inspect = lambda *a: asked.append(a)
-        for lose in (lambda: self.router.detached(self.room, "the last window closed"),
+        for lose in (lambda: self.router.detached(self.room, "the last window closed", studio=True),
                      lambda: self.router.lose(inf._server, "the engine closed its line")):
             inf._server = p.Borrowed(self.router, self.room, paid)
             lose()
@@ -480,7 +493,7 @@ class Lines(unittest.TestCase):
     def setUp(self):
         self.clock, self.gone = Clock(), []
         self.room = Bag(origin="http://127.0.0.1:1", host_key="host-key", stream_key="stream-key",
-                        providers=Bag(turn_class=p.Turn, detached=lambda room, why=None: self.gone.append(why)))
+                        providers=Bag(turn_class=p.Turn, detached=lambda room, why=None, studio=False: self.gone.append(why)))
         self.serve = Mock()
         self.serve.return_value.socket.getsockname.return_value = ("127.0.0.1", 1)
         for patched in (patch.object(runtime, "serve", self.serve), patch.object(runtime, "threading", self.clock.threading),
@@ -492,6 +505,41 @@ class Lines(unittest.TestCase):
     def test_a_stall_of_30_seconds_is_shorter_than_the_patience_of_both_lines(self):
         # One server serves the engine and the windows. Its default is 20 s, too short for a stall of 25 s.
         self.assertGreaterEqual(self.serve.call_args.kwargs.get("ping_timeout", 20), 60)
+
+    def test_missing_chrome_prevents_room_creation(self):
+        with patch.object(server, "CHROME") as chrome, patch.object(server, "Room", side_effect=AssertionError):
+            chrome.is_file.return_value = False
+            self.assertEqual(server._serve(Bag(legacy_mind=False, model="manual", port=1, vram=1, ram=1),
+                                           None, None, None, None), 1)
+
+    def test_startup_distinguishes_manual_demo_and_connected(self):
+        self.assertIn("Mind", server.model_message({"ready": False}))
+        self.assertIn("demo", server.model_message({"demo": True}))
+        self.assertIn("connected", server.model_message({"ready": True}))
+        self.assertIn("local", server.studio_message())
+        self.assertIn("cloud", server.studio_message())
+
+    def test_readiness_waits_for_first_completed_tick(self):
+        page = Mock()
+        def beat(*args, **kwargs):
+            if kwargs["arg"] == 1:
+                self.runtime.closed.set()
+                return Mock(json_value=lambda: 2)
+            return Mock(json_value=lambda: 1)
+        page.wait_for_function.side_effect = beat
+        with patch("builtins.print") as report:
+            self.runtime.watch(page)
+            report.assert_called_once()
+            self.assertIn("worker ready", report.call_args.args[0])
+
+    def test_quit_receipt_alone_does_not_stop_room(self):
+        self.room.runtime, self.room.done = self.runtime, threading.Event()
+        def prepare():
+            for _ in range(2):
+                self.assertTrue(server.quit_room(self.room, {"prepare": True})["ok"])
+                self.assertFalse(self.room.done.is_set())
+        self.runtime.handle(Line(self.runtime.worker_key, prepare, 'A{"closed":true}'))
+        self.assertTrue(self.room.done.is_set())
 
     def test_the_engine_line_that_ends_is_named(self):
         engine = Line(self.runtime.worker_key, lambda: self.clock.pass_time(9), reason="keepalive ping timeout", code=1011)

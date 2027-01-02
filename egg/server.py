@@ -622,6 +622,14 @@ def preview_voice(room, data):
 
 
 def quit_room(room, data):
+    # The engine commits on its ordered socket only after reading this reply.
+    # A lost HTTP response must leave the world and model usable.
+    if data == {"prepare": True}:
+        with room.runtime.lock:
+            if room.runtime.worker is None:
+                raise ValueError("Not connected right now.")
+            room.runtime.closing_worker = room.runtime.worker
+        return {"ok": True}
     if getattr(room, "providers", None):
         room.providers.close()
     room.done.set()
@@ -818,7 +826,20 @@ def main():
         writer.close()
 
 
+def model_message(state):
+    if state.get("demo"):
+        return "Scripted demo. No model required."
+    return "Model connected." if state.get("ready") else "Manual controls. Choose a model in Mind."
+
+
+def studio_message():
+    return "Closing Studio keeps the simulation and selected local model running. Keep Studio open for cloud models. Start again to reopen Studio."
+
+
 def _serve(args, data, settings, session, reopen):
+    if not CHROME.is_file():
+        print(f"Google Chrome is required for the simulation. Install Chrome and restart AI World. Expected: {CHROME}", flush=True)
+        return 1
     try:
         routed = not args.legacy_mind and args.model != "none"
         room = Room(args.port, data, args.vram, args.ram, routed=routed, settings=settings)
@@ -856,11 +877,13 @@ def _serve(args, data, settings, session, reopen):
         print("Startup model selection ignored. Choose a model in Mind.", flush=True)
     session.write_text(json.dumps({"studio": room.studio_url, "window": str(windows)}), encoding="utf-8")
     threading.Thread(target=room.serve_forever, daemon=True).start()
+    print("AI World is starting. Waiting for the simulation worker. " + model_message(dict(inference.status(loaded_only=True), demo=demo)), flush=True)
     room.runtime.start()
     room.guard.start()
     print(f"  {room.computers.desks.label()}", flush=True)
-    print("AI World is running. Leo and Nia are awake.\n\n  Studio (for you)      opens in its own window\n  Stream view (for OBS) " + room.live_url +
-          f"\n\n  Budget: {args.vram:g} GB total GPU memory, {args.ram:g} GB app memory. Everything stays on this PC.\n  You can close the studio while the show runs. Start again to reopen it.\n  Press Ctrl+C here to save and stop.\n", flush=True)
+    studio = "disabled by --no-window" if args.no_window else "opening"
+    print(f"  Studio (for you)      {studio}\n  Stream view (for OBS) " + room.live_url +
+          f"\n\n  Budget: {args.vram:g} GB total GPU memory, {args.ram:g} GB app memory.\n  {studio_message()}\n  Press Ctrl+C here to save and stop.\n", flush=True)
     # Ctrl+C only leaves a note. It can never break off a save or the closing below, however often it is pressed.
     presses = []
     try:

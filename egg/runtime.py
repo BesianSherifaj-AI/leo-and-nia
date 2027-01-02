@@ -194,7 +194,7 @@ class Runtime:
         self.worker_key = secrets.token_urlsafe(32)
         self.lock = threading.RLock()
         self.closed = threading.Event()
-        self.worker = self.thread = None
+        self.worker = self.thread = self.closing_worker = None
         self.windows = set()
         self.settings_sessions = {}
         self.pending = []
@@ -243,6 +243,10 @@ class Runtime:
     def counts(self):
         with self.lock:
             return {"host": sum(w.host for w in self.windows), "stream": sum(not w.host for w in self.windows)}
+
+    def engine_live(self):
+        with self.lock:
+            return not self.closed.is_set() and self.worker is not None
 
     def provider_live(self):
         with self.lock:
@@ -298,7 +302,7 @@ class Runtime:
                 if audience == "T" and not router:
                     self.minds.submit(self.think, conn, body)
                     continue
-                if audience == "T" and not self.provider_live():
+                if audience == "T" and not self.engine_live():
                     continue
                 if audience == "T":
                     # Extract only the number here. The pool parses the full context and eye image.
@@ -369,9 +373,11 @@ class Runtime:
                             w.receipts.discard(receipt)
                 for window in targets:
                     window.put(body)
+                if packet == 'A{"closed":true}' and self.closing_worker is conn:
+                    self.room.done.set()
         finally:
             with self.lock:
-                self.worker = None
+                self.worker = self.closing_worker = None
                 for window in self.windows:
                     window.receipts.clear()  # Only the lost engine could have confirmed these.
                 for turn in active.values():
@@ -559,7 +565,7 @@ class Runtime:
                 last_host = host and not any(window.host for window in self.windows)
             why = line_text("the Studio window" if host else "the stream window", conn, time.monotonic() - opened)
             if last_host and getattr(self.room, "providers", None):
-                self.room.providers.detached(self.room, why)
+                self.room.providers.detached(self.room, why, studio=True)
             if worker and last_host and not empty:
                 try:
                     worker.send('["releaseControls"]')
@@ -629,7 +635,7 @@ class Runtime:
 
     def watch(self, page):
         """Follow the engine step by step. Raises when it is stuck, has crashed or lost its line."""
-        step, since = None, time.monotonic()
+        step, since, announced = None, time.monotonic(), False
         while not self.closed.is_set():
             # The routed worker socket needs Playwright's dispatcher even between
             # heartbeats. A Python sleep holds both commands and snapshots back.
@@ -641,6 +647,9 @@ class Runtime:
             handle = page.wait_for_function("old=>window.beat(old)", arg=step, polling=200, timeout=PATIENCE * 1000)
             step = handle.json_value()
             handle.dispose()
+            if not announced and isinstance(step, int) and step > 1:
+                print("Simulation worker ready. First engine tick completed.", flush=True)
+                announced = True
             if step == "lost":
                 raise RuntimeError("the engine lost its line to the server")
             # While the room closes the answer is "closing" each time, until the server ends this loop.

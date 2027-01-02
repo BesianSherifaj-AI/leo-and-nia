@@ -43,8 +43,8 @@
 //
 // panels.make.settings -> doors.save -> save -> Room.save checks revision,
 // replaces egg.json, then Room.remember -> worlds.remember_world if needed.
-// quit.onclick -> doors.quit awaits save, then broadcasts closed to receive
-// and calls /api/quit -> quit_room -> room.done.set -> main shutdown.
+// quit.onclick -> doors.quit awaits save, then prepares /api/quit.
+// The closed packet commits shutdown on the engine socket.
 // Next icon -> last_world -> Room.load, same session but revision zero.
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -87,16 +87,16 @@ async function evening(t,initial=manual,realRecorder=false){
     WebSocket:class{
       readyState=1
       constructor(){socket=this}
-      send(packet){packets.push(packet)}
+      send(packet){packets.push(packet);if(packet==='A{"closed":true}')closed=true}
     },
     async fetch(path,{body}){
       const data=JSON.parse(body)
       if(path==='/api/save'){
         assert.equal(data.revision,record.revision)
         record={state:data.state,revision:data.revision+1}
-      }else if(path==='/api/quit')closed=true
+      }else if(path==='/api/quit')assert.equal(data.prepare,true)
       else assert.ok(['/api/load','/api/status','/api/stagefeed'].includes(path),path)
-      return {ok:true,json:async()=>path==='/api/status'?{...initial}:path==='/api/load'?structuredClone(record):{revision:record.revision}}
+      return {ok:true,json:async()=>path==='/api/status'?{...initial}:path==='/api/load'?structuredClone(record):path==='/api/quit'?{ok:true}:{revision:record.revision}}
     }
   }
   t.mock.method(Date,'now',()=>1800000000000+ms)

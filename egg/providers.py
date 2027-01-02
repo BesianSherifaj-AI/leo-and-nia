@@ -495,6 +495,10 @@ class Turn(inf.WorkerTurn):
             self.sock = None
 
 
+def local_live(room):
+    return getattr(room.runtime, "engine_live", room.runtime.provider_live)()
+
+
 class Borrowed(inf._Studio):
     """No load, pin, prefill, speculative drafts, retries or unload."""
     def __init__(self, router, room, model):
@@ -536,7 +540,7 @@ class Borrowed(inf._Studio):
                 if (self.alive() and not turn.cancelled and
                         (self.choice.provider == "vast" or not turn.stopped.is_set())):
                     if self.choice.provider == "local":
-                        why = ("the Studio window or the engine went away" if not self.room.runtime.provider_live()
+                        why = ("the engine went away" if not local_live(self.room)
                                else "the model program gave an answer that could not be verified")
                         self.router.lose(self, why, detail="Model unavailable or response rejected. Manual controls.")
                     else:
@@ -656,7 +660,7 @@ class Router:
             job = self.retry
             detail = self.detail
             if job:
-                detail = (f"The link to the model was lost: {job['why']}. Waiting for the Studio window and the engine to come back."
+                detail = (f"The link to the model was lost: {job['why']}. Waiting for the engine to come back."
                           if job["waiting"] else f"The link to the model was lost: {job['why']}. Taking up the same link again, try {job['number']} of {len(AGAIN)}.")
             return dict(state, provider=provider, isolated=True, generation=self.generation,
                         manualOrders=server is None and self.manual_orders,
@@ -823,10 +827,10 @@ class Router:
             while True:
                 if self.retry is not job or self.closed:
                     return
-                if not job["room"].runtime.provider_live():
+                if not local_live(job["room"]):
                     job["waiting"] = True
                     if time.monotonic() - start >= AWAY:
-                        self._give_up(job, "No Studio window or engine came back within 3 minutes. Manual controls. Choose a model in Mind.")
+                        self._give_up(job, "No engine came back within 3 minutes. Manual controls. Choose a model in Mind.")
                         return
                     if job["stop"].wait(.25): return
                     continue
@@ -842,7 +846,7 @@ class Router:
                 with inf._control:
                     if self.retry is not job or self.closed:
                         return
-                    if job["room"].runtime.provider_live():
+                    if local_live(job["room"]):
                         self.retry = None
                         self._bind(job["room"], job["choice"])
                         self.detail = "The link to the model came back by itself at " + time.strftime("%H:%M") + ". Same model, same address."
@@ -880,9 +884,14 @@ class Router:
             if room is not None:
                 room.notify_model()
 
-    def detached(self, room, why=None):
-        """A new worker or a host returning after the last host left starts manual."""
+    def detached(self, room, why=None, *, studio=False):
+        """Only an already selected local link may outlive Studio."""
         with inf._control:
+            if studio and inf._server is not None and inf._server.choice.provider == "local":
+                self.offers.clear()
+                self.refreshes.clear()
+                self.attempt = None
+                return
             if inf._server is not None:
                 self.lose(inf._server, why or "the last window closed", counts=False)
             elif self.retry:
@@ -944,7 +953,7 @@ class Router:
         inf._require_current()
         self.route(provider)
         # The last host may leave while a question waits for a slot.
-        require(server.room.runtime.provider_live())
+        require(local_live(server.room) if provider == "local" else server.room.runtime.provider_live())
         if provider == "local":
             import loaded_session
             turn.check_eye()

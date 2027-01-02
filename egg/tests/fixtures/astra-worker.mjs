@@ -64,7 +64,7 @@ export function tick(...args){window.fixtureEngineTicks++;return real(...args)}`
         return {ok:false,json:async()=>({error:'Revision conflict',conflict:true})}
       }
       const status={isolated:true,provider:'local',ready:true,sees:false,generation:7,room:16384}
-      return {ok:true,json:async()=>path==='/api/load'?record:path==='/api/status'?status:{}}
+      return {ok:true,json:async()=>path==='/api/load'?record:path==='/api/status'?status:path==='/api/quit'?{ok:true}:{}}
     }
   }
   const old=new Map()
