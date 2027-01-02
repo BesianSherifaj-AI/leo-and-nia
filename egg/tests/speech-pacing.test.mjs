@@ -2,7 +2,8 @@
 // with a fixed speaking rate; the engine, the queue and the speech module are the real ones.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createWorld,tick} from '../web/engine.js'
+import {createWorld,housing,tick} from '../web/engine.js'
+import {addResident} from '../web/cast.js'
 import {createLife} from '../web/life.js'
 import {createSpeech} from '../web/speech.js'
 import {sentenceEnds,breakPoint,heardUntil,lineSeconds} from '../web/talkpace.js'
@@ -12,12 +13,13 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve))
 const spokenSeconds=text=>text.length/LETTERS
 const clip=text=>({seconds:spokenSeconds(text),words:[...text.matchAll(/\S+/g)].map(m=>[m.index/LETTERS,m.index,m[0].length])})
 
-function room(answer,{think=3,prepare=.4,auto=true,names=['Leo','Nia']}={}){
+function room(answer,{think=3,prepare=.4,auto=true,names=['Leo','Nia'],guests=[]}={}){
   let q=7;const random=()=>((q=(Math.imul(q,1664525)+1013904223)>>>0)/4294967296)
   const s=createWorld(),timers=[],calls=[],chosen=[],starts=[],ends=[];let now=0
   s.rng=3;s.settings={...s.settings,auto,manner:'order'};s.people.You.away=false
   for(const n of ['Leo','Nia'])s.minds[n].initiative=auto&&names.includes(n)
   Object.assign(s.people.Leo,{x:0,z:1,yaw:0});Object.assign(s.people.Nia,{x:0,z:-.4,yaw:Math.PI})
+  guests.forEach((n,i)=>{addResident(s,n,{},housing(s));s.minds[n].initiative=true;Object.assign(s.people[n],{x:3+i*1.3,z:1,yaw:0})})
   const after=(seconds,value)=>new Promise((yes,no)=>timers.push({at:now+seconds,run:()=>{try{yes(value())}catch(e){no(e)}}}))
   const api=async(path,data)=>{assert.equal(path,'speak');return after(prepare,()=>({ok:true,timeline:clip(data.text)}))}
   const speech=createSpeech(s,api)
@@ -201,4 +203,40 @@ test('a ready line of somebody else waits for a sentence, not for the whole mono
   assert.deepEqual(r.starts.map(q=>q.text),[long,short])
   assert.ok(r.starts[1].at-at<=3+108/LETTERS+.5,'waited '+(r.starts[1].at-at).toFixed(1)+' s')
   assert.ok(r.s.minds.Leo.story.some(t=>t.includes('You were interrupted, because Nia wanted to speak.')))
+})
+
+test('two conversations in one room: no answer is thrown away because strangers to it spoke',async()=>{
+  const mate={Leo:'Nia',Nia:'Leo',Mira:'Ben',Ben:'Mira'},r=room((kind,c)=>{
+    const say=c.muted?'':monologue()
+    if(kind==='choose')return {do:'talk',with:mate[c.name],say}
+    if(kind==='asked')return {answer:'yes, now',say}
+    return kind==='line'?{say}:{mode:'pass'}
+  },{guests:['Mira','Ben']})
+  await r.run(200)
+  const lines=r.chosen.filter(q=>q.kind==='line'&&q.at<r.now-30),said=new Set(r.starts.map(q=>q.text))
+  assert.ok(new Set(lines.map(q=>q.who)).size===4&&lines.length>=10,'everybody talks: '+lines.length)
+  assert.deepEqual(lines.filter(q=>!said.has(q.text)).map(q=>q.who+' '+q.at.toFixed(1)),[])
+})
+
+test('a request that was never said aloud reaches nobody',async()=>{
+  const text='Nia, could you water the tomatoes?',r=room(()=>({mode:'pass'}),{auto:false}),{Leo,Nia}=r.s.minds
+  r.life.order('Leo',{text:'water the garden',steps:[{do:'ask',who:'Nia',text}],fin:true,soft:true,sourceKind:'resident',sourceName:'Leo'})
+  // Somebody else is speaking, so the request has to wait.
+  r.life.caption('Nia',monologue(),null,{})
+  assert.ok(await r.run(5,()=>r.s.lines2.some(q=>q.text===text)),'the request waits for its turn')
+  assert.equal(Nia.asks.filter(q=>q.text===text).length,1)
+  r.life.hear('Leo','Room','Come here, Leo.','Leo')
+  assert.ok(Leo.story.some(t=>t.includes('You did not say “'+text+'”')))
+  assert.equal(Nia.asks.filter(q=>q.text===text).length,0)
+  await r.run(25)
+  assert.ok(!r.calls.some(q=>q.who==='Nia'&&JSON.stringify(q.c).includes(text)))
+})
+
+test('an old remark does not take the first turn from the one who opens a conversation',async()=>{
+  const r=room((kind,c)=>kind==='choose'&&c.name==='Leo'?{do:'talk',with:'Nia'}:kind==='asked'?{answer:'yes, now'}:kind==='line'?{say:'Good evening.'}:{mode:'pass'},{names:['Leo'],auto:false})
+  r.life.caption('Leo','What a quiet evening.',null,{turn:{free:true}})
+  await r.run(30)
+  r.s.settings.auto=true;r.s.minds.Leo.initiative=true
+  assert.ok(await r.run(60,()=>r.calls.some(q=>q.kind==='line')))
+  assert.equal(r.calls.find(q=>q.kind==='line').who,'Leo')
 })

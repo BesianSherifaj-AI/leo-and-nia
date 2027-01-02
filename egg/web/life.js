@@ -407,7 +407,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // The caption is the public voice of the room. Private channels never reach it.
   let voiceTime=0,lastTime=s.time,chatEdits=0
   // Lines that are being said, who began to speak lately, and what each voice was measured to need.
-  const onAir=new Map(),begun=[],lastLine={},voiceNotes={},perLetter={},answerSeconds={},voiceSeconds={}
+  const onAir=new Map(),begun=[],lastLine={},voiceNotes={},perLetter={},answerSeconds={},voiceSeconds={},invitedAt={}
   const spoken=new Map(),delivered=new Set(),plain_=t=>typeof t==='string'?t.replace(/\s+/g,' ').trim().slice(0,320):''
   function caption(n,text,ask,by={},chat){
     const span=.9+text.length*.062,row={id:++s.serial,who:n,text,ask:ask||null,clock:clockStamp(s),optional:!by.talk&&!by.action&&ask==null,...(by.task?{task:by.task}: {})},rows=s.lines2??=[]
@@ -493,12 +493,15 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function unspoken(row,why){
     const v=spoken.get(row.id),n=row.who,m=s.minds[n]
     spoken.delete(row.id)
+    // A request that was never said aloud reached nobody.
+    const request=v?.turn.request,asks=request&&s.minds[request.who]?.asks,asked=asks?asks.indexOf(request.ask):-1
+    if(asked>=0)asks.splice(asked,1)
     if(!m||!v||v.demo||!row.text)return
     const at=v.chat?s.chat.lastIndexOf(v.chat):-1
     if(at>=0){s.chat.splice(at,1);chatEdits++}
     for(let a=m.doing;a;a=a.under)if(a.log?.length){
-      const i=a.log.lastIndexOf('- said: “'+row.text+'”')
-      if(i>=0){a.log=a.log.with(i,'- not said, '+why+': “'+row.text+'”');if(a.voiced)a.voiced--;if(!a.voiced)delete a.voicedLast;break}
+      const i=a.log.lastIndexOf(request?'- asked '+request.who+': “'+row.text+'”':'- said: “'+row.text+'”')
+      if(i>=0){a.log=a.log.with(i,'- not said, '+why+': “'+row.text+'”');if(!request&&a.voiced)a.voiced--;if(!a.voiced)delete a.voicedLast;break}
     }
     // In a conversation the turn comes back, because these words never reached it.
     if(v.by?.talk){const room=roomFor(s,n);if(room?.id===v.by.talk.id&&room.members.includes(n)&&!room.jumpIn)room.jumpIn=n}
@@ -513,7 +516,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(s.people[n]?.asleep)return 'you fell asleep first'
     if(v.had.length&&!v.had.some(k=>hears(s,n,k)))return v.had.join(' and ')+' had left'
     if(row.overlap||v.turn.rest)return ''
-    const other=begun.find(q=>q.at>v.asked&&q.who!==n&&hears(s,q.who,n))
+    // Words for certain people stay right while only others talk. They wait for their turn.
+    const other=begun.find(q=>q.at>v.asked&&q.who!==n&&(!v.turn.to||v.turn.to.includes(q.who))&&hears(s,q.who,n))
     return other?other.who+' began to speak before you':''
   }
   // The speaker finishes the sentence and stops there. The voice, the caption and everybody's memory end at the same word.
@@ -632,7 +636,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(busy)s.caption.other=line
     else s.caption=line
     if(v)onAir.set(row.id,{...v,row:line,at:voiceTime})
-    if(row.text){begun.push({who:row.who,at:voiceTime,free:!!v?.turn.free&&!v.by.talk});if(begun.length>12)begun.shift()}
+    if(row.text){begun.push({who:row.who,at:voiceTime,since:v?.since??voiceTime,free:!!v?.turn.free&&!v.by.talk});if(begun.length>12)begun.shift()}
     s.people[row.who].speaking=true;s.people[row.who].quiet=Math.max(s.time,until)
     if(!demo())hearLine(row.who,row.text,v?.by?.talk,!v?.timeline?.words?.length)
     if(v?.by)show(row.who,v.by,{id:row.id,key:row.key||null,at:s.time,until,text:row.text,timeline:v.timeline||null})
@@ -1164,7 +1168,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const postponed=Symbol(),top=root(work)
     // Their own talk, not an order and not an answer to the host or a viewer.
     const freeTalk=!t.must&&!t.viewer&&source!=='host'&&source!=='viewer'&&!top?.must&&!top?.host&&!top?.ask
-    const spokenTurns=new Set(['line','reply','answer','hear','asked']),spokenTurn=()=>({free:freeTalk,host:source==='host'&&['hear','reply','answer'].includes(kind),asked:askedAt})
+    const spokenTurns=new Set(['line','reply','answer','hear','asked']),spokenTurn=()=>({free:freeTalk,host:source==='host'&&['hear','reply','answer'].includes(kind),asked:askedAt,
+      to:kind==='line'?roomFor(s,n)?.members:kind==='asked'&&t.original?.from?[t.original.from]:undefined})
     const stream=work&&(kind==='stroke'||kind==='phrase')?workStream(s,n,work,kind,boardFor):null
     const generation=model()?.generation,stamp=epoch[n]
     let expiries=0,eyeLimit=2
@@ -2373,7 +2378,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(talkWait(n))return
       // Words that opened the conversation or came with a yes were a turn of it. The other one is next.
       const room=roomFor(s,n),last=room&&begun.findLast(q=>room.members.includes(q.who))
-      if(last?.free&&last.who===n&&room.jumpIn!==n){last.free=false;room.last=n;return}
+      if(last?.free&&last.who===n&&last.since>=(invitedAt[room.members[0]]??Infinity)-10&&room.jumpIn!==n){last.free=false;room.last=n;return}
     }
     if(a.mine&&what==='note')return workTurn(n,a,what,{subject:a.idea||''},r=>{
       if(!r.text)throw Error('No note written')
@@ -2794,9 +2799,10 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       }else if(r.ask){
         if(secret){m.error='Cannot send a private instruction to a peer.';m.doing.log?.push('- '+m.error)}
         else{
-          tell(n,r.ask,null,{...r.show,turn:{free:!root(a).must&&!root(a).host,order:!!root(a).must}})
+          const ask={from:n,text:r.ask,at:s.time}
+          if(s.minds[r.who])s.minds[r.who].asks.push(ask)
+          tell(n,r.ask,null,{...r.show,turn:{free:!root(a).must&&!root(a).host,order:!!root(a).must,request:{who:r.who,ask}}})
           if(!demo())a.voicing=s.time+45+(.9+r.ask.length*.062)*pace(s)
-          if(s.minds[r.who])s.minds[r.who].asks.push({from:n,text:r.ask,at:s.time})
         }
       }else if(r.tell||r.show){
         deliver(n,secret?n:'Room',r.tell,r.tell?{...r.show,turn:{free:!root(a).must&&!root(a).host&&!root(a).ask,order:!!root(a).must}}:r.show)
@@ -3211,7 +3217,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const mate=goal.data?.with
     if(!mate||!s.minds[mate]||mate===n||goal.secret)throw Error('A partner is required for this activity.')
     const id=++s.serial
-    s.minds[n].pair={id,goal,mate}
+    s.minds[n].pair={id,goal,mate};invitedAt[n]=voiceTime
     s.minds[mate].asks.push({from:n,at:s.time,pair:id,text:catalog[goal.kind].label+' with '+n+(goal.idea?' — '+goal.idea:'')})
   }
   function leavePair(n,reason){
@@ -4017,10 +4023,10 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   function forget(n){
     quick.forget(n)
-    for(const box of [lastLine,voiceNotes,perLetter,answerSeconds,voiceSeconds])delete box[n]
     together.reset(n)
     deepThoughts.cancel(n);thoughtNotices.delete(n)
     epoch[n]=(epoch[n]||0)+1;cancelVoice(n);cancelBrain?.(n)
+    for(const box of [lastLine,voiceNotes,perLetter,answerSeconds,voiceSeconds,invitedAt])delete box[n]
     desktop?.cancel(n);screens?.forget(n);pcs.forget(n);hostFiles?.end(n)
     if(s.minds[n])s.minds[n].orders=[]
     memory.clear(n);events.forget(n);previous.delete(n)
