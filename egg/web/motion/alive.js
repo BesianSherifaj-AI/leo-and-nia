@@ -5,7 +5,8 @@
 const unit=x=>Math.max(0,Math.min(1,x||0))
 // Two slow waves whose periods share no beat repeat after many minutes.
 const wave=(t,a,b)=>.62*Math.sin(t*a)+.38*Math.sin(t*b+1.7)
-const precise=new Set(['draw','type','scope','blocks','climb','getup','sleep'])
+// A hand in another hand or on another body is fitted to the millimetre: the trunk keeps still under it.
+const precise=new Set(['draw','type','scope','blocks','climb','getup','sleep','greet','highfive'])
 
 export function createAlive(name=''){
   let t=0,calm=0
