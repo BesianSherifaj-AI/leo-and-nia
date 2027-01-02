@@ -171,6 +171,7 @@ test('an older save does not know the newer checkpoint',{timeout:90000},async t=
       assert.equal((await b.peek(id)).tasks.length,1)
       await b.reopen();await b.mind('rebase',{time:before.time})
       assert.deepEqual((await b.peek(id)).tasks,[])
+      b.slow(500)  // The last row of finished work is then still on its way when the work itself is over.
       const from=seen.length,life=rig(before,b,seen,job)
       await until(before,life,()=>ended(before,job)||before.minds.Leo.tasks.length===0&&before.time>90,'the older world goes on')
       // Work of their own waits after every start of the game, with what this older world knows of it.
@@ -178,6 +179,7 @@ test('an older save does not know the newer checkpoint',{timeout:90000},async t=
         if(job.order)assert.deepEqual([q.c.recall?.resume,q.c.recall?.tasks],[undefined,undefined])
         if(q.c.recall?.resume)assert.notEqual(q.c.recall.resume.summary,row.summary)
       }
+      await settled(before.minds.Leo)
       assert.deepEqual((await b.peek(id)).tasks,[])
     }finally{await b.close()}
   })
