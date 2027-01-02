@@ -51,6 +51,7 @@ import {printerStatus} from './printer.js'
 import {observe,adviceFor,noteLoad,mayReflect,privateRow} from './observer.js'
 import {upgradeMind,archiveBatch,archiveAck,queueArchive,reviewDue,finishReview,failReview,forgetMemory,rowText} from './keep.js'
 import {pace} from './stagebeat.js'
+import {deeds,track,spoke,inARow,closeBy,openAsks} from './deeds.js'
 import {moveTurn} from './moves.js'
 import {muscleInfo} from './muscles.js'
 import {runProgram} from './chips.js'
@@ -668,6 +669,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function hearLine(n,text,talk,recordWords=true){
     if(recordWords)together.word(n,text)
     callLine(s,n,text)
+    spoke(s,n,text)
     if(!demo())s.minds[n].lastWords={text:text.slice(0,150),at:s.time,results:s.minds[n].results||0}
     if(talk){
       talk.clock=clockStamp(s)
@@ -825,7 +827,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       repeat,memoryStatus:m.memoryBackpressure?'Memory archive is unavailable; new diary rows are paused until saved rows are written.':'',feeling:m.feeling||'',goal:m.goal||'',clock:clockStamp(s),
       // Only public activity names go into a free-time decision, never the titles or requests.
       ...(kind==='choose'&&!uncertain?{recentActivities:recent.filter(q=>Object.hasOwn(named,q.kind)).slice(-3).map(q=>named[q.kind])}:{}),
-      contactFacts:contactFacts(s,n),contactHint:contactHint(s,n),
+      contactFacts:contactFacts(s,n),contactHint:contactHint(s,n),deeds:deeds(s,n),
       expressionState:expressionState(s.people[n]),expressionResult:expressionResult(s.people[n]),expressionChoices,
       synchronization:together.status(n)}
   }
@@ -2021,6 +2023,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       options=shuffled([...can.map(k=>named[k]),...(putDown?[putDown]:[]),...old.map(q=>'go on with: '+q.text),...open_.filter(q=>can.includes('site')&&!old.some(o=>o.state?.make===q.id)).map(q=>'go on building “'+(q.name||q.idea)+'”'),...plans.keys(),...(opening?[OPEN]:[])])
       const taken=['music','draw','hoops','computer','cook','stargaze'].filter(k=>!can.includes(k)&&users(n,k).length).map(k=>named[k]+' ('+users(n,k).join(', ')+')')
       data.sharedActivities=can.filter(k=>shared.has(k)).map(k=>named[k])
+      // What is within a few steps, what of their own lies open and who waits for an answer stands first in the question.
+      data.closeBy={...closeBy(s,n,can,k=>named[k]),own:[...old.map(q=>'go on with: '+q.text),...plans.keys()].filter(k=>options.includes(k)),asks:openAsks(s,n)}
       list=wishes(n)
       Object.assign(data,{options,taken:taken.join(', ')+(s.locked?(taken.length?'; ':'')+'the door of the Egg is locked, nobody can go '+(zone(s.people[n])==='in'?'out':'in'):''),wishes:list.map((r,i)=>(i+1)+'. '+(r.user||'A viewer')+' wishes: '+named[r.kind]+(r.idea?', '+r.idea:'')+viewerBrief(s,r.user)),wishIds:list.map((r,i)=>i+1),wishKinds:list.map(r=>r.kind)})
     }
@@ -2188,7 +2192,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     },
     sky:(n,a)=>{
       const up=skyTargets(s),land=surroundings(s,n).places.filter(k=>!['table','bench','big board','piano','garden','game','lamp','telescope','hoop','gallery','rug','computer','machine','kitchen','chest','door','game table','terrace','fabricator'].includes(k))
-      return [{must:!!a.must,sky:skyText(s),up:up.map(t=>t.name),where_up:up.map(t=>t.name+' ('+compass(t.az)+', '+Math.round(t.alt)+'° high)'),land,image:a.turn&&s.minds[n].vision!==false?eyes?.(n,s.scope)||undefined:undefined},r=>{
+      // What the telescope showed before belongs to the question, or the same look is chosen again and again.
+      return [{must:!!a.must,done:inARow(a.log).slice(-6),sky:skyText(s),up:up.map(t=>t.name),where_up:up.map(t=>t.name+' ('+compass(t.az)+', '+Math.round(t.alt)+'° high)'),land,image:a.turn&&s.minds[n].vision!==false?eyes?.(n,s.scope)||undefined:undefined},r=>{
         a.see=r.think;if(r.then==='leave'){a.then='finished';return}
         // After each look they see the picture and decide again.
         const t=up.find(t=>t.name===r.look);a.aim=t?{az:t.az,alt:t.alt,fov:r.fov,name:t.name}:land.includes(r.look)?{to:r.look,fov:r.fov,name:r.look}:{az:r.az,alt:r.alt,fov:r.fov,name:'direction '+r.az+'°, '+r.alt+'° high'}
@@ -2512,7 +2517,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     for(const n of residents)if(!s.people[n].away)advanceWorkSession(s.minds[n].doing,workSeconds??realSeconds)
     let day
     for(const n of crew()){
-      quick.watch(n)
+      quick.watch(n);track(s,n)
       const m=s.minds[n],p=s.people[n]
       if(!p.action&&!p.queue.length)delete m.movementGiven
       // The rest of a broken sentence never came: the full turn gets what there is.

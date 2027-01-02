@@ -38,6 +38,7 @@ _REQUIRED = {
 
 
 BRACKETS = 14
+_HELPED = ("choose", "asked", "line", "act", "hear", "look", "remark", "reply")
 CONVERSATION = """Listen to what they mean. If you speak, use your own voice. In ordinary chat, share one brief, relevant thought, then leave space. A few words can be enough. Give a fuller answer when asked. Track who said or did what and what belongs to whom. Skip echoes, filler, made-up details, canned praise and routine offers of help. You can disagree, change the subject or stay silent."""
 WORK_SPEECH = """Usually omit say during work. Skip narration. Share real obstacles, questions and requested results."""
 CASUAL = "You can simply act or listen. No need to announce plans, describe the scene or fill a pause."
@@ -231,6 +232,8 @@ def _evidence(c, kind, labels):
                      act.excerpt(json.dumps(c["unfinished"], ensure_ascii=False), 4200))
     if c.get("record"):
         lines.append(mind.clip(c["record"], 360 if small else 650))
+    if kind in ("act", "asked", "line", "look", "sky"):
+        lines.extend(act.deeds(c))
     if c.get("nextStep"):
         lines.append("Your open intention, yours to keep, change or drop: " + mind.clip(c["nextStep"], 160))
     if c.get("talkNotes"):
@@ -241,7 +244,7 @@ def _evidence(c, kind, labels):
                               ("plan", "Your private plan", 240), ("feedback", "Latest result", 900),
                               ("powerFacts", "Energy and focus", 160),
                               ("workError", "Computer", 220)):
-        if key=="feedback" and c.get("done") and c["done"][-1]==c.get(key):
+        if key=="feedback" and c.get("done") and c.get(key) and str(c["done"][-1]).startswith(str(c[key])):
             continue
         if (kind, key) in (("asked", "from"), ("answer", "viewer")) or key=="subject" and c.get(key)==c.get("task"):
             continue
@@ -458,9 +461,28 @@ def _normal(kind, c, raw, said):
     return raw
 
 
+def _none():
+    """An empty list of steps. Its form needs no copy of every step that cannot stand in it."""
+    return {"type": "array", "items": obj(), "minItems": 0, "maxItems": 0}
+
+
+def _help_now(kind, c, result):
+    """Help that needs no new look at the world is answered inside the turn that asked for it."""
+    if (c.get("agency") != 2 or c.get("_oneAsk") or act.compact(c) or kind not in _HELPED or result.get("mode") != "help" or c.get("help")
+            or any(result.get(k) for k in ("say", "reply", "express", "deepThink", "nextStep", "lesson"))):
+        return ""
+    target = str(result.get("text") or "").strip()
+    if ":" in target or any(target == t.get("id") for t in (c.get("attention") or {}).get("targets") or []):
+        return ""  # The engine measures a thing or a person before it is described.
+    answer = ability_look.HELP if target == "eyes" else express.RULES if target == "expression" else help_for(c, target)
+    return "" if answer.startswith("Unavailable or unknown") else answer
+
+
 def _scheduled(steps):
     """Offer one unambiguous timing form. The reader still accepts legacy flat times."""
     rows = []
+    if not steps["maxItems"]:
+        return steps
     for row in steps["items"]["anyOf"]:
         fields = row["properties"]
         verb = fields["do"]["enum"][0]
@@ -672,7 +694,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         stop = [t for t in fields["then"]["enum"] if t in ("stop", "cannot")]
         schema["anyOf"] = [
             {**obj(**{**fields,"then":one(["keep going","finished"])}),"required":["steps","then"]},
-            {**obj(**{**fields,"steps":{**fields["steps"],"maxItems":0},"then":one(stop)}),"required":["steps","then"]}]
+            {**obj(**{**fields,"steps":_none(),"then":one(stop)}),"required":["steps","then"]}]
         task += ('\nthen stop or cannot cancels the task with empty steps. To do the steps, use finished or keep going.'
                  ' For braking, use a drive step with command stop.' if c.get("riding") else
                  '\nStopping or reporting inability uses empty steps. To do steps, use finished or keep going.')
@@ -771,7 +793,8 @@ def turn(kind, c, voice, ask, said, identity=""):
             side = {"focus": fields["focus"], "note": note}
             if project:
                 side.update(lesson=fields["lesson"], nextStep=fields["nextStep"])
-            if not c.get("considered"):
+            # An invitation closes when it is answered. A note can go beside the answer or a wait.
+            if not c.get("considered") and kind != "asked":
                 schema["anyOf"].append({**obj(**side), "required": ["note"]})
             if spoken in fields:
                 side[spoken] = fields[spoken]
@@ -795,7 +818,7 @@ def turn(kind, c, voice, ask, said, identity=""):
             task += ' For timed speech give timed with words and one of at, in, when.'
     if kind == "hear" and order and c.get("orderObstacle") and "reply" in fields:
         schema = {**obj(kind=one(["cannot"]), reply={**fields["reply"], "minLength": 1},
-                        steps={**fields["steps"], "maxItems": 0}), "required": ["kind", "reply"]}
+                        steps=_none()), "required": ["kind", "reply"]}
         quick = None
     order_rows = c.get("orderRows") if v2 and kind in ("choose", "act") else None
     if order_rows and c.get("private") and c.get("source") == "host":
@@ -810,9 +833,8 @@ def turn(kind, c, voice, ask, said, identity=""):
         schema["anyOf"] = [*(schema.get("anyOf") or [dict(schema)]),
                            {**obj(orderChange=change), "required": ["orderChange"]}]
         schema["properties"] = {**schema["properties"], "orderChange": change}
-        task += ('\nIf you want to change your Orders list, choose orderChange alone. Give op up, down, edit or drop '
-                 'and the row id below. Only edit uses replacement text. You can change resident rows on your own list. '
-                 'Only the owner can change the other rows or move them out of your way.')
+        task += ('\norderChange alone changes your Orders list: op up, down, edit or drop, and the row id below. Only edit takes text. '
+                 'Resident rows are yours to change, the other rows only the owner’s.')
     heading = act.ORDER if order else "" if stream_order else "Free choice." + (" Another host Order is already in progress." if c.get("orderActive") else "")
     if c.get("source") == "viewer":
         heading += " This work comes from a viewer’s wish from the stream."
@@ -999,10 +1021,22 @@ def turn(kind, c, voice, ask, said, identity=""):
             result["cut"] = cut
             return result
         return _read(kind, c, parsed, schema, spoken, workshop, said, quick)
-    raw = None
+    raw, page = None, ""
     try:
         raw = ask(system, content, schema, **options)
-        return read(raw)
+        result = read(raw)
+        if told := _help_now(kind, c, result):
+            # A picture counts for two seconds only. The second question goes on in words.
+            words_only = dict(text_correction=True) if image else {}
+            open_ = content if not image else text + ("\nNo new picture is attached. Do not claim a current view. "
+                                                      "If you need to see again, ask for a fresh look.")
+            page = "You asked for help with " + tidy(result["text"], 40) + ":\n" + told
+            raw = ask(system, open_, schema, **words_only, appendix=page + "\nThe question above is still open. Answer it now.", **options)
+            # What they noted or turned to while asking stays done.
+            first, result = result, read(raw)
+            if first.get("edits"):
+                result["edits"] = [*first["edits"], *(result.get("edits") or [])]
+        return result
     except (ValueError, KeyError, TypeError) as e:
         # The resident hears why the answer did not work and chooses again. Nothing is chosen for them.
         c["_explained"] = isinstance(e, act.NoReading)
@@ -1034,6 +1068,8 @@ def turn(kind, c, voice, ask, said, identity=""):
                             props["verified"] = one(readings)
                         else:
                             del props["verified"]
+        if page:
+            text += "\n\n" + page
         if getattr(e, "too_long", False):
             told = text + "\n\nYour answer reached the limit of " + str(options["tokens"]) + " tokens before it was complete. Nothing of it happened."
         else:

@@ -120,7 +120,12 @@ def think(kind, c, first=None):
         if isinstance(heat, (int, float)):
             options["temperature"] = max(0.0, min(1.5, options.get("temperature", .6) * float(heat)))
         options.setdefault("tokens", 448)
-        messages = ability_computer.scrub(mind.compose(c, system, user, room), secret)
+        appendix = options.pop("appendix", "")
+        messages = mind.compose(c, system, user, room)
+        if appendix:
+            # Everything before it stays the same to the letter, so the server reads only the new part.
+            messages = mind.appended(messages, appendix)
+        messages = ability_computer.scrub(messages, secret)
         try:
             raw = inference.decide(messages, schema, rank=rank, **options)
         except Exception as error:
@@ -135,6 +140,8 @@ def think(kind, c, first=None):
         return raw
 
     c = {"peer": "the others", **c, "_room": room, "_kind": kind}
+    # A rented machine answers one question per turn. On this PC a help page can come in the same turn.
+    c["_oneAsk"] = getattr(getattr(getattr(inference, "_server", None), "choice", None), "provider", "") == "vast"
     settings = c.get("settings") or {}
     enabled = c.get("fastThinking", settings.get("fastThinking", True)) is not False
     nearby = enabled and (c.get("crew", 1) <= 4 or c.get("distant") is False)

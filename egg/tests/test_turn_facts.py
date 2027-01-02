@@ -13,6 +13,7 @@ sys.path.insert(0, str(EGG))
 with patch.dict(sys.modules, inference=SimpleNamespace()):
     import life
 import knowledge
+import mind
 
 FIXTURE = EGG / "tests" / "fixtures" / "turn_facts_before.json"
 JPG = "data:image/jpeg;base64,AA=="
@@ -422,7 +423,7 @@ class LongOrder(unittest.TestCase):
         words = ('Turn left. ' + 'Inspect the wall. '*47 + 'Say LavenderOrchid. ' +
                  'Watch the bench. '*57)[:1777] + ' Do not eat the orange.'
         self.assertEqual(len(words), 1800)
-        for room, limit in ((2048, 7000), (48000, 10500)):
+        for room, limit in ((2048, 7000), (48000, mind.ACTING)):
             for kind in ('hear', 'act'):
                 with self.subTest(kind=kind, room=room):
                     facts = dict(source='host', must=True, channel='Leo', private=True,

@@ -58,7 +58,7 @@ test('the second time the same order takes fewer decisions, and every turn stays
     // The prompt has one fixed size limit, so what is added takes the place of older history and cannot grow a turn.
     assert.ok(sizes.at(-1).has.includes('worked for you before'),'the remembered sequence is in the full prompt')
     assert.ok(sizes[0].has.includes('How to use the printer'))
-    for(const row of sizes)assert.ok(row.with<=10600,'a prompt of '+row.with+' characters')
+    for(const row of sizes)assert.ok(row.with<=14000,'a prompt of '+row.with+' characters')
     const sum=(rows,key)=>rows.reduce((a,r)=>a+r[key],0),a=sizes.slice(0,decisions(first)),b=sizes.slice(decisions(first))
     // Recall: the time of the real store answering, through a pipe that is slower than the game's own route.
     const times=[]

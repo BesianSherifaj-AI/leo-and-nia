@@ -128,7 +128,7 @@ class PromptPage(unittest.TestCase):
         self.c.update(linux={"input": "linux"}, persona="I enjoy long walks by the pond. " * 20)
         long = "This entire sentence remains whole.\n" * 600 + "Final measured output."
         for room in (4096, 48000):
-            for kind in ("choose", "code", "site"):
+            for kind in ("choose", "line", "code", "site"):
                 head, page, now = prompts(self.c, kind, room, text=long)
                 self.assertLessEqual(len(head), 9000)
                 self.assertIn("Final measured output.", now)
@@ -137,7 +137,9 @@ class PromptPage(unittest.TestCase):
                     self.assertLess(len(head + page + now), 7000)
                 if kind == "code":
                     self.assertLess(len(head + now), 6000)
-                self.assertLessEqual(len(now), 7000 if kind == "choose" else 11000)
+                self.assertLessEqual(len(now), 7000 if kind == "line" else 11000)
+                if kind == "choose":
+                    self.assertLessEqual(len(head + page + now), mind.ACTING)
 
     def test_clip_keeps_whole_words_and_repairs_encoding(self):
         self.assertEqual(mind.clip("blue orange yellow", 13), "blue orange…")

@@ -237,6 +237,29 @@ def free_time(c):
     return " ".join(lines)
 
 
+def right_here(c):
+    """What is close to the body, open and waiting, before the whole list. Measured facts, no order of preference."""
+    near = c.get("closeBy") if isinstance(c.get("closeBy"), dict) else {}
+    options = [tidy(v, 90) for v in c.get("options") or []]
+    steps = near.get("steps") if isinstance(near.get("steps"), dict) else {}
+    close = [f"{name} ({metres:g} m)" for name, metres in steps.items()
+             if name in options and isinstance(metres, (int, float)) and metres <= 4]
+    rows = lambda key: [tidy(v, 130) for v in (near.get(key) or [])[:6] if isinstance(v, str) and v]
+    lines = [head + "; ".join(found) + "." for head, found in (
+        ("A few steps away, as do values: ", close[:8]), ("Things in view close by: ", rows("things")),
+        ("Your own unfinished work, as do values: ", [v for v in rows("own") if v in options]),
+        ("Still waiting for your answer: ", rows("asks"))) if found]
+    lines += deeds(c)
+    return "Right here, right now:\n" + "\n".join(lines) + "\n" if lines else ""
+
+
+def deeds(c):
+    """True facts about what the body really did, beside what was said. A host's order needs none of them."""
+    rows = [] if c.get("must") else [v for v in (c.get("deeds") or [])[:4] if isinstance(v, str) and v]
+    # The longer list of how things stand already names the time on one spot.
+    return [tidy(v, 220) for v in rows if not (c.get("freshFacts") and v.startswith("You have been on the same spot"))]
+
+
 def _activities(c, options=START, field="together"):
     starting = options is START
     if starting:
@@ -373,8 +396,11 @@ def scene(c):
     if c.get("attention") and c.get("reading"):  # The full view has it among the senses already.
         out.append(_text(c, "reading", 220))
     if c.get("contactFacts"):
-        out.extend(mind.clip(row, 180) for row in c["contactFacts"][:8])
-        if not c.get("contactAsk"):
+        moving = c.get("contactAsk") or c.get("_kind", "act") in ("act", "hear")
+        # Two relaxed bodies in balance are no news where no step is chosen.
+        out.extend(mind.clip(row, 180) for row in c["contactFacts"][:8] if moving or "(neutral), balance stable" not in row)
+        # How to press, hold and guide belongs to turns that can do it.
+        if moving and not c.get("contactAsk"):
             out.append(_text(c, "contactHint", 360))
     if c.get("shows"):
         out.append("What others can see on you: " + _text(c, "shows", 240))
@@ -896,7 +922,7 @@ def request(kind, c):
         wishes = [int(w) for w in c.get("wishIds") or []][:4]
         activities = list(dict.fromkeys(options + (c.get("wishKinds") or [])))
         choices = "\n".join(options) if "available" in c else "; ".join(options)
-        text = ("Your time. Optional private thought, feeling and goal. do: " + choices +
+        text = (right_here(c) + "Your time. Optional private thought, feeling and goal. do: " + choices +
                 ". say is speech only. To act choose the activity, or do 'own steps' to move or handle something yourself. "
                 "For nothing always give minutes: 1–30, or explicitly 0 for an open-ended pause until interrupted. "
                 "Choose a target from that activity's list if needed, and posture keep, sit or stand. No action follows from idea alone." +
