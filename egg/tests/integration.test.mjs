@@ -65,7 +65,8 @@ test('late, failed and disabled voices never publish a stale clip key',async()=>
     assert.deepEqual(call.data.tone,tone)
     if(late)s.lines2.shift()
     call.resolve(late?{ok:true,timeline:{seconds:1}}:{ok:false,timeline:null})
-    await ready
+    if(late)await ready
+    else await assert.rejects(ready,Error)
     assert.equal(row.key,undefined)
   }
   s.settings.voice=false

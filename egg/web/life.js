@@ -2655,7 +2655,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       // The rest of a broken sentence never came: the full turn gets what there is.
       for(const q of m.orders||[])if(q.half&&q.state==='waiting'&&q.due<=s.time){delete q.half;delete q.why;q.full=true}
       places.pump();orphanOrders(n)
-      if(!demo()&&!thinking[n])retryPlan(n)
+      if(!demo()&&!thinking[n]&&!p.action&&!p.queue.length)retryPlan(n)
       const activeOrder=m.tasks.find(row=>row.id===root(m.doing)?.row)
       for(const row of m.tasks)if(row.trayWait&&(ripe(row)||row===activeOrder)&&!trayOpen(row.trayFrom,row.trayWait)){
         if(row===activeOrder){halt(s,n);m.doing=null}

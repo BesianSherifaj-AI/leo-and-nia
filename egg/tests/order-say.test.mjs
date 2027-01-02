@@ -223,17 +223,24 @@ test('An unrelated final destination cannot substitute another trip for a counte
   assert.equal(bench.status,'done')
 })
 
-test('A repeated unrelated activity pauses an open trip without making up an arrival',async()=>{
+test('A repeated unrelated activity pauses an open trip then exhausts retries without making up an arrival',async()=>{
   const {s,life,advance,model}=room({act:()=>({steps:[draw()],then:'keep going'}),stroke})
   s.people.Leo.away=true
   const art=order(life,'Nia','Draw a star.',[draw()])
   const trip=order(life,'Nia','Walk to the bench.',[draw()],{fin:false})
-  await advance(55)
+  await advance(5)
   assert.equal(trip.status,'paused')
   assert.equal(trip.manual,true)
   assert.equal(life.blockedText(trip),'paused: blocked: Steps for another request were skipped.')
   assert.ok(s.minds.Nia.tasks.includes(trip))
   assert.equal(model.asked.filter(([kind])=>kind==='act').length,1)
+  assert.ok(trip.planRetryAt>s.time)
+  await advance(50)
+  assert.equal(trip.status,'failed')
+  assert.equal(trip.result,'Steps for another request were skipped.')
+  assert.equal(trip.planRetries,2)
+  assert.equal(trip.planRetryAt,undefined)
+  assert.equal(model.asked.filter(([kind])=>kind==='act').length,3)
   assert.equal(art.status,'done')
   assert.equal(s.minds.Nia.practice.filter(q=>q.ok&&q.op==='draw').length,1)
   assert.ok(!s.minds.Nia.practice.some(q=>q.op==='go'&&q.to==='bench'))

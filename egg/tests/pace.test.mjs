@@ -119,7 +119,7 @@ test('speakers use calm hand pace while other residents keep their own setting',
   assert.equal(s.settings.speed,1)
 })
 
-test('each resident keeps at most two waiting lines and older optional remarks lapse',()=>{
+test('each resident keeps the two newest optional remarks and all mandatory action lines in order',()=>{
   const s=createWorld(),life=createLife(s,{ready:()=>false,demo:()=>true,changed(){},speak(){}})
   life.caption('Leo','first audible line')
   life.caption('Leo','older optional')
@@ -129,8 +129,8 @@ test('each resident keeps at most two waiting lines and older optional remarks l
   assert.deepEqual(s.lines2.filter(row=>row.who==='Leo').map(row=>row.text),['newer optional','latest optional'])
   life.caption('Nia','first audible line')
   for(let i=0;i<8;i++)life.caption('Nia','action '+i,null,{action:true})
-  assert.equal(s.lines2.filter(row=>row.who==='Nia').length,2)
-  assert.deepEqual(s.lines2.filter(row=>row.who==='Nia').map(row=>row.text),['action 6','action 7'])
+  assert.equal(s.lines2.filter(row=>row.who==='Nia').length,8)
+  assert.deepEqual(s.lines2.filter(row=>row.who==='Nia').map(row=>row.text),Array.from({length:8},(_,i)=>'action '+i))
 })
 
 function draw(speed,pace){

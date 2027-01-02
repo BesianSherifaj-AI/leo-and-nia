@@ -77,6 +77,8 @@ const ended=(s,job)=>s.minds.Leo.tasks.some(r=>job.title.test(r.text)&&r.status=
 // Runs until the host's order has put the work aside. Returns the save from before the order, too.
 async function interrupted(job){
   const s=createWorld();s.settings={...s.settings,auto:!!job.choose,manner:'order',voice:false};s.pantry.potato=6
+  // Keep Nia's route to the telescope clear of Leo leaving the table for the bench.
+  if(job===cases.own)s.people.Nia.z=-2
   if(job.choose)s.minds.Leo.initiative=true
   const b=mindBridge(),seen=[];await b.peek(s.minds.Leo.residentId)
   const life=rig(s,b,seen,job),m=s.minds.Leo

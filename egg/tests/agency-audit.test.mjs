@@ -207,7 +207,11 @@ function scan(src,file='fixture'){
     const args=n.arguments||[n.right],target=args.at(-1),key=args[0]?.value
     // Reflexes: blink, breath, balance and soft tissue. Mouth shapes require sound.
     if(k==='shape'&&(/^eyeBlink(Left|Right)$/.test(key)||/^viseme_/.test(key)&&/\bmouth\b/.test(text(target))))continue
-    let why=args.map(x=>cause(x,a)).find(Boolean)||controls(n,a)
+    // Caption expiry schedules display only. Still audit the words, tone and call guards.
+    const row=k==='speak'&&args[0]?.type==='Identifier'&&find(a,args[0].name)
+    const inputs=row?.type==='ObjectExpression'&&row.properties.some(p=>name(p.key)==='text')
+      ?[...row.properties.filter(p=>p.computed||name(p.key)!=='until'),...args.slice(1)]:args
+    let why=inputs.map(x=>cause(x,a)).find(Boolean)||controls(n,a)
     if(!why&&['say','speak','tell','reply','caption','smile','setFeeling','setEmotion'].includes(k)&&args.some(x=>x.type==='Literal'&&typeof x.value==='string'&&x.value))why='scripted'
     if(!why&&/(\.feeling|\.emotion|\.smile|\.mouthSmile\w*|\.gesture)$/.test(k)&&target.type==='Literal'&&target.value)why='scripted'
     if(!why&&k==='shape'&&/^mouthSmile/.test(key)&&target.value>0)why='scripted'
@@ -225,6 +229,10 @@ await test('scanner controls',()=>{
   assert.deepEqual(scan('{const job=result.job; if(["hand"].includes(job.size)) act(job)}'+sibling),[])
   assert(scan('{const job=result.job; if(["wave"].includes(job.idea)) act(job)}'+sibling).some(x=>x.includes('keyword')))
   assert(scan('function choose(){const q=Math.random(); return q} speak(choose())').some(x=>x.includes('random')))
+  const caption='const at=s.time,row={text,at,until:at+2};'
+  assert.deepEqual(scan(caption+'speak?.(row,by.tone)'),[])
+  assert(scan(caption+'if(at>2)speak?.(row,by.tone)').some(x=>x.includes('timer')))
+  assert(scan('const row={text:s.time>2?a:b,until:s.time+2};speak(row)').some(x=>x.includes('timer')))
   for(const [rule,code] of [
     ['random','const r=Math.random; const line=()=>r()<.5?"hi":"bye"; speak(line())'],
     ['keyword','const happy=t=>/happy/.test(t); const messageCopy=text; const b=happy(messageCopy); if(b) body.shape("mouthSmileLeft",1)'],

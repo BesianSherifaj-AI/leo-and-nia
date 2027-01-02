@@ -75,6 +75,8 @@ test('somebody who never listens gets one advice, one reflection at most, and no
     assert.ok(events.filter(e=>e.advice).length<=2,'one advice for one cause in five minutes')
     assert.ok(events.filter(e=>/reflection/.test(e.outcome)).length<=1)
     console.log('refusals',refusals(s).length,'turns',seen.length,'advice turns',told.length,'events',events.map(e=>e.cause+'/'+e.outcome).join(', '),'row',s.minds.Leo.tasks.map(r=>r.status+':'+(r.result||'')).join(' | '))
-    assert.ok(refusals(s).length<=8,refusals(s).length+' refusals: the engine stopped the repetition')
+    // An order is now tried again twice by itself, so three rounds of three refusals, and then it is closed as failed.
+    assert.ok(refusals(s).length<=9,refusals(s).length+' refusals: the engine stopped the repetition')
+    assert.ok(s.minds.Leo.tasks.every(r=>r.status==='failed'),'the order that cannot be done is closed, not left paused')
   }finally{await bridge.close()}
 })
