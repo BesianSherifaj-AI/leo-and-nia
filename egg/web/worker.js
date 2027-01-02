@@ -77,15 +77,16 @@ setFeelText(feelText)
 connectComputer({control:bench.control,send(s,by,to,text){sendMail(s,by,to,text);return {ok:true}}})
 
 window.boot=async function(key,url,{requireMigrationSave=false}={}){
-  const api=async(path,data={})=>{
+  const api=async(path,data={},signal)=>{
     const response=await fetch('/api/'+path,{method:'POST',headers:{'X-Room-Key':key,'Content-Type':'application/json'},body:JSON.stringify(data),
-      ...(path==='stagefeed'?{signal:AbortSignal.timeout(5000)}:{})})
+      signal:signal??(path==='stagefeed'?AbortSignal.timeout(5000):undefined)})
     const result=await response.json()
     if(!response.ok)throw Object.assign(Error(result.error||'Local server unavailable'),{conflict:result.conflict})
     if(path==='save'&&result?.revision!==data.revision+1)throw Error('The server did not confirm the save.')
     return result
   }
-  const [record,first]=await Promise.all([api('load'),api('status')])
+  const bootDeadline=AbortSignal.timeout(120000)
+  const [record,first]=await Promise.all([api('load',{},bootDeadline),api('status',{},bootDeadline)])
   let migrationPending=record.state&&(Object.values(record.state.minds||{}).some(m=>!m.residentId)||!record.state.pcs||record.state.arenaSite===undefined||record.state.landVersion!==2)
   const s=record.state?upgrade(record.state):createWorld()
   const physics=await initPhysics(s);startRoads(s)
