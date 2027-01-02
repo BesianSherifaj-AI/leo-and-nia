@@ -62,7 +62,7 @@ export function turnPace(a,left,most,dt){
 // Walk on through a shallow corner and slow down for a sharp one.
 export function walkPaceNow(a,speed,left,turn,dt){
   const off=Math.abs(turn),through=off>1.15?0:speed*Math.min(1,1.21-.6*off)
-  const pace=a.paceNow||0,aim=Math.min(through,Math.sqrt(10*Math.max(0,left))+.02)
+  const pace=a.paceNow??.3,aim=Math.min(through,Math.sqrt(10*Math.max(0,left))+.02)
   return a.paceNow=Math.max(Math.min(pace+5*dt,aim),pace-13*dt,0)
 }
 const smoothLift=t=>{const u=unit(t/.42);return u*u*(3-2*u)}

@@ -310,7 +310,8 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   const next=a.bypass?.[0]||(direct?leg:a.way[0]),d=dist(p,next),dy=wrap(angle(p,next)-p.yaw)
   // Leave time for a loaded foot to turn before bending for the next block.
   // Building and boarding place every shoe themselves, for a walk of even pace.
-  const turn=dt*(a.op==='blocks'?4:6),set=speed>=3||a.op==='blocks'||a.op==='ride'
+  // A high five has to meet on the agreed beat.
+  const turn=dt*(a.op==='blocks'?4:6),set=speed>=3||a.op==='blocks'||a.op==='ride'||a.op==='highfive'
   p.yaw=wrap(p.yaw+(set?clamp(dy,-turn,turn):turnPace(a,dy,turn/dt,dt)));p.pitch+=clamp(-.12-p.pitch,-dt*2,dt*2);k.rest(p)
   if(Math.abs(dy)>1.1){a.paceNow=0;return}
   const remaining=Math.max(0,d-(direct?near:0))

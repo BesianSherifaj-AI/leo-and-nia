@@ -242,7 +242,7 @@ function posture(s,p,n,g,dt,speed,spin,boardRise){
   const rest=g.profile??=gaitProfile(s,n),wish=p.posture||rest
   g.resident=n
   // Long quiet holds separated by a slow transfer. Explicit posture wins.
-  g.idle=p.posture||p.action||s.minds?.[n]?.doing?.kind==='rest'||speed>.01||Math.abs(spin)>.02?0:(g.idle||0)+dt
+  g.idle=p.posture||p.action||speed>.01||Math.abs(spin)>.02?0:(g.idle||0)+dt
   const weight=wish.weight??rest.weight
   const time=g.idle/(rest.hold||(n==='Nia'?16.9:19.3)),phase=time%1
   const loadSide=(Math.floor(time)%2?-1:1)*(1-2*ease5(unit((phase-.82)/.18)))
@@ -1071,15 +1071,20 @@ export function stepFeet(s,n,dt,correction,before){
         const due=period(speed,spin,across,0,small,g.steps)
         const quick=clamp(a.duration/due,1,1.5)
         a.elapsed+=dt*(quick-1)
-        const left=Math.max(0,a.duration-a.elapsed)/quick,ahead=left+.43*due
-        const q=neutral(a.side,ahead)
-        q.x+=vx*ahead;q.z+=vz*ahead
-        if(careful(task))approachFootprint(q,a.base,small,closeSteps(p.action))
-        const behind=(q.x-a.dest.x)*vx+(q.z-a.dest.z)*vz
-        if(behind>0||Math.hypot(q.x-a.dest.x,q.z-a.dest.z)>.24){
-          const k=(1-Math.exp(-16*dt))*(1-smooth(unit((a.elapsed/a.duration-.7)/.3)))
-          a.dest.x+=(q.x-a.dest.x)*k;a.dest.z+=(q.z-a.dest.z)*k
-          land(s,p,a.dest)
+        // The landing point needs the ground below it. Every third step will do.
+        a.aimed=(a.aimed||0)+dt
+        if(a.aimed>.045){
+          const left=Math.max(0,a.duration-a.elapsed)/quick,ahead=left+.43*due
+          const q=neutral(a.side,ahead)
+          q.x+=vx*ahead;q.z+=vz*ahead
+          if(careful(task))approachFootprint(q,a.base,small,closeSteps(p.action))
+          const behind=(q.x-a.dest.x)*vx+(q.z-a.dest.z)*vz
+          if(behind>0||Math.hypot(q.x-a.dest.x,q.z-a.dest.z)>.24){
+            const k=(1-Math.exp(-16*a.aimed))*(1-smooth(unit((a.elapsed/a.duration-.7)/.3)))
+            a.dest.x+=(q.x-a.dest.x)*k;a.dest.z+=(q.z-a.dest.z)*k
+            land(s,p,a.dest)
+          }
+          a.aimed=0
         }
       }
       const t=unit(((a.elapsed+=dt)+1e-9)/a.duration)

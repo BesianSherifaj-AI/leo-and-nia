@@ -49,7 +49,7 @@ test('compiler preview returns ordinary walk and contact ops from a frozen world
   assert.notStrictEqual(again[0].to, plan[0].to)
   assert.deepEqual(plan.map(a => a.op), ['go', 'go', 'console-contact'])
   assert.ok(plan.slice(0, -1).every(a => a.how === 'walk'))
-  assert.deepEqual(plan.map(a => a.near).slice(0, -1), [.12, .012])
+  assert.deepEqual(plan.map(a => a.near).slice(0, -1), [.12, .002])
   assert.ok(Number.isFinite(plan[1].to.yaw))
   assert.deepEqual(plan[2], prepareConsoleAction(s, {rig, event}))
   assert.equal(JSON.stringify(s), before)

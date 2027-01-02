@@ -53,8 +53,10 @@ test('an hour of chosen stillness survives requests, a silent nod and a glance a
   const life=createLife(s,{brain,model:()=>model,ready:()=>model.ready,demo:()=>false,
     engaged:()=>false,changed(){},speak:speech.speak})
   const host=god(s,life),rests={}
-  const pose=q=>[q.x,q.y,q.z,q.yaw,q.pitch,q.crouch,q.seated,q.held,q.heldLeft,q.joints,q.hand,q.left]
+  const pose=q=>[q.x,q.y,q.z,q.yaw,q.pitch,q.crouch,q.seated,q.held,q.heldLeft,q.joints]
   const before=structuredClone(names.map(n=>pose(s.people[n])))
+  // A resting body still shifts its weight. Its loose hands ride along, no further.
+  const hands=structuredClone(names.map(n=>[s.people[n].hand,s.people[n].left]))
   let cue
   async function frame(dt){
     // Same order as the worker, including all 60 Hz engine substeps.
@@ -67,6 +69,7 @@ test('an hour of chosen stillness survives requests, a silent nod and a glance a
       assert.ok(!q.action&&!q.queue.length&&!q.speaking&&!q.air&&!q.asleep&&!q.ground)
       assert.ok(!m.tasks.length&&!m.pending.length&&!m.pair)
       assert.deepEqual(pose(q),before[i])
+      for(const [k,h] of [q.hand,q.left].entries())assert.ok(Math.hypot(h.x-hands[i][k].x,h.y-hands[i][k].y,h.z-hands[i][k].z)<.12)
       assert.ok(!q.gesture?.right&&!q.gesture?.left&&!Object.values(q.face?.v||{}).some(Boolean))
       assert.ok(!q.face?.head.turn&&!q.face?.head.tilt)
       if(n!=='Leo'||cue!=='nod')assert.ok(!q.face?.head.nod)
