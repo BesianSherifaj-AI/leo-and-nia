@@ -397,6 +397,9 @@ def _trim(text, limit, tail=0):
     return "\n".join((*front, marker, *reversed(back)))
 
 
+# One whole question of a roomy model. A turn that moves the body also carries the names of every place, person and
+# thing it can use. Under the smaller limit those lists were the first to go, and nobody can go to a place unnamed.
+WHOLE, ACTING, ROOMY = 10475, 14000, 12000
 _WORK = frozenset(("site", "invent", "play", "code", "cook", "sky", "stroke", "blocks", "phrase", "moves", "shot", "step"))
 
 
@@ -412,6 +415,17 @@ def order_line(kind, c):
         return ""
     label = "Host Order" + spoken_note(c) + ": " if hearing else "Original host Order (preserve every part): "
     return "\n" + label + " ".join(str(words).split())[:1800]
+
+
+def appended(messages, text):
+    """The same question with one more block at its very end."""
+    *head, last = messages
+    body, more = last["content"], "\n\n" + _unicode(text)
+    if isinstance(body, str):
+        body += more
+    else:
+        body = [*body[:-1], {**body[-1], "text": body[-1]["text"] + more}]
+    return [*head, {**last, "content": body}]
 
 
 def compose(c, system, user, room):
@@ -454,7 +468,8 @@ def compose(c, system, user, room):
         lead = "\n".join(t for t in (head, lead) if t)
         head = identity({**c, "_room": room})
     kind = c.get("_kind")
-    limit = 11000 if kind in _WORK else 7000
+    acting = kind in ("act", "hear") and room >= ROOMY
+    limit = 11000 if kind in _WORK else 7000 + (ACTING - WHOLE if acting else 0)
     linux = kind == "code" and (c.get("linux") or {}).get("input") == "linux"
     if linux:
         limit = min(limit, 5999 - len(head))
@@ -467,7 +482,7 @@ def compose(c, system, user, room):
     if room < 7000:
         limit = min(limit, 6999 - len(head) - len(page))
     elif kind not in _WORK or kind == "code" and not linux:
-        limit = min(limit, 10475 - len(head) - len(page))
+        limit = min(limit, (ACTING if acting else WHOLE) - len(head) - len(page))
     # Current evidence and task details have priority over repeated historical chatter.
     delta = [r for r in delta if _plain(r) not in now]
     reserve = min(len(now), 250) if linux else len(now)

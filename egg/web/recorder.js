@@ -49,7 +49,8 @@ export function createRecorder(api,state){
     const row={name,kind,private:!!context?.private,at:performance.now()}
     pending.set(id,row)
     let promptChars=0
-    try{promptChars=JSON.stringify(context||{}).length}catch{}
+    // The facts of the turn in characters. A picture is not text: its bytes made a short question look ten times as long.
+    try{promptChars=JSON.stringify(context||{},(_,v)=>typeof v==='string'&&v.startsWith('data:')?undefined:v).length}catch{}
     add('question',{phase:'start',id,name,kind,private:row.private,promptChars})
   }
   function questionEnd(id,value){
