@@ -3,7 +3,7 @@ import {saveFile,checkSource,runComputer,programInfo,deskInput,endProgram,connec
 import {store,pathFor} from './deskdrive.js'
 import {openApp,isMusicRequest} from './deskapps.js'
 import {activeDesk,seatPC} from './deskstations.js'
-import {seatedKeyLead,seatedTyping,typingLength} from './deskkeys.js'
+import {seatedKeyLead,seatedTyping,typingLength,typingLimit} from './deskkeys.js'
 export {openApp}
 
 export function editSource(src,r){
@@ -36,7 +36,7 @@ export function startTyping(s,n,a,r){
   if(r.do==='open app'||r.do==='mouse'||r.do==='key'){
     const text=r.do==='open app'?r.program||r.name:r.name
     const keys=seated&&text&&r.do!=='mouse'?seatedTyping(s,n,text,r.do==='key'?text:undefined):null
-    const seconds=keys?seatedKeyLead+typingLength(keys)/keys.rate:Math.max(.38,(text?.length||1)/16)
+    const seconds=keys?seatedKeyLead+typingLength(keys)/keys.rate:Math.min(typingLimit,Math.max(.38,(text?.length||1)/16))
     if((s.desk||keys&&!a.secret)&&text&&!(a.secret&&r.do==='open app'&&isMusicRequest(r.name,r.program))){
       const desk=s.desk||openDesk(s,'home',{},n)
       desk.input={by:n,text,mouse:r.do==='mouse',at:s.time,rate:text.length/seconds,until:s.time+seconds,
@@ -54,7 +54,7 @@ export function startTyping(s,n,a,r){
   while(j<Math.min(old.length,next.length)-i&&old.at(-1-j)===next.at(-1-j))j++
   const text=next.slice(i,next.length-j)
   if(!text)return .32
-  const keys=seated?seatedTyping(s,n,text):{text,rate:text.length/Math.max(.35,text.length/16)}
+  const keys=seated?seatedTyping(s,n,text):{text,rate:text.length/Math.min(typingLimit,Math.max(.35,text.length/16))}
   const seconds=typingLength(keys)/keys.rate,ready=seated?seatedKeyLead:0
   const desk=openDesk(s,'code',{typing:{head:next.slice(0,i),...keys,tail:next.slice(next.length-j)}},n,a.name||'Program')
   desk.at+=ready

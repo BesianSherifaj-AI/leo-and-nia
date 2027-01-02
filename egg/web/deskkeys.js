@@ -12,14 +12,14 @@ export function keyPosition(key,pc='leo',s){
   const [label,x,z]=keys[i]
   return {name:'key_'+i,key:label,...deskPoint(pc,-5.92+z,keyTop,-1.15-x,s),hand:x<0?'left':'right',depth:0}
 }
-export const seatedKeyLead=.34
+export const seatedKeyLead=.34,typingLimit=40
 const pressAt=.43,releaseAt=.90,strikeAt=(pressAt+releaseAt)/2
 export const typingLength=q=>q.key?1:q.text.length
 export const typedLength=(q,t)=>Math.max(0,Math.min(typingLength(q),Math.floor(t*q.rate+(q.seated?1-strikeAt:0))))
 const smallBody=(s,n)=>s.cast?.[n]?.look?.body?s.cast[n].look.body==='woman':n==='Nia'
 export const seatedKeySkin=(s,n)=>smallBody(s,n)?.004:0
 export function seatedTyping(s,n,text,key){
-  return {text,seated:true,rate:smallBody(s,n)?4:5.4,...(key?{key}:{})}
+  return {text,seated:true,rate:Math.max(smallBody(s,n)?4:5.4,(key?1:text.length)/(typingLimit-seatedKeyLead)),...(key?{key}:{})}
 }
 export function typingStroke(s,pc,q,progress){
   if(progress<0||progress>=typingLength(q))return null

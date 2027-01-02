@@ -119,6 +119,18 @@ def _host_order(text, c, order, source):
     return "\n" + heading + _spoken_note(c) + ": " + act.excerpt(str(text or ""), 900)
 
 
+_SQUARES = {"top left": 1, "top middle": 2, "top right": 3, "middle left": 4,
+            "center": 5, "centre": 5, "middle": 5, "middle right": 6,
+            "bottom left": 7, "bottom middle": 8, "bottom right": 9}
+
+
+def _square(value):
+    if not isinstance(value, str):
+        return value
+    name = value.strip().lower().rstrip(".!").replace("-", " ").removesuffix(" square")
+    return int(name) if re.fullmatch("[1-9]", name) else _SQUARES.get(name)
+
+
 def _request(kind, c):
     if kind in act.KINDS:
         return act.request(kind, c)
@@ -166,9 +178,13 @@ def _request(kind, c):
             "\nEarlier from this viewer name: " + tidy(c["known"], 420) if c.get("known") else ""), {}, dict(temperature=.8)
     if kind == "move":
         free = [n for n in c.get("free") or [] if type(n) is int and 1 <= n <= 9]
-        text = ("Tic-tac-toe against " + tidy(c.get("peer"), 20) + ". You are X. Squares 1–9 from top left. Board: " +
-                tidy(c.get("grid"), 100) + ". Free cells: " + ", ".join(map(str, free)))
-        return "", text, (dict(cell={"type": "integer", "enum": free}) if free else {}), dict(temperature=.5)
+        text = ("Tic-tac-toe against " + tidy(c.get("peer"), 20) + ". Your turn. Your marks are X, theirs O. Squares 1–9 from top left. Board: " +
+                tidy(c.get("grid"), 100) + ". Free cells: " + ", ".join(map(str, free)) +
+                '. To mark one, return {"cell":N} with N replaced by a free number. A square name in cell also works. '
+                'The table marks it automatically. Pointing or describing a move does not mark it.')
+        names = [name + suffix for name, i in _SQUARES.items() if i in free for suffix in ("", " square")]
+        cell = {"anyOf": [{"type": "integer", "enum": free}, one(names)]}
+        return "", text, (dict(cell=cell) if free else {}), dict(temperature=.5)
     raise ValueError("Unknown request.")
 
 
@@ -437,6 +453,11 @@ def _once(row):
 
 
 def _normal(kind, c, raw, said):
+    if kind == "move" and "cell" in raw:
+        cell = _square(raw["cell"])
+        if type(cell) is not int or cell not in c.get("free", ()):
+            raise ValueError("Choose a free square.")
+        raw["cell"] = cell
     missing = [key for key in _REQUIRED.get(kind, ()) if key not in raw]
     if kind == "asked" and c.get("contactPush") and "steps" in raw:
         if "answer" in raw:
@@ -1318,6 +1339,11 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         raise ValueError("wait " + mode + " means no action, but an action was chosen too. Use one of them.")
     if not mode and not raw and (line or edits) and (kind in _MAIN or kind == "code"):
         mode = "attend"  # They spoke or noted something. That ends no work, they are asked again.
+    # Only a bare square answer on this turn, never a suggestion, gesture or explicit pass.
+    if kind == "move" and not mode and not raw and line:
+        cell = _square(line)
+        if cell and cell in c.get("free", ()):
+            raw["cell"] = cell
     if floor:
         out = dict(raw, say=line, mode=mode, text=text, seconds=seconds)
     elif kind == "line" and not mode and (supplied or edits):

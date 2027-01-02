@@ -181,20 +181,40 @@ for(const [name,baseline] of [
   const trace=JSON.stringify(frames,(_,v)=>typeof v==='number'?Math.round(v*1e6):v)
   assert.equal(createHash('sha256').update(trace).digest('hex'),baseline)
 })
-test('a long text typed standing keeps the pace of a short one and is finished',()=>{
+test('seated typing keeps short strokes and finishes long programs in order within 40 seconds',()=>{
+  for(const [name,rate] of [['Leo',5.4],['Nia',4]])for(const size of [40,200,1200,3000]){
+    const s=createWorld(),program='print(123)\n'.repeat(300).slice(0,size)
+    s.people[name].seated='computer'
+    const seconds=startTyping(s,name,{},{do:'save it',program})
+    assert.ok(Math.abs(seconds-Math.min(40,.34+size/rate))<1e-8)
+    const doc={...s.desk.doc,at:s.desk.at}
+    let prev='',pressed=false,released=false
+    for(let frame=0;frame/60<seconds;frame++){
+      s.time=frame/60
+      const part=sourceNow(doc,s.time).source,key=typingKey(s)
+      assert.ok(part.startsWith(prev)&&program.startsWith(part))
+      if(key?.depth>.002)pressed=true
+      if(pressed&&key?.depth===0)released=true
+      prev=part
+    }
+    assert.ok(released&&prev.length>0)
+    assert.equal(sourceNow(doc,seconds).source,program)
+  }
+})
+test('a long text typed standing finishes at the typing limit',()=>{
   const s=createWorld(),p=s.people.Leo,dt=1/60
   s.people.Nia.away=s.people.You.away=true
   Object.assign(p,deskSpot('leo',s));snapPose(s,'Leo')
   const program='print(1)\n'.repeat(150),seconds=withDesk(s,'leo',()=>startTyping(s,'Leo',{},{do:'save it',program}))
-  assert.equal(seconds,program.length/16)
-  assert.equal(s.desk.doc.typing.rate,16)
-  assert.equal(startTyping(s,'Leo',{},{do:'open app',name:'files',program:'a'.repeat(800)}),50)
+  assert.equal(seconds,40)
+  assert.equal(s.desk.doc.typing.rate,program.length/40)
+  assert.equal(startTyping(s,'Leo',{},{do:'open app',name:'files',program:'a'.repeat(800)}),40)
   s.minds.Leo.pace=1
   enqueue(s,'Leo',[{op:'type',pc:'leo',seconds,standing:true}])
   let time=0
   for(;time<seconds*2&&(p.action||p.queue.length);time+=dt)tick(s,dt)
   assert.ok(s.minds.Leo.result?.ok,s.minds.Leo.result?.result)
-  assert.ok(time>=seconds&&seconds>60,'finished after '+time+' s')
+  assert.ok(time>=seconds-dt&&time<seconds+1,'finished after '+time+' s')
 })
 test('only a finished physical screen may be connected',()=>{
   const s=state()
