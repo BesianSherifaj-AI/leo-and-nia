@@ -293,7 +293,14 @@ export function activity(s,n,p,a,dt,end,k){
         const order=id==='game'&&s.game.pair?.includes(n)?(s.game.pair[1]===n?[1,0]:[0,1]):list.map((_,i)=>i).sort((x,y)=>
           Math.hypot(p.x-list[x].x,p.z-list[x].z)-Math.hypot(p.x-list[y].x,p.z-list[y].z))
         const choice=Number.isInteger(a.amount)&&a.amount>0?[a.amount-1]:order
-        a.spot=choice.map(i=>list[i]).find(t=>t&&!k.blocked(s,n,t.x,t.z,p.y))
+        const spots=choice.map(i=>list[i]).filter(Boolean)
+        const shared=id==='telescope'||id==='gallery'
+        const free=t=>!k.blocked(s,n,t.x,t.z,p.y)&&(!shared||!Object.values(s.people).some(q=>
+          q!==p&&!q.away&&q.action?.op==='station'&&q.action.spot&&Math.hypot(q.action.spot.x-t.x,q.action.spot.z-t.z)<.72))
+        a.spot=spots.find(free)
+        if(shared&&!a.spot)a.spot=spots.flatMap(t=>[-.74,.74].map(d=>({
+          x:t.x+d*Math.cos(t.yaw),z:t.z+d*Math.sin(t.yaw),yaw:t.yaw
+        }))).filter(free).sort((u,v)=>Math.hypot(u.x-p.x,u.z-p.z)-Math.hypot(v.x-p.x,v.z-p.z))[0]
         if(!a.spot){
           // Who is in the way decides what to do next: wait, ask, or do something else.
           const who=Object.keys(s.people).filter(k=>k!==n&&!s.people[k].away&&list.some(t=>Math.hypot(s.people[k].x-t.x,s.people[k].z-t.z)<.75)).map(k=>k==='You'?'your host':k)

@@ -11,7 +11,7 @@ import safety
 
 PICTURES = {"none", "eyes", "board", "easel", "phone", "screen"}
 
-# The providers discard truncated replies. Each turn asks for one complete, visible
+# Each turn asks for one complete, visible
 # note, or the final answer. No private reasoning or unfinished text is carried over.
 STEP_TOKENS = 256
 NOTE_LIMIT = 480
@@ -62,7 +62,7 @@ def messages(context):
     if not re.fullmatch(r"[^\W\d_][\w' -]{0,15}", safe["name"], re.UNICODE):
         raise ValueError("Unknown resident.")
     identity = mind.identity(safe, interactive=False, personal=True, detailed_actions=True)
-    system = identity + "\n\nThis is a separate longer thought. Use only the measured facts and requested picture below. Answer in your own free text. Do not issue body actions or speak for anyone else."
+    system = identity + "\n\nThis is a separate longer thought. Use only the measured facts and requested picture below. Answer in your own free text. Use short complete sentences, at most 100 words. Do not issue body actions or speak for anyone else."
     where = safety.speech(context.get("where", ""), 350)
     facts = ["Current measured facts:"]
     if where:
@@ -83,7 +83,7 @@ def messages(context):
             raise ValueError("Invalid deep thinking step.")
         system += "\n\nThis is deep thinking about one task. " + STEPS[len(notes)]
         if len(notes) < len(STEPS) - 1:
-            system += " Write just one short note of at most 60 words."
+            system += " Write just one short note of at most 40 words."
         # These lines are the engine's own receipts. Job numbers such as #1 stay as they are.
         for label, key, limit in (("Task", "task", 400), ("Where the work stands", "standing", 900)):
             if text := mind.clip(str(context.get(key) or ""), limit):

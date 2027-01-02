@@ -312,3 +312,32 @@ test('newer orders pass a reserved planning turn while an older hearing still wa
   assert.deepEqual(r.calls.map(({kind,c})=>[kind,c.text||c.task]),[
     ['hear','Find the lighthouse.'],['act',text],['hear','Find the tower.']])
 })
+
+test('unusable hearing and planning answers exhaust two delayed owner retries',async()=>{
+  const bad=()=>{throw Error('Invalid model decision.')}
+  const r=room(undefined,bad,bad)
+  r.life.hear('Leo','Leo',text,'Leo')
+  await r.until(()=>r.m.tasks[0]?.manual)
+  const row=r.m.tasks[0]
+  assert.ok(row.planRetryAt>r.s.time)
+  await r.until(()=>row.status==='failed',75)
+  assert.equal(row.planRetries,2)
+  assert.match(row.result,/Invalid model decision/)
+  assert.equal(row.secret,true)
+  const count=r.calls.length
+  r.s.time+=100;await r.step()
+  assert.equal(r.calls.length,count)
+})
+
+test('blocked mandatory movement resumes after the door opens',async()=>{
+  const step={do:'go',to:'rug'},r=room(undefined,()=>({steps:[{...step}],then:'keep going'}))
+  r.s.locked=true;Object.assign(r.s.people.Leo,{x:0,z:9})
+  const row=r.life.order('Leo',{text:'Walk to rug',steps:[step],fin:true,secret:true})
+  await r.until(()=>row.manual)
+  assert.ok(row.planRetryAt>r.s.time)
+  const given=row.given
+  r.s.locked=false
+  await r.until(()=>r.m.result?.ok&&r.m.result.op==='go',45)
+  assert.equal(row.given,given)
+  assert.equal(row.planRetries,1)
+})

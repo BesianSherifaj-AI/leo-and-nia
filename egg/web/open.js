@@ -335,6 +335,8 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   const who=a.blocker||String(p.touch||'').replace('Blocked by ','')
   a.stuck=(a.stuck||0)+dt
   if(s.people[who]){
+    // Side steps can succeed between collisions, resetting stuck indefinitely.
+    if((a.contacts=(a.contacts||0)+1)>24||a.stuck>1.5)return failWalk(String(msg('Blocked by {obstacle}',{obstacle:who})))
     const clear=(x,z,y)=>!k.blocked(s,n,x,z,y)
     if(a.stuck>.45&&s.time>=(a.pedestrianReplan||0)){
       a.pedestrianReplan=s.time+1.2
@@ -1089,7 +1091,13 @@ export function open(s,n,p,a,dt,end,k){
         const far=dist(p,eye),feet=stance(a.alt,size).distance,r=Math.abs(gap)>.3?Math.max(.6,far-dt*.5):far+clamp(feet-far,-dt*.5,dt*.5)
         // Adjustments inside the planted stance only shift body weight.
         a.trim??=s.scope?.by===n&&Math.abs(gap)*far<.055&&Math.abs(feet-far)<.035
-        if((Math.abs(gap)>.025||Math.abs(feet-far)>.006)&&!a.stuck){const v=now+clamp(gap,-dt*.9,dt*.9),x=eye.x+Math.sin(v)*r,z=eye.z+Math.cos(v)*r,bx=p.x,bz=p.z;if(k.blocked(s,n,x,z,p.y,true))a.stuck=true;else{k.step?k.step(p,x-bx,z-bz):Object.assign(p,{x,z});if(!a.stuck)return}}
+        if((Math.abs(gap)>.025||Math.abs(feet-far)>.006)&&!a.scopeBlocked){
+          const v=now+clamp(gap,-dt*.9,dt*.9),x=eye.x+Math.sin(v)*r,z=eye.z+Math.cos(v)*r
+          const hit=k.blocked(s,n,x,z,p.y)
+          if(s.people[hit]){a.blocker=hit;return fail(String(msg('Blocked by {obstacle}',{obstacle:hit})))}
+          if(hit)a.scopeBlocked=true
+          else{k.step?k.step(p,x-p.x,z-p.z):Object.assign(p,{x,z});return}
+        }
         if(Math.abs(wrap(a.az*rad-p.yaw))>.025&&!face(p,{x:p.x+Math.sin(a.az*rad),z:p.z-Math.cos(a.az*rad)},dt,k,4))return
       }
       const aim=()=>{if(goal||!a.name||!s.place)return;refreshSky(s);const q=inSky(s,a.name);if(q){a.az=q.az;a.alt=q.alt}}

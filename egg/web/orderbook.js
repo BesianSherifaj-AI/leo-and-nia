@@ -9,6 +9,7 @@ import {msg} from './lang.js'
 // Why a turn brought no decision. 'eye' and 'wait' say nothing about the order: it is asked again.
 const waits=['Not connected','The model took too long','Too many minds','Model request stopped','The model stopped sending','The model program stopped','The model changed','Superseded decision','Autonomous decision paused','The worker cancelled']
 const unusable=['Incomplete model decision.','Invalid model decision.','Empty model decision.','Invalid decision','Unknown choice','That answer was unclear']
+export const planRetries=2
 export const patience={wait:Infinity,eye:Infinity,bad:2,void:5}
 export function retryKind(message=''){
   const text=String(message)

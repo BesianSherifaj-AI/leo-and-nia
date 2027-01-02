@@ -48,7 +48,7 @@ def request(c):
         task = "This drawing goes on the " + str(place) + ", chosen when you started. Nothing goes on another surface. "
     else:
         task = ""
-    task += ("Draw up to 24 related strokes (48 with copies, 4500 pen points). Use d group with group entries. "
+    task += ("Prefer 1-6 short strokes per batch. Omit defaults. Limit 24 strokes (48 with copies, 4500 pen points). Use d group with group entries. "
             "Each batch adds to all earlier marks. A stopped stream can leave a partial picture. "
             "Check the existing marks first. A fill still gets a dark outline unless color is none. "
             "Later layers cover earlier ones. Use change on a named part to revise it without drawing it twice. "

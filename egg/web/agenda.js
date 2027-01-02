@@ -1202,7 +1202,7 @@ function noteFailure(s,n,a){
   const m=s.minds[n],why=m.result.result,ops=a.tried||[],i=(m.results||0)-a.sent-1,key=ops[i]??stepKey(m.result)
   const old=a.failed,count=old?.key===key&&sameReason(old.why,why)?old.count+1:1
   a.failed={key,why,before:ops.slice(0,Math.max(0,i)),count,passing:passing(s,n,why)}
-  return count>(a.failed.passing?passingTries:1)
+  return !!s.people[m.result.blocker]||count>(a.failed.passing?passingTries:1)
 }
 // The same step again, with nothing new before it.
 function repeats(a,ops){

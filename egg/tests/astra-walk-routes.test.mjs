@@ -4,6 +4,7 @@ import {createWorld,enqueue,tick,upgrade} from '../web/engine.js'
 import {surfaces} from '../web/places.js'
 import {god} from '../web/god.js'
 import {carryPace} from '../web/weight.js'
+import {walk} from '../web/open.js'
 import {put} from '../web/grid.js'
 
 function run(s,action,seconds=45){
@@ -185,4 +186,47 @@ test('a lying resident cannot walk and a plain saved route resumes',()=>{
   }
   assert.ok(copy.minds.Leo.result.ok&&s.minds.Leo.result.ok)
   assert.equal(copy.people.Leo.z,p.z)
+})
+
+for(const target of ['telescope','gallery','board'])test('two walkers share '+target+' without sharing a stance',()=>{
+  const s=createWorld(),names=['Leo','Nia']
+  s.people.You.away=true
+  for(const [i,n] of names.entries()){
+    Object.assign(s.people[n],target==='board'?{x:0,z:-2+i*.8}:{x:3+i,z:0})
+    enqueue(s,n,[{op:target==='board'?'approach':'station',target,...(target==='gallery'?{amount:2}:{})}])
+  }
+  for(let i=0;i<500&&names.some(n=>s.people[n].action||s.people[n].queue.length);i++)tick(s,.05)
+  for(const n of names)assert.ok(s.minds[n].result?.ok,n+' '+JSON.stringify(s.minds[n].result))
+  const {Leo:l,Nia:r}=s.people
+  assert.ok(Math.hypot(l.x-r.x,l.z-r.z)>=.45)
+})
+
+test('a walker routes around an idle resident without moving them',()=>{
+  const s=field(),q=s.people.Nia
+  Object.assign(q,{x:0,z:16.5})
+  const r=run(s,{op:'go',to:{x:0,z:19}},10)
+  assert.ok(r?.ok,JSON.stringify(r))
+  assert.ok(s.people.Leo.z>18.5)
+  assert.deepEqual([q.x,q.z],[0,16.5])
+})
+
+test('a trapped walker reports the resident even when every lateral step fails',()=>{
+  const s=field(),p=s.people.Leo,a={op:'go'},q=s.people.Nia
+  Object.assign(q,{x:0,z:15.59})
+  const k={rest(){},blocked:()=> 'Nia',move(){a.blocker='Nia';return false}}
+  for(let i=0;i<40;i++){
+    s.time+=.05
+    if(walk(s,'Leo',p,a,{x:0,z:19},.1,.05,k)===false)break
+  }
+  assert.match(a.walkFailure||'',/Nia/)
+})
+
+test('the final telescope adjustment cannot walk through a resident',()=>{
+  const s=createWorld(),p=s.people.Leo,q=s.people.Nia
+  Object.assign(p,{x:5.02,z:-.75})
+  Object.assign(q,{x:5.6,z:-.12})
+  const r=run(s,{op:'scope',az:0,alt:20,fov:8})
+  assert.equal(r?.ok,false)
+  assert.equal(r.blocker,'Nia')
+  assert.ok(Math.hypot(p.x-q.x,p.z-q.z)>=.58)
 })

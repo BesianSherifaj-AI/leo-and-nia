@@ -68,7 +68,7 @@ import {B} from './grid.js'
 import {siteKit,prepareTurn,finishTurn} from './blockcommands.js'
 import {blockForms} from './blockcatalog.js'
 import {createPlaces,placesOf} from './turnplaces.js'
-import {retryKind,waitingWords,orderParts,witness,judge,patience,hostStop,sleepIntent,deliveredOrder,asksWords,orderNeedsWords,missingOrderThing,conflictFact,otherOrderWord,remainingTrip,countedOrder,limitLaps,interruptedLaps,handOver,notHanded,replacesOrder,contradictsOrder,releases} from './orderbook.js'
+import {planRetries,retryKind,waitingWords,orderParts,witness,judge,patience,hostStop,sleepIntent,deliveredOrder,asksWords,orderNeedsWords,missingOrderThing,conflictFact,otherOrderWord,remainingTrip,countedOrder,limitLaps,interruptedLaps,handOver,notHanded,replacesOrder,contradictsOrder,releases} from './orderbook.js'
 import {msg} from './lang.js'
 import {OPEN,openProject,closeProject,describe,projectRow,projectLine,projectOptions,mayOpen,measure,forgetProjects} from './projects.js'
 
@@ -216,7 +216,7 @@ const privateRoomView=new Set([...roomView,'line','reply','answer','asked','rema
 // This hint only budgets extra captures. It never decides or carries out an order.
 const asksForView=text=>/\b(?:(?:what|can|could|do) you see|what (?:are you|you are) looking at|look around|describe (?:the (?:scene|view|room)|your surroundings)|what(?:'s| is) in front of you)\b/i.test(text)
 
-export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,sampleEyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,hostApi,archive,mind,hostHeard,released=()=>{},random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000,archiveNow=()=>Date.now()}){
+export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,sampleEyes,momentEyes,phonePicture,modelImage,engaged,speak,voiceStatus=()=>{},changed,desktop,hostApi,archive,mind,hostHeard,released=()=>{},random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000,archiveNow=()=>Date.now()}){
   const thinking={},hold={},rest={},epoch={},waiting={},heard={},saidSleep={},toldSleep={}
   const quick=createQuick(s,{now:monotonic})
   const places=createPlaces({size:()=>placesOf(model()),now:monotonic,spare:quick.spare})
@@ -412,20 +412,15 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   const onAir=new Map(),begun=[],lastLine={},voiceNotes={},perLetter={},answerSeconds={},voiceSeconds={},invitedAt={}
   const spoken=new Map(),delivered=new Set(),plain_=t=>typeof t==='string'?t.replace(/\s+/g,' ').trim().slice(0,320):''
   function caption(n,text,ask,by={},chat){
-    const span=.9+text.length*.062,row={id:++s.serial,who:n,text,ask:ask||null,clock:clockStamp(s),optional:!by.talk&&!by.action&&ask==null,...(by.task?{task:by.task}: {})},rows=s.lines2??=[]
-    const queued=[]
-    for(let i=0;i<rows.length;i++)if(rows[i].who===n)queued.push(i)
-    const mergeable=queued
-    if(mergeable.length>=2){
-      let keep=-1
-      for(const i of mergeable)if(!rows[i].optional)keep=i
-      if(keep<0)keep=mergeable.at(-1)
-      for(let i=mergeable.length-1;i>=0;i--){
-        const index=mergeable[i]
-        if(index!==keep)unspoken(rows.splice(index,1)[0],'you chose newer words before it was its turn')
-      }
+    const turn=by.turn||{},optional=ask==null&&!by.talk&&!by.action&&!by.task&&!by.must&&!turn.host&&!turn.order&&!turn.rest&&!turn.request
+    const span=.9+text.length*.062,row={id:++s.serial,who:n,text,ask:ask||null,clock:clockStamp(s),optional,...(by.task?{task:by.task}: {})},rows=s.lines2??=[]
+    const queued=rows.filter(q=>q.who===n)
+    let excess=queued.length-1
+    for(const q of queued)if(excess>0&&q.optional&&!q.task){
+      rows.splice(rows.indexOf(q),1);excess--
+      unspoken(q,'you chose newer words before it was its turn')
     }
-    const turn=by.turn||{},mine={span,by,turn,chat,since:voiceTime,asked:turn.asked??voiceTime,demo:demo(),had:listeners(n)};spoken.set(row.id,mine)
+    const mine={span,by,turn,chat,since:voiceTime,asked:turn.asked??voiceTime,demo:demo(),had:listeners(n)};spoken.set(row.id,mine)
     if(typeof by.phone==='string'&&s.people[by.phone])row.phone=by.phone
     if(by.talk){
       const room=roomFor(s,n)
@@ -438,12 +433,24 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     else if(row.optional||waiting<0)rows.push(row)
     else rows.splice(waiting,0,row)
     // Prepare audio once. Only this clip can start its cues.
+    const failed=()=>{
+      if(!spoken.has(row.id)||row.silent)return
+      mine.busy=false;row.silent=true;delete row.key
+      voiceStatus('silent',row.id)
+    }
+    mine.failed=failed
     try{
       const made=speak?.(row,Array.isArray(by.tone)?by.tone:undefined)
-      const ready=v=>{if(v?.timeline?.seconds>0){mine.timeline=v.timeline;mine.span=v.timeline.seconds+.2}}
-      if(made?.then){mine.busy=true;made.then(ready).catch(()=>{}).finally(()=>{mine.busy=false;if(mine.timeline)voiceSeconds[n]=mix(voiceSeconds[n],Math.min(3,voiceTime-mine.since))})}
-      else ready(made)
-    }catch(e){s.minds[n].error=e.message}
+      const ready=v=>{
+        if(!spoken.has(row.id)||row.silent)return
+        if(v?.ok===false||!(v?.timeline?.seconds>0)||!Number.isFinite(v.timeline.seconds))return failed()
+        mine.timeline=v.timeline;mine.span=v.timeline.seconds+.2
+        if(mine.busy)voiceSeconds[n]=mix(voiceSeconds[n],Math.min(3,voiceTime-mine.since))
+        mine.busy=false
+      }
+      if(made?.then){mine.busy=true;voiceStatus('preparing',row.id);made.then(ready,failed)}
+      else if(made!=null)ready(made)
+    }catch{failed()}
     utter();changed()
   }
   function show(n,by,voice,owner=byHost(s,n)){
@@ -630,7 +637,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       return
     }
     if(s.caption&&!busy)for(const n of crew())s.people[n].speaking=false
-    if(!row||v?.busy&&voiceTime-v.since<6)return
+    // Only the line whose turn it is gives up on a slow voice. One still waiting behind a speaker keeps its chance.
+    if(v?.busy&&voiceTime-v.since>=6)v.failed()
+    if(!row||v?.busy)return
     s.lines2.shift();spoken.delete(row.id)
     if(!s.people[row.who])return
     const until=s.time+(v?.span||3)*pace(s)
@@ -730,9 +739,10 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(s.caption?.until>=at)row.other=s.caption
     s.caption=row;s.people[n].speaking=true;s.people[n].quiet=row.until
     let audio
-    try{audio=speak?.(s.caption,by.tone)}catch{}
+    const failed=()=>{row.silent=true;voiceStatus('silent',row.id)}
+    try{audio=speak?.(row,by.tone)}catch{failed()}
     hearLine(n,text,null,!audio?.then)
-    if(audio?.then)audio.then(v=>{if(!v?.timeline?.words?.length)together.word(n,text)},()=>together.word(n,text))
+    if(audio?.then)audio.then(v=>{if(!v?.timeline?.words?.length)together.word(n,text)},()=>{failed();together.word(n,text)})
     show(n,by,{id:row.id,at,until:row.until,text,timeline:null})
     changed()
   }
@@ -2479,6 +2489,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(row?.block){delete a.priorityDecision;pauseBlocked(n,row)}
     else if(row&&top.must&&!a.with){
       suspend(n,false,!!a.priorityDecision);row.manual=true;row.result=reason
+      if(error&&kind)schedulePlan(n,row,reason)
     }else{
       while(m.doing)finishDoing(s,n,false)
       if(nested(m.pair))retireInvitation(n,'The task that sent the invitation ended.')
@@ -3011,10 +3022,19 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function clearBlock(row){
     if(row?.block||row?.retriedBlock){delete row.block;delete row.retriedBlock;changed()}
   }
+  function schedulePlan(n,row,reason){
+    if(!ownerRow(row)||row.voluntary||row.status!=='paused'||hostStop(n,row.instruction||row.text))return
+    if((row.planRetries||0)>=planRetries){
+      delete row.manual
+      closeRow(n,row.id,'failed',reason)
+    }else row.planRetryAt=s.time+planDelay*(1+(row.planRetries||0))
+  }
   function pauseBlocked(n,row){
     suspend(n,false,true)
     row.manual=true
     if(row.state)delete row.state.failure
+    schedulePlan(n,row,row.block.reason)
+    if(row.status==='failed')return
     const m=s.minds[n];m.blockedOrder={id:row.id,results:m.results||0}
     changed()
   }
@@ -3150,7 +3170,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!row||row.planRetryAt>s.time||m.stoppedUntil>s.time||m.pair||engaged(n)||behindMovement(n,row.given)||overtaken(n,row))return
     if(m.pending.some(q=>hostOrder(q)&&orderAge(m,q)>row.given)||m.orders.some(q=>ownerRow(q)&&q.given>row.given&&!parked(n,q)))return
     if(wake(n))row.woke=true
-    together.reset(n);suspend(n);rest[n]=hold[n]=0;perform(n,row)
+    row.planRetries=(row.planRetries||0)+1
+    together.reset(n);playTask(n,row,false)
   }
   // The full plan and a verified short acknowledgement both settle a wake.
   // A manual row with a live deadline will replan itself, unlike a panel hold.
@@ -3603,6 +3624,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       // Keep the whole request for a later panel retry, including a failed hearing.
       if(!viewer&&(wish||text)!==row.text)row.instruction=String(wish||text).slice(0,1800)
       row.manual=true;row.result=failed?'No decision: '+(retryKind(why)==='void'?'the model gave no usable answer.':why):noPlan
+      if(failed&&retryKind(why))schedulePlan(n,row,row.result)
       if(!failed)row.planRetryAt=why==='Model stop'&&!viewer?s.time+planDelay:null
     }
     const orderObstacle=must&&owner&&missingOrderThing(s,n,wish||text),wordsRequired=must&&orderNeedsWords(s,n,wish||text),orderConflict=must&&conflictFact(n,wish||text)
@@ -4108,7 +4130,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         // A retry loses its deadline once planning starts. An edit after an
         // interruption still replaces the plan and all evidence for its old words.
         if(row.must)row.instruction=words
-        for(const key of ['state','left','plan','reuse','goal','fin','said','soon','parts','saw','received','again','word','why','skippedWord','block','retriedBlock'])delete row[key]
+        for(const key of ['state','left','plan','reuse','goal','fin','said','soon','parts','saw','received','again','word','why','skippedWord','block','retriedBlock','planRetries'])delete row[key]
       }
       row.text=words.slice(0,300)
       changed()

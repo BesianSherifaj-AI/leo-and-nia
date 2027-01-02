@@ -1848,6 +1848,10 @@ function act(s,n,p,dt){
         point=p;near=.014
       }else if(id==='board'||id==='tray'||surface==='tray'){
         point=a.edge??=surface==='tray'?trayPoint(s,n,goal):{x:clamp(p.x,-1.82,1.82),z:-3.34}
+        if(id==='board'&&s.people[residentObstacle(s,n,point.x,point.z,p.y)]&&(a.shifts||0)<2){
+          const side=[-.76,.76].map(dx=>({...point,x:point.x+dx})).find(q=>Math.abs(q.x)<=1.82&&!standingObstacle(s,n,q.x,q.z,p.y))
+          if(side){a.shifts=(a.shifts||0)+1;point=a.edge=side;delete a.path}
+        }
         near=surface==='tray'?.015:.07
       }else if(id==='bench'||id==='table'){
         point=a.edge??=edgeGoal(s,n,surfaces[id])

@@ -7,38 +7,43 @@ import {pace as worldPace} from './stagebeat.js'
 import {togetherWord,watchesWords} from './together.js'
 import {voiceRequest} from './voicesettings.js'
 
-export function createSpeech(s,api){
+export function createSpeech(s,api,voiceStatus=()=>{},deadline=20000){
   const clips=new Map()
   let current,pace
   function findLive(test){for(let row=s.caption;row;row=row.other)if(test(row))return row}
   async function request(data,alive,retries){
-    let reply=await api('speak',data),id=data.id||data.continuation
-    for(let i=0;i<retries&&reply?.pending&&alive();i++){
-      id=reply.retry||id
-      reply=await api('speak',{continuation:id})
-    }
-    return {reply,id}
+    const controller=new AbortController(),{signal}=controller
+    let timer
+    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{reject(Error());controller.abort()},deadline)})
+    const send=data=>Promise.race([api('speak',data,signal),timeout])
+    try{
+      let reply=await send(data),id=data.id||data.continuation
+      for(let i=0;i<retries&&reply?.pending&&alive();i++){
+        id=reply.retry||id
+        reply=await send({continuation:id})
+      }
+      return {reply,id}
+    }finally{clearTimeout(timer)}
   }
   async function follow(id,clip){
     const seen=new Set()
     while(clip.next&&clips.get(id)===clip&&!seen.has(clip.next)&&seen.size<383){
       seen.add(clip.next)
-      const {reply}=await request({continuation:clip.next},()=>clips.get(id)===clip,2).catch(()=>({}))
+      const {reply}=await request({continuation:clip.next},()=>clips.get(id)===clip,2)
       if(clips.get(id)!==clip)return
       const part=reply?.timeline
-      if(part){
-        for(const k of ['words','spoken','shapes','phones']){
-          if(!part[k])continue
-          const events=clip[k]??=[]
-          for(const [at,...detail] of part[k])events.push([at+clip.seconds,...detail])
-        }
-        clip.seconds+=part.seconds
+      if(reply?.ok===false||!Number.isFinite(part?.seconds)||part.seconds<=0)throw Error()
+      for(const k of ['words','spoken','shapes','phones']){
+        if(!part[k])continue
+        const events=clip[k]??=[]
+        for(const [at,...detail] of part[k])events.push([at+clip.seconds,...detail])
       }
+      clip.seconds+=part.seconds
       clip.next=part?.next
       const c=findLive(row=>row.key===id)
       if(c?.key===id)retime(s,c,clip)
     }
-    clip.next=undefined
+    if(clip.next&&clips.get(id)===clip)throw Error()
   }
   function speak(row,tone){
     if(s.settings.voice===false)return
@@ -46,11 +51,12 @@ export function createSpeech(s,api){
     const id=s.session.slice(0,8)+'-'+row.id
     // A line of a shared game is shown at once, so it waits in the caption instead of the queue.
     // While it waits for its turn a slow voice may still arrive. Giving up earlier leaves the line silent.
-    const alive=()=>s.lines2?.includes(row)||!!row.moment&&s.time<=row.until&&!!findLive(c=>c===row)
+    const alive=()=>!row.silent&&s.lines2?.includes(row)||!!row.moment&&s.time<=row.until&&!!findLive(c=>c===row)
     return request(voiceRequest(s.cast[row.who],{id,who:row.who,text:row.text,tone}),alive,8).then(({reply:result,id})=>{
       // A late or unavailable recording must not begin halfway through a silent caption.
       const timed=row.moment&&s.time<=row.until&&findLive(c=>c===row)
-      if(result?.ok&&result.timeline&&alive()){
+      if(!result?.ok||!Number.isFinite(result.timeline?.seconds)||result.timeline.seconds<=0)throw Error()
+      if(alive()){
         row.key=id
         if(timed){
           row.audioDelay=row.elapsed
@@ -61,7 +67,12 @@ export function createSpeech(s,api){
         clips.set(id,result.timeline)
         if(result.timeline.next){
           result.timeline.stream=true
-          follow(id,result.timeline)
+          const clip=result.timeline
+          follow(id,clip).catch(()=>{
+            if(clips.get(id)!==clip)return
+            clip.next=undefined;clip.interrupted=true
+            voiceStatus('interrupted',row.id)
+          })
         }
       }
       return result

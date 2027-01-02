@@ -110,3 +110,31 @@ test('SDK errors, unknown stops, and missing model identity throw', async () => 
     {stats: stats({stopReason: 'modelUnloaded'}), nonReasoningContent: 'hi'},
   ]) await assert.rejects(generate(sdk({respond: async () => result})));
 });
+
+async function limited(kind, content, stopReason = 'maxPredictedTokensReached') {
+  const body = {...payload(kind === 'stroke'), recover_kind: kind, max_tokens: 256};
+  return run({op: 'generate', instance: handle, payload: body}, sdk({respond: async (_, opts) => {
+    assert.equal(opts.enableThinking, false);
+    assert.equal(opts.maxTokens, kind === 'deepthink' ? 384 : 256);
+    return {modelInfo: info(), stats: stats({stopReason}), nonReasoningContent: content};
+  }}), signal);
+}
+
+test('limited local thoughts keep complete sentences only', async () => {
+  const reply = await limited('deepthink', 'One fact. Next 3.14 and');
+  assert.equal(reply.choices[0].message.content, 'One fact.');
+  for (const text of ['unfinished', '<think>Hidden.', '']) {
+    assert.equal((await limited('deepthink', text)).turnError, 'limit');
+  }
+});
+
+test('limited strokes keep explicit decisions and complete marks without rewriting keys', async () => {
+  const full = '{"then":"keep going","strokes":[{"d":"M1 2L3 4"}]}';
+  for (const end of [0, 1, 2]) {
+    const reply = await limited('stroke', full.slice(0, full.length - end), 'contextLengthReached');
+    assert.equal(reply.choices[0].message.content, full);
+  }
+  for (const text of [full.slice(0, -3), full.slice(0, -5), '{"strokes":[{"d":"undo"}]', full + ' garbage']) {
+    assert.equal((await limited('stroke', text)).turnError, 'limit');
+  }
+});

@@ -74,12 +74,39 @@ async function loaded(llm) {
   return rows;
 }
 
+// Only SDK final text is eligible. Preserve the raw keys for Python's strict checks.
+function recoverLimit(kind, structured, text) {
+  if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_OUTPUT || /<\/?think/i.test(text)) return '';
+  if (kind === 'deepthink' && !structured) {
+    const ends = text.matchAll(/[.!?](?=\s|$)/gu);
+    let end = 0;
+    for (const match of ends) end = match.index + 1;
+    return text.slice(0, end).trim();
+  }
+  if (kind === 'stroke' && structured) {
+    // Never complete a scalar, an individual mark or the resident's choice.
+    for (const suffix of ['', '}', ']}']) {
+      if (suffix && !/[}"\]]\s*$/u.test(text)) continue;
+      try {
+        const row = JSON.parse(text + suffix);
+        if (Array.isArray(row?.strokes) && row.strokes.length && typeof row.then === 'string') return text + suffix;
+      } catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+    }
+  }
+  return '';
+}
+
 function options(payload, signal) {
   const {max_tokens: maxTokens, temperature, response_format: format} = payload;
   check(payload.stream === false && Number.isInteger(maxTokens) && maxTokens > 0 && maxTokens <= 4096);
   check(Number.isFinite(temperature) && temperature >= 0 && temperature <= 2);
   const opts = {signal, maxTokens, temperature, draftModel: '', contextOverflowPolicy: 'stopAtLimit'};
   if (payload.reasoning_effort === 'none') opts.enableThinking = false;
+  if (payload.recover_kind === 'deepthink') {
+    // Reserve the local prediction for visible notes, including single-pass thoughts.
+    opts.enableThinking = false;
+    opts.maxTokens = Math.max(384, maxTokens);
+  }
   if (format !== undefined) {
     let schema = format?.json_schema?.schema;
     // togetherReply is an object union. Add only the redundant decoder hint.
@@ -179,18 +206,18 @@ async function run({op, instance, payload}, {LMStudioClient, Chat}, signal, limi
     }
     const result = outcome.value;
     signal.throwIfAborted();
-    const {modelInfo: info, stats, nonReasoningContent: content} = result;
+    const {modelInfo: info, stats} = result;
+    let content = result.nonReasoningContent;
     check(info);
     if (info.instanceReference !== handle.instanceReference || info.identifier !== handle.ident ||
         info.modelKey !== handle.key || info.vision !== handle.vision ||
         info.contextLength !== undefined && info.contextLength !== handle.context ||
         stats.usedDraftModelKey || stats.stopReason === 'modelUnloaded') return {turnError: 'changed'};
     check(!result.error && !stats.error);
-    // Only a verified prediction may fail just this turn. Never return partial text.
     if (['maxPredictedTokensReached', 'contextLengthReached'].includes(stats.stopReason)) {
-      return {instance: handle, turnError: 'limit'};
-    }
-    check(['eosFound', 'stopStringFound'].includes(stats.stopReason));
+      content = recoverLimit(payload.recover_kind, opts.structured, content);
+      if (!content) return {instance: handle, turnError: 'limit'};
+    } else check(['eosFound', 'stopStringFound'].includes(stats.stopReason));
     check(typeof content === 'string' && Buffer.byteLength(content) <= MAX_OUTPUT);
     if (!content.trim()) return {instance: handle, turnError: 'empty'};
     if (opts.structured) {
