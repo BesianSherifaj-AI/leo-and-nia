@@ -6,6 +6,8 @@ import {zone} from './nav.js'
 export const PATIENCE=3
 // A turn that is not about talking may still bring words when the other line ends this soon after the answer.
 export const SOON=3
+// For this many seconds the same sentence of the same speaker is not said again.
+export const REPEAT=90
 const LONGEST=140
 
 // Without a recording: a short breath and about sixteen letters a second. A measured voice brings its own pace.
