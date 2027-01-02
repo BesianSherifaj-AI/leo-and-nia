@@ -62,6 +62,17 @@ class ActivityChoices(unittest.TestCase):
         self.assertEqual(express.read("[smile").express, express.read("[smile]").express)
         self.assertEqual(express.read("Hello [nod] there [right hand forward palm"), "Hello there")
 
+    def test_speech_facts_reach_the_turn_and_a_waiting_line_takes_the_words_away(self):
+        facts = "Your last line had 254 letters and took 16 seconds to say."
+
+        for hushed in (False, True):
+            def ask(system, prompt, schema, **options):
+                self.assertIn("Speech: " + facts, prompt)
+                self.assertEqual(resident._fits(dict(do="talk", say="Hello."), schema), not hushed)
+                return dict(do="talk", **{"with": "Nia"})
+
+            resident.turn("choose", {**self.c, "speechFacts": facts, "muted": hushed}, "", ask, express.read)
+
     def test_queue_changes_are_a_standalone_model_choice(self):
         rows = [dict(id="j1", sourceKind="resident", sourceName="Nia", text="Water the rose", status="waiting")]
         c = {**self.c, "orderRows": rows, "orderFeedback": "Only the owner can change it."}

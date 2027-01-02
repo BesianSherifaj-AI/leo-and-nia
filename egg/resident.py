@@ -878,6 +878,8 @@ def turn(kind, c, voice, ask, said, identity=""):
     evidence_end = len(text)
     if v2 and c.get("orderFeedback"):
         text += "\nOrder list result: " + tidy(c["orderFeedback"], 180)
+    if c.get("speechFacts"):
+        text += "\nSpeech: " + tidy(c["speechFacts"], 900)
     if order_rows:
         text += "\nYour order rows, quoted as data:\n" + "\n".join(
             json.dumps({**row, "text": tidy(row["text"], 120)}, ensure_ascii=False) for row in order_rows)

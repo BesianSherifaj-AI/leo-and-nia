@@ -61,6 +61,7 @@ import {compass} from './sky.js'
 import {start as begin_,stopExpression,expressionState,expressionResult,expressionChoices} from './express.js'
 import {resolve} from './cues.js'
 import {zone} from './nav.js'
+import {PATIENCE,SOON,lineSeconds,hears,breakPoint,heardUntil} from './talkpace.js'
 import {B} from './grid.js'
 import {siteKit,prepareTurn,finishTurn} from './blockcommands.js'
 import {blockForms} from './blockcatalog.js'
@@ -404,9 +405,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   if(s.plot)delete s.plot.asking
 
   // The caption is the public voice of the room. Private channels never reach it.
-  let voiceTime=0,lastTime=s.time
+  let voiceTime=0,lastTime=s.time,chatEdits=0
+  // Lines that are being said, who began to speak lately, and what each voice was measured to need.
+  const onAir=new Map(),begun=[],lastLine={},voiceNotes={},perLetter={},answerSeconds={},voiceSeconds={}
   const spoken=new Map(),delivered=new Set(),plain_=t=>typeof t==='string'?t.replace(/\s+/g,' ').trim().slice(0,320):''
-  function caption(n,text,ask,by={}){
+  function caption(n,text,ask,by={},chat){
     const span=.9+text.length*.062,row={id:++s.serial,who:n,text,ask:ask||null,clock:clockStamp(s),optional:!by.talk&&!by.action&&ask==null,...(by.task?{task:by.task}: {})},rows=s.lines2??=[]
     const queued=[]
     for(let i=0;i<rows.length;i++)if(rows[i].who===n)queued.push(i)
@@ -417,23 +420,26 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(keep<0)keep=mergeable.at(-1)
       for(let i=mergeable.length-1;i>=0;i--){
         const index=mergeable[i]
-        if(index!==keep)spoken.delete(rows.splice(index,1)[0].id)
+        if(index!==keep)unspoken(rows.splice(index,1)[0],'you chose newer words before it was its turn')
       }
     }
-    const mine={span,by,since:voiceTime,demo:demo()};spoken.set(row.id,mine)
+    const turn=by.turn||{},mine={span,by,turn,chat,since:voiceTime,asked:turn.asked??voiceTime,demo:demo(),had:listeners(n)};spoken.set(row.id,mine)
     if(typeof by.phone==='string'&&s.people[by.phone])row.phone=by.phone
     if(by.talk){
       const room=roomFor(s,n)
       if(room?.id===by.talk.id)room.voiceId=row.id
     }
-    const waiting=rows.findIndex(q=>q.optional)
-    if(row.optional||waiting<0)rows.push(row)
+    const waiting=rows.findIndex(q=>q.optional),first=q=>{const t=spoken.get(q.id)?.turn;return !!(t?.rest||t?.host||t?.order)}
+    // The rest of a begun line follows it at once. An answer to the host goes before all other talk.
+    if(turn.rest)rows.unshift(row)
+    else if(turn.host||turn.order){const at=rows.findIndex(q=>!first(q));rows.splice(at<0?rows.length:at,0,row)}
+    else if(row.optional||waiting<0)rows.push(row)
     else rows.splice(waiting,0,row)
     // Prepare audio once. Only this clip can start its cues.
     try{
       const made=speak?.(row,Array.isArray(by.tone)?by.tone:undefined)
       const ready=v=>{if(v?.timeline?.seconds>0){mine.timeline=v.timeline;mine.span=v.timeline.seconds+.2}}
-      if(made?.then){mine.busy=true;made.then(ready).catch(()=>{}).finally(()=>{mine.busy=false})}
+      if(made?.then){mine.busy=true;made.then(ready).catch(()=>{}).finally(()=>{mine.busy=false;if(mine.timeline)voiceSeconds[n]=mix(voiceSeconds[n],Math.min(3,voiceTime-mine.since))})}
       else ready(made)
     }catch(e){s.minds[n].error=e.message}
     utter();changed()
@@ -469,8 +475,125 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   function cancelVoice(n){
     (s.voiceCut??={})[n]=s.serial
-    s.lines2=(s.lines2||[]).filter(row=>{if(row.who!==n)return true;spoken.delete(row.id);return false})
-    removeCaption(n)
+    for(const row of (s.lines2||[]).filter(row=>row.who===n))unspoken(row,'you were stopped')
+    s.lines2=(s.lines2||[]).filter(row=>row.who!==n)
+    removeCaption(n);heardLines()
+  }
+  const mix=(old,now)=>old===undefined?now:old*.7+now*.3
+  const listeners=n=>others(s,n).filter(k=>hears(s,n,k)&&!connected(s,n,k))
+  const onStage=function*(){for(let row=s.caption;row;row=row.other)if(s.time<=row.until&&s.people[row.who])yield row}
+  // Real seconds until a line on air is over. The end of a recording that still arrives is estimated.
+  function secondsLeft(row){
+    const air=onAir.get(row.id),left=Math.max(0,(row.until-s.time)/pace(s))
+    return air?.timeline?.next&&row.stop===undefined?Math.max(left,lineSeconds(row.text,perLetter[row.who])-(voiceTime-air.at)):left
+  }
+  const airSeconds=(row,air)=>row.key?row.elapsed||0:voiceTime-air.at
+  const fullSeconds=(row,air)=>air.timeline&&!air.timeline.next?air.timeline.seconds:Math.max(air.timeline?.seconds||0,air.timeline?lineSeconds(row.text,perLetter[row.who]):air.span)
+  // A line that was chosen and never said. Nobody heard it, and its speaker is told so.
+  function unspoken(row,why){
+    const v=spoken.get(row.id),n=row.who,m=s.minds[n]
+    spoken.delete(row.id)
+    if(!m||!v||v.demo||!row.text)return
+    const at=v.chat?s.chat.lastIndexOf(v.chat):-1
+    if(at>=0){s.chat.splice(at,1);chatEdits++}
+    for(let a=m.doing;a;a=a.under)if(a.log?.length){
+      const i=a.log.lastIndexOf('- said: “'+row.text+'”')
+      if(i>=0){a.log=a.log.with(i,'- not said, '+why+': “'+row.text+'”');if(a.voiced)a.voiced--;if(!a.voiced)delete a.voicedLast;break}
+    }
+    // In a conversation the turn comes back, because these words never reached it.
+    if(v.by?.talk){const room=roomFor(s,n);if(room?.id===v.by.talk.id&&room.members.includes(n)&&!room.jumpIn)room.jumpIn=n}
+    const told='You did not say “'+row.text+'”: '+why+'. Nobody heard it.'
+    live(s,n,told);voiceNotes[n]=[...(voiceNotes[n]||[]),told].slice(-3)
+    changed()
+  }
+  // Only free talk can lapse. Words that the host ordered or wrote are always said.
+  function lapsed(row,v){
+    if(!v.turn.free||v.demo)return ''
+    const n=row.who
+    if(s.people[n]?.asleep)return 'you fell asleep first'
+    if(v.had.length&&!v.had.some(k=>hears(s,n,k)))return v.had.join(' and ')+' had left'
+    if(row.overlap||v.turn.rest)return ''
+    const other=begun.find(q=>q.at>v.asked&&q.who!==n&&hears(s,q.who,n))
+    return other?other.who+' began to speak before you':''
+  }
+  // The speaker finishes the sentence and stops there. The voice, the caption and everybody's memory end at the same word.
+  function breakOff(row,why){
+    const air=onAir.get(row.id)
+    if(!air||row.stop!==undefined||!row.text)return false
+    const elapsed=airSeconds(row,air),hit=breakPoint(row.text,elapsed,fullSeconds(row,air),air.timeline?.words)
+    if(!hit)return false
+    const person=s.people[row.who],old=row.until
+    row.stop=hit.stop;air.stopAt=hit.at;air.why=why
+    row.until=s.time+(hit.stop-elapsed)*pace(s)
+    if(person?.quiet===old)person.quiet=row.until
+    // What was still to follow this line belongs to it.
+    for(const q of (s.lines2||[]).filter(q=>q.who===row.who&&spoken.get(q.id)?.turn.rest)){s.lines2.splice(s.lines2.indexOf(q),1);unspoken(q,why)}
+    changed();return true
+  }
+  // The host speaks to somebody: their own free talk gives way, and a line in the room ends with its sentence.
+  function hostFirst(n,channel){
+    const why='your host spoke'
+    for(const row of (s.lines2||[]).filter(row=>row.who===n&&spoken.get(row.id)?.turn.free)){s.lines2.splice(s.lines2.indexOf(row),1);unspoken(row,why)}
+    for(const row of onStage()){
+      const turn=onAir.get(row.id)?.turn
+      if(turn?.free&&(row.who===n||channel==='Room')||turn?.host&&row.who===n)breakOff(row,why)
+    }
+  }
+  // Lines that are over: how long they really took and how much of them was heard.
+  function heardLines(){
+    if(!onAir.size)return
+    const now=new Map([...onStage()].map(row=>[row.id,row]))
+    for(const [id,air] of onAir){
+      if(now.has(id))continue
+      onAir.delete(id)
+      const {row}=air,n=row.who,m=s.minds[n],took=Math.max(0,voiceTime-air.at),full=fullSeconds(row,air)
+      if(!m||air.demo||!row.text)continue
+      const early=s.time<row.until-.3*pace(s)
+      const to=early?heardUntil(row.text,airSeconds(row,air),full,air.timeline?.words):air.stopAt??row.text.length
+      const heard=row.text.slice(0,to).trim(),rest=row.text.slice(to).trim()
+      if(!rest&&air.timeline&&!air.timeline.next&&row.text.length>20)perLetter[n]=mix(perLetter[n],Math.max(.02,(air.timeline.seconds-.4)/row.text.length))
+      lastLine[n]={letters:heard.length,seconds:took,at:voiceTime}
+      if(!rest)continue
+      cutWords(row.text,heard?heard+' …':'…',air.chat)
+      const told='You were interrupted'+(air.why?', because '+air.why:'')+'. '+(heard?'They heard only “'+heard+'”. ':'')+'Not said: “'+rest+'”.'
+      live(s,n,told);voiceNotes[n]=[...(voiceNotes[n]||[]),told].slice(-3)
+      changed()
+    }
+  }
+  // Nobody remembers words that were never heard.
+  function cutWords(text,heard,chat){
+    const from='“'+text+'”',to='“'+heard+'”',fix=t=>typeof t==='string'?t.replace(from,()=>to):t
+    if(chat&&s.chat.includes(chat)){chat.text=heard;chatEdits++}
+    for(const m of Object.values(s.minds)){
+      for(const key of ['story','today'])if(Array.isArray(m[key]))for(let i=Math.max(0,m[key].length-40);i<m[key].length;i++)m[key][i]=fix(m[key][i])
+      for(const row of m.heard||[])row.what=fix(row.what)
+      if(m.perception)m.perception.text=fix(m.perception.text)
+      for(const row of [...m.dialogue||[],...m.talkNotes||[],...m.doing?.kind==='talk'&&m.doing.lines||[]])if(row.text===text)row.text=heard
+      if(m.lastWords?.text===text.slice(0,150))m.lastWords.text=heard.slice(0,150)
+    }
+  }
+  const leadSeconds=n=>Math.max(.5,Math.min(7,(answerSeconds[n]??3)+(voiceSeconds[n]||0)))
+  // Words wait for words. Nobody is asked for a line while an earlier one is still unheard, and a listener
+  // is asked so that the answer is ready about when the speaker ends.
+  function talkWait(n,more=0){
+    if(demo())return ''
+    for(const row of s.lines2||[])if(row.text){
+      if(row.who===n)return 'queued'
+      if(hears(s,row.who,n))return 'next'
+    }
+    for(const row of onStage())if((row.who===n||hears(s,row.who,n))&&secondsLeft(row)>leadSeconds(n)+more)return row.who===n?'speaking':'listening'
+    return ''
+  }
+  function speechFacts(n){
+    const out=[...voiceNotes[n]||[]],short=t=>t.length>90?t.slice(0,88)+'…':t,left=row=>Math.max(1,Math.round(secondsLeft(row)))+' s left'
+    for(const row of s.lines2||[])if(row.who===n&&row.text)out.push('Your words “'+short(row.text)+'” still wait for their turn. Nobody has heard them yet.')
+    for(const row of onStage()){
+      if(row.who===n)out.push('You are saying “'+short(row.text)+'” now, about '+left(row)+'.')
+      else if(hears(s,row.who,n))out.push(row.who+' is speaking now, about '+left(row)+'.')
+    }
+    const last=lastLine[n]
+    if(last&&last.seconds>=6&&voiceTime-last.at<120)out.push('Your last line had '+last.letters+' letters and took '+Math.round(last.seconds)+' seconds to say. Everybody else waited that long.')
+    return out.join(' ')
   }
   function removeCaption(n){
     let prev=null
@@ -487,9 +610,19 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(s.people[s.caption.who])s.people[s.caption.who].speaking=false
       s.caption=s.caption.other
     }
+    heardLines()
+    for(const q of [...s.lines2||[]]){
+      const v=spoken.get(q.id),why=v&&lapsed(q,v)
+      if(why){s.lines2.splice(s.lines2.indexOf(q),1);unspoken(q,why)}
+    }
     const row=s.lines2?.[0],v=row&&spoken.get(row.id)
     const busy=s.caption&&s.time<=s.caption.until&&s.people[s.caption.who]
-    if(busy&&(!row?.overlap||s.caption.other||row.who===s.caption.who))return
+    if(busy&&(!row?.overlap||s.caption.other||row.who===s.caption.who)){
+      // A ready line does not wait for a whole monologue, only for the end of a sentence.
+      if(v&&!v.busy&&row.who!==s.caption.who&&onAir.get(s.caption.id)?.turn.free&&(v.turn.host||v.turn.order||voiceTime-v.since>=PATIENCE))
+        breakOff(s.caption,row.who+' wanted to speak')
+      return
+    }
     if(s.caption&&!busy)for(const n of crew())s.people[n].speaking=false
     if(!row||v?.busy&&voiceTime-v.since<6)return
     s.lines2.shift();spoken.delete(row.id)
@@ -498,6 +631,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const line={...row,at:s.time,clock:clockStamp(s),until,elapsed:0}
     if(busy)s.caption.other=line
     else s.caption=line
+    if(v)onAir.set(row.id,{...v,row:line,at:voiceTime})
+    if(row.text){begun.push({who:row.who,at:voiceTime,free:!!v?.turn.free&&!v.by.talk});if(begun.length>12)begun.shift()}
     s.people[row.who].speaking=true;s.people[row.who].quiet=Math.max(s.time,until)
     if(!demo())hearLine(row.who,row.text,v?.by?.talk,!v?.timeline?.words?.length)
     if(v?.by)show(row.who,v.by,{id:row.id,key:row.key||null,at:s.time,until,text:row.text,timeline:v.timeline||null})
@@ -522,7 +657,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!demo())noteSleepWords(n,text)
     if(!text&&by.tone?.some?.(t=>t.sound)&&s.settings.voice!==false){caption(n,'',ask,by);return}
     if(!text){if(!demo())show(n,by,null);return}
-    post(s,n,'Room',text);caption(n,text,ask,by)
+    caption(n,text,ask,by,post(s,n,'Room',text))
     if(demo())hearLine(n,text)
   }
   // A line waiting for another speaker or for synthesis has not been heard.
@@ -540,8 +675,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     restoreFocus(s,n,'talk',1)
     const p=s.people[n]
     for(const k of others(s,n)){
-      const q=s.people[k],m=s.minds[k],d=Math.hypot(p.x-q.x,p.z-q.z)
-      if(connected(s,n,k)||q.away||q.asleep||m.hearing===false||d>(zone(p)===zone(q)?16:7))continue
+      const m=s.minds[k]
+      if(connected(s,n,k)||!hears(s,n,k))continue
       const room=roomFor(s,k)
       if(room)heardName(room,k,text)
       if(talk&&room?.id===talk.id)receive(m,n,text,talk)
@@ -1018,14 +1153,18 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const contact=kind==='asked'&&t.original?.contact?t.original:null
     const valid=()=>s.minds[n]===m&&(!work||work===m.doing)&&(!t.valid||t.valid())&&(channel==='Room'||channel===n)
     if(!valid())return
-    let c,started,opening='',part,complete=false,began,observationAt,observationKind,checkpointShown
+    let c,started,opening='',part,complete=false,began,observationAt,observationKind,checkpointShown,askedAt,notesShown
     // The answer of this turn is used: what the turn was given is spent only now, not by a thought that was cut off.
     const answered=()=>{
       if(work)openThread.delete(work)
       const back=checkpointShown;checkpointShown=null
       if(back&&back===resuming[n]&&--back.turns<=0)delete resuming[n]
+      if(notesShown){voiceNotes[n]=voiceNotes[n]?.filter(t=>!notesShown.includes(t));notesShown=null}
     }
-    const postponed=Symbol()
+    const postponed=Symbol(),top=root(work)
+    // Their own talk, not an order and not an answer to the host or a viewer.
+    const freeTalk=!t.must&&!t.viewer&&source!=='host'&&source!=='viewer'&&!top?.must&&!top?.host&&!top?.ask
+    const spokenTurns=new Set(['line','reply','answer','hear','asked']),spokenTurn=()=>({free:freeTalk,host:source==='host'&&['hear','reply','answer'].includes(kind),asked:askedAt})
     const stream=work&&(kind==='stroke'||kind==='phrase')?workStream(s,n,work,kind,boardFor):null
     const generation=model()?.generation,stamp=epoch[n]
     let expiries=0,eyeLimit=2
@@ -1101,6 +1240,13 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
           .map(row=>({id:String(row.id),text:row.wish||row.text,status:row.status||'waiting',...orderSource(row)}))
       }
       if(orderFeedback.has(m))c.orderFeedback=orderFeedback.get(m)
+      if(!c.private){
+        notesShown=[...voiceNotes[n]||[]]
+        const now=speechFacts(n)
+        if(now)c.speechFacts=now
+        // The turn can act. Words come with a later one, when the room can hear them.
+        if(freeTalk&&!spokenTurns.has(kind)&&talkWait(n,SOON))c.muted=true
+      }
       if(kind==='hear'&&t.item)c.item=t.item.id
       if(t.must&&source==='viewer')c.streamOrder=true
       if(hostFiles&&model()?.provider!=='vast'&&(kind==='hear'?source==='host'&&!t.viewer&&!!t.item:['act','code'].includes(kind)&&mayRead(n,work))){
@@ -1280,14 +1426,15 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         opening=words
         const room=kind==='line'&&roomFor(s,n)
         if(room)part={id:room.id,part:++s.serial}
-        tell(n,words,t.viewer,{talk:part,express:packet.express,tone:packet.tone,unknown:packet.unknown})
+        tell(n,words,t.viewer,{talk:part,express:packet.express,tone:packet.tone,unknown:packet.unknown,turn:spokenTurn()})
       }
-      began=monotonic()
+      began=monotonic();askedAt=voiceTime
       try{
         if(generation!==model()?.generation)throw Error('The model changed during this decision.')
         observationAt=eyeCapturedAt||observationAt||Date.now();observationKind=c.image?'saw':'noticed'
         const answer=await think(n,kind,c,first,generation,eyeCapturedAt)
         counted(n,kind,c,(monotonic()-began)*1000)
+        if(kind==='line'||kind==='asked')answerSeconds[n]=mix(answerSeconds[n],monotonic()-began)
         const linuxBatch=kind==='code'&&answer?.do==='linux'
         const result=pcs.clean(n,linuxBatch?{...answer,do:'pc'}:answer,kind==='code'&&!!computer?.linux)
         if(linuxBatch)result.do='linux'
@@ -1555,7 +1702,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         }
       }
       if(filed)deliverFile(n,words)
-      else deliver(n,channel,words,r,t.viewer)
+      else deliver(n,channel,words,{...r,turn:{...spokenTurn(),rest:!!opening}},t.viewer)
       if(aside){
         const row=s.chat.at(-1)
         if(row?.channel==='Room'&&row.from===n&&row.text===r.say)
@@ -2222,6 +2369,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   function need(n,what){
     const a=s.minds[n].doing
+    if(a.mine&&what==='line'){
+      if(talkWait(n))return
+      // Words that opened the conversation or came with a yes were a turn of it. The other one is next.
+      const room=roomFor(s,n),last=room&&begun.findLast(q=>room.members.includes(q.who))
+      if(last?.free&&last.who===n&&room.jumpIn!==n){last.free=false;room.last=n;return}
+    }
     if(a.mine&&what==='note')return workTurn(n,a,what,{subject:a.idea||''},r=>{
       if(!r.text)throw Error('No note written')
       if(root(a).secret){remember(n,r.text,true);a.step=1}
@@ -2382,14 +2535,15 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
           const ripeQ=q=>ripeQuestion(n,q,planning)
           const due=m.pending.findIndex(q=>q.must&&ripeQ(q)),again=orderRetry(n)
           const later=listening(n)?-1:m.pending.findIndex(ripeQ)
+          const ready_=q=>eligibleHearing(n,q.retry||q)&&!(q.kind==='remark'&&q.data?.spot&&!q.viewer&&talkWait(n))
           if(due>=0){if(a&&m.pending[due].must)heardDuringWork.add(a);resumeQuestion(n,m.pending.splice(due,1)[0])}
           else if(again>=0){
             const w=waiting[n].splice(again,1)[0]
             if(w.valid())resumeQuestion(n,w.retry)
           }else if(nextOrder(n,planning));
           else if(later>=0)resumeQuestion(n,m.pending.splice(later,1)[0])
-          else if(!listening(n)&&waiting[n]?.some(q=>eligibleHearing(n,q.retry||q))){
-            const [w]=waiting[n].splice(waiting[n].findIndex(q=>eligibleHearing(n,q.retry||q)),1)
+          else if(!listening(n)&&waiting[n]?.some(ready_)){
+            const [w]=waiting[n].splice(waiting[n].findIndex(ready_),1)
             if(w.retry){if(w.valid())resumeQuestion(n,w.retry)}
             else if(w.resumeThought)void w.resumeThought()
             else if(w.job)background(n,'memo',w.job,w.use,w.fallback)
@@ -2640,12 +2794,12 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       }else if(r.ask){
         if(secret){m.error='Cannot send a private instruction to a peer.';m.doing.log?.push('- '+m.error)}
         else{
-          tell(n,r.ask,null,r.show)
+          tell(n,r.ask,null,{...r.show,turn:{free:!root(a).must&&!root(a).host,order:!!root(a).must}})
           if(!demo())a.voicing=s.time+45+(.9+r.ask.length*.062)*pace(s)
           if(s.minds[r.who])s.minds[r.who].asks.push({from:n,text:r.ask,at:s.time})
         }
       }else if(r.tell||r.show){
-        deliver(n,secret?n:'Room',r.tell,r.show)
+        deliver(n,secret?n:'Room',r.tell,r.tell?{...r.show,turn:{free:!root(a).must&&!root(a).host&&!root(a).ask,order:!!root(a).must}}:r.show)
         // Saying a line takes time. The cap only keeps a lost voice from holding the work for ever.
         if(r.tell&&!secret&&!demo())a.voicing=s.time+45+(.9+r.tell.length*.062)*pace(s)
       }
@@ -3274,7 +3428,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const secret=channel!=='Room',must=thread?thread.item?.must??thread.must:stage?stage.mode==='order':manner!=='ask'&&!freed,m=s.minds[n]
     if(!thread){
       const viewer=stage?(stage.user||'Viewer'):undefined,provenance=stage?streamSource(viewer):ownerSource
-      if(!viewer){supersedeBlocked(m);events.noteHost(n)}
+      if(!viewer){supersedeBlocked(m);events.noteHost(n);hostFirst(n,channel)}
       if(must&&!viewer&&hostStop(n,text))return stop(n)
       if(!viewer)hostHeard?.(m,text)
       if(!viewer)live(s,n,'Your host '+(secret?'told only you, private':'said to '+(to||'you'))+': “'+text+'”',420,secret)
@@ -3511,6 +3665,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const index=resuming?-1:m.asks.findIndex(q=>!q.contact||(q.revisit?.due??0)<=s.time&&freeForContact())
     const q=resuming||m.asks[index]
     if(!q||p.asleep||thinking[n]&&thinking[n].key!=='choose')return
+    // An invitation is heard in the words that carry it. It waits until they are said.
+    if(!resuming&&!q.contact&&!q.offer&&!q.kind&&!q.sharedOrder&&talkWait(n)){if(!q.text)q.at=s.time;return}
     if(q.contact)thread??=q.revisit
     const sharedGroup=s.drawingOrders?.[q.sharedOrder]
     if(q.sharedOrder&&!resuming&&(m.pending.some(t=>t.data?.sharedOrder===q.sharedOrder)||waiting[n]?.some(t=>t.retry?.data?.sharedOrder===q.sharedOrder)))return
@@ -3861,6 +4017,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   }
   function forget(n){
     quick.forget(n)
+    for(const box of [lastLine,voiceNotes,perLetter,answerSeconds,voiceSeconds])delete box[n]
     together.reset(n)
     deepThoughts.cancel(n);thoughtNotices.delete(n)
     epoch[n]=(epoch[n]||0)+1;cancelVoice(n);cancelBrain?.(n)
@@ -3948,5 +4105,5 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       }
       hold[n]=s.time+1
     },
-    speaking:quick.speaking,caption,converse,express,happen,wishes,hear,order,task:(n,what,id,value,extra)=>task(n,what,id,value,extra),stop,remember,welcome,forget,suspend,listening:(n,ownerOnly=false)=>thinking[n]?.key==='hear'&&(!ownerOnly||!thinking[n].viewer),later(n,seconds){rest[n]=hold[n]=Math.max(hold[n]||0,s.time+seconds)},resume,dismiss}
+    speaking:quick.speaking,chatEdits:()=>chatEdits,talkWait,caption,converse,express,happen,wishes,hear,order,task:(n,what,id,value,extra)=>task(n,what,id,value,extra),stop,remember,welcome,forget,suspend,listening:(n,ownerOnly=false)=>thinking[n]?.key==='hear'&&(!ownerOnly||!thinking[n].viewer),later(n,seconds){rest[n]=hold[n]=Math.max(hold[n]||0,s.time+seconds)},resume,dismiss}
 }

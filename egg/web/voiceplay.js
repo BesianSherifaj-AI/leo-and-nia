@@ -346,6 +346,8 @@ export function createVoice(key,level,context,bus,quiet=()=>false,duckChannel='s
       const v=current,elapsed=row.elapsed??(s.time-row.at)
       v.person=s.people?.[v.who];v.elapsed=elapsed
       v.row=row;v.until=row.until
+      // An interrupted speaker ends at a sentence, by the clock of the recording itself.
+      if(Number.isFinite(row.stop))v.endAt=row.stop
       if(row.phone){
         const receiver=s.people?.[row.phone]||v.person
         if(receiver)v.person={...receiver,voicePhone:true}
@@ -395,7 +397,10 @@ export function createVoice(key,level,context,bus,quiet=()=>false,duckChannel='s
         if(v.waitMark!=null)v.waited+=Math.max(0,ac.currentTime-v.waitMark)
         v.waitMark=ac.currentTime
       }else v.waitMark=null
-      if(v.tail&&v.endAt!=null&&outputTime(ac)-v.origin>=v.endAt){drop();return}
+      if(v.endAt!=null&&v.origin!=null&&outputTime(ac)-v.origin>=v.endAt){
+        if(v.tail){drop();return}
+        stopSources(v,ac);v.done=true;v.enabled=false;return
+      }
       if(v.origin==null&&v.from==null&&!v.done)v.from=v.elapsed<.5?0:v.elapsed
       v.enabled=!v.done&&!(v.row.elapsed==null&&s.time>=v.until&&v.origin==null&&!v.started)
       if(v.done){v.enabled=false;if(v.tail)drop();return}

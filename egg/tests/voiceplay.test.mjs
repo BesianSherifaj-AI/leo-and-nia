@@ -309,6 +309,19 @@ test('a half spoken line after a long speech gap is dropped and the next starts 
   assert.equal(p.sources[1].when,61)
 })
 
+test('an interrupted line is heard to its sentence end and does not begin again',async t=>{
+  const p=player(t,{seconds:4}),s={session:'x',time:0,people:{Leo:{},Nia:{}},caption:{key:'old',id:1,who:'Leo',elapsed:0,until:4}}
+  await p.tick(s,0,0);await p.tick(s,1,1)
+  s.caption.stop=2.5;s.caption.until=2.5
+  await p.tick(s,2.4,2.4)
+  assert.equal(p.sources[0].stopAt,undefined,'still inside the sentence')
+  await p.tick(s,2.55,2.5)
+  assert.ok(p.sources[0].stopAt>=2.5&&p.sources[0].stopAt<2.7)
+  await p.tick(s,2.6,2.5)
+  await p.tick(s,3.2,undefined,null)
+  assert.equal(p.sources.length,1)
+})
+
 test('an unavailable later part cannot hold up the next line',async t=>{
   const p=player(t,{seconds:.5,next:'missing',failAt:'missing'}),s={session:'x',time:0,people:{Leo:{},Nia:{}},caption:{key:'first',id:1,who:'Leo',elapsed:0,until:.5}}
   await p.tick(s,0,0)

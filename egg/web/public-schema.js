@@ -106,7 +106,7 @@ export default {
   "screen":{"$":"id at by off"},
   "work":{"rev":true,"solids":{"draft":null,"*":"geometry"}},
   "pc":{"input":true,"screenChosen":true,"layout":"geometry","gesture":{"$":"by at until mouse rate count"},"desk":"desk","work":"work","monitor":"monitor","screen":"screen"},
-  "caption":{"$":"id who text at until elapsed seconds clock audioDelay","key":"clip","words":[[true]],"word":[true],"part":"geometry","other":"caption"},
+  "caption":{"$":"id who text at until elapsed seconds stop clock audioDelay","key":"clip","words":[[true]],"word":[true],"part":"geometry","other":"caption"},
   "person":{
     "$":"x y z yaw pitch crouch poseCut walk held heldLeft belt pocket speaking away offer asleep seated sitProgress ground ride air vy deskPC handMode facing blink brace recline pointing flying edgeTilt",
     "joints":{"*":"number"},"@":"knees elbows lean fall teleportEffect lastTransfer posture pedals",

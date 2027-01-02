@@ -71,7 +71,12 @@ export function createSpeech(s,api){
     if(c&&s.time<=c.until){
       const clip=clips.get(c.key)
       const previous=c.elapsed||0
-      if(clip?.stream){
+      if(Number.isFinite(c.stop)){
+        // The speaker ends at this sentence, whatever is left of the recording.
+        const old=c.until
+        c.until=s.time+(c.stop-previous-(dt-simulated))*speed
+        if(s.people[c.who]?.quiet===old)s.people[c.who].quiet=c.until
+      }else if(clip?.stream){
         const previous=c.until,remaining=clip.seconds-(c.elapsed||0)
         // A stalled world must not end a recording that is still arriving.
         const left=clip.next?Math.max(.5+dt-simulated,remaining+.2):remaining+.2
@@ -138,6 +143,7 @@ export function createSpeech(s,api){
     const row={id,key,who,text,ask,at,until,elapsed,seconds,words:clip?.words,word:word?.slice(1),part:piece(text,elapsed||0,seconds,clip?.words)}
     if(clock)row.clock=clock
     if(audioDelay!==undefined)row.audioDelay=audioDelay
+    if(Number.isFinite(c.stop))row.stop=c.stop
     if(c.other)row.other=caption(c.other)
     if(c.phone)row.phone=c.phone
     return row
