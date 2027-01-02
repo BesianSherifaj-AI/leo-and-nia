@@ -9,8 +9,8 @@ const away=.8,standing=40,spoken=300,same=540
 const held=new WeakMap()
 const span=t=>t<90?Math.round(t)+' seconds':Math.round(t/60)+' minutes'
 const flat=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
-// Only names that cannot mean something else in ordinary talk. "Door", "stage" or "home" often do.
-const inside=['telescope','piano','kitchen','garden','hoop','big board','game table','rug','chest']
+// Only names that cannot mean something else in ordinary talk. "Door", "stage", "chest" or "home" often do.
+const inside=['telescope','piano','kitchen','garden','hoop','big board','game table','rug']
 const outside=['pond','campfire','hilltop','quarry','tarn','arena']
 
 function places(s){
@@ -56,7 +56,7 @@ function repeated(s,n){
   const key=r=>[r.op,r.target||'',r.ok].join('|')
   let count=1
   for(let i=rows.length-2;i>=0&&s.time-rows[i].at<=same&&key(rows[i])===key(last)&&alike(rows[i].result||'',rows[i+1].result||'');i--)count++
-  return count>2?'Your last '+count+' body steps were the same one with the same result: '+last.op+', '+String(last.result||'no result').replace(/\s+/g,' ').slice(0,110)+'.':''
+  return count>2?'Your last '+count+' body steps were the same one with the same result: '+last.op+', '+String(last.result||'no result').replace(/\s+/g,' ').slice(0,110).replace(/[.\s]+$/,'')+'.':''
 }
 export function deeds(s,n){
   const m=s.minds[n],p=s.people[n]
@@ -85,14 +85,15 @@ const station={draw:['big board'],build:['rug'],music:['piano'],garden:['garden'
 // What is close to the body right now: loose things in view, and how far it is to where an activity happens.
 export function closeBy(s,n,kinds,label=k=>k){
   const p=s.people[n],m=s.minds[n]
-  if(!p||Math.hypot(p.x,p.z)>7)return {things:[],steps:{}}
+  if(!p)return {things:[],steps:{}}
   const round=d=>Math.round(d*10)/10,steps={}
-  for(const kind of kinds){
+  // The places of these activities are all inside. Out on the land only the things count.
+  if(Math.hypot(p.x,p.z)<=7)for(const kind of kinds){
     const d=Math.min(...(station[kind]||[]).map(k=>flat(p,pcForStation(k)&&deskSolid(pcForStation(k),s)||{x:indoors[k][0],z:indoors[k][1]})))
     if(Number.isFinite(d))steps[label(kind)]=round(d)
   }
-  const things=m.vision===false?[]:candidates(s,n).filter(q=>q.id.startsWith('thing:')&&s.items[q.id.slice(6)]&&q.d<3.5)
-    .sort((a,b)=>a.d-b.d).slice(0,6).map(q=>q.label+' '+round(q.d)+' m')
+  const things=m.vision===false?[]:candidates(s,n).filter(q=>q.id.startsWith('thing:')&&s.items[q.id.slice(6)])
+    .map(q=>({label:q.label,d:flat(p,q.atPoint)})).filter(q=>q.d<3.5).sort((a,b)=>a.d-b.d).slice(0,6).map(q=>q.label+' '+round(q.d)+' m')
   return {things,steps}
 }
 // Invitations and questions of the others that still wait for this resident's own answer.

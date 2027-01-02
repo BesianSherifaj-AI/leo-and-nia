@@ -255,7 +255,9 @@ def right_here(c):
 
 def deeds(c):
     """True facts about what the body really did, beside what was said. A host's order needs none of them."""
-    return [] if c.get("must") else [tidy(v, 220) for v in (c.get("deeds") or [])[:4] if isinstance(v, str) and v]
+    rows = [] if c.get("must") else [v for v in (c.get("deeds") or [])[:4] if isinstance(v, str) and v]
+    # The longer list of how things stand already names the time on one spot.
+    return [tidy(v, 220) for v in rows if not (c.get("freshFacts") and v.startswith("You have been on the same spot"))]
 
 
 def _activities(c, options=START, field="together"):

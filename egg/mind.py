@@ -397,7 +397,7 @@ def _trim(text, limit, tail=0):
     return "\n".join((*front, marker, *reversed(back)))
 
 
-# One whole question of a roomy model. A turn that moves the body also carries the names of every place, person and
+# One whole question of a roomy model. A turn that chooses or moves the body also carries the names of every place, person and
 # thing it can use. Under the smaller limit those lists were the first to go, and nobody can go to a place unnamed.
 WHOLE, ACTING, ROOMY = 10475, 14000, 12000
 _WORK = frozenset(("site", "invent", "play", "code", "cook", "sky", "stroke", "blocks", "phrase", "moves", "shot", "step"))
@@ -468,7 +468,7 @@ def compose(c, system, user, room):
         lead = "\n".join(t for t in (head, lead) if t)
         head = identity({**c, "_room": room})
     kind = c.get("_kind")
-    acting = kind in ("act", "hear") and room >= ROOMY
+    acting = kind in ("choose", "act", "hear") and room >= ROOMY
     limit = 11000 if kind in _WORK else 7000 + (ACTING - WHOLE if acting else 0)
     linux = kind == "code" and (c.get("linux") or {}).get("input") == "linux"
     if linux:

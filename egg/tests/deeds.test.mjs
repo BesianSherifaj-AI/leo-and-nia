@@ -25,6 +25,8 @@ test('a place they spoke of stays open until the body has been there',()=>{
   assert.deepEqual(deeds(s,'Nia'),[],'it is nobody else’s fact')
   Object.assign(s.people.Leo,{x:x-1,z});later(s,5)
   assert.doesNotMatch(deeds(s,'Leo').join(' '),/telescope/)
+  spoke(s,'Leo','My chest hurts a little.');later(s,20)
+  assert.doesNotMatch(deeds(s,'Leo').join(' '),/chest/,'a body part is no place')
   spoke(s,'Leo','What a good telescope.');later(s,20)
   assert.doesNotMatch(deeds(s,'Leo').join(' '),/telescope/,'who stands there has nothing open')
   Object.assign(s.people.Leo,{x:0,z:0});spoke(s,'Leo','I was pianoing about telescopes.');later(s,20)
@@ -69,6 +71,10 @@ test('what is close is measured from the body',()=>{
   assert.deepEqual(openAsks(s,'Leo'),['Nia: Look with me?'])
   Object.assign(s.people.Leo,{x:30,z:0})
   assert.deepEqual(closeBy(s,'Leo',['stargaze']),{things:[],steps:{}})
+  // Out on the land a thing in view at the feet counts as well.
+  const p=s.people.Leo
+  Object.assign(p,{yaw:Math.PI/2,pitch:-.7});Object.assign(s.items.cube,{x:31.8,z:0,y:p.y+.2})
+  assert.match(closeBy(s,'Leo',['stargaze']).things.join(),/cube 1\.8 m/)
 })
 
 test('at the telescope the next question holds every earlier look',async()=>{
@@ -82,6 +88,7 @@ test('at the telescope the next question holds every earlier look',async()=>{
   assert.match(sky[4].join('\n'),/times in a row, the same each time/)
   const free=seen.find(q=>q.kind==='choose').c
   assert.ok(Number.isFinite(free.closeBy.steps.telescope))
+  assert.ok(seen.some(q=>q.kind==='choose'&&q.c.closeBy.things.some(t=>/^(apple|orange|block|cube) \d/.test(t))),'the things on the table in view are named')
 })
 
 test('the black box counts the words of a question, not the bytes of its picture',async()=>{

@@ -44,8 +44,10 @@ class Evening(unittest.TestCase):
         for t in self.turns:
             kinds.add(t["kind"])
             row = turn_sizes.sizes(t["kind"], t["c"])
-            if t["kind"] in ("act", "hear"):
-                self.assertEqual(row["cut"], 0, t["kind"])
+            self.assertEqual(row["cut"], 0, t["kind"])
+            if t["kind"] == "choose":
+                self.assertLess(row["text"], mind.ACTING)
+            elif t["kind"] in ("act", "hear"):
                 self.assertLess(row["text"], mind.ACTING)
                 text = turn_sizes.text_of(turn_sizes.built(t["kind"], t["c"])[0][-1])
                 for name in ("Places: ", "People: ", "Take: ", "You are standing"):
@@ -53,6 +55,16 @@ class Evening(unittest.TestCase):
             else:
                 self.assertLess(row["text"], 10500, t["kind"])
         self.assertLessEqual({"act", "hear", "choose", "line", "asked"}, kinds)
+
+    def test_a_free_choice_with_much_behind_it_keeps_its_facts(self):
+        mind.clear_pages()
+        c = [t["c"] for t in self.turns if t["kind"] == "choose"][-1]
+        c = {**c, "story": [f"{9 + i // 60:02d}:{i % 60:02d} I did thing number {i} near the pond and talked about clouds and wood." for i in range(90)],
+             "orderRows": [dict(id=f"j{i}", text=f"a longer own work of mine, number {i}, with quite a few words in it", status="paused",
+                                sourceKind="resident", sourceName=c["name"]) for i in range(8)]}
+        row = turn_sizes.sizes("choose", c)
+        self.assertEqual(row["cut"], 0)
+        self.assertLess(row["text"], mind.ACTING)
 
     def test_guide_and_memory_page_stay_the_same_from_turn_to_turn(self):
         mind.clear_pages()
@@ -93,6 +105,10 @@ class FreeChoice(unittest.TestCase):
         _, calls = asked("act", [{"wait": "attend"}], deeds=self.NEAR["deeds"], task="look", source="host", must=True)
         self.assertNotIn("same spot", turn_sizes.text_of(calls[0][0][-1]))
 
+    def test_time_on_one_spot_is_told_once(self):
+        _, calls = asked("choose", [{"do": "nothing", "minutes": 1}], freshFacts=["You have not moved for 3 minutes."], **self.NEAR)
+        self.assertNotIn("on the same spot", turn_sizes.text_of(calls[0][0][-1]))
+
     def test_contact_grip_hints_stand_only_where_steps_are_chosen(self):
         for kind, shown in (("choose", False), ("line", False), ("act", True)):
             _, calls = asked(kind, [{"wait": "pass"}], contactFacts=["Leo: balance stable."], contactHint="Push a raised hand.", peer="Nia", task="x")
@@ -117,6 +133,14 @@ class HelpInTheSameTurn(unittest.TestCase):
     def test_a_second_request_for_help_goes_back_to_the_world(self):
         result, calls = asked("asked", [{"wait": "help expression"}, {"wait": "help eyes"}], **self.ASK)
         self.assertEqual((result["mode"], result["text"], len(calls)), ("help", "eyes", 2))
+
+    def test_a_wrong_answer_after_the_page_is_corrected_with_the_page_in_sight(self):
+        for facts in ({}, dict(image=JPG)):
+            result, calls = asked("asked", [{"wait": "help expression"}, {"answer": "perhaps"}, self.YES], **self.ASK, **facts)
+            self.assertEqual((result["answer"], len(calls)), ("yes, now", 3))
+            last = turn_sizes.text_of(calls[2][0][-1])
+            self.assertIn("could not be used", last) if not facts else None
+            self.assertEqual(last.count("Save a still pose with"), 1)
 
     def test_a_picture_is_not_sent_twice(self):
         _, calls = asked("asked", [{"wait": "help expression"}, self.YES], image=JPG, **self.ASK)

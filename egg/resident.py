@@ -1019,7 +1019,7 @@ def turn(kind, c, voice, ask, said, identity=""):
             result["cut"] = cut
             return result
         return _read(kind, c, parsed, schema, spoken, workshop, said, quick)
-    raw = None
+    raw, page = None, ""
     try:
         raw = ask(system, content, schema, **options)
         result = read(raw)
@@ -1028,11 +1028,12 @@ def turn(kind, c, voice, ask, said, identity=""):
             words_only = dict(text_correction=True) if image else {}
             open_ = content if not image else text + ("\nNo new picture is attached. Do not claim a current view. "
                                                       "If you need to see again, ask for a fresh look.")
-            raw = ask(system, open_, schema, **words_only, appendix="You asked for help with " + tidy(result["text"], 40) + ":\n" + told +
-                      "\nThe question above is still open. Answer it now.", **options)
-            kept, result = result.get("edits") or [], read(raw)
-            if kept:
-                result["edits"] = [*kept, *(result.get("edits") or [])]
+            page = "You asked for help with " + tidy(result["text"], 40) + ":\n" + told
+            raw = ask(system, open_, schema, **words_only, appendix=page + "\nThe question above is still open. Answer it now.", **options)
+            # What they noted or turned to while asking stays done.
+            first, result = result, read(raw)
+            if first.get("edits"):
+                result["edits"] = [*first["edits"], *(result.get("edits") or [])]
         return result
     except (ValueError, KeyError, TypeError) as e:
         # The resident hears why the answer did not work and chooses again. Nothing is chosen for them.
@@ -1065,6 +1066,8 @@ def turn(kind, c, voice, ask, said, identity=""):
                             props["verified"] = one(readings)
                         else:
                             del props["verified"]
+        if page:
+            text += "\n\n" + page
         if getattr(e, "too_long", False):
             told = text + "\n\nYour answer reached the limit of " + str(options["tokens"]) + " tokens before it was complete. Nothing of it happened."
         else:
