@@ -114,6 +114,41 @@ class LocalRoom(unittest.TestCase):
                         answer += part
                     self.assertIn(b" 408 ", answer.partition(b"\r\n")[0])
 
+    def refused(self, path, key, size, sent):
+        """Send the head, then the body a moment later, and read the whole answer like a browser does."""
+        with self.start(path, key, b"", size) as line:
+            time.sleep(.2)  # The refusal is already decided when the body arrives.
+            for _ in range(0, sent, 65536):
+                line.sendall(b"x" * 65536)
+            answer = b""
+            while part := line.recv(65536):
+                answer += part
+        head, _, body = answer.partition(b"\r\n\r\n")
+        self.assertIn(b"connection: close", head.lower())
+        return int(head.split()[1]), json.loads(body)
+
+    def test_a_refusal_before_the_body_reaches_the_sender(self):
+        many = 4_000_000
+        for path, key, size, status in (("/api/computer", "viewer", many, 403), ("/api/resident-pc", self.room.host_key, many, 403),
+                                        ("/api/computer", self.room.host_key, 20_000_000, 413), ("/api/providers", self.room.host_key, many, 403)):
+            with self.subTest(path, status=status):
+                got, body = self.refused(path, key, size, many)
+                self.assertEqual(got, status)
+                if "computer" in path or "pc" in path:
+                    self.assertFalse(body["ok"])
+                    self.assertTrue(body["why"])
+
+    def test_a_refused_sender_that_goes_quiet_lets_its_thread_go(self):
+        from pc_routes import turn_away
+        ended = threading.Event()
+
+        def watched(*args):
+            turn_away(*args)
+            ended.set()
+        with patch("pc_routes.LINGER", .4), patch("pc_routes.turn_away", watched), self.start("/api/computer", "viewer", b"x", 1000) as line:
+            self.assertIn(b" 403 ", line.recv(65536).partition(b"\r\n")[0])
+            self.assertTrue(ended.wait(3), "the refused sender still holds its thread")
+
     def test_a_slow_body_and_a_resting_line_are_still_served(self):
         with patch("pc_routes.BODY_WAIT", .6, create=True):
             line = self.start("/api/connect", self.room.host_key, b"{", 4)

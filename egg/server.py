@@ -37,7 +37,7 @@ import life
 from blackbox import Recorder
 from audience import Audience
 from computers import Computers
-from pc_routes import computer_get, computer_post, read_body
+from pc_routes import computer_get, computer_post, read_body, turn_away
 from stagechat import StageChat
 from guard import Guard
 from hostfiles import HostFiles
@@ -404,6 +404,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", kind + ("; charset=utf-8" if kind.startswith("text/") or kind == "application/json" else ""))
         self.send_header("Cache-Control", cache)
         self.send_header("Content-Length", str(size))
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
         mic = "()" if self.path.split("?")[0] in ("/live", "/live.html") else "(self)"
@@ -499,8 +501,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/save" and self._key(self.headers.get("X-Room-Key")) == "worker":
             limit = 256_000_000  # A grown world must stay saveable. Only the engine may send this much.
         if not self._local() or not 0 <= size <= limit:
-            self.close_connection = True
-            return self.respond({}, 403)
+            return turn_away(self, size, {}, 403)
         if url.path in ('/api/computer', '/api/resident-pc'):
             return computer_post(self, size, url.path == '/api/resident-pc')
         try:
