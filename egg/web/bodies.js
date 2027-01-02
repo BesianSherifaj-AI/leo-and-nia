@@ -54,6 +54,7 @@ import {loadHuman} from './human.js'
 import {createMotion} from './motion.js'
 import {createSoft} from './soft.js'
 import {createFace} from './face.js'
+import {itemWidth,itemDepth} from './item-spec.js'
 import {looks,bodyOf,usesIntegratedRig,residentLook} from './cast.js'
 import {unsupportedLook,statureOf,statureRange} from './integrated-rig.js'
 
@@ -105,6 +106,42 @@ export function looseHands(p){
     motor[side]={...m,curl:looseCurl,spread:m?.spread??.115}
   }
   return motor===p.motor?p:{...p,motor}
+}
+// How far each drawn hand follows its solved place: fully while it holds, touches or points,
+// not at all in a loose hang. Ease between the two in a quarter of a second.
+export function handReach(last,p,dt){
+  const next={}
+  for(const side of ['left','right']){
+    const m=p.motor?.[side]
+    const on=!!(m?.busy||m?.keyed||m?.pads||m?.nib||p.gesture?.[side]||p.goals?.[side]||p.brace===side||
+      (side==='right'?p.held||p.lower||p.offer:p.heldLeft))
+    const was=last?.[side]??+on
+    next[side]=on?Math.min(1,was+dt*4):Math.max(0,was-dt*4)
+  }
+  return next
+}
+// A wrapped grip closes around the thing in front of the palm, not inside the hand.
+// An upturned palm already lifts its thing with gripHeight. A tool at the board, and anything held
+// between two hands or by two people, already lies where its contact was solved.
+export function palmOffset(p,side,id,item){
+  const motor=p?.motor?.[side],n=motor?.normal
+  if(!n||motor.nib||motor.pressing||p.brace||p.sharedGrip?.id===id||p.lower?.bend!=null||
+    ['draw','erase','wipe'].includes(p.action?.op))return null
+  // The palm point lies in the bones. The skin is about 15 mm in front of it.
+  const size=/^pen/.test(id)?.007:Math.min(itemWidth(id,item)??.01,itemDepth(id,item)??.01,.06)
+  const reach=.015+Math.max(0,size-(motor.gripHeight||0))
+  return {x:n.x*reach,y:n.y*reach,z:n.z*reach}
+}
+// The engine moves a thing by its hand point. Ease what the drawn palm adds when a grip starts,
+// ends or changes, so nothing jumps sideways in one frame. The state lives with the drawn thing.
+export function easePalm(state,key,target,dt){
+  const o=state||{key,u:1,from:{x:0,y:0,z:0},x:0,y:0,z:0}
+  if(o.key!==key){o.key=key;o.u=0;for(const c of ['x','y','z'])o.from[c]=o[c]}
+  else if(!key&&o.u===1)return o
+  o.u=Math.min(1,o.u+dt*5)
+  const u=o.u*o.u*(3-2*o.u)
+  for(const c of ['x','y','z'])o[c]=o.from[c]*(1-u)+(target?.[c]||0)*u
+  return o
 }
 // Leo and Nia are shown by their approved file or not at all. Ask canShow before a look is stored:
 // it changes nothing and names every piece the approved file cannot show.
@@ -247,6 +284,10 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
       eye_l.getWorldPosition(at)
       return at.lerp(eye_r.getWorldPosition(at.clone()),.5)
     },
+    handGap(name,side){
+      const o=all.get(name)
+      return o?.real&&o.body.handGap?.[side]||null
+    },
     shotPoints(name){
       const o=all.get(name);if(!o?.real)return null
       const points=['head','spine_03','pelvis','hand_l','hand_r'].map(k=>o.body.bones[k])
@@ -281,6 +322,7 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false,st
       const g=q.face?.gaze,at=g?.peer&&this.eyes(g.peer,o.body.root.position.clone())
       if(at)q={...q,face:{...q.face,gaze:{...g,point:at}}}
       o.body.root.scale.setScalar(size)
+      o.body.handReach=handReach(o.body.handReach,q,dt)
       o.motion.update(q,info)
       // Moving feet and working hands need a full-rate solve. Small secondary
       // motions on the far mesh can share a slower, staggered clock.

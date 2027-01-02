@@ -208,20 +208,20 @@ function shoulder(a,b,who,body,own,t,dt,x,z,side='right',lane=lanes.alone){
 // Found by measuring the drawn figures against each other with tests/lab/contact-yard.mjs. Metres and radians at size 1.
 export const clasp={
   height:.981,
-  man:{back:.028,off:.016,up:.005,pitch:.343,tilt:.198,roll:-.323,index:.599,middle:.714,ring:.343,pinky:.016,thumb:.697,spread:.08},
-  woman:{back:.034,off:.021,up:.014,pitch:.608,tilt:.098,roll:-.046,index:.75,middle:.652,ring:.599,pinky:.702,thumb:.154,spread:.4},
+  man:{back:.0121,off:.034,up:.0003,pitch:.3138,tilt:-.1529,roll:.0025,index:.05,middle:.3604,ring:.5382,pinky:.5642,thumb:.6,spread:.2243},
+  woman:{back:.0212,off:.0247,up:.0007,pitch:.4794,tilt:-.0412,roll:.4631,index:.2915,middle:.3147,ring:.2999,pinky:.2137,thumb:.6,spread:.45},
   // The host and guests have different palm marks and finger binds. Each wraps around the hand it meets.
   guest:{
     man:{back:.0253,off:.0248,up:.0041,pitch:.713,tilt:.319,roll:.428,index:.604,middle:.542,ring:.494,pinky:.325,thumb:.225,spread:.291},
     woman:{back:.0326,off:.0197,up:.0018,pitch:.723,tilt:.282,roll:.539,index:.579,middle:.5,ring:.421,pinky:.345,thumb:.286,spread:.531}
   },
   withLeo:{
-    man:{back:.0374,off:.0231,up:.0067,pitch:.776,tilt:.278,roll:.334,index:.48,middle:.451,ring:.469,pinky:.364,thumb:.065,spread:.209},
-    woman:{back:.0375,off:.0204,up:.0081,pitch:.592,tilt:.394,roll:.566,index:.803,middle:.428,ring:.459,pinky:.302,thumb:.242,spread:.336}
+    man:{back:.0261,off:.0219,up:.0029,pitch:.5671,tilt:.4,roll:.5,index:.65,middle:.5688,ring:.5521,pinky:.5,thumb:0,spread:.05},
+    woman:{back:.032,off:.0258,up:.0052,pitch:.5686,tilt:.199,roll:.5,index:.65,middle:.4831,ring:.4274,pinky:.1774,thumb:.215,spread:.05}
   },
   withNia:{
-    man:{back:.0389,off:.0154,up:.0008,pitch:.325,tilt:.491,roll:.082,index:.446,middle:.517,ring:.643,pinky:.692,thumb:.03,spread:.204},
-    woman:{back:.0376,off:.0192,up:-.0055,pitch:.212,tilt:.47,roll:.325,index:.626,middle:.464,ring:.95,pinky:.775,thumb:.279,spread:.863}
+    man:{back:.0166,off:.024,up:-.0079,pitch:.4474,tilt:.4,roll:.2456,index:.65,middle:.6926,ring:.75,pinky:.8,thumb:.0075,spread:.45},
+    woman:{back:.0295,off:.0162,up:-.0026,pitch:.5544,tilt:.4,roll:.4246,index:.6175,middle:.7,ring:.75,pinky:.8,thumb:0,spread:.4062}
   },
   apart:{aside:.042,behind:.12,above:-.048,pitch:.4,tilt:.05,open:.15}
 }

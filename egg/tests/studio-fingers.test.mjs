@@ -84,7 +84,7 @@ for(const paused of [false,true])test('Studio drives all ten detailed fingers '+
         const open=draw([0,0,0,0,0])
         const across=open[1].base.clone().sub(open[4].base).normalize()
         const forward=open[2].tip.clone().sub(open[2].base).normalize()
-        const inward=across.cross(forward).normalize().multiplyScalar(side==='left'?1:-1)
+        const inward=across.cross(forward).normalize().multiplyScalar(side==='left'?-1:1)
         const bends=[]
         for(let d=0;d<digits.length;d++){
           const curls=digits.map((_,i)=>i===d?.55:0),bent=draw(curls)

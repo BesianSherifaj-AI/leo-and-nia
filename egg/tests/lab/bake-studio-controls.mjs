@@ -2,8 +2,8 @@
 import {readFile,writeFile} from 'node:fs/promises'
 import {loadHuman} from '../../web/human.js'
 import {parsePreview} from '../../web/__ln_preview.mjs'
-import {createBridge} from '../../web/__ln_retarget.mjs'
-import {Bone,Skeleton} from '../../web/vendor/three.module.min.js'
+import {bind,correspondence,createBridge} from '../../web/__ln_retarget.mjs'
+import {Bone,Skeleton,Quaternion,Vector3} from '../../web/vendor/three.module.min.js'
 import {joints} from '../../web/integrated-rig.js'
 globalThis.self=globalThis
 globalThis.ProgressEvent??=class{}
@@ -13,10 +13,54 @@ globalThis.fetch=async r=>{
   const url=new URL(r.url||r)
   return url.protocol==='blob:'?request(r):new Response(await readFile(url))
 }
+const digits=['thumb','index','middle','ring','pinky']
+// The hands of the source rig are left-right swapped: their thumbs lie behind the palm.
+// The solver gets the hands that are drawn. Each wrist keeps its fitted place, and below it
+// every joint, length and pad comes from the Studio mesh in the same world orientation.
+function fitHands(controls,marks,bones,skin,scene,stature){
+  const meshes=[]
+  scene.traverse(o=>{if(o.isMesh)meshes.push(o)})
+  const body=meshes.find(m=>m.material.name==='Face and hands'),outfit=meshes.find(m=>m.material.name==='Studio outfit')
+  for(const m of [body,outfit])m.geometry.computeBoundingBox()
+  const size=stature/(body.geometry.boundingBox.max.y-outfit.geometry.boundingBox.min.y)
+  const {rest}=bind(skin,true),{position,skinIndex,skinWeight}=body.geometry.attributes,basis=[]
+  for(const [k,sign] of [['_l',-1],['_r',1]]){
+    const forearm=bones['lowerarm'+k].getWorldQuaternion(new Quaternion()),hand=rest['hand'+k]
+    controls['hand'+k][1]=forearm.invert().multiply(hand.frame).normalize().toArray()
+    basis.push('hand'+k)
+    for(const d of digits)for(const i of [1,2,3]){
+      const key=d+'_0'+i+k,{p,q}=rest[key]
+      controls[key]=[p.clone().multiplyScalar(size).toArray(),q.toArray(),[1,1,1]]
+      basis.push(key)
+    }
+    const into=hand.frame.clone().invert(),middle=rest['middle_01'+k].at.clone().sub(hand.at)
+    const normal=rest['index_01'+k].at.clone().sub(rest['pinky_01'+k].at).cross(middle).normalize().multiplyScalar(sign)
+    // Keep the fitted wrist-to-palm distance: every reach and resting height is set for it.
+    marks['palm'+k]=middle.applyQuaternion(into).setLength(Math.hypot(...marks['palm'+k])).toArray()
+    marks['palmNormal'+k]=normal.clone().applyQuaternion(into).toArray()
+    for(const d of digits){
+      // The pad is the palm side of the skin, three fifths along the last link.
+      const r=rest[d+'_03'+k],id=skin.bones.indexOf(r.b),inverse=r.frame.clone().invert(),points=[]
+      const back=d==='thumb'?null:normal.clone().applyQuaternion(inverse)
+      for(let i=0;i<position.count;i++)for(let n=0;n<4;n++)
+        if(skinIndex.getComponent(i,n)===id&&skinWeight.getComponent(i,n)>.5)
+          points.push(new Vector3().fromBufferAttribute(position,i).applyMatrix4(body.matrixWorld).sub(r.at).applyQuaternion(inverse))
+      const reach=Math.max(...points.map(v=>v.y))*.6
+      if(back){back.y=0;back.normalize()}
+      const ring=points.filter(v=>Math.abs(v.y-reach)<.0015)
+      const depth=back?Math.max(...ring.map(v=>v.dot(back))):0
+      const pad=new Vector3(0,reach,0)
+      if(back)pad.addScaledVector(back,depth)
+      console.log(d+k,'link',points.length,'pad',pad.toArray().map(x=>(x*1000).toFixed(1)).join())
+      marks[d+'Tip'+k]=pad.multiplyScalar(size).toArray()
+    }
+  }
+  return basis
+}
 const data={}
 for(const who of ['leo','nia']){
   const body=await loadHuman(who,{}, {integrated:true})
-  const {marks,rig,rest,skeleton}=body
+  const {rig,rest,skeleton}=body,marks={...body.marks}
   const controls={},bones={}
   for(const [key,parent] of Object.entries(joints)){
     const b=bones[key]=new Bone(),{p,q,scale}=rest[key]
@@ -31,6 +75,7 @@ for(const who of ['leo','nia']){
   const file=await parsePreview(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.length))
   const bridge=createBridge(new Skeleton(Object.values(bones)),await file.parser.getDependency('skin',0))
   const basis=Object.fromEntries(bridge.rows.map(r=>[r.game,r.gameToEditedBasis]))
+  for(const key of fitHands(controls,marks,bones,await file.parser.getDependency('skin',0),file.scene,rig.stature))basis[key]=[0,0,0,1]
   data[who]={marks,rig,controls,basis,ratio:bridge.heightRatio,headScale:skeleton.headScale,headDrop:skeleton.headDrop}
   console.log(who,rig,Object.keys(marks).length,body.model.userData.fit,body.bones.Root.parent.name)
   body.dispose()
