@@ -393,12 +393,7 @@ class Routes(Case):
     def call(self, name, data, key, origin=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.room.server_port, timeout=10)
         try:
-            # Head and body go out as one piece. A refusal does not wait for the body, and one that comes late can make
-            # Windows drop the connection before the answer is read.
-            parts = []
-            with patch.object(conn, "send", parts.append):
-                conn.request("POST", "/api/" + name, json.dumps(data), {"X-Room-Key": key, "Origin": origin or self.room.origin, "Content-Type": "application/json"})
-            conn.send(b"".join(parts))
+            conn.request("POST", "/api/" + name, json.dumps(data), {"X-Room-Key": key, "Origin": origin or self.room.origin, "Content-Type": "application/json"})
             reply = conn.getresponse()
             return reply.status, json.loads(reply.read() or b"{}")
         finally:

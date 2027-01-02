@@ -980,8 +980,10 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   const keepRow=(m,row)=>{if(mind)queueMind(m,row)}  // Without a store nothing is queued.
   // Once after the world is opened: what the store wrote after this save's time did not happen here.
   // Until that has worked nothing is written or recalled; a failure is tried again with the same time.
+  // Rows are numbered. Every number above the one in the save was given after it and is given again now.
   let based=null,basedAt=null
-  const base=()=>based??=Promise.resolve().then(()=>mind('rebase',{time:basedAt??=s.time})).catch(e=>{based=null;throw e})
+  const taken=Object.fromEntries(Object.values(s.minds).filter(m=>m?.residentId).map(m=>[m.residentId,m.mindSeq||0]))
+  const base=()=>based??=Promise.resolve().then(()=>mind('rebase',{time:basedAt??=s.time,taken})).catch(e=>{based=null;throw e})
   function flushMind(n){
     const m=s.minds[n],rows=mindBatch(m)
     if(!mind||!rows.length)return minding[n]||Promise.resolve()

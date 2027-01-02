@@ -33,6 +33,12 @@ class Taught(unittest.TestCase):
     def test_the_help_page_names_the_sentence_that_teaches(self):
         text = help_for({}, "teach")
         self.assertEqual(text, help_for({}, "say"))
+        self.assertTrue(text.startswith("say (text="), text)
+        muted = help_for({"muted": True}, "say")
+        self.assertTrue(muted.startswith("say unavailable. "), muted)
+        for alias in ("teach", "Teach", "Say"):
+            self.assertEqual(help_for({}, alias), text)
+            self.assertEqual(help_for({"muted": True}, alias), muted)
         said = re.search('“(NAME, to SKILL: .+?)”', text)
         self.assertIsNotNone(said, text)
         line = said[1].replace("NAME", "Nia").replace("SKILL", ORDER)

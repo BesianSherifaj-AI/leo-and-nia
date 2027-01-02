@@ -60,8 +60,8 @@ def _usage(row, target=None):
 def help_for(c, target):
     """Unknown names never fall through to a different target or to execution."""
     key = str(target or "").strip()
-    if key.lower() == "say":
-        key = "teach"
+    if key.lower() in ("say", "teach"):
+        key = "say"
     if text := manual.linux_help(key):
         return text
     if key == "python screen":
@@ -79,6 +79,9 @@ def help_for(c, target):
         return knowledge.manual(machine)
     steps = act.steps_schema(c, listed=True)["anyOf"]
     rows = {row["properties"]["do"]["enum"][0]: row for row in steps}
+    if key == "say":
+        usage = _usage(rows[key]) if key in rows else "say unavailable"
+        return usage + ". " + NEEDS["teach"]
     if key == "console":
         if key not in rows or c.get("app") or c.get("linux"):
             return "Game console unavailable here."

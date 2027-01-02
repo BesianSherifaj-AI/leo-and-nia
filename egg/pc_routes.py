@@ -5,6 +5,8 @@ from itertools import islice
 from pathlib import Path
 import json
 import re
+import socket
+import time
 from urllib.parse import parse_qs
 
 from computers import MAX_FILE, ComputerError, drive_path, failure, file_bytes
@@ -13,6 +15,7 @@ from hostfiles import HostFileError
 
 MAX_SAVE = 256_000_000  # What the engine may save, see do_POST in server.py.
 BODY_WAIT = 30  # Seconds without one new byte of a request body.
+LINGER = 5  # Seconds in all for the rest of a refused request.
 MAX_BODY = 4 * ((MAX_FILE + 2) // 3) + 4096
 HEX = re.compile(r'[0-9a-f]{64}')
 OWNER_FILES = ('filesStatus', 'filesSwitch', 'filesAdd', 'filesRemove', 'filesAllow', 'filesStop')  # the owner's own window only
@@ -161,15 +164,35 @@ def read_body(handler, size):
             line.settimeout(None)
 
 
+def turn_away(handler, size, result, code):
+    """Refuse before the body is read. Closing a line with unread bytes makes Windows drop it, and the sender
+    then sees a broken connection instead of the answer. So the rest is read and thrown away, for a short time."""
+    handler.close_connection = True
+    answer = handler.respond(result, code)
+    line = getattr(handler, 'connection', None)
+    if not line or size == 0:
+        return answer
+    until, left = time.monotonic() + LINGER, size
+    try:
+        line.shutdown(socket.SHUT_WR)  # The answer is complete; the sender need not wait for the close.
+        while left and (wait := until - time.monotonic()) > 0:  # An unknown size is negative: until the sender ends.
+            line.settimeout(wait)
+            part = handler.rfile.read1(65536)
+            if not part:
+                break
+            left = left - len(part) if size > 0 else left
+    except OSError:  # Also the end of the time.
+        pass
+    return answer
+
+
 def computer_post(handler, size, resident):
     room = handler.server
     role = handler._key(handler.headers.get('X-Room-Key'))
     if role != ('worker' if resident else 'host') or handler.headers.get('Origin') != room.origin:
-        handler.close_connection = True
-        return handler.respond(failure('This computer request is private.'), 403)
+        return turn_away(handler, size, failure('This computer request is private.'), 403)
     if size > MAX_BODY:
-        handler.close_connection = True
-        return handler.respond(failure('The computer request is too large.'), 413)
+        return turn_away(handler, size, failure('The computer request is too large.'), 413)
     try:
         data = json.loads(read_body(handler, size))
         if not isinstance(data, dict):

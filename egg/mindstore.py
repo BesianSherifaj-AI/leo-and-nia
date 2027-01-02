@@ -280,21 +280,24 @@ class Store:
     def mind(self, owner):
         return Mind(self, _owner(owner))
 
-    def rebase(self, time):
-        """The world was loaded at this time. Whatever was written after it did not happen there."""
+    def rebase(self, time, taken=None):
+        """The world was loaded at this time. Whatever was written after it did not happen there.
+        taken: the last row number each owner had given out in that save. Later numbers are given again, to other rows."""
         if self.off:
             return 0
         time = math.ceil(_number(time))  # Rows carry whole seconds, rounded: the second of the save still counts.
         try:
-            return self._rebase(time)
+            return self._rebase(time, taken if isinstance(taken, dict) else {})
         except (sqlite3.Error, OSError) as exc:
             self._disable(exc)
             return 0
 
-    def _rebase(self, time):
+    def _rebase(self, time, taken):
         with self.session():
             self.db.execute("begin")
             self.db.execute("delete from applied where at > ?", (time,))
+            self.db.executemany("delete from applied where owner = ? and seq > ?",
+                                [(owner, seq) for owner, seq in taken.items() if type(seq) is int and 0 <= seq < 2 ** 63])
             self.db.execute("delete from forgotten where at > ?", (time,))  # In this save it is not forgotten yet.
             self.db.execute("update skill_run set failed = 0, failed_at = null where failed_at > ?", (time,))
             count = 0
@@ -334,7 +337,7 @@ class Store:
             with self.session():
                 op = data.get("op")
                 if op == "rebase":
-                    return {"hidden": self.rebase(data.get("time"))}
+                    return {"hidden": self.rebase(data.get("time"), data.get("taken"))}
                 mind = self.mind(data.get("owner"))
                 if op == "event":
                     rows = data.get("rows")
