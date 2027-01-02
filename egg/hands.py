@@ -101,6 +101,15 @@ def roomy(c):
     return c.get("_room", 48000) >= 13000
 
 
+def plant_choices(options):
+    crops = {}
+    for label in options:
+        if m := re.fullmatch(r"plant ([a-z]+) in bed [1-4]", label):
+            crop = m[1]
+            crops[crop] = label if crop not in crops else None
+    return {crop: label for crop, label in crops.items() if label}
+
+
 def request(kind, c):
     """Rules, present task, fields and inference options for one voluntary turn."""
     if kind in ADAPTERS and (kind != "stroke" or c.get("studio")):
@@ -160,7 +169,15 @@ def request(kind, c):
         return (manual.HOOP if roomy(c) else HOOP), "Distance (m): " + tidy(c.get("distance"), 20), dict(thinking=words(90), power=number(0, 100), arc=number(30, 75), aim=number(-20, 20), then=one(THEN[:2])), dict(temperature=.4)
     if kind == "step":
         options = [tidy(t, 60) for t in c.get("options") or []][:24]
-        return "", tidy(c.get("spot"), 160) + "\nOptions for next: " + ", ".join(options), (dict(next=one(options)) if options else {}), dict(temperature=.8)
+        text = tidy(c.get("spot"), 160) + "\nOptions for next: " + ", ".join(options)
+        crops = plant_choices(options)
+        if crops or any(re.match(r"(?:water|harvest) bed [1-4]\b", o) for o in options):
+            text = tidy(c.get("spot"), 160) + "\nTo plant, water, harvest or finish, return one exact answer for the available beds (1-4). Speech does no work.\n"
+            text += " ".join(json.dumps({"next": o}, separators=(",", ":")) for o in options)
+            if crops:
+                text += "\nA crop alone in next also plants it in the listed empty bed: " + ", ".join(crops)
+                options.extend(crops)
+        return "", text, (dict(next=one(options)) if options else {}), dict(temperature=.8)
     if kind == "look":
         choice = "You are resting. Only stay false ends this rest. Pass or stay true leaves it unchanged." if c.get("resting") else "stay true continues here, false leaves."
         return "", tidy(c.get("spot"), 1100 if c.get("resting") else 420) + "\n" + choice, dict(gesture=one(GESTURES), stay={"type": "boolean"}), dict(temperature=.85)

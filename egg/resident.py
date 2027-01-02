@@ -1138,6 +1138,9 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     raw = deepcopy(raw)
     if not isinstance(raw, dict):
         raise ValueError("Expected a decision object.")
+    if kind == "step" and isinstance(raw.get("next"), str):
+        crop = raw["next"].strip().lower()
+        raw["next"] = hands.plant_choices(c.get("options") or []).get(crop, raw["next"])
     linux = (c.get("linux") or {}) if kind == "code" else {}
     secret = (c.get("linux") or {}).get("password", "")
     pc_steps = None
