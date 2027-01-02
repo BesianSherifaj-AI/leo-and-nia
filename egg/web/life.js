@@ -51,6 +51,7 @@ import {printerStatus} from './printer.js'
 import {observe,adviceFor,noteLoad,mayReflect,privateRow} from './observer.js'
 import {upgradeMind,archiveBatch,archiveAck,queueArchive,reviewDue,finishReview,failReview,forgetMemory,rowText} from './keep.js'
 import {pace} from './stagebeat.js'
+import {freshFacts} from './freshfacts.js'
 import {moveTurn} from './moves.js'
 import {muscleInfo} from './muscles.js'
 import {runProgram} from './chips.js'
@@ -213,7 +214,7 @@ const privateRoomView=new Set([...roomView,'line','reply','answer','asked','rema
 // This hint only budgets extra captures. It never decides or carries out an order.
 const asksForView=text=>/\b(?:(?:what|can|could|do) you see|what (?:are you|you are) looking at|look around|describe (?:the (?:scene|view|room)|your surroundings)|what(?:'s| is) in front of you)\b/i.test(text)
 
-export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,sampleEyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,hostApi,archive,mind,hostHeard,random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000,archiveNow=()=>Date.now()}){
+export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,sampleEyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,hostApi,archive,mind,hostHeard,released=()=>{},random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000,archiveNow=()=>Date.now()}){
   const thinking={},hold={},rest={},epoch={},waiting={},heard={},saidSleep={},toldSleep={}
   const quick=createQuick(s,{now:monotonic})
   const places=createPlaces({size:()=>placesOf(model()),now:monotonic,spare:quick.spare})
@@ -510,6 +511,11 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     for(let row=s.caption;row;row=row.other)if(row.who===n&&s.time<=row.until)return true
     return false
   }
+  function nearlySaid(n){
+    if((s.lines2||[]).some(row=>row.who===n&&row.text))return false
+    for(let row=s.caption;row;row=row.other)if(row.who===n&&row.until-s.time>6*pace(s))return false
+    return true
+  }
   function tell(n,text,ask,by={}){
     if(by.id!==undefined){
       const id=n+'#'+by.id
@@ -529,6 +535,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   function hearLine(n,text,talk,recordWords=true){
     if(recordWords)together.word(n,text)
     callLine(s,n,text)
+    standing(n).spoken++
     if(!demo())s.minds[n].lastWords={text:text.slice(0,150),at:s.time,results:s.minds[n].results||0}
     if(talk){
       talk.clock=clockStamp(s)
@@ -714,7 +721,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     const run=async()=>{
       if(!current()){ticket.release();return}
       if(opts.still&&!opts.still()){if(thinking[n]===own)delete thinking[n];ticket.release();changed();return}
-      own.queued=false;own.realAt=Date.now()
+      own.queued=false;own.realAt=Date.now();own.began=monotonic()
       try{const r=await job();if(current()){s.minds[n].error='';delete s.minds[n].notice;use(r)}}
       catch(e){if(current()){const message=pcs.clean(n,e.message);if(!opts.item?.secret&&!opts.secretOrder)s.minds[n].error=key==='togetherReply'?'Joint invitation answer unavailable.':message;fallback(message===e.message?e:Error(message))}}
       finally{ticket.release();if(thinking[n]===own)delete thinking[n];changed()}
@@ -990,15 +997,99 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   const soloTasks=new WeakSet(),lastAside=new WeakMap()
   const orderFeedback=new WeakMap()
   const orderChangeSpent=new WeakSet()
+  // How long each body has stood without a step. The world clock counts for what the resident reads,
+  // the clock on the wall for what the watchdog releases. Nothing of this is saved.
+  const stands=new WeakMap(),restAsked=new WeakMap()
+  function standing(n){
+    const m=s.minds[n]
+    let row=stands.get(m)
+    if(!row)stands.set(m,row={since:s.time,spoken:0,quiet:0,chosenAt:-1,results:m.results||0,wall:0})
+    return row
+  }
+  const bodyBusy=p=>!!(p.action||p.queue.length||p.air||p.lower||p.ride||p.asleep||p.away)
+  // Who waits too long for something that does not come is let go, with the reason in the log and in
+  // the next question. What to do then is the resident's own decision, like every other one.
+  const patienceWall={thought:600,lost:120,stand:60,shared:240,computer:240}
+  function release(n,reason){
+    const m=s.minds[n]
+    standing(n).wall=0
+    m.notice=reason;live(s,n,reason);released(n,reason);changed()
+  }
+  function watchStand(n,seconds){
+    const m=s.minds[n],p=s.people[n],row=standing(n),a=m.doing,now=thinking[n]
+    if(bodyBusy(p)||(m.results||0)!==row.results)Object.assign(row,{since:s.time,spoken:0,results:m.results||0})
+    if(now){
+      row.wall=0
+      // A thought has its own deadline at the model. This one is for a thought that was lost on the way there or back.
+      const age=monotonic()-(now.began??monotonic())
+      if(!now.queued&&age>(now.sent?patienceWall.thought:patienceWall.lost)){
+        preempt(n);release(n,'A decision brought no answer for '+Math.round(age/60)+' minutes and was given up.')
+      }
+      return
+    }
+    const resting=a?.kind==='rest'&&a.since!==undefined
+    if(bodyBusy(p)||resting||unsaid(n)||!m.initiative||!s.settings.auto||m.stoppedUntil>s.time||engaged?.(n)){row.wall=0;return}
+    row.wall+=Math.max(0,Math.min(1,seconds))
+    if(row.wall<patienceWall.stand)return
+    if(p.offer){
+      const item=itemName(s,p.held),who=p.offer==='You'?'Your host':p.offer
+      p.offer=null
+      return release(n,who+' did not take the '+item+'. The offer ended.')
+    }
+    if(m.pair&&!ownerPair(m)&&!thinkingOf(m.pair)){
+      const mate=m.pair.mate,accepted=m.pair.accepted
+      retireInvitation(n,accepted?mate+' said yes, but is still busy. The invitation ended.':mate+' gave no answer. The invitation ended.')
+      return release(n,accepted?mate+' is still busy. You are free again.':'You waited for '+mate+' long enough. You are free again.')
+    }
+    if(a?.pending&&row.wall>=(a.kind==='computer'?patienceWall.computer:patienceWall.stand)){
+      a.pending=false
+      return release(n,'A step of your work brought no result and was given up.')
+    }
+    if((a?.with||a?.kind==='talk')&&row.wall>=patienceWall.shared&&!crew().some(k=>thinking[k])){
+      a.failure='Nobody went on for '+Math.round(row.wall/60)+' minutes.'
+      return release(n,a.failure)
+    }
+    const until=Math.max(rest[n]||0,hold[n]||0)
+    if(until>s.time+30*Math.max(1,pace(s))){rest[n]=hold[n]=0;return release(n,'A pause without a reason ended.')}
+    if(!a&&m.pending.some(q=>q.kind==='choose'&&q.due>s.time+30*Math.max(1,pace(s)))){
+      for(const q of m.pending)if(q.kind==='choose')q.due=s.time
+      row.wall=0
+    }
+  }
+  const thinkingOf=pair=>thinking[pair.mate]?.invitation?.pair===pair.id
+  // A rest of their own choice lasts as long as they chose. Every few minutes they look up and read what is there.
+  function lookUp(n,seconds){
+    const a=s.minds[n].doing
+    if(a?.kind!=='rest'||a.since===undefined||a.stay===false||root(a).must||thinking[n]||s.minds[n].pending.some(q=>q.data?.resting))return
+    const waited=(restAsked.get(a)||0)+Math.max(0,Math.min(1,seconds))
+    restAsked.set(a,waited)
+    if(waited<240)return
+    restAsked.set(a,0)
+    notice(n,{spot:'You chose to do nothing and have rested for '+Math.max(1,Math.round((s.time-a.since)/60))+' minutes. '+facing(n).join(' '),resting:true,restAt:a.at})
+  }
+  function facing(n,options=[],tasks=s.minds[n].tasks.filter(q=>ripe(q)&&!q.secret&&!q.must&&!q.from).map(q=>q.text)){
+    const row=standing(n)
+    return freshFacts(s,n,{since:row.since,spoken:row.spoken,quiet:row.quiet,options,tasks})
+  }
   // Only the next ordinary free choice becomes eligible. Never queue a
   // replacement turn, resume failed work or reuse a picture here.
   const decisionFailures=new WeakMap()
+  // A bad answer is asked again soon, with what was wrong. Only failures in a row lengthen the pause,
+  // and never beyond twenty seconds. The seconds are those of the clock on the wall: a fast world
+  // must not hammer a model that is in trouble, and a slow one must not leave a body standing.
+  const missedTurns=new WeakMap()
+  function shortRest(n,kind,error){
+    const m=s.minds[n],scale=Math.max(1,pace(s))
+    if(!error)return (kind==='choose'?12:2)*scale
+    const count=(missedTurns.get(m)||0)+1;missedTurns.set(m,count)
+    return Math.min(20,2**Math.min(count,5))*scale
+  }
   function decisionRest(n,kind,reason,error){
     const m=s.minds[n]
     if(kind==='choose'&&reason==='Eye picture expired before inference.'&&model()?.provider!=='vast')return 3
     if(!error||model()?.provider!=='vast'||!['choose','act'].includes(kind)||
       !['Incomplete model decision.','Invalid model decision.','Empty model decision.',
-        'Eye picture expired before inference.'].includes(reason))return 45
+        'Eye picture expired before inference.'].includes(reason))return shortRest(n,kind,error)
     const now=monotonic(),prior=decisionFailures.get(m)
     const seconds=prior&&now-prior.at<90?Math.min(45,prior.seconds*2):8
     decisionFailures.set(m,{at:now,seconds,kind})
@@ -1008,6 +1099,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   // ends one of failed choices, but not one of acts that fail after every choice.
   function decisionMade(m,kind){
     if(kind==='act'||kind==='choose'&&decisionFailures.get(m)?.kind==='choose')decisionFailures.delete(m)
+    missedTurns.delete(m)
   }
   function dispatch(n,t){
     const m=s.minds[n],{kind,data,source,work,thread}=t
@@ -1399,7 +1491,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       const acts=r.say||r.reply||r.express?.length||!mode&&!messageOnly&&r.kind!=='stop'
       if(acts&&!t.quick){
         const now=events.since(n,started)
-        let reason=now.stale(r)||(now.important?now.critical||'An important event occurred during this decision.':'')
+        // Something new is worth one more look. After that the answer counts, as long as what it needs is
+        // still there: in a lively room something always happens, and nobody may think for ever.
+        let reason=now.stale(r)||(now.important&&!thread?.recheck?now.critical||'An important event occurred during this decision.':'')
         // The next order waits in the line. It does not make the answer to this one stale.
         if(kind==='hear'&&t.must&&t.item&&/host addressed you/i.test(reason))reason=''
         if(reason){
@@ -1480,7 +1574,9 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
         if(row){row.manual=true;row.result='Paused by '+n;row.voluntary=true}
       }else if(mode&&t.original?.sharedOrder)end(mode)
       else if(mode&&mode!=='pass'&&mode!=='decline'&&mode!=='pause'){
-        const delay=mode==='later'?Math.max(0,Math.min(1800,Number(r.seconds)||0)):0
+        // Later about a conversation can be long. A body that stands by for its own next step is asked again sooner.
+        const most=work||kind==='choose'?Math.min(1800,120*Math.max(1,pace(s))):1800
+        const delay=mode==='later'?Math.max(0,Math.min(most,Number(r.seconds)||0)):0
         const revisit={kind,at:s.time,due:s.time+delay,plan:mode==='think'?plain_(r.text):c.plan,
           help:mode==='help'?plain_(r.text):undefined,feedback:r.cut?c.feedback:m.error||m.notice||c.feedback,unfinished:r.unfinished}
         if(mode==='recall')revisit.thoughtRecall=thoughtRecall(n)||'You have no longer thoughts saved.'
@@ -1870,6 +1966,14 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       const taken=['music','draw','hoops','computer','cook','stargaze'].filter(k=>!can.includes(k)&&users(n,k).length).map(k=>named[k]+' ('+users(n,k).join(', ')+')')
       data.sharedActivities=can.filter(k=>shared.has(k)).map(k=>named[k])
       list=wishes(n)
+      // After a while without a step, or a choice that came to nothing, the question says what there is.
+      const row=standing(n)
+      if(row.chosenAt!==s.time){
+        row.quiet=row.chosenAt>=0&&(m.results||0)===row.before?row.quiet+1:0
+        row.chosenAt=s.time;row.before=m.results||0
+      }
+      if(row.quiet||s.time-row.since>=45)data.freshFacts=facing(n,can.filter(k=>!['rest','nap','task'].includes(k)).map(k=>({kind:k,name:named[k]})),busy?[]:old.filter(q=>!q.must).map(q=>q.text))
+      else delete data.freshFacts
       Object.assign(data,{options,taken:taken.join(', ')+(s.locked?(taken.length?'; ':'')+'the door of the Egg is locked, nobody can go '+(zone(s.people[n])==='in'?'out':'in'):''),wishes:list.map((r,i)=>(i+1)+'. '+(r.user||'A viewer')+' wishes: '+named[r.kind]+(r.idea?', '+r.idea:'')+viewerBrief(s,r.user)),wishIds:list.map((r,i)=>i+1),wishKinds:list.map(r=>r.kind)})
     }
     offer(n,'choose',data,r=>{
@@ -1893,7 +1997,10 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       if(!accepted&&make&&options.includes(r.do))return start(n,goalFor('site',make.name||make.idea,{data:{join:make.id}}))
       // An offered wish was already checked: a gesture wish names a gesture the game knows. Their yes starts it, no word in it does.
       const gesture=accepted&&wish.kind==='emote'
-      if(!kind||!gesture&&!possible(s,n).includes(kind)){rest[n]=s.time+45;return}
+      if(!kind||!gesture&&!possible(s,n).includes(kind)){
+        m.notice='Your choice “'+plain_(r.do).slice(0,80)+'” is no longer possible. Nothing was started.'
+        rest[n]=s.time+2*Math.max(1,pace(s));return
+      }
       const args=selection(n,kind,gesture?{...r,target:wish.idea}:r),idea=accepted?wish.idea:r.idea||own?.step?.text||''
       const goal=goalFor(kind,idea,{data:args,...(accepted?{ask:wish.user,request:wish.id,...streamSource(wish.user)}:{})})
       if(accepted)drop(wish.id)
@@ -2352,6 +2459,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(!demo()&&!ready()){for(const n of residents)pauseSession(n);return}
     // Only time in which the minds could work counts as work.
     for(const n of residents)if(!s.people[n].away)advanceWorkSession(s.minds[n].doing,workSeconds??realSeconds)
+    if(!demo())for(const n of residents){watchStand(n,workSeconds??realSeconds);lookUp(n,workSeconds??realSeconds)}
     let day
     for(const n of crew()){
       quick.watch(n)
@@ -2499,7 +2607,8 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
       // to do, wait until the words of this work have been said. Hands and feet do not wait.
       if(a.voicing!==undefined){
         if(!unsaid(n)||s.time>=a.voicing)delete a.voicing
-        else if(!a.job&&a.sent===undefined&&(!job||['say','ask'].includes(job.do)&&!job.timing))continue
+        // The next step is thought about while the last words still sound, so nobody stands there afterwards.
+        else if(!a.job&&a.sent===undefined&&(!job?a.fin||!nearlySaid(n):['say','ask'].includes(job.do)&&!job.timing))continue
       }
       // A plain wake is physically complete. Do not let a contradictory
       // model step (or the rest of that plan) put this resident back to sleep.
@@ -3066,7 +3175,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
     if(id)closeRow(n,id,'stopped',reason)
     else if(m.doing){
       const a=m.doing;a.log??=[];a.log.push('- '+reason);a.jobs=[];a.fin=false;a.then=null
-    }else rest[n]=s.time+45
+    }else rest[n]=s.time+6*Math.max(1,pace(s))
     live(s,n,reason)
   }
   // Count only time without an answer path. Legacy saves have no timestamp.
@@ -3928,7 +4037,7 @@ export function createLife(s,{brain,cancelBrain,stopped,waitForSlot,ready,model=
   })
   return {step,reset:resetLife,modelLost,hostFiles:v=>hostFiles?.set(v),pause,hasOrders:()=>!!s.timedOrders?.length||crew().some(n=>s.minds[n].orders.some(q=>q.must)||s.minds[n].pending.some(hostOrder)),clearEyes,request,drop,keepHeld,approve,vote,openPoll,thank,overhear,cancel,direct,tell:(n,text,ask,by)=>tell(n,text,ask,{...by,again:true}),facts,
     thinking:n=>thinking[n]&&!thinking[n].queued?thinking[n].key||(s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null):s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null,
-    modelState:n=>thinking[n]?.sent||deepThoughts.state(n)==='thinking'?'thinking':thinking[n]||deepThoughts.state(n)==='waiting'?'waiting':'idle',
+    modelState:n=>thinking[n]?.sent||deepThoughts.state(n)==='thinking'?'thinking':thinking[n]||deepThoughts.state(n)==='waiting'?'waiting':ready()||model()?.ready?'idle':'none',
     nextMindOrder,
     orderList(n){return (s.minds[n]?.orders||[]).filter(q=>q.must).map(q=>({id:q.id,given:q.given,text:q.wish||q.text,...hearingFrom(q),must:true,secret:q.secret,queue:'hearing',status:'waiting',state:thinking[n]?.item===q.id&&!thinking[n]?.queued?'thinking':'waiting',at:q.at,...((q.state==='waiting'||parked(n,q))&&q.why?{result:q.why}:{})}))},
     blockedText,blockDetails,currentBlock,blockedStatus:n=>blockedText(currentBlock(n),n),

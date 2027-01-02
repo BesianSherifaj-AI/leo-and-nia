@@ -103,6 +103,8 @@ export function createRecorder(api,state){
     if(elapsed*1000>75||runtimeMs>40)add('hold',{source:'engine',durationMs:Math.max(elapsed*1000,runtimeMs)})
     trackSpeech(s)
   }
+  // Only the kind of wait is kept. The sentence itself stays in the resident's own diary.
+  function released(name,reason){add('hold',{source:'watchdog',name,kind:/decision/.test(reason)?'thought':/offer/.test(reason)?'offer':/busy|waited/.test(reason)?'invitation':/step of/.test(reason)?'step':'pause'})}
   function host(operation,field){add('host',{operation,field})}
   function error(category,characters=0){add('error',{page:'engine',category,characters})}
   async function close(){
@@ -113,7 +115,7 @@ export function createRecorder(api,state){
       try{await api('blackbox',{rows})}catch{queue.length=0}
     }
   }
-  return {questionStart,questionEnd,tick,host,error,close,get closed(){return closed}}
+  return {questionStart,questionEnd,tick,host,released,error,close,get closed(){return closed}}
 }
 
 export function watchViewer(room,page){

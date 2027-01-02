@@ -301,6 +301,7 @@ window.boot=async function(key,url,{requireMigrationSave=false}={}){
     post('D',{host:{stops}})
   }
   const life=createLife(s,{desktop,stopped,hostApi:api,archive:(op,data)=>api('archive',{op,...data}),mind:(op,data)=>api('mind',{op,...data}),model:()=>model,ready,demo:()=>!model.ready&&!!model.demo,changed:touch,hostHeard:directorFacts.hear,
+    released:(n,reason)=>{console.warn('Waiting ended for '+n+': '+reason);recorder.released?.(n,reason)},
     // On the graphics card they look at their own work. On the processor they remember it.
     picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,...rest)=>model.sees?eyes(n,...rest):null,
     phonePicture:(n,context)=>phone.crop(n,context),modelImage:piece=>modelPicture(paper,piece),

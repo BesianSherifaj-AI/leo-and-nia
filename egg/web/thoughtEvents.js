@@ -25,6 +25,8 @@ const hands=['held','heldLeft']
 const relative=new Set(['walk','turn','jump','body','throw','kick'])
 const grip=new Set(['take','give','throw','put on','put in chest','take from chest','drop','eat','greet','use','ride'])
 const count=96,span=30
+// Two bodies side by side touch, part and touch again with every breath. Within this time it is one contact.
+const lasting=120
 const same=(t,label)=>t.label===label||t.id===label||t.label+' '+t.id===label
 const choice=(a,n,p)=>flat(a,p)+(a.owner===n?-100:a.owner?100:0)
 function nearest(items,target,n,p){
@@ -86,7 +88,7 @@ function changed(s,n,before,m,reply,{targetsOnly=false,repositioned=targetsOnly,
 
 function fresh(s,n){
   return {actor:s.people[n],mind:s.minds[n],session:s.session,seq:0,urgent:0,at:-Infinity,active:-Infinity,
-    last:-Infinity,rows:[],paths:new Map(),people:new Map(),items:new Map(),touched:new Set(),seen:new WeakSet(),arms:{}}
+    last:-Infinity,rows:[],paths:new Map(),people:new Map(),items:new Map(),touched:new Map(),partners:new Map(),seen:new WeakSet(),arms:{}}
 }
 function record(m,at,text,kind,rank=2,urgent=false){
   const row={seq:++m.seq,at,text,kind,rank}
@@ -111,21 +113,22 @@ function describe(m,start,t){
   return out
 }
 function touch(s,n,m,p){
-  const b=p.sense?.body,next=new Set(),onset=m.last!==-Infinity
+  const b=p.sense?.body,t=s.time,onset=m.last!==-Infinity,recent=at=>at!==undefined&&t-at<lasting,before=new Map(m.partners)
   const belongs=(other,name)=>typeof other==='string'&&(other.startsWith(name+'’s ')||other.startsWith(name+"'s "))
-  function hit(part,other){
+  // The first touch interrupts a thought. The rest of the same meeting is only told.
+  function hit(k,part,other){
     const key=part+'|'+other
-    if(onset&&!m.touched.has(key)&&!next.has(key))record(m,s.time,'Contact: your '+part+' and '+other+'.','body',5,true)
-    next.add(key)
+    if(onset&&!recent(m.touched.get(key)))record(m,t,'Contact: your '+part+' and '+other+'.','body',5,!recent(before.get(k)))
+    m.touched.set(key,t);m.partners.set(k,t)
   }
   // Hand-to-side contacts are recorded on the touching hand only. The other
   // participant can feel that same contact without seeing the approaching hand.
   for(const k in s.people)if(k!==n){
-    for(const c of b?.contacts||[])if(c.other===k||belongs(c.other,k))hit(c.part,person(k)+c.other.slice(k.length).replace("'s ","’s "))
+    for(const c of b?.contacts||[])if(c.other===k||belongs(c.other,k))hit(k,c.part,person(k)+c.other.slice(k.length).replace("'s ","’s "))
     if(s.people[k].away||flat(s.people[k],p)>2)continue
-    for(const c of s.people[k].sense?.body?.contacts||[])if(belongs(c.other,n))hit(c.other.slice(n.length+3),person(k)+'’s '+c.part)
+    for(const c of s.people[k].sense?.body?.contacts||[])if(belongs(c.other,n))hit(k,c.other.slice(n.length+3),person(k)+'’s '+c.part)
   }
-  m.touched=next
+  for(const seen of [m.touched,m.partners])for(const [key,at] of seen)if(!recent(at))seen.delete(key)
   const i=b?.impact
   if(i&&i!==m.impact&&onset&&i.at>=m.last-.01&&i.at<=s.time+.01)
     record(m,i.at,clean(i.other)+' hit your '+i.part+(Number.isFinite(i.forceN)?' (~'+Math.round(i.forceN)+' N)':'')+'.','body',5,true)

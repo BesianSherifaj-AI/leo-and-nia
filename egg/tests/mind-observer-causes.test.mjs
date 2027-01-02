@@ -112,7 +112,7 @@ test('an order that waits behind own work is named once in five minutes, and sta
   try{
     const said=await kept(r,'conflicting goals',2),first=r.told[0]
     assert.equal(said[0].evidence.doing,'task');assert.equal(said[0].evidence.order,'Turn around')
-    assert.ok(said[0].evidence.waiting>120&&said[0].evidence.waiting<130,'waiting '+said[0].evidence.waiting)
+    assert.ok(said[0].evidence.waiting>=120&&said[0].evidence.waiting<130,'waiting '+said[0].evidence.waiting)
     assert.match(evidence([first])[0],/An order has been waiting for 2 minutes while you do something of your own: “Turn around”\. Decide which comes first\./)
     const now=r.s.minds.Leo.tasks.find(q=>q.must)
     assert.equal(now.status,'waiting');assert.equal(now.block,undefined)

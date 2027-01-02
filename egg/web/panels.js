@@ -286,7 +286,7 @@ export function createPanels(app){
       group(msg('Inner life'),c.line(msg('Feels'),()=>m().feeling,v=>edit({feeling:v}),{maxLength:60,placeholder:msg('In their own words')}),c.line(msg('Wants'),()=>m().goal,v=>edit({goal:v}),{maxLength:160,placeholder:msg('A goal they set themselves')}),
         (()=>{const t=h('p.note');c.bind(()=>{
           const q=m(),count=Math.max(0,Math.floor((Date.now()-q.thoughtAt)/1000))
-          const state={waiting:msg('Waiting for a turn at the model'),thinking:msg('Thinking now'),idle:msg('Idle')}[q.modelState]||msg('Model state unknown')
+          const state={waiting:msg('Waiting for a turn at the model'),thinking:msg('Thinking now'),idle:msg('Idle'),none:msg('Choose a model first.')}[q.modelState]||msg('Model state unknown')
           const age=q.thoughtAt?(count===1?msg('updated {count} second ago',{count}):msg('updated {count} seconds ago',{count})):msg('time unknown')
           text(t,q.thought?msg('Last thought ({age}): {thought} \u00b7 {state}',{age,thought:q.thought,state}):state)
         });return t})(),(()=>{const t=h('p.note');c.bind(()=>{
