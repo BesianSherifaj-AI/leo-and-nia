@@ -6,6 +6,12 @@ import {pass} from './post.js'
 
 const {smoothstep:smooth,clamp,lerp}=T.MathUtils,rad=Math.PI/180
 const v=()=>new T.Vector3(),colour=n=>new T.Color(n)
+// Seconds a shadow may stand before it is drawn again. Lips and jaw of a speaker in close view move faster than the
+// idle clock: an older shadow would trail the mouth over the chin.
+export function shadowPause(people,lips,probe){
+  if(Object.values(people||{}).some(p=>!p.away&&(p.action||p.air||p.gesture||p.walk||p.held||p.heldLeft||p.ride)))return .028
+  return lips?.045:probe?.079:.094
+}
 export function direction(sky,out=v()){
   const {sun}=sky
   if(Number.isFinite(sun?.az)&&Number.isFinite(sun?.alt)){
@@ -449,12 +455,14 @@ export function createLight(gl){
     spot.copy(focus||cam)
     if(!focus)spot.addScaledVector(front,2.4)
     // Follow the nearest visible person without moving the wide map each step.
-    let best=Infinity
+    let best=Infinity,lips=false
     if(!studio&&!lens)for(const p of Object.values(s.people||{})){
       if(p.away||p.hidden)continue
       offset.set(p.x,p.y+1,p.z).sub(cam)
       const distance=offset.length()
-      if(distance<.6||distance>10||distance>=best||offset.dot(front)<distance*.76)continue
+      if(distance<.6||distance>10||offset.dot(front)<distance*.76)continue
+      if(p.speaking&&distance<3.5)lips=true
+      if(distance>=best)continue
       spot.set(p.x,p.y+1,p.z);best=distance
     }
     sun.castShadow=far.castShadow=true
@@ -465,9 +473,7 @@ export function createLight(gl){
     const changed=frame===0||!room||practice||lens||lastRevision!==s.news?.n||
       lastGeometry!==gl.info.memory.geometries||lastNear.distanceToSquared(spot)>.04||
       lastBeam.distanceToSquared(dir)>.000016
-    const moving=Object.values(s.people||{}).some(p=>!p.away&&
-      (p.action||p.air||p.gesture||p.walk||p.held||p.heldLeft||p.ride))
-    const redraw=changed||shadowAge>=(moving?.028:q.probe?.079:.094)
+    const redraw=changed||shadowAge>=shadowPause(s.people,lips,q.probe)
     if(redraw){
       lastRevision=s.news?.n;lastGeometry=gl.info.memory.geometries;shadowAge=0
       lastNear.copy(spot);lastBeam.copy(dir)

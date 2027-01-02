@@ -744,13 +744,13 @@ function once(who){
   const said=new Set()
   return text=>{if(!said.has(text)){said.add(text);console.warn('Integrated rig '+who+': '+text)}}
 }
+// This plain file is drawn only in the small pictures the residents see. Studio and Stream draw the detailed body, whose
+// face moves (studio-face.mjs). One line says so; the forty-odd expression names would only bury other messages.
 export function rigShape(who){
-  const warn=once(who),refused=new Set()
-  warn('no morph targets. Unsupported: '+faceSupport.missing.join(', '))
-  return {refused,shape(name,value){
-    if(value>0){refused.add(name);warn('expression '+name+' is unsupported, the approved file has no morph targets')}
-    return false
-  }}
+  const refused=new Set()
+  once(who)('the plain figure in the pictures the residents see keeps a still face: no '+faceSupport.missing.join(', no ')+
+    '. The detailed body in Studio and Stream moves its face')
+  return {refused,shape(name,value){if(value>0)refused.add(name);return false}}
 }
 
 const garments=ids=>ids?.length?['wearing '+ids.join(', ')+'. The approved clothes stay on'+

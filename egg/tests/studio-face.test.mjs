@@ -7,6 +7,8 @@ import {parseFace,installFace} from '../web/studio-face.mjs'
 import {createFace} from '../web/face.js'
 import {expressionStep,start,step} from '../web/express.js'
 import {createWorld} from '../web/engine.js'
+import {shadowPause} from '../web/light.js'
+import {rigShape} from '../web/integrated-rig.js'
 
 const read=who=>{
   const b=gunzipSync(readFileSync(new URL('../web/models/rig/face-'+who+'.bin',import.meta.url)))
@@ -103,4 +105,113 @@ test('a face file of another body is refused before anything changes',()=>{
   const face=read('leo'),scene=figure([1,2,3,4].map(n=>new Float32Array(3*n)))
   assert.throws(()=>installFace(scene,face),/other body/)
   assert.deepEqual(Object.keys(scene.children[1].geometry.attributes),['position'])
+})
+
+// Largest movement of any control point in millimetres, and the average of that point's height.
+const travel=px=>{let most=0,up=0;for(let i=0;i<px.length;i+=8){const d=Math.hypot(px[i],px[i+1],px[i+2])*1000;if(d>most){most=d;up=px[i+1]*1000}}return {most,up}}
+for(const who of ['leo','nia'])test(who+' makes expressions large enough to read and keeps them in human range',()=>{
+  const live=installFace(figure(glbPositions(who)),read(who)),u=live.uniforms,px=u.lnFace.value.image.data
+  const pull=(...names)=>{
+    for(const n of names)live.shape(n,1)
+    live.sync();const r=travel(px)
+    for(const n of names)live.shape(n,0)
+    live.sync();assert.ok(px.every(x=>x===0)&&u.lnMoving.value===0,names+' returns exactly to rest')
+    return r
+  }
+  assert.equal(u.lnMoving.value,0,'a resting face skips the whole sum')
+  const range=(r,low,high,name)=>assert.ok(Math.abs(r.up)>=low&&r.most<=high,name+' moves '+r.most.toFixed(1)+' mm, '+r.up.toFixed(1)+' up')
+  for(const side of ['Left','Right']){
+    let r=pull('browOuterUp'+side);assert.ok(r.up>0);range(r,3.2,7,'outer brow')
+    r=pull('browDown'+side);assert.ok(r.up<0);range(r,3.5,5,'lowered brow')
+    r=pull('mouthSmile'+side);assert.ok(r.up>0);range(r,8,15,'smile corner')
+    r=pull('mouthFrown'+side);assert.ok(r.up<0);range(r,6.5,9,'frown corner')
+  }
+  range(pull('browInnerUp'),6,8,'inner brow')
+  range(pull('jawOpen'),18,28,'jaw')
+  assert.ok(pull('viseme_PP').most<1.5,'m, b and p leave the closed lips closed')
+  live.shape('viseme_PP',1);live.sync();assert.ok(u.lnTuck.value.w<.6&&u.lnMoving.value===1)
+})
+for(const who of ['leo','nia'])test(who+' shuts the upper lid exactly onto the lower one',()=>{
+  const f=read(who),p=glbPositions(who)[1],{v1,l1}=f.data
+  for(const side of ['1','-1']){
+    const {c,r}=f.balls[side],columns=new Map()
+    for(let k=0;k<v1.length;k++){
+      const i=3*v1[k],down=l1[4*k]/8000,low=l1[4*k+1],across=(p[i]-c[0])*1000
+      const y=p[i+1]-c[1],z=p[i+2]-c[2]
+      if(Math.abs(across)>7.4||!down&&!low||Math.hypot(y,z)>1.25*r)continue
+      const key=Math.round(across/3),e=columns.get(key)||{open:9,shut:9,low:-9},a=Math.atan2(y,z)
+      if(down<0){e.open=Math.min(e.open,a);e.shut=Math.min(e.shut,a+down)}
+      if(low)e.low=Math.max(e.low,a)
+      columns.set(key,e)
+    }
+    assert.equal(columns.size,5)
+    for(const [k,e] of columns){
+      const open=(e.open-e.low)*r*1000,shut=(e.shut-e.low)*r*1000
+      assert.ok(open>5,who+' eye stands open '+open.toFixed(1)+' mm')
+      assert.ok(Math.abs(shut)<.5,who+' column '+k+' closes to '+shut.toFixed(2)+' mm')
+    }
+  }
+})
+test('the shadow of a face moves with it, so an open mouth has no dark ribs of the resting one',()=>{
+  const scene=figure(glbPositions('nia')),live=installFace(scene,read('nia'))
+  let gone=0
+  assert.equal(scene.children[0].customDepthMaterial,undefined,'clothes keep the shared shadow')
+  for(const mesh of scene.children.slice(1)){
+    const d=mesh.customDepthMaterial,{vertexShader,fragmentShader}=T.ShaderLib.depth,shader={vertexShader,fragmentShader,uniforms:{}}
+    assert.ok(d?.isMeshDepthMaterial&&d.depthPacking===T.RGBADepthPacking)
+    d.onBeforeCompile(shader)
+    assert.equal(shader.uniforms.lnFace,live.uniforms.lnFace,'one table of movements for picture and shadow')
+    assert.equal(shader.uniforms.lnLidUp,live.uniforms.lnLidUp)
+    assert.ok(shader.vertexShader.indexOf('transformed+=lnMove')<shader.vertexShader.indexOf('#include <skinning_vertex>'))
+    d.addEventListener('dispose',()=>gone++)
+  }
+  live.dispose();assert.equal(gone,3)
+})
+test('the plain figure reports its still face once and says where it is drawn',t=>{
+  const lines=[];t.mock.method(console,'warn',x=>lines.push(x))
+  const r=rigShape('leo')
+  assert.equal(r.shape('jawOpen',.5),false);r.shape('eyeBlinkLeft',1);r.shape('viseme_aa',0)
+  assert.deepEqual([...r.refused],['jawOpen','eyeBlinkLeft'])
+  assert.equal(lines.length,1);assert.match(lines[0],/residents see.*Studio and Stream moves its face/)
+})
+test('the shadow keeps up with a mouth that speaks in close view and costs nothing otherwise',()=>{
+  const still={Leo:{},Nia:{speaking:true}}
+  assert.equal(shadowPause(still,true,false),.045)
+  assert.equal(shadowPause(still,false,false),.094,'nobody sees the lips')
+  assert.equal(shadowPause(still,false,true),.079)
+  assert.equal(shadowPause({Leo:{walk:1,away:true}},false,false),.094)
+  assert.equal(shadowPause({Leo:{walk:1},Nia:{speaking:true}},true,false),.028,'a walk keeps its faster clock')
+})
+// The opening between the two lid edges in millimetres, column by column, as the vertex shader places them.
+const opening=(f,p,live,side)=>{
+  const {v1,l1,i1,w1}=f.data,u=live.uniforms,px=u.lnFace.value.image.data,{c,r}=f.balls[side],eye=side==='1'?0:1
+  const up=u.lnLidUp.value.getComponent(eye),low=u.lnLidLow.value.getComponent(eye),columns=new Map()
+  for(let k=0;k<v1.length;k++){
+    const i=3*v1[k],a=l1[4*k]/8000,b=l1[4*k+1]/8000,x=(p[i]-c[0])*1000
+    if(Math.abs(x)>7.4||!a&&!b||Math.hypot(p[i+1]-c[1],p[i+2]-c[2])>1.25*r)continue
+    let y=p[i+1]-c[1],z=p[i+2]-c[2]
+    for(let j=0;j<8;j++){const w=w1[8*k+j]/16384,at=8*i1[8*k+j];y+=w*px[at+1];z+=w*px[at+2]}
+    const key=Math.round(x/3),e=columns.get(key)||{top:9,rim:-9},turn=Math.atan2(y,z)+up*a-low*b
+    if(a<0)e.top=Math.min(e.top,turn)
+    if(b)e.rim=Math.max(e.rim,turn)
+    columns.set(key,e)
+  }
+  return [...columns.values()].map(e=>(e.top-e.rim)*r*1000)
+}
+for(const who of ['leo','nia'])test(who+' still shuts the eyes under raised brows or cheeks, and a squint is not a blink',()=>{
+  const f=read(who),[,p]=glbPositions(who),live=installFace(figure(glbPositions(who)),f)
+  const both=(...names)=>names.flatMap(n=>n==='browInnerUp'?[n]:[n+'Left',n+'Right'])
+  const look=(names,check)=>{
+    for(const n of names)live.shape(n,1)
+    live.sync();for(const side of ['1','-1'])check(opening(f,p,live,side),names.join(' '))
+    for(const n of names)live.shape(n,0)
+    live.sync()
+  }
+  for(const more of [[],both('browInnerUp','browOuterUp'),both('browDown'),both('mouthSmile'),both('cheekSquint'),both('mouthSmile','cheekSquint')])
+    look([...both('eyeBlink'),...more],(mm,name)=>{
+      const mean=mm.reduce((a,b)=>a+b)/mm.length
+      // No white shows, and the upper lid rests on the lower one instead of sliding far over it.
+      assert.ok(mm.every(x=>x<1)&&mean<.5&&mean>-1.9,name+' '+mm.map(x=>x.toFixed(2)))
+    })
+  look(both('eyeSquint','cheekSquint','mouthSmile'),(mm,name)=>assert.ok(mm.reduce((a,b)=>a+b)/mm.length>.7,name+' '+mm.map(x=>x.toFixed(2))))
 })
