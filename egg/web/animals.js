@@ -304,10 +304,12 @@ function trustedHandler(s,a,range=20){
   for(const n in s.people){const p=s.people[n];if(p.away||(a.trust?.[n]||0)<1)continue;const d=dist(a,p);if(d<best){name=n;person=p;best=d}}
   return person?[name,person]:null
 }
+// A walking shoe may roll a thing along the ground a little. That is not a throw.
+const nudged=(s,b)=>(b.y||0)<.12&&Math.hypot(b.vx||0,b.vz||0)<1.1&&Object.values(s.people||{}).some(p=>!p.away&&p.action&&Math.abs(p.y||0)<.3&&Math.hypot(p.x-b.x,p.z-b.z)<.6)
 function movingItem(s,a){
   let id='',item=null,best=16
   const items=s.items||{}
-  for(const key of fetchItems){const b=items[key];if(!b||b.hidden||Math.hypot(b.vx||0,b.vz||0)<=.8)continue;const d=dist(a,b);if(d<best){id=key;item=b;best=d}}
+  for(const key of fetchItems){const b=items[key];if(!b||b.hidden||Math.hypot(b.vx||0,b.vz||0)<=.8||nudged(s,b))continue;const d=dist(a,b);if(d<best){id=key;item=b;best=d}}
   return item?[id,item]:null
 }
 function nearestItem(s,a,ids,range,pondOnly=false){
@@ -388,7 +390,7 @@ function noteFood(s,a){
   const was=a.handled&&typeof a.handled==='object'?a.handled:null,handled={},inHand=new Set(Object.values(s.people||{}).flatMap(p=>[p.held,p.heldLeft,p.belt,p.pocket]))
   for(const id of [...foodFor.dog,...s.wildlife.feed.filter(f=>f.available).map(f=>f.id)]){
     const b=s.items?.[id];if(!b||b.hidden)continue
-    if(foodFor.dog.includes(id)&&!toys.includes(id)&&(a.fetching===id||a.carrying===id||Math.hypot(b.vx||0,b.vz||0)>.8))toys.push(id)
+    if(foodFor.dog.includes(id)&&!toys.includes(id)&&(a.fetching===id||a.carrying===id||Math.hypot(b.vx||0,b.vz||0)>.8&&!nudged(s,b)))toys.push(id)
     const q=was?.[id],known=[q?.x,q?.z].every(Number.isFinite),moved=known&&Math.hypot(b.x-q.x,b.z-q.z)>.05
     handled[id]={x:b.x,z:b.z,at:!was&&!/^wildfood/.test(id)||inHand.has(id)||moved?s.time:known&&Number.isFinite(q.at)?q.at:null}
   }

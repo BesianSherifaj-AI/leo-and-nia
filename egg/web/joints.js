@@ -105,6 +105,12 @@ export function constrainJoints(p,clear=true){
 
 // Express local rotations in the anatomical frame of the fitted bind.
 // Imported glTF bone rolls are different even on opposite sides of one body.
+const supportPace=1.2 // m/s
+const supportSlack=.012 // m a loaded shoe may give while the trunk catches up
+// Leaving a ladder, a seat or the ground, one shoe carries the body from the
+// first frame, and a hand that draws needs still ground.
+const stepsDown=p=>!!p?.fall||['climb','ride','off','getup','run','dance','dribble'].includes(p?.action?.op)||
+  !!p?.lower||p?.action?.op==='draw'||p?.action?.how==='run'
 export function createJointPass(body){
   const {root,bones,rest}=body,base=[],distal=[],digits=[]
   const vec=()=>root.position.clone(),quat=()=>root.quaternion.clone()
@@ -223,9 +229,22 @@ export function createJointPass(body){
       target.set(j.x*t,j.y*t,j.z*t,Math.cos(h)).multiply(last)
     }
   }
-  const error=vec(),point=vec(),delta=vec()
-  function support(p){
-    if(!p?.feet||!pelvis||p.air||p.ride)return
+  const error=vec(),point=vec(),delta=vec(),held=vec()
+  let firm=0 // s of firm contact that remain after such a move
+  // The pull of a loaded shoe on the pelvis. It changes at the speed of a
+  // body, so a footprint left out of reach cannot fling the trunk when the
+  // other foot takes over.
+  function ease(count,step){
+    error.divideScalar(count)
+    if(step){
+      delta.subVectors(error,held)
+      const far=delta.length(),most=Math.max(supportPace*step,far-supportSlack)
+      if(far>most)error.copy(held).addScaledVector(delta,most/far)
+    }
+    held.copy(error)
+  }
+  function support(p,step){
+    if(!p?.feet||!pelvis||p.air||p.ride){held.set(0,0,0);return}
     let count=0,rise=-Infinity,rock=0
     error.set(0,0,0)
     for(const {side,bone,mark,marks} of soles){
@@ -247,9 +266,10 @@ export function createJointPass(body){
         rock=Math.max(rock,contact-point.y+floor-f.y)
       }
     }
-    if(!count)return
+    if(!count){held.set(0,0,0);return}
     // Keep the lowest loaded heel or toe on the support under ankle limits.
     if(rise>-Infinity)error.y=Math.max(error.y,rise*count)
+    ease(count,step)
     if(error.lengthSq()<1e-10)return
     // Translate the whole articulated chain to its loaded contact. During
     // double support the equal-weight solution minimizes both sole errors.
@@ -261,9 +281,9 @@ export function createJointPass(body){
       // Only the airborne foot travels with the compensating hip motion.
       if(f.support===1){
         if(rock>.0001)shiftShoe(p,side,0,rock,0,rock)
-      }else shiftShoe(p,side,error.x/count,error.y/count,error.z/count)
+      }else shiftShoe(p,side,error.x,error.y,error.z)
     }
-    pelvis.position.add(error.applyQuaternion(inv).multiplyScalar(1/(count*root.scale.x)))
+    pelvis.position.add(error.applyQuaternion(inv).multiplyScalar(1/root.scale.x))
   }
   // Place the shoulder after the forearm has used its own rotation budget.
   distal.sort((a,b)=>Number(a.spec===adultJoints.shoulder)-Number(b.spec===adultJoints.shoulder))
@@ -313,7 +333,10 @@ export function createJointPass(body){
       else j.x=j.y=j.z=0
       j.last.copy(target)
     }
-    if(phase==='base'||phase==='all')support(p)
+    if(phase==='base'||phase==='all'){
+      firm=stepsDown(p)?.6:Math.max(0,firm-step)
+      support(p,ready&&!firm?step:0)
+    }
     if(ready&&(phase==='base'||phase==='distal'))contacts(p,phase,step,budget,project)
     if(phase==='base'||phase==='distal')return
     if(step)previousDt=step

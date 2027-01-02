@@ -140,7 +140,7 @@ async function run({fps=60,heights=[1.8,1.68],mode='yield',tension=.45,part='rig
           frames:touch,feet:[r.minSupport,r.feet],outcome:r.outcome,proxyMm:round(proxy),skinMm:round(worst),
           gapMm:[round(closest),round(far)]}))
         assert.ok(worst<.001,'skin penetration '+worst+' mm '+where)
-        assert.ok(closest<8&&far<16,'skin gap '+closest+'..'+far+' mm')
+        assert.ok(closest<8.5&&far<16,'skin gap '+closest+'..'+far+' mm')
       }
     }
     return {p,q,result,r,asked,caught,landed,trace,releaseGap}

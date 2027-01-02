@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
 import {createWorld,enqueue,tick} from '../web/engine.js'
+import {animalCommand} from '../web/animals.js'
 import {compile,scene} from '../web/agent.js'
 import {god} from '../web/god.js'
 import {apply,init} from '../web/workshop.js'
@@ -80,7 +81,15 @@ test('animal: approach Juniper, pet and feed her, and read the refusal remedies'
   const edge=world(),edgeCat=besideCat(edge)
   Object.assign(edge.people.Leo,{x:edgeCat.x,z:edgeCat.z+3})
   Object.assign(edge.items.apple,{x:0,y:1,z:0})
-  refusal('animal',' m away; pet reaches ',act(edge,example('animal')),'Juniper is 1.5 m away; pet reaches 1.4 m, missing 0.0 m.')
+  // A walk ends inside the reach, from every side. The refusal is for a hand that did not walk.
+  for(const [dx,dz] of [[0,3],[2,0],[-2,0],[0,-3],[1.5,2],[-2,2],[2,-2]]){
+    const w=world(),c=besideCat(w)
+    Object.assign(w.people.Leo,{x:c.x+dx,z:c.z+dz});Object.assign(w.items.apple,{x:0,y:1,z:0})
+    done(act(w,example('animal')))
+  }
+  edge.people.Leo.z=edgeCat.z+1.46
+  const {ok,text}=animalCommand(edge,'Leo',{action:'pet',animal:edgeCat.id})
+  refusal('animal',' m away; pet reaches ',{ok,text},'Juniper is 1.5 m away; pet reaches 1.4 m, missing 0.0 m.')
   besideCat(edge)
   done(act(edge,example('animal')))
 

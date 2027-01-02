@@ -1,3 +1,4 @@
+import {createAlive} from './motion/alive.js'
 import {resumeTargets,shiftShoe} from './motion/targets.js'
 import {trunkPose,spineAngle,supportedHeight,separateRoll} from './motion/posture.js'
 import {Vector3,Quaternion,Euler} from './vendor/three.module.min.js'
@@ -223,7 +224,8 @@ export function createMotion(body,{defer=false}={}){
   }
   const origin=V(),hipQ=Q(),spineQ=Q(),prevQ=Q(),base=rest.pelvis.at
   const hipFrame=Q(),oldHip=Q(),direction=V()
-  function shareHipPitch(posture){
+  let shared=0
+  function shareHipPitch(posture,dt){
     // The pelvis tilts between the two femurs. An extended trailing leg
     // calls for anterior tilt before the planted shoe runs out of reach.
     hipFrame.copy(bind.pelvis).multiply(delta.copy(hipQ).invert())
@@ -234,10 +236,13 @@ export function createMotion(body,{defer=false}={}){
       low=Math.max(low,flex-adultJoints.hip.x[1]*Math.PI/180)
       high=Math.min(high,flex-adultJoints.hip.x[0]*Math.PI/180)
     }
-    if(low<=0&&high>=0)return
-    const pitch=low>high?(low+high)/2:low>0?low:high
+    const pitch=low<=0&&high>=0?0:clamp(low>high?(low+high)/2:low>0?low:high,-.38,.38)
+    // The trunk rides on this tilt. A leg that is straight for one frame
+    // must not nod the head.
+    shared=dt?shared+(pitch-shared)*(1-Math.exp(-dt*22)):pitch
+    if(Math.abs(shared)<1e-5){shared=0;return}
     oldHip.copy(hipQ)
-    posture.hipPitch+=clamp(pitch,-.38,.38)
+    posture.hipPitch+=shared
     hipQ.setFromEuler(euler.set(posture.hipPitch,posture.spin,posture.hipRoll)).multiply(bind.pelvis)
     delta.copy(hipQ).invert().multiply(oldHip)
     bones.thigh_l.quaternion.premultiply(delta)
@@ -248,6 +253,7 @@ export function createMotion(body,{defer=false}={}){
   const beaters=createBeaters(body),spoon=createSpoon(body)
   const local=Q(),posture={},angle={}
   const firm=body.who==='leo'
+  const alive=createAlive(body.who||'')
   let scale=1,breath=firm?1.8:0,volume=0,depth=.5,rate=.5
   function toLocal(v,w){return v.copy(w).sub(root.position).applyQuaternion(local).multiplyScalar(1/scale)}
   function update(p,info={}){
@@ -288,7 +294,9 @@ export function createMotion(body,{defer=false}={}){
     info.breathVolume=volume
     const bodyPose=trunkPose(p,firm,!!body.model?.userData.fit,base,scale,volume,posture)
     const {hipPitch,spin,hipRoll,fall}=bodyPose
+    const life=info.life=alive(p,info,dt,volume)
     origin.copy(bodyPose)
+    origin.x+=life.x;origin.z+=life.z
     hipQ.setFromEuler(euler.set(hipPitch,spin,hipRoll)).multiply(bind.pelvis)
     // Lower the hip before solving either knee, so the longer stride can never pull the other foot loose.
     const left=legs[0].prepare(p,toLocal,hipQ,origin),right=legs[1].prepare(p,toLocal,hipQ,origin)
@@ -296,12 +304,13 @@ export function createMotion(body,{defer=false}={}){
     pelvis.position.copy(origin).sub(base).applyQuaternion(parentInv).add(rest.pelvis.p)
     pelvis.quaternion.multiplyQuaternions(parentInv,hipQ)
     for(const leg of legs)leg.pose(p,toLocal,hipQ,origin,dt)
-    shareHipPitch(bodyPose)
+    shareHipPitch(bodyPose,p.fall||p.ground||p.action?.op==='draw'||p.lower||p.action?.op==='getup'?0:dt)
     prevQ.copy(hipQ)
     for(let i=0;i<3;i++){
       const b=spine[i]
       spineAngle(bodyPose,i,angle)
-      spineQ.setFromEuler(euler.set(angle.x,angle.y,angle.z)).multiply(bind[b.name])
+      const give=(i+1)/3
+      spineQ.setFromEuler(euler.set(angle.x+give*life.lean+(i===2?life.chest:0),angle.y+give*life.twist,angle.z+give*life.roll)).multiply(bind[b.name])
       b.quaternion.copy(prevQ).invert().multiply(spineQ)
       b.position.copy(rest[b.name].p)
       prevQ.copy(spineQ)

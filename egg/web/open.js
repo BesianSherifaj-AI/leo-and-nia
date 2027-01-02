@@ -6,7 +6,7 @@ import {buildingPose,faceBlock} from './motion/construction.js'
 import {stirStation,stirPot,stir} from './motion/stir.js'
 import {arenaSpace} from './arenaSite.js'
 import {arenaTick} from './arena.js'
-import {runPace} from './gait.js'
+import {runPace,turnPace,walkPaceNow} from './gait.js'
 import {minDuration} from './limits.js'
 import {materialCommand} from './substances.js'
 import {pivot,stance,knob} from './eyepiece.js'
@@ -309,13 +309,26 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   const direct=!a.bypass?.length&&last&&a.way.length===1&&a.direct&&!meeting
   const next=a.bypass?.[0]||(direct?leg:a.way[0]),d=dist(p,next),dy=wrap(angle(p,next)-p.yaw)
   // Leave time for a loaded foot to turn before bending for the next block.
-  const turn=dt*(a.op==='blocks'?4:6)
-  p.yaw=wrap(p.yaw+clamp(dy,-turn,turn));p.pitch+=clamp(-.12-p.pitch,-dt*2,dt*2);k.rest(p)
-  if(Math.abs(dy)>1.1)return
+  // Building and boarding place every shoe themselves, for a walk of even pace.
+  // A high five has to meet on the agreed beat.
+  const turn=dt*(a.op==='blocks'?4:6),set=speed>=3||a.op==='blocks'||a.op==='ride'||a.op==='highfive'
+  p.yaw=wrap(p.yaw+(set?clamp(dy,-turn,turn):turnPace(a,dy,turn/dt,dt)));p.pitch+=clamp(-.12-p.pitch,-dt*2,dt*2);k.rest(p)
+  if(Math.abs(dy)>1.1){a.paceNow=0;return}
   const remaining=Math.max(0,d-(direct?near:0))
-  if(speed>=3)speed=runPace(a,speed,remaining,dt)
-  const step=Math.min(dt*speed*(Math.abs(dy)>.4?.55:1),remaining)
+  if(speed>=3)speed=runPace(a,speed,remaining,dt)*(Math.abs(dy)>.4?.55:1)
+  else if(set)speed*=Math.abs(dy)>.4?.55:1
+  else{
+    // Brake for the place itself, or for a corner that turns away.
+    const after=a.bypass?.[0]===next?a.bypass[1]:a.way[1]||a.legs[1]
+    const corner=after?Math.abs(wrap(angle(next,after)-angle(p,next))):Math.PI
+    // A corner keeps a slow step going; only the last place stops the body.
+    speed=walkPaceNow(a,speed,corner>.9?remaining+(after?.03:0):Infinity,dy,dt)
+  }
+  // The last centimetre belongs to the step before it: what stands there is
+  // in reach only from the exact place.
+  const step=!set&&remaining-dt*speed<.0105?remaining:Math.min(dt*speed,remaining)
   if(d<1e-4){a.way.shift();if(!a.way.length)a.way=null;return}
+  if(!step)return
   const sx=(next.x-p.x)/d*step,sz=(next.z-p.z)/d*step
   if(k.move(s,n,sx,sz)){a.stuck=Math.max(0,(a.stuck||0)-dt*2);return}
   if(taken){a.walkBeside=null;return}
@@ -513,7 +526,8 @@ export function open(s,n,p,a,dt,end,k){
       const spot=animalSpot(s,n,target),seen=spot.kind==='animal',radius=!seen?spot.near:['call','tell'].includes(a.action)?12:1.45
       if(dist(p,spot)>radius){
         a.lasts??=tripDistance(p,spot)/walkPace*2.2+25;a.limit=a.lasts+2
-        const there=walk(s,n,p,a,spot,radius,dt,k);if(there===false)return fail('No open path to '+spot.name+'. '+p.touch);if(!there)return
+        // Stop inside the reach. At its very edge rounding decides whether the hand arrives.
+        const there=walk(s,n,p,a,spot,seen?radius-.04:radius,dt,k);if(there===false)return fail('No open path to '+spot.name+'. '+p.touch);if(!there)return
       }
       if(!seen)return fail('Reached '+spot.name+'. '+target.name+' is not in view from here.')
       const result=animalCommand(s,n,{action:a.action,animal:target.id,word:a.word,food:a.food,item:p.held||p.heldLeft})

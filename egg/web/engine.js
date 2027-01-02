@@ -12,7 +12,7 @@ import {playHands,releaseKeys} from './motion/keys.js'
 import {handshakeAligned,handshakeObstruction} from './motion/partner.js'
 import {pianoStool,placement as instrumentPlacement} from './fingering.js'
 import {pushItem} from './motion/push.js'
-import {travel,ease5} from './gait.js'
+import {travel,ease5,turnPace,walkPaceNow} from './gait.js'
 import {blocksWalker} from './vehicle.js'
 import {stoppedAtCurb} from './vehicleactions.js'
 import {propFloor} from './physics.js'
@@ -20,13 +20,13 @@ import {blockVolumeHit,boardSolid,doorPosts,doorSolid,fixtureVolumeHit,furniture
 import {recordSeatPose} from './snapshot.js'
 import {deskChange,followFurniture,furnitureTop,onFootprint} from './item-placement.js'
 import {restoreCloth,clothAction,clothGoal,stepCloth} from './cloth-panel.js'
-import {stepFeet,restoreFootContacts,navigationStep,prepareClimb} from './stride.js'
+import {stepFeet,restoreFootContacts,navigationStep,prepareClimb,closeSteps} from './stride.js'
 import {canTryEdge,edgeLoad,tiltedHalf,shareOverlappingTake,takeSharedGrip,poseSharedGrip,releaseSharedGrip,restoreSharedGrips,stepCarry} from './motion/carry.js'
 import {solveHands,restPalm} from './hands.js'
 import {markWorkProgress} from './work-session.js'
 import {balance,resolvePairs,stepTouch,requestRise} from './touch.js'
 import {contactOps,contactAction,walkingContact,advanceContact,advanceCarrier,solvePress,observeContact,
-  stopContact,borne,carryMate,carryActive,carryAllows,residentHands} from './resident-contact.js'
+  stopContact,steadied,borne,carryMate,carryActive,carryAllows,residentHands} from './resident-contact.js'
 import * as moves from './moves.js'
 import {jumpStart,jumpResult} from './movementReport.js'
 import {minDuration} from './limits.js'
@@ -1079,12 +1079,12 @@ function steer(s,n,p,a,goal,near,dt){
     return true
   }
   const dyaw=wrap(angle(p,turn)-p.yaw)
-  p.yaw=wrap(p.yaw+clamp(dyaw,-dt*4,dt*4));rest(p)
-  if(Math.abs(dyaw)>.07)return
+  p.yaw=wrap(p.yaw+turnPace(a,dyaw,4,dt));rest(p)
   const remaining=Math.max(0,d-(turn===goal?near:0))
-  const pace=1.55*carryPace(s,n)
-  a.paceNow=Math.min(pace,(a.paceNow||0)+dt*6,Math.sqrt(10*remaining))
-  const step=Math.min(dt*a.paceNow,remaining)
+  // The short steps beside the pen tray carry no faster walk than this.
+  const pace=(closeSteps(a)?1:1.55)*carryPace(s,n)
+  const step=Math.min(dt*walkPaceNow(a,pace,remaining,dyaw,dt),remaining)
+  if(!step)return
   const sx=(turn.x-p.x)*step/d,sz=(turn.z-p.z)*step/d
   if(move(s,n,sx,sz,dt))return
   // A planned path may graze a corner by a millimetre. Slide past it instead
@@ -2891,7 +2891,8 @@ export function tick(s,seconds,stage){
     stepCloth(s,dt)
     stepTouch(s,dt,events)
     for(const n in s.people){
-      const p=s.people[n]
+      const p=s.people[n],steady=steadied(s,n,p)
+      if(steady||p.motor?.steady)p.motor.steady=steady
       observeContact(s,n,p,dt,finish)
       if(p.action?.op===consoleOp)observeConsoleAction(s,n,p,finish)
       const effort=!p.away&&observeMuscles(p,dt)

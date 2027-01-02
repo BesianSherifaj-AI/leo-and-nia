@@ -44,17 +44,23 @@ function aimBones(body){
   const yaw=follow(),pitch=follow(), angles=new Euler(0,0,0,'YXZ')
   const parent=new Quaternion(),neckQ=new Quaternion(),headQ=new Quaternion(),eyeQ=new Quaternion()
   const direction=new Vector3(),centre=new Vector3(),target=new Vector3(),focus=follow(false)
-  let trailing=0
-  return (p,aim,dt,dx,dy)=>{
+  let trailing=0,was
+  return (p,aim,dt,dx,dy,life)=>{
     const f=p.face||{},j=p.joints||{},goal=gazePoint(p)
     // Engine joints and voluntary head offsets arrive eased from the worker.
     // A new look (and the return from it) needs its own eye and head timing.
     trailing=goal ? .65 : Math.max(0,trailing-(dt||0))
-    const move=trailing?dt:undefined
     const base=(p.yaw||0)+(j.torsoYaw||0)*rad,level=(p.pitch||0)+(j.torsoPitch||0)*rad
+    // No neck turns this fast. A pose that was dropped between two pictures
+    // is let go at the speed of a head.
+    const side=(j.headYaw||0)*rad,up=(j.headPitch||0)*rad
+    if(was&&dt>0&&Math.hypot(side-was.side,up-was.up)>.05+7*dt)trailing=Math.max(trailing,.5)
+    was={side,up}
+    const move=trailing?dt:undefined
     const turn=base+limit(yaw(wrap(aim.headYaw-base),16,move),75*rad)
     const nod=level+limit(pitch(aim.headPitch-level,16,move),50*rad)
-    headQ.setFromEuler(angles.set(nod,-turn,-(f.head?.tilt||0)*rad))
+    // The eyes stay on their point while the head drifts.
+    headQ.setFromEuler(angles.set(nod+(life?.nod||0),-turn-(life?.turn||0),-(f.head?.tilt||0)*rad-(life?.tilt||0)))
     neck.parent.getWorldQuaternion(parent)
     neckQ.copy(parent).multiply(spineInv).slerp(headQ,.36)
     neck.quaternion.copy(parent).invert().multiply(neckQ).multiply(neckRest)
@@ -128,7 +134,7 @@ function eyelids(name,available){
   const interval=()=>2.4+3.4*random()
   let wait=interval(),age=1,close=.065,open=.14,previous,anchor,talking=false
   const lids=follow(false)
-  return (p,aim,dt,speech,steer,v)=>{
+  return (p,aim,dt,speech,steer,v,life)=>{
     const f=p.face||{},left=unit(v.eyeBlinkLeft),right=unit(v.eyeBlinkRight)
     // A wink or a held lid is deliberate. A pair of drooping lids can
     // still blink and come back to the same partial closure.
@@ -153,7 +159,7 @@ function eyelids(name,available){
     previous=aim
     talking=speech
     const micro=correct(dt,auto&&!f.steady&&!(dt>0&&change>.8*dt))
-    const eyes=steer(p,aim,dt,micro.x,micro.y)
+    const eyes=steer(p,aim,dt,micro.x,micro.y,life)
     const held=lids(f.lids??0,f.lids?75:44,dt)
     for(const side of ['Left','Right']){
       const eye=eyes[side],followEye=eye&&f.lids==null
@@ -323,7 +329,7 @@ export function createFace(body,{name=''}={}){
     available=studio?.names??own
     const v={...(p.face?.pulls??p.face?.v)},dt=info.alive?Math.max(0,info.dt||0):null
     detail(v,p.face,available,info.mouth?.shapes)
-    blink(p,gazeAngles(p),dt,!!(info.mouth||p.speaking),steer,v)
+    blink(p,gazeAngles(p),dt,!!(info.mouth||p.speaking),steer,v,info.life)
     if(p.face?.pulse)v.jawOpen=1-(1-unit(v.jawOpen))*(1-.23*unit(p.face.pulse))
     articulate(v,info.mouth?.shapes)
     tissue(v,info)
