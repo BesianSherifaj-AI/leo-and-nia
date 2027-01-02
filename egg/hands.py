@@ -163,7 +163,7 @@ def request(kind, c):
         return "", tidy(c.get("spot"), 160) + "\nOptions for next: " + ", ".join(options), (dict(next=one(options)) if options else {}), dict(temperature=.8)
     if kind == "look":
         choice = "You are resting. Only stay false ends this rest. Pass or stay true leaves it unchanged." if c.get("resting") else "stay true continues here, false leaves."
-        return "", tidy(c.get("spot"), 420) + "\n" + choice, dict(gesture=one(GESTURES), stay={"type": "boolean"}), dict(temperature=.85)
+        return "", tidy(c.get("spot"), 1100 if c.get("resting") else 420) + "\n" + choice, dict(gesture=one(GESTURES), stay={"type": "boolean"}), dict(temperature=.85)
     if kind == "remark":
         return "", "What happened: " + tidy(c.get("spot"), 420), dict(gesture=one(GESTURES)), dict(temperature=.9)
     raise ValueError("Unknown request.")

@@ -338,7 +338,7 @@ test('both residents have all four private Mind fields while public and Stage pa
     for(const n of ['Leo','Nia']){
       const m=director.host.minds[n]
       assert.equal(m.thoughtAt,origin)
-      assert.equal(m.modelState,'idle')
+      assert.equal(m.modelState,'none')
       assert.deepEqual(m.perception,{kind:'heard',text:'private perception '+n,at:origin})
       assert.deepEqual(m.action,{now:'private step '+n,next:'look private target '+n})
     }
@@ -438,6 +438,7 @@ test('private model status follows the wire request during capture, response, er
       if(end==='error')await input('thought',questions().at(-1)[0],null,'Model failed.')
       else await input('model',status(2,'manual'))
       await tick(16)
-      assert.equal(current().modelState,'idle')
+      // After the cancellation no model is ready any more, and the host reads that.
+      assert.equal(current().modelState,end==='cancel'?'none':'idle')
     }
   }))

@@ -223,6 +223,10 @@ def free_time(c):
     history = c.get("recentActivities")
     recent = [tidy(v, 90) for v in history[-3:] if isinstance(v, str)] if isinstance(history, list) else []
     lines = ["What caught your attention here? What do you feel like doing?"]
+    facts = c.get("freshFacts")
+    if isinstance(facts, list):
+        # Measured by the engine after a quiet while. They inform the choice and recommend nothing.
+        lines[:0] = ["How things stand:", *[tidy(v, 420) for v in facts[:10] if isinstance(v, str)]]
     if recent:
         lines.append("Recent activities, latest last: " + " → ".join(recent) + ".")
         lines.append("You can continue one of these, start something else or do nothing.")

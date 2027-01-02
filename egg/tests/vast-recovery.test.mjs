@@ -100,8 +100,9 @@ test('an incomplete host answer becomes manual after the third failure',async()=
   assert.match(row.result,/Incomplete model decision/)
 })
 
-test('local choice failures retain their ordinary rest',async()=>{
+test('a local choice failure is asked again soon, with a growing pause',async()=>{
   const {choices,advance}=room({provider:'local'})
+  // It used to stand for 45 seconds after one bad answer.
   await advance(15)
-  assert.equal(choices.length,1)
+  assert.ok(choices.length>=2&&choices.length<=4,String(choices.length))
 })
