@@ -46,6 +46,16 @@ const powered=(s,n,p)=>carryLimitKg(s,n)*clamp((s.minds[n]?.mood?.energy??82)/10
 const room=(q,p)=>gap(q,p)<1.04&&Math.abs(q.y-p.y)<.22
 
 export const contactPeers=(s,n)=>partners.filter(who=>pair(s,n,who)&&!s.people[who].away)
+// A body that carries, presses or is pressed keeps its trunk quiet for the
+// touch, and so does one that is catching its balance.
+export function steadied(s,n,p){
+  if(p.sense?.body?.balance==='correcting'||carryMate(p))return true
+  for(const who in s.people){
+    const a=s.people[who].action
+    if(a?.op?.startsWith('resident-')&&(who===n||a.to===n))return true
+  }
+  return false
+}
 export function contactHint(s,n){
   const ask=s?.minds[n]?.asks?.find(q=>q.contact&&liveContactAsk(s,n,q)&&invitations.get(q).op==='resident-push')
   if(ask)return line('Answer the request now or choose a contact stance toward {name}. Brace means yes to this one push. Yield means yes and keeps allowing {name}’s touch until you choose neutral or withdraw. Withdraw means no. No need to push back.',{name:ask.from})

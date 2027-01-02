@@ -16,9 +16,9 @@ export function createAlive(name=''){
     // A held breath and a picture that stands still keep the pose they have.
     if(!dt||info.alive===false||f.breath===false)return out
     t+=dt
-    const still=p.asleep||f.steady||p.fall||p.air||info.s?.arena?.match?.players?.includes(info.name)||precise.has(p.action?.op)
+    const still=p.asleep||m.steady||f.steady||p.fall||p.air||info.s?.arena?.match?.players?.includes(info.name)||precise.has(p.action?.op)
     const want=still?0:1-.8*unit((m.drive||0)/.5)
-    calm+=(want-calm)*(1-Math.exp(-dt*2.2))
+    calm+=(want-calm)*(1-Math.exp(-dt*(m.steady?14:2.2)))
     const seat=p.sitProgress||m.stool||0,feet=p.ground||p.ride?0:calm*(1-unit(seat))
     // Hands on keys or around a tool keep the shoulders quieter.
     const trunk=calm*(m.instrument||m.left?.busy||m.right?.busy?.35:1)

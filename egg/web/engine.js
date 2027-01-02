@@ -26,7 +26,7 @@ import {solveHands,restPalm} from './hands.js'
 import {markWorkProgress} from './work-session.js'
 import {balance,resolvePairs,stepTouch,requestRise} from './touch.js'
 import {contactOps,contactAction,walkingContact,advanceContact,advanceCarrier,solvePress,observeContact,
-  stopContact,borne,carryMate,carryActive,carryAllows,residentHands} from './resident-contact.js'
+  stopContact,steadied,borne,carryMate,carryActive,carryAllows,residentHands} from './resident-contact.js'
 import * as moves from './moves.js'
 import {jumpStart,jumpResult} from './movementReport.js'
 import {minDuration} from './limits.js'
@@ -2891,7 +2891,8 @@ export function tick(s,seconds,stage){
     stepCloth(s,dt)
     stepTouch(s,dt,events)
     for(const n in s.people){
-      const p=s.people[n]
+      const p=s.people[n],steady=steadied(s,n,p)
+      if(steady||p.motor?.steady)p.motor.steady=steady
       observeContact(s,n,p,dt,finish)
       if(p.action?.op===consoleOp)observeConsoleAction(s,n,p,finish)
       const effort=!p.away&&observeMuscles(p,dt)

@@ -326,7 +326,7 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   }
   // The last centimetre belongs to the step before it: what stands there is
   // in reach only from the exact place.
-  const step=remaining-dt*speed<.0105?remaining:dt*speed
+  const step=!set&&remaining-dt*speed<.0105?remaining:Math.min(dt*speed,remaining)
   if(d<1e-4){a.way.shift();if(!a.way.length)a.way=null;return}
   if(!step)return
   const sx=(next.x-p.x)/d*step,sz=(next.z-p.z)/d*step
@@ -526,7 +526,8 @@ export function open(s,n,p,a,dt,end,k){
       const spot=animalSpot(s,n,target),seen=spot.kind==='animal',radius=!seen?spot.near:['call','tell'].includes(a.action)?12:1.45
       if(dist(p,spot)>radius){
         a.lasts??=tripDistance(p,spot)/walkPace*2.2+25;a.limit=a.lasts+2
-        const there=walk(s,n,p,a,spot,radius,dt,k);if(there===false)return fail('No open path to '+spot.name+'. '+p.touch);if(!there)return
+        // Stop inside the reach. At its very edge rounding decides whether the hand arrives.
+        const there=walk(s,n,p,a,spot,seen?radius-.04:radius,dt,k);if(there===false)return fail('No open path to '+spot.name+'. '+p.touch);if(!there)return
       }
       if(!seen)return fail('Reached '+spot.name+'. '+target.name+' is not in view from here.')
       const result=animalCommand(s,n,{action:a.action,animal:target.id,word:a.word,food:a.food,item:p.held||p.heldLeft})

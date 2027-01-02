@@ -78,7 +78,7 @@ test('a held breath, a steady face and sleep keep the added life out',async()=>{
   const {createAlive}=await import('../web/motion/alive.js')
   const run=(p,info={})=>{const a=createAlive('leo');let q;for(let i=0;i<600;i++)q={...a(p,{alive:true,...info},dt,.5)};return Math.max(...Object.values(q).map(Math.abs))}
   assert.ok(run({})>.002)
-  assert.ok(run({asleep:true})<1e-3&&run({face:{steady:true}})<1e-3&&run({action:{op:'scope'}})<1e-3)
+  assert.ok(run({asleep:true})<1e-3&&run({face:{steady:true}})<1e-3&&run({action:{op:'scope'}})<1e-3&&run({motor:{steady:true}})<1e-3)
   assert.equal(run({face:{breath:false}}),0);assert.equal(run({},{alive:false}),0)
 })
 
