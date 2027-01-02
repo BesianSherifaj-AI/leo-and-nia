@@ -20,7 +20,7 @@ import {roomReflection} from './light.js';
 import {disposeLamps} from './lamps.js'
 import {formAt,frameOf} from './forms.js';
 import {clothingPreview} from './cutaway.js';
-import {createBodies,lifelike,palmOffset} from './bodies.js';
+import {createBodies,lifelike,palmOffset,easePalm} from './bodies.js';
 import {jointCurl} from './limits.js';
 import {createCabinet} from './garmentCabinet.js';
 import {fitting} from './garmentState.js'
@@ -1075,10 +1075,15 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       if(carrier&&bodies?.ready(holder)&&carrier.belt!==id){
         const side=carrier.held===id?'right':'left';
         g.position.y+=carrier.motor?.[side]?.gripHeight||0;
-        // A tool on the board keeps its real contact. Anything else lies on the drawn palm.
-        const at=bodies.handGap?.(holder,side),off=at&&palmOffset(carrier.motor?.[side],id,p);
-        if(off){g.position.add(at);g.position.x+=off.x;g.position.y+=off.y;g.position.z+=off.z}
       }
+      // Lay it on the drawn palm of Leo and Nia. The older hands keep their own fit.
+      let palm=null,grip='';
+      if(carrier&&bodies?.ready(holder)&&carrier.belt!==id){
+        const side=carrier.held===id?'right':'left',gap=bodies.handGap(holder,side);
+        palm=gap&&palmOffset(carrier,side,id,p);
+        if(palm){palm.x+=gap.x;palm.y+=gap.y;palm.z+=gap.z;grip=holder+side}
+      }
+      g.position.add(g.userData.palm=easePalm(g.userData.palm,grip,palm,clock.alive?clock.dt:1));
       // Which board is this near, and where is it as seen from that board?
       const desk=boardSpots.find(b=>Math.hypot(p.x-b.x,p.z-b.z)<3.2)||boardSpots[0],dx=p.x-desk.x,dz=p.z-desk.z;
       const boardX=dx*Math.cos(desk.yaw)+dz*Math.sin(desk.yaw),boardZ=-dx*Math.sin(desk.yaw)+dz*Math.cos(desk.yaw)-4.1;

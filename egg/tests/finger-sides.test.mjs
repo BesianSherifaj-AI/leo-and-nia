@@ -5,13 +5,14 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {Group,Quaternion,Vector3} from '../web/vendor/three.module.min.js'
-import {createWorld,tick} from '../web/engine.js'
+import {createWorld,enqueue,snapPose,tick} from '../web/engine.js'
+import {deskSpot} from '../web/deskstations.js'
 import {loadHuman} from '../web/human.js'
 import {createArms} from '../web/arms.js'
 import {restPalm,solveHands} from '../web/hands.js'
 import {gripFor} from '../web/motion/grip.js'
 import {startPeople} from '../web/picture-start.js'
-import {handReach,palmOffset} from '../web/bodies.js'
+import {easePalm,handReach,palmOffset} from '../web/bodies.js'
 import {loadRig} from './rig.mjs'
 
 globalThis.self=globalThis
@@ -128,12 +129,78 @@ test('the drawn hands follow the solved hands: palm up under a ball, palm down i
 })
 
 test('a held thing lies in front of the palm and a loose arm is left alone',()=>{
-  const n={x:0,y:0,z:-1}
-  assert.ok(palmOffset({normal:n},'spray',{}).z<-.04)
-  assert.ok(palmOffset({normal:n},'pen',{}).z>-.03)
-  assert.ok(palmOffset({normal:{x:0,y:1,z:0},gripHeight:.12},'ball',{}).y<.02)
-  assert.equal(palmOffset({normal:n,nib:{}},'pen',{}),null)
+  const n={x:0,y:0,z:-1},hold=(motor,more)=>({motor:{right:motor},...more})
+  assert.ok(palmOffset(hold({normal:n}),'right','spray',{}).z<-.04)
+  assert.ok(palmOffset(hold({normal:n}),'right','pen',{}).z>-.03)
+  assert.ok(palmOffset(hold({normal:{x:0,y:1,z:0},gripHeight:.12}),'right','ball',{}).y<.02)
+  assert.equal(palmOffset(hold({normal:n,nib:{}}),'right','pen',{}),null)
+  assert.equal(palmOffset(hold({normal:n},{action:{op:'wipe'}}),'right','eraser',{}),null,'the eraser keeps touching the board')
   assert.deepEqual(handReach(null,{motor:{left:{},right:{}}},1/60),{left:0,right:0})
   const held=handReach({left:0,right:0},{held:'pen',motor:{left:{},right:{}}},.1)
   assert.ok(held.left===0&&Math.abs(held.right-.4)<1e-9)
+})
+
+test('a cube held by both hands stays between them',()=>{
+  const s=createWorld(),p=s.people.Leo
+  enqueue(s,'Leo',[{op:'approach',target:'cube'},{op:'take',target:'cube'}])
+  for(let i=0;i<3000&&!(p.held==='cube'&&!p.action);i++)tick(s,1/60)
+  assert.equal(p.held,'cube')
+  assert.equal(p.brace,'left')
+  const between=['x','z'].map(c=>(p.hand[c]+p.left[c])/2-s.items.cube[c])
+  assert.ok(Math.hypot(...between)<.005)
+  assert.equal(palmOffset(p,'right','cube',s.items.cube),null)
+  assert.equal(palmOffset({motor:p.motor,sharedGrip:{id:'block'}},'right','block',s.items.block),null,'carried by two people')
+})
+
+test('a thing does not jump when it is picked up or let go',()=>{
+  for(const id of ['apple','ball','spray']){
+    const s=createWorld(),p=s.people.Leo,b=s.items[id]
+    for(let i=0;i<30;i++)tick(s,1/60)
+    enqueue(s,'Leo',[{op:'approach',target:id},{op:'take',target:id},{op:'drop'}])
+    let state,last,worst=0,held=0,reached=0
+    const added={x:0,y:0,z:0}
+    for(let i=0;i<2400&&!(held&&!p.held&&!p.queue.length&&!p.action);i++){
+      tick(s,1/60)
+      const on=p.held===id,to=on?palmOffset(p,'right',id,b):null
+      state=easePalm(state,to?'Leoright':'',to,1/60)
+      added.x=state.x;added.y=state.y;added.z=state.z
+      if(last)worst=Math.max(worst,Math.hypot(added.x-last.x,added.y-last.y,added.z-last.z))
+      last={...added};if(on){held++;reached=Math.max(reached,Math.hypot(added.x,added.y,added.z))}
+    }
+    assert.ok(held>10&&!p.held,id+' was held and let go')
+    assert.ok(reached>.014,id+' comes out to the palm')
+    assert.ok(worst<.012,id+' jumps '+(worst*1000).toFixed(0)+' mm in one frame')
+  }
+})
+
+test('drawn fingertips meet the keys while Leo and Nia type at their desks',async t=>{
+  const scene=new Group(),bodies=startPeople()(scene,async()=>{},{'X-Room-Key':'offline-test'}),avatar={root:new Group()}
+  try{
+    for(const name of ['Leo','Nia']){
+      assert.equal((await bodies.wear(name,{})).error,null)
+      const s=createWorld(),p=s.people[name],pc=name.toLowerCase(),gaps=[]
+      Object.assign(p,deskSpot(pc,s));snapPose(s,name)
+      enqueue(s,name,[{op:'sit',target:pc==='leo'?'computer':'nia computer'},{op:'type',pc,text:'the quick brown fox jumps',seconds:6}])
+      let mesh
+      for(let i=0;i<900&&(p.action||p.queue.length);i++){
+        tick(s,1/60)
+        bodies.update(name,p,avatar,{on:true,t:s.time,dt:1/60,alive:true,s})
+        const bones=(mesh??=(()=>{let m;bodies.drawnRoot(name).traverse(o=>{if(o.material?.name==='Face and hands')m=o});return m})()).skeleton.bones
+        if(p.action?.op!=='type'||p.action.t<1)continue
+        scene.updateMatrixWorld(true)
+        for(const [side,k] of [['left','L'],['right','R']])for(const [d,key] of Object.entries(p.motor[side].pads||{})){
+          if(!(key.weight>.95))continue
+          const label=(d==='pinky'?'Little':d[0].toUpperCase()+d.slice(1))+'.03.'+k
+          gaps.push(1000*place(bones.find(b=>b.userData.profileName===label)).distanceTo(new Vector3(key.x,key.y,key.z)))
+        }
+      }
+      gaps.sort((a,b)=>a-b)
+      const middle=gaps[gaps.length>>1]
+      t.diagnostic(name+': last finger joint to key '+middle?.toFixed(0)+' mm in '+gaps.length+' samples')
+      assert.ok(gaps.length>50)
+      // The joint sits one fingertip, about 15 mm, from its pad. It was 130 to 300 mm with the reversed hands.
+      assert.ok(middle<24,name+' types '+middle.toFixed(0)+' mm beside the keys')
+      bodies.drop(name)
+    }
+  }finally{bodies.dispose()}
 })
