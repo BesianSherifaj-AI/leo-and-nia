@@ -11,7 +11,7 @@ const width=128
 const lids=['eyeBlink','eyeWide','eyeLookUp','eyeLookDown'].flatMap(k=>[k+'Left',k+'Right'])
 // The captured brows and cheeks move 1.3 to 3.6 mm at full effort, too little to read across a room. A raised brow
 // of a real face travels 6 to 9 mm, a lowered one about 4. The direction and the soft edge of each pull stay as captured.
-const gains={mouthSmileLeft:1.25,mouthSmileRight:1.25,mouthFrownLeft:1.2,mouthFrownRight:1.2,browInnerUp:1.9,browOuterUpLeft:2.5,browOuterUpRight:2.5,browDownLeft:1.7,browDownRight:1.7,cheekSquintLeft:1.5,cheekSquintRight:1.5}
+const gains={mouthSmileLeft:1.25,mouthSmileRight:1.25,mouthFrownLeft:1.2,mouthFrownRight:1.2,browInnerUp:1.9,browOuterUpLeft:2.5,browOuterUpRight:2.5,browDownLeft:1.7,browDownRight:1.7,cheekSquintLeft:1.25,cheekSquintRight:1.25}
 const clamp=x=>Math.max(0,Math.min(1,x||0))
 
 export function parseFace(buffer){
@@ -105,6 +105,34 @@ const after=(source,token,text)=>{
   return source.replace(token,token+'\n'+text)
 }
 
+// How far each expression pulls the two lid edges of an eye apart (or together, below zero), as a share of the resting
+// opening. Brows lift the upper lid and cheeks push the lower one. A blink has to know, or it stops short of the edge.
+function lidPull({balls,controls,shapes,scale,data:{move,v1,i1,w1,l1}},position){
+  return ['1','-1'].map(side=>{
+    const {c,r}=balls[side],columns=new Map()
+    for(let k=0;k<v1.length;k++){
+      const down=l1[4*k]/8000,low=l1[4*k+1],x=position.getX(v1[k])-c[0]
+      const y=position.getY(v1[k])-c[1],z=position.getZ(v1[k])-c[2]
+      if(Math.abs(x)>.0074||!down&&!low||Math.hypot(y,z)>1.25*r)continue
+      const key=Math.round(x/.003),e=columns.get(key)||{top:null,rim:null},a=Math.atan2(y,z)
+      if(down<0&&!(a>=e.top?.a))e.top={a,y,z,k}
+      if(low&&!(a<=e.rim?.a))e.rim={a,y,z,k}
+      columns.set(key,e)
+    }
+    const pairs=[...columns.values()].filter(e=>e.top&&e.rim)
+    return shapes.map((name,s)=>{
+      const turn=({y,z,k})=>{
+        let up=0,out=0
+        for(let j=0;j<8;j++){const at=3*(s*controls+i1[8*k+j]),w=w1[8*k+j]/16384*scale[s];up+=w*move[at+1];out+=w*move[at+2]}
+        return (up*z-out*y)/(y*y+z*z)
+      }
+      let sum=0
+      for(const {top,rim} of pairs)sum+=(turn(top)-turn(rim))/(top.a-rim.a)
+      return pairs.length?sum/pairs.length*(gains[name]||1):0
+    })
+  })
+}
+
 // Call before the materials are compiled and before the mesh guard takes its record of the buffers.
 export function installFace(scene,face){
   const meshes=[]
@@ -120,7 +148,7 @@ export function installFace(scene,face){
     lnLidUp:{value:new T.Vector2()},lnLidLow:{value:new T.Vector2()},
     lnEyeTurn:{value:[new T.Vector4(0,0,0,1),new T.Vector4(0,0,0,1)]},lnTuck:{value:new T.Vector4(...face.tuck,0)},lnMoving:{value:0}
   }
-  const shadows=[]
+  const shadows=[],pull=lidPull(face,meshes[1].geometry.attributes.position)
   for(let part=1;part<4;part++){
     const {geometry:g,material:m}=meshes[part],n=g.attributes.position.count,rows=data['v'+part]
     const at=[new Uint16Array(4*n),new Uint16Array(4*n)],by=[new Int16Array(4*n),new Int16Array(4*n)],lid=new Int16Array(4*n)
@@ -208,8 +236,12 @@ export function installFace(scene,face){
       }
       for(const side of ['Left','Right']){
         const w=k=>weight(k+side),i=side==='Left'?left:1-left
-        uniforms.lnLidUp.value.setComponent(i,w('eyeBlink')-.22*w('eyeWide')+.42*w('eyeLookDown')-.16*w('eyeLookUp')+.16*w('eyeSquint'))
-        uniforms.lnLidLow.value.setComponent(i,-.10*w('eyeWide')-.12*w('eyeLookDown')+.34*w('eyeSquint'))
+        let apart=0
+        for(let k=0;k<used.length;k++)if(used[k])apart+=used[k]*pull[i][k]
+        // Raised cheeks already narrow the eye. A squint on top of them may not shut it.
+        const squint=w('eyeSquint')*Math.max(0,Math.min(1,(.75+Math.min(0,apart))/.5))
+        uniforms.lnLidUp.value.setComponent(i,w('eyeBlink')*Math.max(.15,Math.min(1.7,1+apart))-.22*w('eyeWide')+.42*w('eyeLookDown')-.16*w('eyeLookUp')+.16*squint)
+        uniforms.lnLidLow.value.setComponent(i,-.10*w('eyeWide')-.12*w('eyeLookDown')+.34*squint)
       }
       const last=3*(controls-1)
       uniforms.lnTuck.value.w=clamp((Math.hypot(sum[last],sum[last+1],sum[last+2])-.0006)/.0012)

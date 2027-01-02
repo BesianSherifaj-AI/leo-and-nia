@@ -176,9 +176,42 @@ test('the plain figure reports its still face once and says where it is drawn',t
 })
 test('the shadow keeps up with a mouth that speaks in close view and costs nothing otherwise',()=>{
   const still={Leo:{},Nia:{speaking:true}}
-  assert.equal(shadowPause({Leo:{},Nia:{}},2,false),.094)
-  assert.equal(shadowPause(still,2,false),.045)
-  assert.equal(shadowPause(still,6,false),.094,'nobody sees the lips from there')
-  assert.equal(shadowPause({Leo:{},Nia:{speaking:true,away:true}},2,true),.079)
-  assert.equal(shadowPause({Leo:{walk:1},Nia:{speaking:true}},2,false),.028,'a walk keeps its faster clock')
+  assert.equal(shadowPause(still,true,false),.045)
+  assert.equal(shadowPause(still,false,false),.094,'nobody sees the lips')
+  assert.equal(shadowPause(still,false,true),.079)
+  assert.equal(shadowPause({Leo:{walk:1,away:true}},false,false),.094)
+  assert.equal(shadowPause({Leo:{walk:1},Nia:{speaking:true}},true,false),.028,'a walk keeps its faster clock')
+})
+// The opening between the two lid edges in millimetres, column by column, as the vertex shader places them.
+const opening=(f,p,live,side)=>{
+  const {v1,l1,i1,w1}=f.data,u=live.uniforms,px=u.lnFace.value.image.data,{c,r}=f.balls[side],eye=side==='1'?0:1
+  const up=u.lnLidUp.value.getComponent(eye),low=u.lnLidLow.value.getComponent(eye),columns=new Map()
+  for(let k=0;k<v1.length;k++){
+    const i=3*v1[k],a=l1[4*k]/8000,b=l1[4*k+1]/8000,x=(p[i]-c[0])*1000
+    if(Math.abs(x)>7.4||!a&&!b||Math.hypot(p[i+1]-c[1],p[i+2]-c[2])>1.25*r)continue
+    let y=p[i+1]-c[1],z=p[i+2]-c[2]
+    for(let j=0;j<8;j++){const w=w1[8*k+j]/16384,at=8*i1[8*k+j];y+=w*px[at+1];z+=w*px[at+2]}
+    const key=Math.round(x/3),e=columns.get(key)||{top:9,rim:-9},turn=Math.atan2(y,z)+up*a-low*b
+    if(a<0)e.top=Math.min(e.top,turn)
+    if(b)e.rim=Math.max(e.rim,turn)
+    columns.set(key,e)
+  }
+  return [...columns.values()].map(e=>(e.top-e.rim)*r*1000)
+}
+for(const who of ['leo','nia'])test(who+' still shuts the eyes under raised brows or cheeks, and a squint is not a blink',()=>{
+  const f=read(who),[,p]=glbPositions(who),live=installFace(figure(glbPositions(who)),f)
+  const both=(...names)=>names.flatMap(n=>n==='browInnerUp'?[n]:[n+'Left',n+'Right'])
+  const look=(names,check)=>{
+    for(const n of names)live.shape(n,1)
+    live.sync();for(const side of ['1','-1'])check(opening(f,p,live,side),names.join(' '))
+    for(const n of names)live.shape(n,0)
+    live.sync()
+  }
+  for(const more of [[],both('browInnerUp','browOuterUp'),both('browDown'),both('mouthSmile'),both('cheekSquint'),both('mouthSmile','cheekSquint')])
+    look([...both('eyeBlink'),...more],(mm,name)=>{
+      const mean=mm.reduce((a,b)=>a+b)/mm.length
+      // No white shows, and the upper lid rests on the lower one instead of sliding far over it.
+      assert.ok(mm.every(x=>x<1)&&mean<.5&&mean>-1.9,name+' '+mm.map(x=>x.toFixed(2)))
+    })
+  look(both('eyeSquint','cheekSquint','mouthSmile'),(mm,name)=>assert.ok(mm.reduce((a,b)=>a+b)/mm.length>.7,name+' '+mm.map(x=>x.toFixed(2))))
 })
