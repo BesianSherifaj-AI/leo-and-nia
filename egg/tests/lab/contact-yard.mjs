@@ -4,15 +4,56 @@ import {readFile} from 'node:fs/promises'
 import {loadFitted} from '../fitted-scene.mjs'
 const E=new URL('../../web/',import.meta.url).href
 const {loadHuman}=await import(E+'human.js'),{createWorld,enqueue,snapPose,tick,housing}=await import(E+'engine.js')
-const {createMotion}=await import(E+'motion.js'),{createSoft}=await import(E+'soft.js'),{bodyPose,looseHands,residentSize}=await import(E+'bodies.js')
+const {createMotion}=await import(E+'motion.js'),{createSoft}=await import(E+'soft.js'),{bodyPose,looseHands,residentSize,handReach}=await import(E+'bodies.js')
 const {addResident,looks,bodyOf,usesIntegratedRig,residentLook}=await import(E+'cast.js')
-const {Vector3,Triangle,Box3}=await import(E+'vendor/three.module.min.js')
+const {parsePreview}=await import(E+'__ln_preview.mjs'),{poseDriver}=await import(E+'__ln_pose.mjs'),{correspondence}=await import(E+'__ln_retarget.mjs')
+const {Vector3,Triangle,Box3,BufferGeometry,BufferAttribute,SkinnedMesh}=await import(E+'vendor/three.module.min.js')
 const request=globalThis.fetch
 globalThis.fetch=async path=>{const url=new URL(path.url||path);return url.protocol==='blob:'?request(path):new Response(await readFile(url))}
 const names=['Leo','Nia']
-export async function figure(n,look){
+// The finished Leo and Nia, as Studio and the Stage draw them: the control rig carries the skin and outfit
+// of the detailed file. Vertices within 4 mm are merged, which keeps the surface and makes it measurable.
+async function drawnFigure(n,look){
+  const who=n.toLowerCase(),body=await loadHuman(who,{},{controlsOnly:true,integrated:true})
+  const raw=await readFile(new URL('../../studio05/__ln_'+who+'.glb',import.meta.url))
+  const file=await parsePreview(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.length)),{scene}=file
+  scene.updateMatrixWorld(true)
+  const skin=await file.parser.getDependency('skin',0),meshes=[],key=Object.fromEntries(Object.entries(correspondence).map(([k,v])=>[v,k]))
+  const source=[];scene.traverse(o=>{if(o.isMesh)source.push(o)})
+  for(const m of source)m.geometry.computeBoundingBox()
+  const floor=source[0].geometry.boundingBox.min.y,top=source[1].geometry.boundingBox.max.y
+  for(const [i,m] of source.slice(0,2).entries()){
+    const {position:p,normal,skinIndex,skinWeight}=m.geometry.attributes,cells=new Map(),to=new Int32Array(p.count),keep=[],index=[]
+    for(let q=0;q<p.count;q++){
+      // Neighbouring fingers stay apart: a cell belongs to one leading bone.
+      let lead=0;for(let t=1;t<4;t++)if(skinWeight.getComponent(q,t)>skinWeight.getComponent(q,lead))lead=t
+      const cell=[p.getX(q),p.getY(q),p.getZ(q)].map(x=>Math.round(x/.004)).join()+','+skinIndex.getComponent(q,lead)
+      if(!cells.has(cell)){cells.set(cell,keep.length);keep.push(q)}
+      to[q]=cells.get(cell)
+    }
+    const ix=m.geometry.index.array
+    for(let t=0;t<ix.length;t+=3){const a=to[ix[t]],b=to[ix[t+1]],c=to[ix[t+2]];if(a!==b&&b!==c&&a!==c)index.push(a,b,c)}
+    const g=new BufferGeometry()
+    for(const [name,a] of Object.entries({position:p,normal,skinIndex,skinWeight})){
+      const size=name.startsWith('skin')?4:3,data=new Float32Array(keep.length*size)
+      keep.forEach((q,at)=>{for(let t=0;t<size;t++)data[at*size+t]=a.getComponent(q,t)})
+      g.setAttribute(name,new BufferAttribute(data,size))
+    }
+    g.setIndex(index)
+    const small=new SkinnedMesh(g,m.material)
+    small.name=i?'Near_Skin':'Near_Shirt';small.bind(skin,m.bindMatrix);scene.add(small);m.removeFromParent();meshes.push(small)
+  }
+  for(const m of source)m.removeFromParent()
+  const driver=poseDriver(body,scene,skin,{floor,scale:body.rig.stature/(top-floor)})
+  for(const b of skin.bones)b.name=key[b.userData.profileName]
+  body.root.add(scene)
+  const pick=meshes.map(m=>{const p=m.geometry.attributes.position,ids=[];for(let i=0;i<p.count;i++)if(p.getY(i)>.6)ids.push(i);return ids})
+  return {n,look,body,meshes,pick,driver,motion:createMotion(body,{defer:true}),soft:createSoft(body,{firm:true})}
+}
+export async function figure(n,look,drawn){
   look={...looks[n]||looks.You,...look}
   const who=bodyOf(n,look),integrated=usesIntegratedRig(n,look)
+  if(drawn&&integrated)return drawnFigure(n,look)
   const body=integrated?await loadHuman(who,{},{integrated}):await loadFitted(who)
   if(!integrated)body.setLook(residentLook(n,look))
   const meshes=[];body.model.traverse(o=>{if(o.isSkinnedMesh&&/^Near_(Skin|Shirt|Trousers|Head|Arms)/.test(o.name))meshes.push(o)})
@@ -24,7 +65,7 @@ export async function figure(n,look){
   })
   return {n,look,body,meshes,pick,motion:createMotion(body,{defer:true}),soft:createSoft(body,{firm:integrated||who==='leo'})}
 }
-export async function figures(){return [await figure('Leo'),await figure('Nia')]}
+export async function figures(drawn){return [await figure('Leo',null,drawn),await figure('Nia',null,drawn)]}
 const v=new Vector3(),w=new Vector3(),nrm=new Vector3()
 // Every vertex of the body within reach of the hand, with its posed normal. Which vertices those are is
 // looked up afresh every so often, because the bodies move slowly against each other.
@@ -183,8 +224,9 @@ function draw(figs,s,sizes,dt){
     const p=s.people[g.n],info={s,name:g.n,dt,t:s.time,alive:true}
     let q=looseHands(bodyPose(structuredClone(p),sizes[i]))
     if(g.body.stand)q=g.body.stand(q,info)
+    g.body.handReach=handReach(g.body.handReach,q,dt)
     g.body.root.scale.setScalar(sizes[i]);g.motion.update(q,info);g.body.settle?.(q);g.motion.finish(q,info);g.soft.update(dt,q,info);g.body.update(dt,q,info)
-    g.body.root.updateMatrixWorld(true)
+    g.body.root.updateMatrixWorld(true);g.driver?.sync()
   }
 }
 // Group nearby triangles once and refit the boxes after posing. This lets us check every
@@ -321,6 +363,7 @@ export function clasp(figs,d,{fps=60,angle=0,both=0,heights,only,until}={}){
     wayInMm:mm(deep.in),holdMm:mm(deep.hold),wayOutMm:mm(deep.out),palmMarksMm:palm.map(mm),skinGapMm:web.map(mm),palmTouchPercent:patch.map(x=>x<=1?Math.round(x*100):null),palmsTurnedDeg:faces.map(x=>+x.toFixed(0)),where,
     fingers:{[names[0]]:fingers[0],[names[1]]:fingers[1]},gaps,backs:names.map((n,i)=>digits.filter(x=>gaps[i][x].all&&gaps[i][x].back>=.5*gaps[i][x].all))}
 }
+export const skin={limbs,place,sheets,within,nearest,facing,draw,digits}
 export const claspCases=[[.7],[.86],[1.0],[.86,{angle:.15}],[.86,{fps:30}],[.86,{heights:[1.55,1.95]}],[.86,{heights:[1.95,1.55]}],[.58],[.94,{both:.42}]]
 if(process.argv[1].endsWith('contact-yard.mjs')){
   const figs=await figures(),rows=[]
