@@ -36,6 +36,28 @@ class Stored(unittest.TestCase):
         self.assertEqual((kept["status"], kept["version"], kept["checkpoint"]["next"]), ("suspended", 2, "take"))
         self.assertEqual(again.mind(LEO).recall()["tasks"][0]["id"], "j7")
 
+    def test_a_loaded_save_gives_its_row_numbers_out_again(self):
+        project = {"type": "social", "id": "o1", "kind": "project", "text": "Quiet songs", "at": 6}
+        status = lambda: [r["status"] for r in self.leo.social("quiet songs")]
+        self.leo.write([{**project, "seq": 1}])
+        # The world is saved here, at 6.1 s with number 1. These two come after it, and the second number is used in the same second.
+        self.leo.write([{"type": "metric", "kind": "choose", "calls": 1, "chars": 9, "modelMs": 1, "at": 6, "seq": 2}])
+        self.leo.write([{"type": "social", "id": "o1", "status": "dropped", "at": 69, "seq": 3}])
+        self.assertEqual(status(), ["dropped"])
+        self.nia.write([{**project, "id": "n1", "seq": 2}])
+        self.store.handle({"op": "rebase", "time": 6.1, "taken": {LEO: 1, NIA: 2}})
+        self.leo.write([{**project, "status": "open", "seq": 2}])
+        self.assertEqual(status(), ["open"])
+        # A row the save still holds as unconfirmed keeps its number, and counts once.
+        def kept():
+            with self.store.session() as db:
+                return db.execute("select owner, seq from applied order by owner, seq").fetchall()
+        self.assertEqual([tuple(r) for r in kept()], [(LEO, 1), (LEO, 2), (NIA, 2)])
+        for odd in (None, [1], {LEO: "1"}, {LEO: True}, {LEO: 2 ** 70}, {LEO: -1}):
+            self.store.handle({"op": "rebase", "time": 6.1, "taken": odd})
+        self.assertEqual(len(kept()), 3)
+        self.assertFalse(self.store.off)
+
     def test_nobody_reads_another_residents_rows(self):
         self.leo.write([task("suspended"), {"type": "skill", "machine": "printer", "intent": "print four oak planks", "steps": PRINT, "result": "Took 4 oak plank", "at": 30},
                         {"type": "social", "id": "s1", "kind": "lesson", "text": "The tray holds one print only", "private": True, "at": 31},
