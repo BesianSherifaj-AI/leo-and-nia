@@ -6,6 +6,13 @@ import {pass} from './post.js'
 
 const {smoothstep:smooth,clamp,lerp}=T.MathUtils,rad=Math.PI/180
 const v=()=>new T.Vector3(),colour=n=>new T.Color(n)
+// Seconds a shadow may stand before it is drawn again. Lips and jaw of a speaker in close view move faster than the
+// idle clock: an older shadow would trail the mouth over the chin.
+export function shadowPause(people,nearest,probe){
+  const here=Object.values(people||{}).filter(p=>!p.away)
+  if(here.some(p=>p.action||p.air||p.gesture||p.walk||p.held||p.heldLeft||p.ride))return .028
+  return nearest<3.5&&here.some(p=>p.speaking)?.045:probe?.079:.094
+}
 export function direction(sky,out=v()){
   const {sun}=sky
   if(Number.isFinite(sun?.az)&&Number.isFinite(sun?.alt)){
@@ -465,9 +472,7 @@ export function createLight(gl){
     const changed=frame===0||!room||practice||lens||lastRevision!==s.news?.n||
       lastGeometry!==gl.info.memory.geometries||lastNear.distanceToSquared(spot)>.04||
       lastBeam.distanceToSquared(dir)>.000016
-    const moving=Object.values(s.people||{}).some(p=>!p.away&&
-      (p.action||p.air||p.gesture||p.walk||p.held||p.heldLeft||p.ride))
-    const redraw=changed||shadowAge>=(moving?.028:q.probe?.079:.094)
+    const redraw=changed||shadowAge>=shadowPause(s.people,best,q.probe)
     if(redraw){
       lastRevision=s.news?.n;lastGeometry=gl.info.memory.geometries;shadowAge=0
       lastNear.copy(spot);lastBeam.copy(dir)
