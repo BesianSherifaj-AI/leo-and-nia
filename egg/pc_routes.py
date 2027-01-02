@@ -168,10 +168,10 @@ def turn_away(handler, size, result, code):
     """Refuse before the body is read. Closing a line with unread bytes makes Windows drop it, and the sender
     then sees a broken connection instead of the answer. So the rest is read and thrown away, for a short time."""
     handler.close_connection = True
-    handler.respond(result, code)
+    answer = handler.respond(result, code)
     line = getattr(handler, 'connection', None)
     if not line or size == 0:
-        return
+        return answer
     until, left = time.monotonic() + LINGER, size
     try:
         line.shutdown(socket.SHUT_WR)  # The answer is complete; the sender need not wait for the close.
@@ -183,6 +183,7 @@ def turn_away(handler, size, result, code):
             left = left - len(part) if size > 0 else left
     except OSError:  # Also the end of the time.
         pass
+    return answer
 
 
 def computer_post(handler, size, resident):
